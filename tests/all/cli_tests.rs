@@ -3799,3 +3799,15 @@ fn wasi_snapshot0_poll_oneoff_hostcall_fuel() -> Result<()> {
     assert_eq!(stdout, "48\n"); // `errno::nomem`
     Ok(())
 }
+
+#[test]
+fn p3_partial_write_then_stdout() -> Result<()> {
+    let output = run_wasmtime(&[
+        "run",
+        "-Wcomponent-model-async",
+        "-Sp3",
+        "tests/all/cli_tests/p3-partial-write-then-stdout.wat",
+    ])?;
+    assert_eq!(output, "456789\n");
+    Ok(())
+}
