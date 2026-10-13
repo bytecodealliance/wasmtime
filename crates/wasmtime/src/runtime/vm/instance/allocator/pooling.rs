@@ -710,7 +710,9 @@ unsafe impl InstanceAllocator for PoolingInstanceAllocator {
                 // resident in memory, so it's inevitably going to leave statistics
                 // a little off. Also note though that non-Linux platforms don't
                 // keep track of resident bytes anyway, and on Linux this path
-                // is only reachable for a slot poisoned by a failed grow.
+                // is only reachable for a slot poisoned by a failed grow, or if
+                // removing an image that `Memory::discard` partly replaced
+                // fails.
                 unsafe {
                     self.memories.deallocate(allocation_index, None, 0);
                 }
