@@ -1,12 +1,13 @@
 //! Windows Arm64 ABI unwind information.
 
 use alloc::vec::Vec;
+use log::warn;
 #[cfg(feature = "enable-serde")]
 use serde_derive::{Deserialize, Serialize};
 
 use crate::binemit::CodeOffset;
 use crate::isa::unwind::UnwindInst;
-use crate::result::CodegenResult;
+use crate::result::{CodegenError, CodegenResult};
 
 use super::Writer;
 
@@ -190,9 +191,18 @@ impl UnwindInfo {
     }
 }
 
+/// The `.xdata` header stores the function length in 18 bits, in units of 4 bytes.
+const MAX_FUNCTION_LEN: usize = ((1 << 18) - 1) * 4;
+
 pub(crate) fn create_unwind_info_from_insts(
     insts: &[(CodeOffset, UnwindInst)],
+    code_size: usize,
 ) -> CodegenResult<UnwindInfo> {
+    if code_size > MAX_FUNCTION_LEN {
+        warn!("functions of 1 MiB or more cannot be described by Windows Arm64 unwind info");
+        return Err(CodegenError::CodeTooLarge);
+    }
+
     let mut unwind_codes = vec![];
     let mut last_stackalloc = None;
     let mut last_clobber_offset = None;
@@ -319,4 +329,18 @@ pub(crate) fn create_unwind_info_from_insts(
     }
 
     Ok(UnwindInfo { unwind_codes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn function_length_limit() {
+        assert!(create_unwind_info_from_insts(&[], (1 << 20) - 4).is_ok());
+        assert!(matches!(
+            create_unwind_info_from_insts(&[], 1 << 20),
+            Err(CodegenError::CodeTooLarge)
+        ));
+    }
 }

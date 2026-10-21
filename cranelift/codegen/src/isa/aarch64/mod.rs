@@ -156,6 +156,7 @@ impl TargetIsa for AArch64Backend {
             UnwindInfoKind::Windows => Some(UnwindInfo::WindowsArm64(
                 crate::isa::unwind::winarm64::create_unwind_info_from_insts(
                     &result.buffer.unwind_info[..],
+                    result.buffer.data().len(),
                 )?,
             )),
             _ => None,
