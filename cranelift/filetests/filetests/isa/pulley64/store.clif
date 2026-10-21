@@ -166,3 +166,71 @@ block0(v0: i64x2, v1: i64):
 ; vstore128be_z x0, 0, v0
 ; ret
 
+function %store_i128(i128, i64) {
+block0(v0: i128, v1: i64):
+    store.i128 notrap v0, v1
+    return
+}
+
+; VCode:
+; block0:
+;   xstore64 x2+0, x0 // flags =  notrap
+;   xstore64 x2+8, x1 // flags =  notrap
+;   ret
+;
+; Disassembled:
+; xstore64le_o32 x2, 0, x0
+; xstore64le_o32 x2, 8, x1
+; ret
+
+function %store_i128_offset(i128, i64) {
+block0(v0: i128, v1: i64):
+    store.i128 notrap v0, v1+16
+    return
+}
+
+; VCode:
+; block0:
+;   xstore64 x2+16, x0 // flags =  notrap
+;   xstore64 x2+24, x1 // flags =  notrap
+;   ret
+;
+; Disassembled:
+; xstore64le_o32 x2, 16, x0
+; xstore64le_o32 x2, 24, x1
+; ret
+
+function %store_i128_trapping(i128, i64) {
+block0(v0: i128, v1: i64):
+    store.i128 v0, v1
+    return
+}
+
+; VCode:
+; block0:
+;   xstore64le_z x2, 0, x0 // trap=TrapCode(253)
+;   xstore64le_z x2, 8, x1 // trap=TrapCode(253)
+;   ret
+;
+; Disassembled:
+; xstore64le_z x2, 0, x0
+; xstore64le_z x2, 8, x1
+; ret
+
+function %store_i128_be_custom_trap(i128, i64) {
+block0(v0: i128, v1: i64):
+    store.i128 big user13 v0, v1
+    return
+}
+
+; VCode:
+; block0:
+;   xstore64be_z x2, 0, x1 // trap=TrapCode(13)
+;   xstore64be_z x2, 8, x0 // trap=TrapCode(13)
+;   ret
+;
+; Disassembled:
+; xstore64be_z x2, 0, x1
+; xstore64be_z x2, 8, x0
+; ret
+

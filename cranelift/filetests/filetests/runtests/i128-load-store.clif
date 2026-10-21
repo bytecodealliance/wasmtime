@@ -7,6 +7,8 @@ target aarch64
 target riscv64
 target riscv64 has_c has_zcb
 target s390x
+target pulley64
+target pulley64be
 
 function %i128_stack_store_load(i128) -> i8 {
     ss0 = explicit_slot 16
