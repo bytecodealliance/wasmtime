@@ -2400,11 +2400,10 @@ impl StoreOpaque {
         };
 
         let old_next_switch_item = if save_and_restore_next_switch_item {
-            let item = state.next_switch_item.take();
             // Note that we store it in the table here rather than directly in a
             // local variable to ensure the fiber is disposed of properly if we
             // end up trapping or panicking.
-            Some(state.push(item)?)
+            Some(state.save_next_switch_item()?)
         } else {
             None
         };
@@ -2434,8 +2433,8 @@ impl StoreOpaque {
         }
 
         if let Some(item) = old_next_switch_item {
-            let state = self.concurrent_state_mut()?;
-            state.next_switch_item = state.delete(item)?;
+            self.concurrent_state_mut()?
+                .restore_next_switch_item(item)?;
         }
 
         Ok(())
@@ -2548,7 +2547,7 @@ impl StoreOpaque {
     /// actually run any wasm code yet. This requires cleaning up metadata such
     /// as thread information attached to the task.
     ///
-    /// This is used for task cancellation via `subtask.cancel`, the intrinsic.    
+    /// This is used for task cancellation via `subtask.cancel`, the intrinsic.
     fn cancel_guest_subtask_without_lowered_parameters(
         &mut self,
         caller_instance: RuntimeInstance,
@@ -4510,21 +4509,18 @@ impl Instance {
 
             // Save and later restore `next_switch_item` during a sync cancel so
             // we don't try to switch to it while blocking.
-            let old_next_switch_item = {
-                let state = store.concurrent_state_mut()?;
-                let item = state.next_switch_item.take();
-                // Note that we store it in the table here rather than directly
-                // in a local variable to ensure the fiber is disposed of
-                // properly if we end up trapping or panicking.
-                state.push(item)?
-            };
+            // Note that we store it in the table here rather than directly
+            // in a local variable to ensure the fiber is disposed of
+            // properly if we end up trapping or panicking.
+            let old_next_switch_item = store.concurrent_state_mut()?.save_next_switch_item()?;
 
             // Wait for this waitable to get signaled with its terminal
             // status. Once that's done fall through to the shared code.
             store.wait_for_event(self.runtime_instance(caller_instance), waitable)?;
 
-            let state = store.concurrent_state_mut()?;
-            state.next_switch_item = state.delete(old_next_switch_item)?;
+            store
+                .concurrent_state_mut()?
+                .restore_next_switch_item(old_next_switch_item)?;
 
             // .. fall through to determine what event's in store for us.
         }
@@ -6078,11 +6074,34 @@ impl ConcurrentState {
         log::trace!("set switch item: {item:?}");
 
         if self.switch_item.is_some() {
+            self.push_high_priority(item);
             bail_bug!("switch item already set");
         }
 
         self.switch_item = Some(item);
 
+        Ok(())
+    }
+
+    /// Moves `next_switch_item` into a new table slot, returning the slot.
+    ///
+    /// The slot is reserved before the item is taken: `push` drops its
+    /// argument when the table is full, and dropping a fiber which is still
+    /// in progress panics.
+    fn save_next_switch_item(&mut self) -> Result<TableId<Option<WorkItem>>> {
+        let saved = self.push(None::<WorkItem>)?;
+        *self.get_mut(saved)? = self.next_switch_item.take();
+        Ok(saved)
+    }
+
+    /// Moves an item saved by `save_next_switch_item` back into
+    /// `next_switch_item`, without overwriting (and so dropping) an item
+    /// which is already there.
+    fn restore_next_switch_item(&mut self, saved: TableId<Option<WorkItem>>) -> Result<()> {
+        if self.next_switch_item.is_some() {
+            bail_bug!("next switch item already set when restoring");
+        }
+        self.next_switch_item = self.delete(saved)?;
         Ok(())
     }
 
