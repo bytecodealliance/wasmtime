@@ -2521,3 +2521,448 @@ fn host_allocation_of_gc_objects_poisons_the_recording() -> Result<()> {
     assert!(err.contains("host allocation of GC objects"), "{err}");
     Ok(())
 }
+
+/// The output channels that tests record on, outside of `rr::RESERVED_CHANNELS`:
+/// `TEST_CHANNEL + stream`, for streams below 10.
+const TEST_CHANNEL: u32 = 1000;
+
+/// Records `text` as output of `stream`.
+fn record_text(store: impl AsContextMut, stream: u32, text: &str) -> Result<()> {
+    rr::record_output(store, TEST_CHANNEL + stream, text.as_bytes())
+}
+
+/// Replays the rest of a trace, returning the output that it reaches, as
+/// `(channel, bytes)`.
+async fn replay_output(replayer: &mut Replayer) -> Result<Vec<(u32, Vec<u8>)>> {
+    let mut output = Vec::new();
+    loop {
+        match replayer.run().await? {
+            ReplayStop::Finished => return Ok(output),
+            ReplayStop::Output { channel, bytes } => output.push((channel, bytes)),
+            stop => bail!("unexpected replay stop: {stop:?}"),
+        }
+    }
+}
+
+/// Replays the rest of a trace, returning the output that it reaches on the
+/// tests' channels, as `(stream, text)`.
+async fn replay_text(replayer: &mut Replayer) -> Result<Vec<(u32, String)>> {
+    Ok(replay_output(replayer)
+        .await?
+        .into_iter()
+        .map(|(channel, bytes)| (channel - TEST_CHANNEL, String::from_utf8(bytes).unwrap()))
+        .collect())
+}
+
+/// A guest that prints through a host function which records its output.
+fn printing(modules: &mut Modules) -> Result<(Store<()>, TypedFunc<i32, ()>)> {
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let print = Func::wrap(
+        &mut store,
+        |mut caller: Caller<'_, ()>, stream: i32, ptr: i32, len: i32| -> Result<()> {
+            let memory = caller.get_export("memory").unwrap().into_memory().unwrap();
+            let bytes = &memory.data(&caller)[ptr as usize..][..len as usize];
+            let text = String::from_utf8(bytes.to_vec())?;
+            record_text(&mut caller, stream as u32, &text)
+        },
+    );
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (import "" "print" (func $print (param i32 i32 i32)))
+        (memory (export "memory") 1)
+        (data (i32.const 0) "tick err")
+        (func (export "run") (param $n i32)
+            (loop $l
+                (call $print (i32.const 1) (i32.const 0) (i32.const 4))
+                (call $print (i32.const 2) (i32.const 5) (i32.const 3))
+                (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[print.into()])?;
+    let run = instance.get_typed_func::<i32, ()>(&mut store, "run")?;
+    Ok((store, run))
+}
+
+#[tokio::test]
+async fn output_is_replayed_in_order() -> Result<()> {
+    let mut modules = Modules::default();
+    let (mut store, run) = printing(&mut modules)?;
+    record_text(&mut store, 0, "start")?;
+    run.call(&mut store, 2)?;
+    let trace = store.finish_recording()?;
+
+    let mut replayer = modules.replayer(&trace)?;
+    let seen = replay_text(&mut replayer).await?;
+    drop(replayer);
+    let text = |stream, text: &str| (stream, text.to_string());
+    assert_eq!(
+        seen,
+        [
+            text(0, "start"),
+            text(1, "tick"),
+            text(2, "err"),
+            text(1, "tick"),
+            text(2, "err"),
+        ]
+    );
+    // Recording outside of a recording does nothing.
+    record_text(&mut store, 0, "ignored")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn output_sinks_record_at_the_next_boundary() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let record = |sink: &rr::OutputSink, stream: u32, text: &str| {
+        sink.record(TEST_CHANNEL + stream, text.as_bytes())
+    };
+    // The sink is handed out before recording starts, like the two ends of
+    // a channel; output before the receiver is attached is buffered.
+    let (sink, receiver) = rr::output_channel();
+    record(&sink, 9, "early");
+    let mut store = Store::new_recording(&recording, Some(sink.clone()))?;
+    store.rr_attach_output(receiver)?;
+    // A host function records through a sink, as code without access to
+    // the store would, on another thread.
+    let print = Func::wrap(
+        &mut store,
+        move |caller: Caller<'_, Option<rr::OutputSink>>, stream: i32| {
+            let sink = caller.data().clone().unwrap();
+            std::thread::spawn(move || record(&sink, stream as u32, "sunk"))
+                .join()
+                .unwrap();
+        },
+    );
+    let module = modules.compile(
+        &recording,
+        r#"(module (import "" "print" (func $print (param i32)))
+             (func (export "run") (call $print (i32.const 1)) (call $print (i32.const 2))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[print.into()])?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+    record_text(&mut store, 0, "direct")?;
+    record(&sink, 3, "last");
+    let trace = store.finish_recording()?;
+    // Recording after the end does nothing.
+    record(&sink, 4, "ignored");
+
+    let mut replayer = modules.replayer(&trace)?;
+    let seen = replay_text(&mut replayer).await?;
+    // Direct output is recorded immediately; sunk output at the next boundary,
+    // which for the last is the end of the recording.
+    let streams = seen.iter().map(|(s, _)| *s).collect::<Vec<_>>();
+    assert_eq!(streams, [9, 1, 2, 0, 3]);
+    Ok(())
+}
+
+/// Recording WASI guests' output with `wasmtime_wasi::rr`, and replaying it.
+mod wasi {
+    use super::replay_output;
+    use test_programs_artifacts::*;
+    use wasmtime::component::{Component, ResourceTable};
+    use wasmtime::rr::{Replayer, Trace, output_channel};
+    use wasmtime::{Engine, Result, RrConfig, Store, format_err};
+    use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
+    use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
+    use wasmtime_wasi::rr::{OutputKind, RecordedOutput};
+    use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+
+    fn engine(mode: RrConfig) -> Engine {
+        test_programs_artifacts::engine(|config| {
+            config.rr(Some(mode));
+            config.wasm_component_model_async(true);
+        })
+    }
+
+    /// Store data for recording.
+    #[derive(Default)]
+    struct Host {
+        p1: Option<wasmtime_wasi::p1::WasiP1Ctx>,
+        wasi: Option<WasiCtx>,
+        table: ResourceTable,
+    }
+
+    impl WasiView for Host {
+        fn ctx(&mut self) -> WasiCtxView<'_> {
+            WasiCtxView {
+                ctx: self.wasi.as_mut().unwrap(),
+                table: &mut self.table,
+            }
+        }
+    }
+
+    /// What a recording wrote to stdout and stderr.
+    struct Recorded {
+        trace: Trace,
+        /// The bytecode of the recorded program, which replay needs.
+        wasm: Vec<u8>,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    }
+
+    /// Starts recording in a new store, returning it with a WASI context
+    /// builder whose output is recorded, and the pipes the output also goes to.
+    fn start_recording(
+        args: &[&str],
+        async_only: bool,
+    ) -> Result<(
+        Store<Host>,
+        WasiCtxBuilder,
+        MemoryOutputPipe,
+        MemoryOutputPipe,
+    )> {
+        let mut store = Store::new_recording(&engine(RrConfig::Recording), Host::default())?;
+        let (sink, receiver) = output_channel();
+        store.rr_attach_output(receiver)?;
+        let stdout = MemoryOutputPipe::new(1 << 20);
+        let stderr = MemoryOutputPipe::new(1 << 20);
+        let mut builder = WasiCtxBuilder::new();
+        builder.args(args);
+        if async_only {
+            builder
+                .stdout(RecordedOutput::new(
+                    AsyncOnly(stdout.clone()),
+                    sink.clone(),
+                    OutputKind::Stdout,
+                ))
+                .stderr(RecordedOutput::new(
+                    AsyncOnly(stderr.clone()),
+                    sink,
+                    OutputKind::Stderr,
+                ));
+        } else {
+            builder
+                .stdout(RecordedOutput::new(
+                    stdout.clone(),
+                    sink.clone(),
+                    OutputKind::Stdout,
+                ))
+                .stderr(RecordedOutput::new(
+                    stderr.clone(),
+                    sink,
+                    OutputKind::Stderr,
+                ));
+        }
+        Ok((store, builder, stdout, stderr))
+    }
+
+    /// An output stream with only an `AsyncWrite` implementation, whose
+    /// WASIp2 stream is the default adapter around it.
+    struct AsyncOnly(MemoryOutputPipe);
+
+    impl IsTerminal for AsyncOnly {
+        fn is_terminal(&self) -> bool {
+            false
+        }
+    }
+
+    impl StdoutStream for AsyncOnly {
+        fn async_stream(&self) -> Box<dyn tokio::io::AsyncWrite + Send + Sync> {
+            self.0.async_stream()
+        }
+    }
+
+    fn finish(
+        mut store: Store<Host>,
+        path: &str,
+        stdout: MemoryOutputPipe,
+        stderr: MemoryOutputPipe,
+    ) -> Result<Recorded> {
+        let trace = store.finish_recording()?;
+        Ok(Recorded {
+            trace,
+            wasm: std::fs::read(path)?,
+            stdout: stdout.contents().to_vec(),
+            stderr: stderr.contents().to_vec(),
+        })
+    }
+
+    async fn record_p1(path: &str, args: &[&str]) -> Result<Recorded> {
+        let (mut store, mut builder, stdout, stderr) = start_recording(args, false)?;
+        store.data_mut().p1 = Some(builder.build_p1());
+        let engine = store.engine().clone();
+        let mut linker = wasmtime::Linker::<Host>::new(&engine);
+        wasmtime_wasi::p1::add_to_linker_async(&mut linker, |h| h.p1.as_mut().unwrap())?;
+        let module = wasmtime::Module::from_file(&engine, path)?;
+        let instance = linker.instantiate_async(&mut store, &module).await?;
+        let start = instance.get_typed_func::<(), ()>(&mut store, "_start")?;
+        start.call_async(&mut store, ()).await?;
+        finish(store, path, stdout, stderr)
+    }
+
+    async fn record_p2(path: &str, args: &[&str], async_only: bool) -> Result<Recorded> {
+        let (mut store, mut builder, stdout, stderr) = start_recording(args, async_only)?;
+        store.data_mut().wasi = Some(builder.build());
+        let engine = store.engine().clone();
+        let mut linker = wasmtime::component::Linker::new(&engine);
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        let component = Component::from_file(&engine, path)?;
+        let command = wasmtime_wasi::p2::bindings::Command::instantiate_async(
+            &mut store, &component, &linker,
+        )
+        .await?;
+        command
+            .wasi_cli_run()
+            .call_run(&mut store)
+            .await?
+            .map_err(|()| format_err!("run failed"))?;
+        finish(store, path, stdout, stderr)
+    }
+
+    async fn record_p3(path: &str, args: &[&str]) -> Result<Recorded> {
+        let (mut store, mut builder, stdout, stderr) = start_recording(args, false)?;
+        store.data_mut().wasi = Some(builder.build());
+        let engine = store.engine().clone();
+        let mut linker = wasmtime::component::Linker::new(&engine);
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
+        let component = Component::from_file(&engine, path)?;
+        let command = wasmtime_wasi::p3::bindings::Command::instantiate_async(
+            &mut store, &component, &linker,
+        )
+        .await?;
+        store
+            .run_concurrent(async move |store| command.wasi_cli_run().call_run(store).await)
+            .await??
+            .map_err(|()| format_err!("run failed"))?;
+        finish(store, path, stdout, stderr)
+    }
+
+    /// One write that a guest's output stream accepted, as recorded.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Output {
+        kind: OutputKind,
+        bytes: Vec<u8>,
+    }
+
+    fn output(kind: OutputKind, bytes: &str) -> Output {
+        Output {
+            kind,
+            bytes: bytes.as_bytes().to_vec(),
+        }
+    }
+
+    /// Replays `recorded`, checking that it reaches exactly the recorded output,
+    /// and returns the writes that it does, in order.
+    async fn check_replay(recorded: &Recorded) -> Result<Vec<Output>> {
+        let mut replayer = Replayer::new(&engine(RrConfig::Replaying), recorded.trace.clone())?;
+        replayer.add_bytecode(&recorded.wasm)?;
+        let writes = replay_output(&mut replayer)
+            .await?
+            .into_iter()
+            .map(|(channel, bytes)| {
+                let kind = [OutputKind::Stdout, OutputKind::Stderr]
+                    .into_iter()
+                    .find(|k| k.channel() == channel)
+                    .unwrap_or_else(|| panic!("output on unexpected channel {channel}"));
+                Output { kind, bytes }
+            })
+            .collect::<Vec<_>>();
+        // The writes are the same output, split as the guest wrote it.
+        let concat = |kind| {
+            writes
+                .iter()
+                .filter(|w| w.kind == kind)
+                .flat_map(|w| w.bytes.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&concat(OutputKind::Stdout)),
+            String::from_utf8_lossy(&recorded.stdout)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&concat(OutputKind::Stderr)),
+            String::from_utf8_lossy(&recorded.stderr)
+        );
+        assert!(writes.iter().all(|w| !w.bytes.is_empty()));
+        Ok(writes)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p1_stdout_and_stderr() -> Result<()> {
+        let recorded = record_p1(P2_CLI_HELLO_STDOUT, &["hello"]).await?;
+        assert_eq!(recorded.stdout, b"hello, world\n");
+        assert_eq!(recorded.stderr, b"hello, world\n");
+        let writes = check_replay(&recorded).await?;
+        assert_eq!(
+            writes,
+            [
+                output(OutputKind::Stdout, "hello, world\n"),
+                output(OutputKind::Stderr, "hello, world\n"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p1_many_writes() -> Result<()> {
+        let recorded = record_p1(P1_CLI_MUCH_STDOUT, &["much", "abc", "50"]).await?;
+        assert_eq!(recorded.stdout, "abc".repeat(50).as_bytes());
+        let writes = check_replay(&recorded).await?;
+        assert_eq!(writes, vec![output(OutputKind::Stdout, "abc"); 50]);
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p2_stdout_and_stderr() -> Result<()> {
+        let recorded = record_p2(P2_CLI_HELLO_STDOUT_COMPONENT, &["hello"], false).await?;
+        assert_eq!(recorded.stdout, b"hello, world\n");
+        assert_eq!(recorded.stderr, b"hello, world\n");
+        let writes = check_replay(&recorded).await?;
+        assert_eq!(
+            writes,
+            [
+                output(OutputKind::Stdout, "hello, world\n"),
+                output(OutputKind::Stderr, "hello, world\n"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p2_many_writes() -> Result<()> {
+        let recorded =
+            record_p2(P1_CLI_MUCH_STDOUT_COMPONENT, &["much", "abc", "50"], false).await?;
+        assert_eq!(recorded.stdout, "abc".repeat(50).as_bytes());
+        let writes = check_replay(&recorded).await?;
+        assert_eq!(writes, vec![output(OutputKind::Stdout, "abc"); 50]);
+        Ok(())
+    }
+
+    // With an inner stream whose WASIp2 stream is the default adapter around
+    // its `AsyncWrite`, each write is still recorded once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p2_default_adapter_records_once() -> Result<()> {
+        let recorded = record_p2(P2_CLI_HELLO_STDOUT_COMPONENT, &["hello"], true).await?;
+        assert_eq!(recorded.stdout, b"hello, world\n");
+        assert_eq!(recorded.stderr, b"hello, world\n");
+        let writes = check_replay(&recorded).await?;
+        assert_eq!(
+            writes,
+            [
+                output(OutputKind::Stdout, "hello, world\n"),
+                output(OutputKind::Stderr, "hello, world\n"),
+            ]
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p3_stdout() -> Result<()> {
+        let recorded = record_p3(P3_CLI_HELLO_STDOUT_COMPONENT, &["hello"]).await?;
+        assert_eq!(recorded.stdout, b"hello, world\n");
+        check_replay(&recorded).await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p3_many_writes() -> Result<()> {
+        let recorded = record_p3(P3_CLI_MUCH_STDOUT_COMPONENT, &["much", "abc", "50"]).await?;
+        assert_eq!(recorded.stdout, "abc".repeat(50).as_bytes());
+        check_replay(&recorded).await?;
+        Ok(())
+    }
+}

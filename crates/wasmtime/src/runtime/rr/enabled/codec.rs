@@ -127,6 +127,9 @@ byte_enum! {
         GuestGrowth = 13,
         /// The host's write to a component instance flag: `[global ID, value]`.
         GlobalWrite = 14,
+        /// Output that the embedder recorded: `[channel, bytes]`. See
+        /// `rr::RESERVED_CHANNELS` for the channels that Wasmtime designates.
+        Output = 15,
     }
 }
 

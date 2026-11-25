@@ -14,12 +14,17 @@ mod component;
 mod growth;
 mod init;
 mod objects;
+mod output;
 mod replay;
 
 pub(crate) use codec::Failure;
 use codec::{Codec, Kind, Reader, Tag, Writer};
 pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
+pub use output::{
+    EXIT_CODE, OutputReceiver, OutputSink, RESERVED_CHANNELS, STDERR, STDOUT, output_channel,
+    record_output,
+};
 pub use replay::{ReplayStop, Replayer};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
@@ -165,6 +170,7 @@ struct Recording {
     next_call: u32,
     /// Memory ranges that the host may have written since the last flush.
     dirty_ranges: TryVec<DirtyRange>,
+    receivers: TryVec<OutputReceiver>,
 }
 
 /// The state of a store that is replaying that the rest of the runtime needs;
@@ -475,6 +481,9 @@ impl StoreOpaque {
             overlaps
         });
         let result = (|| {
+            for receiver in &self.rr.session.as_mut().unwrap().mode.recording().receivers {
+                receiver.drain(&mut bytes)?;
+            }
             for DirtyRange {
                 memory: id,
                 bytes: range,
