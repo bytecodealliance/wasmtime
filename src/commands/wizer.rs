@@ -38,6 +38,10 @@ impl WizerCommand {
     /// Runs the command.
     pub fn execute(mut self) -> Result<()> {
         self.run.common.init_logging()?;
+        #[cfg(feature = "rr")]
+        if self.run.recording() {
+            wasmtime::bail!("`wasmtime wizer` does not support recording with -R");
+        }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_time()
             .enable_io()

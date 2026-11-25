@@ -195,6 +195,170 @@ fn wast_reports_unexpected_trap() -> Result<()> {
     Ok(())
 }
 
+/// Runs `wasmtime run -R path=...` with `args` (options, then the program and
+/// its arguments), then `wasmtime replay` on the trace, checking that replay
+/// succeeds and reproduces the program's output. The program is recorded
+/// twice: to a trace replayed with the program given as `--module`, and to a
+/// trace bundle replayed on its own. Returns the recorded run's output.
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+pub fn record_and_replay(args: &[&str]) -> Result<Output> {
+    Ok(record_and_replay_details(args)?.recorded)
+}
+
+/// What `record_and_replay_details` returns.
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+pub struct RecordAndReplay {
+    /// The recorded run's output.
+    pub recorded: Output,
+    /// The program's WASI exit status, as replay reported it.
+    pub replayed_exit: Option<i32>,
+    /// The size of the trace.
+    pub trace_size: u64,
+}
+
+/// Like `record_and_replay`, with more details.
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+pub fn record_and_replay_details(args: &[&str]) -> Result<RecordAndReplay> {
+    let dir = TempDir::new()?;
+    let program = *args
+        .iter()
+        .find(|a| a.ends_with(".wat") || a.ends_with(".wasm"))
+        .unwrap();
+    let mut result = None;
+    for bundle in [false, true] {
+        let trace = dir.path().join(if bundle { "bundle" } else { "trace" });
+        let mut record = format!("-Rpath={}", trace.display());
+        if bundle {
+            record.push_str(",bundle");
+        }
+        let mut run = vec!["run", record.as_str()];
+        run.extend_from_slice(args);
+        let recorded = wasmtime(&run)?.output()?;
+        let mut replay = vec!["replay", trace.to_str().unwrap()];
+        if !bundle {
+            // Components are translated with the same features as when
+            // recording.
+            replay.extend(args.iter().filter(|a| a.starts_with("-W")));
+            replay.extend(["--module", program]);
+        }
+        let replayed = wasmtime(&replay)?.output()?;
+        let (replayed_stderr, recorded_stderr) = (
+            String::from_utf8_lossy(&replayed.stderr),
+            String::from_utf8_lossy(&recorded.stderr),
+        );
+        assert!(
+            replayed.status.success(),
+            "replay failed even though it should succeed regardless of how the \
+             program exited: {replayed_stderr}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&replayed.stdout),
+            String::from_utf8_lossy(&recorded.stdout)
+        );
+        // Replay reports a WASI exit after the program's output on stderr.
+        let (replayed_stderr, replayed_exit) = match replayed_stderr
+            .strip_suffix(" ]\n")
+            .and_then(|s| s.rsplit_once("[ replayed guest WASI exit code: "))
+        {
+            Some((stderr, code)) => (stderr, Some(code.parse::<i32>()?)),
+            None => (&*replayed_stderr, None),
+        };
+        if let Some(code) = replayed_exit {
+            assert_eq!(Some(code), recorded.status.code());
+        }
+        // The CLI's own diagnostics, such as the error with which the
+        // program failed, follow the program's output and are not replayed.
+        assert!(
+            recorded_stderr.starts_with(replayed_stderr),
+            "replayed: {replayed_stderr}\nrecorded: {recorded_stderr}"
+        );
+        if !bundle {
+            result = Some(RecordAndReplay {
+                recorded,
+                replayed_exit,
+                trace_size: std::fs::metadata(&trace)?.len(),
+            });
+        }
+    }
+    Ok(result.unwrap())
+}
+
+#[test]
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+fn record_and_replay_wasi_output_and_exit() -> Result<()> {
+    let r = record_and_replay_details(&["tests/all/cli_tests/hello_wasi_snapshot1.wat"])?;
+    assert_eq!(r.recorded.stdout, b"Hello, world!\n");
+    assert!(r.recorded.status.success());
+    assert_eq!(r.replayed_exit, None);
+    // WASIp1 records only the memory it writes, not all of memory, and
+    // traces refer to modules only by checksum.
+    assert!(r.trace_size < 1024, "{}", r.trace_size);
+
+    let r = record_and_replay_details(&["tests/all/cli_tests/exit2_wasi_snapshot1.wat"])?;
+    assert_eq!(r.recorded.status.code(), Some(2));
+    assert_eq!(r.replayed_exit, Some(2));
+
+    // A trap is not a WASI exit, so replay reports no exit status.
+    let r = record_and_replay_details(&["tests/all/cli_tests/unreachable.wat"])?;
+    assert_trap_code(&r.recorded.status);
+    assert_eq!(r.replayed_exit, None);
+    Ok(())
+}
+
+#[test]
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+fn replay_requires_the_recorded_modules() -> Result<()> {
+    let dir = TempDir::new()?;
+    let trace = dir.path().join("trace");
+    let wat = "tests/all/cli_tests/hello_wasi_snapshot1.wat";
+    let record = format!("-Rpath={}", trace.display());
+    assert!(wasmtime(&["run", &record, wat])?.output()?.status.success());
+    let trace = trace.to_str().unwrap();
+    for replay in [
+        &["replay", trace][..],
+        &[
+            "replay",
+            trace,
+            "--module",
+            "tests/all/cli_tests/unreachable.wat",
+        ],
+    ] {
+        let output = wasmtime(replay)?.output()?;
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("were not provided"), "{stderr}");
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+fn record_with_timeout_and_fuel() -> Result<()> {
+    let dir = TempDir::new()?;
+    let trace = dir.path().join("trace");
+    let record = format!("-Rpath={}", trace.display());
+    let wat = "tests/all/cli_tests/hello_wasi_snapshot1.wat";
+    let output = wasmtime(&["run", &record, "-Wtimeout=60s", "-Wfuel=100000000", wat])?.output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    // The recording replays without them.
+    let output = wasmtime(&["replay", trace.to_str().unwrap(), "--module", wat])?.output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"Hello, world!\n");
+
+    let output = wasmtime(&["run", &record, "--profile=perfmap", wat])?.output()?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("-R"));
+    Ok(())
+}
+
 // Run a simple WASI hello world, snapshot0 edition.
 #[test]
 fn hello_wasi_snapshot0() -> Result<()> {
@@ -2778,6 +2942,25 @@ start a print 1234
     }
 
     #[test]
+    #[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+    fn record_and_replay_components() -> Result<()> {
+        use super::record_and_replay;
+        let output = record_and_replay(&["-Wcomponent-model", P2_CLI_HELLO_STDOUT_COMPONENT])?;
+        assert_eq!(output.stdout, b"hello, world\n");
+        let output = record_and_replay(&[P1_CLI_MUCH_STDOUT_COMPONENT, "abc", "100"])?;
+        assert_eq!(output.stdout, "abc".repeat(100).as_bytes());
+        if cfg!(feature = "component-model-async") {
+            let output = record_and_replay(&[
+                "-Wcomponent-model-async",
+                "-Sp3",
+                P3_CLI_HELLO_STDOUT_COMPONENT,
+            ])?;
+            assert_eq!(output.stdout, b"hello, world\n");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn p3_cli_hello_stdout() -> Result<()> {
         let output = run_wasmtime(&[
             "run",
@@ -3227,6 +3410,63 @@ start a print 1234
             400
         );
         assert_eq!(h2_request_status("http://user@a.example/", &[]).await?, 400);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
+    async fn record_serve_requests() -> Result<()> {
+        let mut cases = vec![(P2_CLI_SERVE_HELLO_WORLD_COMPONENT, vec!["-Scli"])];
+        if cfg!(feature = "component-model-async") {
+            cases.push((
+                P3_CLI_SERVE_HELLO_WORLD_COMPONENT,
+                vec!["-Wcomponent-model-async", "-Sp3,cli"],
+            ));
+        }
+        for ((component, args), bundle) in cases
+            .into_iter()
+            .flat_map(|case| [(case.clone(), false), (case, true)])
+        {
+            let dir = tempfile::tempdir()?;
+            let trace = dir.path().join("trace");
+            let server = WasmtimeServe::new(component, |cmd| {
+                cmd.args(&args);
+                let bundle = if bundle { ",bundle" } else { "" };
+                cmd.arg(format!("-Rpath={}{bundle}", trace.display()));
+            })?;
+            for _ in 0..2 {
+                let response = server
+                    .send_request(
+                        hyper::Request::builder()
+                            .uri("http://localhost/")
+                            .body(String::new())
+                            .context("failed to make request")?,
+                    )
+                    .await?;
+                assert!(response.status().is_success());
+                assert_eq!(response.body(), "Hello, WASI!");
+            }
+            server.finish()?;
+
+            // Each request was handled by its own instance, recorded to its
+            // own trace or trace bundle, which replays.
+            for i in 0..2 {
+                let trace = format!("{}.{i}", trace.display());
+                let mut replay = get_wasmtime_command()?;
+                replay.args(["replay", &trace]);
+                if !bundle {
+                    replay.args(args.iter().filter(|a| a.starts_with("-W")));
+                    replay.args(["--module", component]);
+                }
+                let output = replay.output()?;
+                assert!(
+                    output.status.success(),
+                    "{trace}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            assert!(!std::path::Path::new(&format!("{}.2", trace.display())).exists());
+        }
         Ok(())
     }
 
