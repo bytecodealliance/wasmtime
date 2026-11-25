@@ -184,7 +184,7 @@ fn anyref_as_array() -> Result<()> {
 
     let anyref: Rooted<AnyRef> = a0.into();
     assert!(anyref.is_array(&store)?);
-    let a1 = anyref.as_array(&store)?.unwrap();
+    let a1 = anyref.as_array(&store)?.unwrap().to_rooted(&mut store)?;
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);
 
     let anyref = AnyRef::from_i31(&mut store, I31::new_i32(42).unwrap());
@@ -575,7 +575,10 @@ fn passing_arrays_through_wasm_with_untyped_calls() -> Result<()> {
     run.call(&mut store, &[a.into()], &mut results)?;
 
     let a2 = results[0].unwrap_any_ref().unwrap();
-    let a2 = a2.to_rooted(&mut store)?.unwrap_array(&mut store)?;
+    let a2 = a2
+        .to_rooted(&mut store)?
+        .unwrap_array(&mut store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a2.len(&mut store)?, 1);
     assert_eq!(a2.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a, &a2)?);
@@ -662,7 +665,10 @@ fn host_sets_array_global() -> Result<()> {
     // Get the global from the host.
     let val = g.get(&mut store);
     let anyref = val.unwrap_anyref().expect("non-null");
-    let a1 = anyref.to_rooted(&mut store)?.unwrap_array(&store)?;
+    let a1 = anyref
+        .to_rooted(&mut store)?
+        .unwrap_array(&store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a1.len(&store)?, 1);
     assert_eq!(a1.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);
@@ -714,7 +720,10 @@ fn wasm_sets_array_global() -> Result<()> {
     let g = instance.get_global(&mut store, "g").unwrap();
     let val = g.get(&mut store);
     let anyref = val.unwrap_anyref().expect("non-null");
-    let a1 = anyref.to_rooted(&mut store)?.unwrap_array(&store)?;
+    let a1 = anyref
+        .to_rooted(&mut store)?
+        .unwrap_array(&store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a1.len(&store)?, 1);
     assert_eq!(a1.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);
@@ -762,7 +771,10 @@ fn host_sets_array_in_table() -> Result<()> {
     // Get the global from the host.
     let val = t.get(&mut store, 0).expect("in bounds");
     let anyref = val.unwrap_any().expect("non-null");
-    let a1 = anyref.to_rooted(&mut store)?.unwrap_array(&store)?;
+    let a1 = anyref
+        .to_rooted(&mut store)?
+        .unwrap_array(&store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a1.len(&store)?, 1);
     assert_eq!(a1.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);
@@ -816,7 +828,10 @@ fn wasm_sets_array_in_table() -> Result<()> {
     let t = instance.get_table(&mut store, "t").unwrap();
     let val = t.get(&mut store, 0).expect("in bounds");
     let anyref = val.unwrap_any().expect("non-null");
-    let a1 = anyref.to_rooted(&mut store)?.unwrap_array(&store)?;
+    let a1 = anyref
+        .to_rooted(&mut store)?
+        .unwrap_array(&store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a1.len(&mut store)?, 1);
     assert_eq!(a1.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);
@@ -873,7 +888,10 @@ fn instantiate_with_array_global() -> Result<()> {
     let g = instance.get_global(&mut store, "g").expect("export exists");
     let val = g.get(&mut store);
     let anyref = val.unwrap_anyref().expect("non-null");
-    let a1 = anyref.to_rooted(&mut store)?.unwrap_array(&store)?;
+    let a1 = anyref
+        .to_rooted(&mut store)?
+        .unwrap_array(&store)?
+        .to_rooted(&mut store)?;
     assert_eq!(a1.len(&mut store)?, 1);
     assert_eq!(a1.get(&mut store, 0)?.unwrap_i32(), 42);
     assert!(Rooted::ref_eq(&store, &a0, &a1)?);

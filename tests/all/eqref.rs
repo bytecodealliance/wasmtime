@@ -14,7 +14,7 @@ fn eqref_from_i31() -> Result<()> {
 
     // without EqRef::from_i31
     let any_ref = AnyRef::from_i31(&mut store, i31);
-    let eq_ref1 = any_ref.unwrap_eqref(&mut store)?;
+    let eq_ref1 = any_ref.unwrap_eqref(&store)?.to_rooted(&mut store)?;
 
     // with EqRef::from_i31
     let eq_ref2 = EqRef::from_i31(&mut store, i31);
