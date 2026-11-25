@@ -902,18 +902,25 @@ impl MachInstLabelUse for LabelUse {
         let use_relative = (label_offset as i64) - (use_offset as i64);
         debug_assert!(use_relative <= self.max_pos_range() as i64);
         debug_assert!(use_relative >= -(self.max_neg_range() as i64));
-        let pc_rel = i32::try_from(use_relative).unwrap() as u32;
         match self {
             Self::PcRel => {
                 let buf: &mut [u8; 4] = buffer.try_into().unwrap();
-                let addend = u32::from_le_bytes(*buf);
+                let addend = i32::from_le_bytes(*buf);
                 trace!(
                     "patching label use @ {use_offset:#x} \
                      to label {label_offset:#x} via \
-                     PC-relative offset {pc_rel:#x} \
+                     PC-relative offset {use_relative:#x} \
                      adding in {addend:#x}"
                 );
-                let value = pc_rel.wrapping_add(addend);
+                // The range checks above only consider the label distance,
+                // not the addend already in the buffer, so check that the
+                // final value actually fits rather than silently wrapping.
+                let value = i32::try_from(use_relative + i64::from(addend)).unwrap_or_else(|_| {
+                    panic!(
+                        "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                         label_offset={label_offset:#x} addend={addend:#x}"
+                    )
+                });
                 *buf = value.to_le_bytes();
             }
         }

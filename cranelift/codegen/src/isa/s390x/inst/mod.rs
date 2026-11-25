@@ -3697,15 +3697,30 @@ impl MachInstLabelUse for LabelUse {
             LabelUse::BranchRIL => {
                 buffer[2..6].clone_from_slice(&u32::to_be_bytes(pc_rel_shifted as u32));
             }
+            // For the following two cases, the range checks above only
+            // consider the label distance, not the addend already in the
+            // buffer, so check that the final value actually fits rather than
+            // silently wrapping.
             LabelUse::PCRel32 => {
-                let insn_word = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
-                let insn_word = insn_word.wrapping_add(pc_rel as u32);
-                buffer[0..4].clone_from_slice(&u32::to_be_bytes(insn_word));
+                let addend = i32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
+                let value = i32::try_from(pc_rel + i64::from(addend)).unwrap_or_else(|_| {
+                    panic!(
+                        "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                         label_offset={label_offset:#x} addend={addend:#x}"
+                    )
+                });
+                buffer[0..4].clone_from_slice(&i32::to_be_bytes(value));
             }
             LabelUse::PCRel32Dbl => {
-                let insn_word = u32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
-                let insn_word = insn_word.wrapping_add((pc_rel_shifted + 1) as u32);
-                buffer[0..4].clone_from_slice(&u32::to_be_bytes(insn_word));
+                let addend = i32::from_be_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
+                let value =
+                    i32::try_from(pc_rel_shifted + 1 + i64::from(addend)).unwrap_or_else(|_| {
+                        panic!(
+                            "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                             label_offset={label_offset:#x} addend={addend:#x}"
+                        )
+                    });
+                buffer[0..4].clone_from_slice(&i32::to_be_bytes(value));
             }
         }
     }
