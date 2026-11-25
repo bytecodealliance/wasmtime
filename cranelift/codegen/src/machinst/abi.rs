@@ -2169,7 +2169,19 @@ impl<M: ABIMachineSpec> Callee<M> {
         sigs: &SigSet,
         spillslots: usize,
         clobbered: Vec<Writable<RealReg>>,
-    ) {
+    ) -> CodegenResult<()> {
+        // Ensure that spillslot indices are in-range.
+        //
+        // In theory, RA2 should return an error when using spillslot
+        // indices over its own maximum; however it only has a
+        // debug-assert, so as a patch that we can deploy within the
+        // Wasmtime/Cranelift repo and its security process, find the
+        // issue here. Note that RA2 also uses the top half of the
+        // spillslot space as temporary indices during cyclic move
+        // resolution, hence the `/ 2`.
+        if spillslots > SpillSlot::MAX / 2 {
+            return Err(CodegenError::ImplLimitExceeded);
+        }
         let bytes = M::word_bytes();
         let total_stacksize = self.stackslots_size + bytes * spillslots as u32;
         let mask = M::stack_align(self.call_conv) - 1;
@@ -2186,6 +2198,7 @@ impl<M: ABIMachineSpec> Callee<M> {
             total_stacksize,
             self.outgoing_args_size,
         ));
+        Ok(())
     }
 
     /// Generate a prologue, post-regalloc.
