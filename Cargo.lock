@@ -706,6 +706,7 @@ name = "cranelift-entity"
 version = "0.140.0-dev"
 dependencies = [
  "cranelift-bitset",
+ "mutatis",
  "serde",
  "serde_derive",
  "wasmtime-internal-core",
