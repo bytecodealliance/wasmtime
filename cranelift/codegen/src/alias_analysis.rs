@@ -114,7 +114,7 @@ use crate::{
 };
 use alloc::vec::Vec;
 use core::cmp::Ordering;
-use cranelift_entity::{EntityRef, SecondaryMap};
+use cranelift_entity::{EntityRef, EntitySet, SecondaryMap};
 use smallvec::SmallVec;
 
 /// Who was the observer of some store instruction?
@@ -705,9 +705,11 @@ pub struct AliasAnalysis<'a> {
     /// Counter for minting fresh extent tokens.
     next_extent: u32,
 
-    /// Regions written by each block before optimization, so eliminated stores
-    /// remain conservatively accounted for, as a range of `clobbered_regions`.
-    /// `None` means a fence can clobber every region.
+    /// Regions written by each reachable block before optimization, so
+    /// eliminated stores remain conservatively accounted for, as a range of
+    /// `clobbered_regions`. `None` means a fence can clobber every region.
+    ///
+    /// Computed alongside the last-store fixpoint.
     block_clobbers: SecondaryMap<Block, Option<(usize, usize)>>,
 
     /// The regions that `block_clobbers` ranges index into.
@@ -749,37 +751,6 @@ impl<'a> AliasAnalysis<'a> {
         trace!("alias analysis input is:\n{func:?}");
         assert!(domtree.is_valid());
 
-        let mut block_clobbers = SecondaryMap::with_capacity(func.dfg.num_blocks());
-        let mut clobbered_regions = Vec::new();
-        'blocks: for block in func.layout.blocks() {
-            let start = clobbered_regions.len();
-            // Skip immediately repeated regions, which are common and cheap to
-            // catch. Other duplicates are harmless.
-            let push = |regions: &mut Vec<AliasRegion>, region| {
-                if regions[start..].last() != Some(&region) {
-                    regions.push(region);
-                }
-            };
-            for inst in func.layout.block_insts(block) {
-                match func.dfg.inst_writes_regions(inst) {
-                    // Fast paths for the common cases.
-                    AliasRegionSetRef::None | AliasRegionSetRef::Just(None) => {}
-                    AliasRegionSetRef::Just(Some(region)) => push(&mut clobbered_regions, region),
-                    writes if writes.is_all() => {
-                        clobbered_regions.truncate(start);
-                        continue 'blocks;
-                    }
-                    writes => {
-                        for region in writes.iter(&func.dfg).flatten() {
-                            push(&mut clobbered_regions, region);
-                        }
-                    }
-                }
-            }
-            let end = clobbered_regions.len();
-            block_clobbers[block] = Some((start, end));
-        }
-
         let mut analysis = AliasAnalysis {
             domtree,
             post_dom_tree: None,
@@ -788,8 +759,8 @@ impl<'a> AliasAnalysis<'a> {
             mem_values: FxHashMap::default(),
             scopes: SmallVec::new(),
             next_extent: 0,
-            block_clobbers,
-            clobbered_regions,
+            block_clobbers: SecondaryMap::with_capacity(func.dfg.num_blocks()),
+            clobbered_regions: Vec::new(),
             clobbers_scratch: FxHashSet::default(),
             pending_scratch: SmallVec::new(),
             visited_scratch: FxHashSet::default(),
@@ -846,6 +817,12 @@ impl<'a> AliasAnalysis<'a> {
         let mut queue = self.domtree.cfg_postorder().to_vec();
         let mut queue_set: FxHashSet<Block> = queue.iter().copied().collect();
 
+        // Blocks whose `block_clobbers` we have computed. We compute them on
+        // each block's first visit, which happens before any optimization.
+        // Every block that `clobbers_since` consults is reachable and so
+        // visited at least once.
+        let mut clobbers_computed = EntitySet::<Block>::new();
+
         while let Some(block) = queue.pop() {
             queue_set.remove(&block);
 
@@ -859,10 +836,29 @@ impl<'a> AliasAnalysis<'a> {
             trace!("analyzing {block:?}");
             trace!("    initial block state = {state:?}");
 
+            // The start of this block's range in `clobbered_regions`, while we
+            // are computing its clobbers.
+            let mut clobbers_start = clobbers_computed
+                .insert(block)
+                .then(|| self.clobbered_regions.len());
+
             for inst in func.layout.block_insts(block) {
                 trace!("    analyzing {inst:?}: {}", func.dfg.display_inst(inst));
-                state.update(func, inst);
+                let writes = func.dfg.inst_writes_regions(inst);
+                if let Some(start) = clobbers_start {
+                    if !record_clobbers(&mut self.clobbered_regions, start, writes, func) {
+                        // A fence can clobber every region, which `None`
+                        // represents.
+                        self.clobbered_regions.truncate(start);
+                        clobbers_start = None;
+                    }
+                }
+                state.update_with_writes(func, inst, writes);
                 trace!("    updated state = {state:?}");
+            }
+
+            if let Some(start) = clobbers_start {
+                self.block_clobbers[block] = Some((start, self.clobbered_regions.len()));
             }
 
             visit_block_succs(func, block, |_inst, succ, _from_table| {
@@ -1626,6 +1622,37 @@ impl<'a> AliasAnalysis<'a> {
             stack.extend(children.into_iter().rev().map(BlockStackEntry::Visit));
         }
     }
+}
+
+/// Append the regions in `writes` to the block clobbers in `regions` that
+/// begin at `start`.
+///
+/// Returns `false`, without appending anything, if `writes` is every region.
+fn record_clobbers(
+    regions: &mut Vec<AliasRegion>,
+    start: usize,
+    writes: AliasRegionSetRef<'_>,
+    func: &Function,
+) -> bool {
+    // Skip immediately repeated regions, which are common and cheap to catch.
+    // Other duplicates are harmless.
+    let mut push = |region| {
+        if regions[start..].last() != Some(&region) {
+            regions.push(region);
+        }
+    };
+    match writes {
+        // Fast paths for the common cases.
+        AliasRegionSetRef::None | AliasRegionSetRef::Just(None) => {}
+        AliasRegionSetRef::Just(Some(region)) => push(region),
+        writes if writes.is_all() => return false,
+        writes => {
+            for region in writes.iter(&func.dfg).flatten() {
+                push(region);
+            }
+        }
+    }
+    true
 }
 
 /// Get the explicitly-specified byte order of the given memory access,
