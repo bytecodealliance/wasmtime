@@ -691,7 +691,9 @@ pub struct AliasAnalysis<'a> {
     observed_stores: FxHashMap<Inst, Observer>,
 
     /// Input state to a basic block.
-    block_input: FxHashMap<Block, LastStores>,
+    ///
+    /// `None` for blocks that are unreachable.
+    block_input: SecondaryMap<Block, Option<LastStores>>,
 
     /// Known memory-value equivalences.
     ///
@@ -755,7 +757,7 @@ impl<'a> AliasAnalysis<'a> {
             domtree,
             post_dom_tree: None,
             observed_stores: FxHashMap::default(),
-            block_input: FxHashMap::default(),
+            block_input: SecondaryMap::with_capacity(func.dfg.num_blocks()),
             mem_values: FxHashMap::default(),
             scopes: SmallVec::new(),
             next_extent: 0,
@@ -807,7 +809,7 @@ impl<'a> AliasAnalysis<'a> {
 
     fn compute_block_input_states(&mut self, func: &Function) {
         let entry = func.layout.entry_block().unwrap();
-        self.block_input.insert(entry, LastStores::default());
+        self.block_input[entry] = Some(LastStores::default());
 
         // Seed the worklist in reverse post-order (well, post order, but
         // visited in reverse due to popping). This visits a block's
@@ -826,7 +828,7 @@ impl<'a> AliasAnalysis<'a> {
         while let Some(block) = queue.pop() {
             queue_set.remove(&block);
 
-            let Some(mut state) = self.block_input.get(&block).cloned() else {
+            let Some(mut state) = self.block_input[block].clone() else {
                 // Nothing has propagated into this block yet, so there is
                 // nothing to propagate out of it. If/when some predecessor gets
                 // state to propagate to this block, it will be re-enqueued.
@@ -862,10 +864,10 @@ impl<'a> AliasAnalysis<'a> {
             }
 
             visit_block_succs(func, block, |_inst, succ, _from_table| {
-                let updated = match self.block_input.get_mut(&succ) {
+                let updated = match &mut self.block_input[succ] {
                     Some(succ_state) => succ_state.meet_from(&state),
-                    None => {
-                        self.block_input.insert(succ, state.clone());
+                    succ_state @ None => {
+                        *succ_state = Some(state.clone());
                         true
                     }
                 };
@@ -896,7 +898,12 @@ impl<'a> AliasAnalysis<'a> {
         // block ordering -- but that shouldn't matter if we _actually_ computed
         // an order-independent result! This is a convenient little foil to our
         // worklist's deterministic ordering.
-        for (&block, input) in &self.block_input {
+        let block_input: FxHashMap<Block, &LastStores> = self
+            .block_input
+            .iter()
+            .filter_map(|(block, input)| Some((block, input.as_ref()?)))
+            .collect();
+        for (&block, &input) in &block_input {
             // Compute the output state for this block.
             let mut state = input.clone();
             for inst in func.layout.block_insts(block) {
@@ -918,7 +925,7 @@ impl<'a> AliasAnalysis<'a> {
         }
 
         // Our expected results should match our actual results.
-        for (&block, input) in &self.block_input {
+        for (&block, &input) in &block_input {
             assert_eq!(
                 expected.get(&block),
                 Some(input),
@@ -927,7 +934,7 @@ impl<'a> AliasAnalysis<'a> {
         }
         assert_eq!(
             expected.len(),
-            self.block_input.len(),
+            block_input.len(),
             "last-store analysis and its verifier disagree on which blocks are reachable",
         );
     }
@@ -942,7 +949,7 @@ impl<'a> AliasAnalysis<'a> {
             .map(|pred| pred.block)
             // Skip unreachable predecessors. Our fixpoint never propagates
             // state out of them.
-            .filter(|pred| self.block_input.contains_key(pred));
+            .filter(|pred| self.block_input[*pred].is_some());
         let first = preds.next()?;
         preds.all(|pred| pred == first).then_some(first)
     }
@@ -961,7 +968,7 @@ impl<'a> AliasAnalysis<'a> {
 
         for block in func.layout.blocks() {
             // Ignore unreachable blocks.
-            if !self.block_input.contains_key(&block) {
+            if self.block_input[block].is_none() {
                 continue;
             }
 
@@ -987,9 +994,8 @@ impl<'a> AliasAnalysis<'a> {
                 // When a predecessor and successor disagree on the last store
                 // to a region, we need to mark the predecessor's last store as
                 // observed, so that dead-store elimination cannot remove it.
-                let succ_input = self
-                    .block_input
-                    .get(&succ)
+                let succ_input = self.block_input[succ]
+                    .as_ref()
                     .expect("successors of a reachable block are reachable");
 
                 let observer = func.layout.block_insts(succ).next().unwrap();
@@ -1038,7 +1044,7 @@ impl<'a> AliasAnalysis<'a> {
 
     /// Get the solved last-store state on entry to the given block.
     fn block_input_stores(&self, block: Block) -> LastStores {
-        match self.block_input.get(&block) {
+        match &self.block_input[block] {
             Some(input) => input.clone(),
             None => LastStores::default(),
         }
@@ -1061,7 +1067,7 @@ impl<'a> AliasAnalysis<'a> {
         debug_assert!(visited.is_empty());
         pending.extend(cfg.pred_iter(block).map(|p| p.block));
         while let Some(pred) = pending.pop() {
-            if pred == dominator || !self.block_input.contains_key(&pred) || !visited.insert(pred) {
+            if pred == dominator || self.block_input[pred].is_none() || !visited.insert(pred) {
                 continue;
             }
             if visited.len() > 64 {
