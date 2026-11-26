@@ -339,7 +339,12 @@ impl LastStores {
             AliasRegionSetRef::Just(region) => {
                 observe(func, observed, self.last_store_for_region(region), inst);
             }
-            reads if reads.is_all() => self.observe_all(func, observed, inst),
+            reads if reads.is_all() => {
+                // This observes every slot, which includes everything that
+                // the writes below could observe.
+                self.observe_all(func, observed, inst);
+                return;
+            }
             reads => {
                 for region in reads.iter(&func.dfg) {
                     observe(func, observed, self.last_store_for_region(region), inst);
