@@ -279,7 +279,12 @@ struct LastStores {
 impl LastStores {
     /// Advance this state across the given instruction.
     fn update(&mut self, func: &Function, inst: Inst) {
-        let writes = func.dfg.inst_writes_regions(inst);
+        self.update_with_writes(func, inst, func.dfg.inst_writes_regions(inst));
+    }
+
+    /// Like `update`, but with `inst`'s already-computed
+    /// `DataFlowGraph::inst_writes_regions`.
+    fn update_with_writes(&mut self, func: &Function, inst: Inst, writes: AliasRegionSetRef<'_>) {
         match writes {
             // Fast paths for the common cases.
             AliasRegionSetRef::None => return,
@@ -318,7 +323,15 @@ impl LastStores {
     ///
     /// This reads the state as of just before the instruction, so it must be
     /// called before `update` for the given instruction.
-    fn observe_inst(&self, func: &Function, inst: Inst, observed: &mut FxHashMap<Inst, Observer>) {
+    ///
+    /// `writes` must be `inst`'s `DataFlowGraph::inst_writes_regions`.
+    fn observe_inst(
+        &self,
+        func: &Function,
+        inst: Inst,
+        writes: AliasRegionSetRef<'_>,
+        observed: &mut FxHashMap<Inst, Observer>,
+    ) {
         // NB: the `None` and `Just` cases are equivalent to the general loops
         // below, but faster for these common cases.
         match func.dfg.inst_reads_regions(inst) {
@@ -337,7 +350,7 @@ impl LastStores {
         // A write observes the last store to each region it writes. For a
         // store, that is the store it might make dead, which dead-store
         // elimination allows. For a fence, that is every region.
-        match func.dfg.inst_writes_regions(inst) {
+        match writes {
             AliasRegionSetRef::None => return,
             AliasRegionSetRef::Just(region) => {
                 observe(func, observed, self.slot(region), inst);
@@ -950,8 +963,9 @@ impl<'a> AliasAnalysis<'a> {
             // Compute this block's final state.
             let mut state = self.block_input_stores(block);
             for inst in func.layout.block_insts(block) {
-                state.observe_inst(func, inst, &mut observed_stores);
-                state.update(func, inst);
+                let writes = func.dfg.inst_writes_regions(inst);
+                state.observe_inst(func, inst, writes, &mut observed_stores);
+                state.update_with_writes(func, inst, writes);
             }
 
             visit_block_succs(func, block, |branch, succ, _from_table| {
@@ -1515,7 +1529,10 @@ impl<'a> AliasAnalysis<'a> {
         #[cfg(debug_assertions)]
         {
             let mut new_observations = FxHashMap::default();
-            state.stores.observe_inst(func, inst, &mut new_observations);
+            let writes = func.dfg.inst_writes_regions(inst);
+            state
+                .stores
+                .observe_inst(func, inst, writes, &mut new_observations);
             for observed in new_observations.keys() {
                 debug_assert!(
                     self.observed_stores.contains_key(observed),
