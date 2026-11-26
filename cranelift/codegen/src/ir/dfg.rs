@@ -1124,7 +1124,7 @@ impl DataFlowGraph {
         let data = &self.insts[inst];
         let opcode = data.opcode();
         let memflags = data.memflags_data(self);
-        let sig = self.call_signature_data(inst);
+        let sig = self.call_signature_data(data);
         if has_memory_fence_semantics(opcode)
             || opcode.is_return()
             || opcode.can_trap()
@@ -1149,7 +1149,7 @@ impl DataFlowGraph {
         let memflags = data.memflags_data(self);
         if has_memory_fence_semantics(opcode) || memflags.is_some_and(|f| f.volatile()) {
             AliasRegionSetRef::AllInSig
-        } else if let Some(sig) = self.call_signature_data(inst) {
+        } else if let Some(sig) = self.call_signature_data(data) {
             (&sig.writes).into()
         } else if opcode.can_store() {
             AliasRegionSetRef::Just(memflags.and_then(|f| f.alias_region()))
@@ -1158,16 +1158,12 @@ impl DataFlowGraph {
         }
     }
 
-    /// Get the signature of the given instruction, if it is a call.
+    /// Get the signature of the given instruction data, if it is a call.
     ///
     /// Equivalent to `call_signature`, but avoids `analyze_call`'s argument
-    /// slicing, and skips non-calls with a cheap opcode check.
+    /// slicing.
     #[inline]
-    fn call_signature_data(&self, inst: Inst) -> Option<&Signature> {
-        let data = &self.insts[inst];
-        if !data.opcode().is_call() {
-            return None;
-        }
+    fn call_signature_data(&self, data: &InstructionData) -> Option<&Signature> {
         let sig = match *data {
             InstructionData::Call { func_ref, .. } => self.ext_funcs[func_ref].signature,
             InstructionData::CallIndirect { sig_ref, .. } => sig_ref,
@@ -1175,11 +1171,9 @@ impl DataFlowGraph {
             | InstructionData::TryCallIndirect { exception, .. } => {
                 self.exception_tables[exception].signature()
             }
-            // `stack_switch`, which doesn't have a signature.
             _ => {
-                debug_assert_eq!(
-                    data.opcode(),
-                    ir::Opcode::StackSwitch,
+                debug_assert!(
+                    !data.opcode().is_call() || data.opcode() == ir::Opcode::StackSwitch,
                     "all other call instructions should be handled above; got {:?}",
                     data.opcode()
                 );
@@ -1196,12 +1190,13 @@ impl DataFlowGraph {
         opcode.can_trap()
             || opcode == ir::Opcode::InterruptPoll
             || data.memflags_trap_code(self).is_some()
-            || self.call_signature_data(inst).is_some_and(|sig| sig.traps)
+            || self.call_signature_data(data).is_some_and(|sig| sig.traps)
     }
 
     /// Can the given instruction throw an exception?
     pub fn inst_can_throw(&self, inst: Inst) -> bool {
-        self.call_signature_data(inst).is_some_and(|sig| sig.throws)
+        self.call_signature_data(&self.insts[inst])
+            .is_some_and(|sig| sig.throws)
     }
 
     /// Like `call_signature` but returns none for tail call
