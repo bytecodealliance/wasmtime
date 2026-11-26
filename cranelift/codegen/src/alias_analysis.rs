@@ -753,17 +753,26 @@ impl<'a> AliasAnalysis<'a> {
         let mut clobbered_regions = Vec::new();
         'blocks: for block in func.layout.blocks() {
             let start = clobbered_regions.len();
-            for inst in func.layout.block_insts(block) {
-                let writes = func.dfg.inst_writes_regions(inst);
-                if writes.is_all() {
-                    clobbered_regions.truncate(start);
-                    continue 'blocks;
+            // Skip immediately repeated regions, which are common and cheap to
+            // catch. Other duplicates are harmless.
+            let push = |regions: &mut Vec<AliasRegion>, region| {
+                if regions[start..].last() != Some(&region) {
+                    regions.push(region);
                 }
-                for region in writes.iter(&func.dfg).flatten() {
-                    // Skip immediately repeated regions, which are common and
-                    // cheap to catch. Other duplicates are harmless.
-                    if clobbered_regions[start..].last() != Some(&region) {
-                        clobbered_regions.push(region);
+            };
+            for inst in func.layout.block_insts(block) {
+                match func.dfg.inst_writes_regions(inst) {
+                    // Fast paths for the common cases.
+                    AliasRegionSetRef::None | AliasRegionSetRef::Just(None) => {}
+                    AliasRegionSetRef::Just(Some(region)) => push(&mut clobbered_regions, region),
+                    writes if writes.is_all() => {
+                        clobbered_regions.truncate(start);
+                        continue 'blocks;
+                    }
+                    writes => {
+                        for region in writes.iter(&func.dfg).flatten() {
+                            push(&mut clobbered_regions, region);
+                        }
                     }
                 }
             }
