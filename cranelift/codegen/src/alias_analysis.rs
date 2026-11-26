@@ -112,6 +112,7 @@ use crate::{
     post_dominator_tree::PostDominatorTree,
     trace,
 };
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 use cranelift_entity::{EntityRef, SecondaryMap};
 use smallvec::SmallVec;
@@ -692,9 +693,12 @@ pub struct AliasAnalysis<'a> {
     next_extent: u32,
 
     /// Regions written by each block before optimization, so eliminated stores
-    /// remain conservatively accounted for. `None` means a fence can clobber
-    /// every region.
-    block_clobbers: SecondaryMap<Block, Option<FxHashSet<AliasRegion>>>,
+    /// remain conservatively accounted for, as a range of `clobbered_regions`.
+    /// `None` means a fence can clobber every region.
+    block_clobbers: SecondaryMap<Block, Option<(usize, usize)>>,
+
+    /// The regions that `block_clobbers` ranges index into.
+    clobbered_regions: Vec<AliasRegion>,
 
     /// Reusable set of regions written along the paths being searched.
     clobbers_scratch: FxHashSet<AliasRegion>,
@@ -732,21 +736,27 @@ impl<'a> AliasAnalysis<'a> {
         trace!("alias analysis input is:\n{func:?}");
         assert!(domtree.is_valid());
 
-        let block_clobbers = func
-            .layout
-            .blocks()
-            .map(|block| {
-                let mut regions = FxHashSet::default();
-                for inst in func.layout.block_insts(block) {
-                    let writes = func.dfg.inst_writes_regions(inst);
-                    if writes.is_all() {
-                        return (block, None);
-                    }
-                    regions.extend(writes.iter(&func.dfg).flatten());
+        let mut block_clobbers = SecondaryMap::with_capacity(func.dfg.num_blocks());
+        let mut clobbered_regions = Vec::new();
+        'blocks: for block in func.layout.blocks() {
+            let start = clobbered_regions.len();
+            for inst in func.layout.block_insts(block) {
+                let writes = func.dfg.inst_writes_regions(inst);
+                if writes.is_all() {
+                    clobbered_regions.truncate(start);
+                    continue 'blocks;
                 }
-                (block, Some(regions))
-            })
-            .collect();
+                for region in writes.iter(&func.dfg).flatten() {
+                    // Skip immediately repeated regions, which are common and
+                    // cheap to catch. Other duplicates are harmless.
+                    if clobbered_regions[start..].last() != Some(&region) {
+                        clobbered_regions.push(region);
+                    }
+                }
+            }
+            let end = clobbered_regions.len();
+            block_clobbers[block] = Some((start, end));
+        }
 
         let mut analysis = AliasAnalysis {
             domtree,
@@ -757,6 +767,7 @@ impl<'a> AliasAnalysis<'a> {
             scopes: SmallVec::new(),
             next_extent: 0,
             block_clobbers,
+            clobbered_regions,
             clobbers_scratch: FxHashSet::default(),
             pending_scratch: SmallVec::new(),
             visited_scratch: FxHashSet::default(),
@@ -1037,10 +1048,10 @@ impl<'a> AliasAnalysis<'a> {
             if visited.len() > 64 {
                 return false;
             }
-            let Some(Some(regions)) = self.block_clobbers.get(pred) else {
+            let Some(&Some((start, end))) = self.block_clobbers.get(pred) else {
                 return false;
             };
-            clobbers.extend(regions.iter().copied());
+            clobbers.extend(self.clobbered_regions[start..end].iter().copied());
             pending.extend(cfg.pred_iter(pred).map(|p| p.block));
         }
         true
