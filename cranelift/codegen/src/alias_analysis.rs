@@ -106,7 +106,8 @@ use crate::{
         visit_block_succs,
     },
     ir::{
-        AliasRegion, Block, Endianness, Function, Inst, Opcode, Type, Value, immediates::Offset32,
+        AliasRegion, AliasRegionSetRef, Block, Endianness, Function, Inst, Opcode, Type, Value,
+        immediates::Offset32,
     },
     post_dominator_tree::PostDominatorTree,
     trace,
@@ -278,6 +279,16 @@ impl LastStores {
     /// Advance this state across the given instruction.
     fn update(&mut self, func: &Function, inst: Inst) {
         let writes = func.dfg.inst_writes_regions(inst);
+        match writes {
+            // Fast paths for the common cases.
+            AliasRegionSetRef::None => return,
+            AliasRegionSetRef::Just(region) => {
+                self.set_slot(region, inst);
+                return;
+            }
+            _ => {}
+        }
+
         if writes.is_all() {
             self.regions.clear();
             self.other = LastStore::NoStore;
@@ -286,10 +297,18 @@ impl LastStores {
         }
 
         for region in writes.iter(&func.dfg) {
-            match region {
-                Some(r) => self.regions[r] = inst.into(),
-                None => self.other = inst.into(),
-            }
+            self.set_slot(region, inst);
+        }
+    }
+
+    /// Record `inst` as the last store to `region`.
+    ///
+    /// `None` selects the implicit disjoint "other" region.
+    #[inline]
+    fn set_slot(&mut self, region: Option<AliasRegion>, inst: Inst) {
+        match region {
+            Some(r) => self.regions[r] = inst.into(),
+            None => self.other = inst.into(),
         }
     }
 
@@ -299,26 +318,35 @@ impl LastStores {
     /// This reads the state as of just before the instruction, so it must be
     /// called before `update` for the given instruction.
     fn observe_inst(&self, func: &Function, inst: Inst, observed: &mut FxHashMap<Inst, Observer>) {
-        let reads = func.dfg.inst_reads_regions(inst);
-        if reads.is_all() {
-            // Equivalent to the loop below, but faster for this common case.
-            self.observe_all(func, observed, inst);
-        } else {
-            for region in reads.iter(&func.dfg) {
+        // NB: the `None` and `Just` cases are equivalent to the general loops
+        // below, but faster for these common cases.
+        match func.dfg.inst_reads_regions(inst) {
+            AliasRegionSetRef::None => {}
+            AliasRegionSetRef::Just(region) => {
                 observe(func, observed, self.last_store_for_region(region), inst);
             }
-        }
-
-        let writes = func.dfg.inst_writes_regions(inst);
-        if writes.is_none() {
-            return;
+            reads if reads.is_all() => self.observe_all(func, observed, inst),
+            reads => {
+                for region in reads.iter(&func.dfg) {
+                    observe(func, observed, self.last_store_for_region(region), inst);
+                }
+            }
         }
 
         // A write observes the last store to each region it writes. For a
         // store, that is the store it might make dead, which dead-store
         // elimination allows. For a fence, that is every region.
-        for region in writes.iter(&func.dfg) {
-            observe(func, observed, self.slot(region), inst);
+        match func.dfg.inst_writes_regions(inst) {
+            AliasRegionSetRef::None => return,
+            AliasRegionSetRef::Just(region) => {
+                observe(func, observed, self.slot(region), inst);
+            }
+            writes if writes.is_none() => return,
+            writes => {
+                for region in writes.iter(&func.dfg) {
+                    observe(func, observed, self.slot(region), inst);
+                }
+            }
         }
 
         // A write must also observe every other region's last store if that
