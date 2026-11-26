@@ -725,6 +725,9 @@ pub struct AliasAnalysis<'a> {
     /// The scopes currently on the dominator-tree path we are walking.
     scopes: SmallVec<[Scope; 8]>,
 
+    /// Previously used `LastStores` whose allocations we can reuse.
+    stores_pool: Vec<LastStores>,
+
     /// Counter for minting fresh extent tokens.
     next_extent: u32,
 
@@ -781,6 +784,7 @@ impl<'a> AliasAnalysis<'a> {
             block_input: SecondaryMap::with_capacity(func.dfg.num_blocks()),
             mem_values: FxHashMap::default(),
             scopes: SmallVec::new(),
+            stores_pool: Vec::new(),
             next_extent: 0,
             block_clobbers: SecondaryMap::with_capacity(func.dfg.num_blocks()),
             clobbered_regions: Vec::new(),
@@ -1071,10 +1075,12 @@ impl<'a> AliasAnalysis<'a> {
     }
 
     /// Get the solved last-store state on entry to the given block.
-    fn block_input_stores(&self, block: Block) -> LastStores {
+    ///
+    /// Writes the state into `dst`, to reuse its allocation.
+    fn block_input_stores(&self, block: Block, dst: &mut LastStores) {
         match &self.block_input[block] {
-            Some(input) => input.clone(),
-            None => LastStores::default(),
+            Some(input) => dst.copy_from(input),
+            None => dst.copy_from(&LastStores::default()),
         }
     }
 
@@ -1204,11 +1210,10 @@ impl<'a> AliasAnalysis<'a> {
                 // block's sole predecessor and immediate dominator.
                 debug_assert_eq!(self.domtree.idom(block), Some(parent.block));
 
-                let stores = parent
-                    .exit_state
-                    .as_ref()
-                    .expect("`finish_scope` is always called before descending into a child scope")
-                    .clone();
+                let mut stores = self.stores_pool.pop().unwrap_or_default();
+                stores.copy_from(parent.exit_state.as_ref().expect(
+                    "`finish_scope` is always called before descending into a child scope",
+                ));
                 (stores, parent.extent, parent.region_extents.clone())
             }
 
@@ -1217,7 +1222,8 @@ impl<'a> AliasAnalysis<'a> {
             _ => {
                 self.next_extent += 1;
                 let extent = self.next_extent;
-                let stores = self.block_input_stores(block);
+                let mut stores = self.stores_pool.pop().unwrap_or_default();
+                self.block_input_stores(block, &mut stores);
                 let region_extents = self.compute_region_extents(cfg, block, &stores, extent);
                 (stores, extent, region_extents)
             }
@@ -1268,9 +1274,13 @@ impl<'a> AliasAnalysis<'a> {
 
     /// Leave the scope of the block most recently passed to `push_scope`.
     pub fn pop_scope(&mut self) {
-        self.scopes
+        let scope = self
+            .scopes
             .pop()
             .expect("`pop_scope` without a matching `push_scope`");
+        if let Some(stores) = scope.exit_state {
+            self.stores_pool.push(stores);
+        }
     }
 
     /// Process one instruction.
