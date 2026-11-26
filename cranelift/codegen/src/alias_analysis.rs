@@ -501,6 +501,22 @@ impl LastStores {
         }
     }
 
+    /// Overwrite `self` with a copy of `src`, reusing `self`'s allocation.
+    fn copy_from(&mut self, src: &LastStores) {
+        let LastStores {
+            regions,
+            other,
+            last_fence,
+        } = self;
+        regions.clear();
+        regions.resize(src.regions.keys().len());
+        for (dst, src) in regions.values_mut().zip(src.regions.values()) {
+            *dst = *src;
+        }
+        *other = src.other;
+        *last_fence = src.last_fence;
+    }
+
     /// Meet `self` with `rhs`, placing the result in `self`.
     ///
     /// Returns `true` if `self` changed, `false` otherwise.
@@ -825,15 +841,19 @@ impl<'a> AliasAnalysis<'a> {
         // visited at least once.
         let mut clobbers_computed = EntitySet::<Block>::new();
 
+        // Scratch space for each block's state as we walk it.
+        let mut state = LastStores::default();
+
         while let Some(block) = queue.pop() {
             queue_set.remove(&block);
 
-            let Some(mut state) = self.block_input[block].clone() else {
+            let Some(input) = &self.block_input[block] else {
                 // Nothing has propagated into this block yet, so there is
                 // nothing to propagate out of it. If/when some predecessor gets
                 // state to propagate to this block, it will be re-enqueued.
                 continue;
             };
+            state.copy_from(input);
 
             trace!("analyzing {block:?}");
             trace!("    initial block state = {state:?}");
@@ -966,14 +986,17 @@ impl<'a> AliasAnalysis<'a> {
     fn compute_observed_stores(&mut self, func: &Function) {
         let mut observed_stores = FxHashMap::default();
 
+        // Scratch space for each block's state as we walk it.
+        let mut state = LastStores::default();
+
         for block in func.layout.blocks() {
             // Ignore unreachable blocks.
-            if self.block_input[block].is_none() {
+            let Some(input) = &self.block_input[block] else {
                 continue;
-            }
+            };
 
             // Compute this block's final state.
-            let mut state = self.block_input_stores(block);
+            state.copy_from(input);
             for inst in func.layout.block_insts(block) {
                 let writes = func.dfg.inst_writes_regions(inst);
                 state.observe_inst(func, inst, writes, &mut observed_stores);
