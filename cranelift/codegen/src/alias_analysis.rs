@@ -325,13 +325,15 @@ impl LastStores {
     /// called before `update` for the given instruction.
     ///
     /// `writes` must be `inst`'s `DataFlowGraph::inst_writes_regions`.
+    ///
+    /// Returns whether the instruction observed every slot.
     fn observe_inst(
         &self,
         func: &Function,
         inst: Inst,
         writes: AliasRegionSetRef<'_>,
         observed: &mut FxHashMap<Inst, Observer>,
-    ) {
+    ) -> bool {
         // NB: the `None` and `Just` cases are equivalent to the general loops
         // below, but faster for these common cases.
         match func.dfg.inst_reads_regions(inst) {
@@ -343,7 +345,7 @@ impl LastStores {
                 // This observes every slot, which includes everything that
                 // the writes below could observe.
                 self.observe_all(func, observed, inst);
-                return;
+                return true;
             }
             reads => {
                 for region in reads.iter(&func.dfg) {
@@ -356,11 +358,11 @@ impl LastStores {
         // store, that is the store it might make dead, which dead-store
         // elimination allows. For a fence, that is every region.
         match writes {
-            AliasRegionSetRef::None => return,
+            AliasRegionSetRef::None => return false,
             AliasRegionSetRef::Just(region) => {
                 observe(func, observed, self.slot(region), inst);
             }
-            writes if writes.is_none() => return,
+            writes if writes.is_none() => return false,
             writes => {
                 for region in writes.iter(&func.dfg) {
                     observe(func, observed, self.slot(region), inst);
@@ -389,6 +391,7 @@ impl LastStores {
         // `DataFlowGraph::inst_reads_regions`), ensuring their state is
         // preserved in case it traps.
         self.observe_trapping(func, observed, inst);
+        false
     }
 
     /// Mark the last store to every named region, the "other" region, and the
@@ -1006,9 +1009,23 @@ impl<'a> AliasAnalysis<'a> {
 
             // Compute this block's final state.
             state.copy_from(input);
+
+            // How many distinct instructions have observed every slot since
+            // the slots last changed. Once two have, every store in the slots
+            // is observed by `Observer::Many`, so further observations cannot
+            // change anything until some slot changes.
+            let mut num_observed_all = 0;
+
             for inst in func.layout.block_insts(block) {
                 let writes = func.dfg.inst_writes_regions(inst);
-                state.observe_inst(func, inst, writes, &mut observed_stores);
+                if num_observed_all < 2
+                    && state.observe_inst(func, inst, writes, &mut observed_stores)
+                {
+                    num_observed_all += 1;
+                }
+                if !writes.is_none() {
+                    num_observed_all = 0;
+                }
                 state.update_with_writes(func, inst, writes);
             }
 
