@@ -1531,6 +1531,7 @@ impl Assembler {
                 new_stack_arg_size: 0,
                 key: None,
                 sign_return_address_all: false,
+                call_conv: cranelift_codegen::isa::CallConv::Tail,
             }),
         })
     }
@@ -1546,6 +1547,7 @@ impl Assembler {
                 new_stack_arg_size: 0,
                 key: None,
                 sign_return_address_all: false,
+                call_conv: cranelift_codegen::isa::CallConv::Tail,
             }),
         })
     }
