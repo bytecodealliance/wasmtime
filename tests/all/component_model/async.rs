@@ -1234,6 +1234,148 @@ async fn concurrent_sync_calls_to_async_host() -> Result<()> {
     Ok(())
 }
 
+/// Regression test: the caller future of `poll_until` must not complete while
+/// urgent work (a switch item or a high-priority work item) is still pending.
+///
+/// `run` starts an explicit thread which blocks in `waitable-set.wait`. `run`
+/// then writes a future (waking the thread via a high-priority work item) and
+/// immediately returns from the task, so the caller future becomes ready
+/// while the thread's wake-up is still queued. Previously the caller future
+/// completed immediately, abandoning the queued wake-up: the thread was never
+/// resumed to finish its task, its cleanup never happened, and the store's
+/// concurrent state leaked (on production workloads this held the instance's
+/// exclusive lock and a second call into the same instance was refused
+/// forever). With the fix the completion is deferred until the urgent work
+/// has drained: the thread wakes, completes, and both calls succeed with a
+/// clean concurrent state.
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn deferred_caller_completion_lets_queued_thread_start() -> Result<()> {
+    _ = env_logger::try_init();
+
+    let mut config = Config::new();
+    config.wasm_component_model_async(true);
+    config.wasm_component_model_more_async_builtins(true);
+    config.wasm_component_model_async_stackful(true);
+    config.wasm_component_model_threading(true);
+    let engine = Engine::new(&config)?;
+
+    let component = Component::new(
+        &engine,
+        r#"(component
+            (core module $libc
+                (table (export "t") 1 funcref)
+                (memory (export "m") 1))
+            (core module $m
+                (import "" "future.new" (func $future.new (result i64)))
+                (import "" "future.read" (func $future.read (param i32 i32) (result i32)))
+                (import "" "future.write" (func $future.write (param i32 i32) (result i32)))
+                (import "" "future.drop-readable" (func $future.drop-readable (param i32)))
+                (import "" "future.drop-writable" (func $future.drop-writable (param i32)))
+                (import "" "waitable-set.new" (func $waitable-set.new (result i32)))
+                (import "" "waitable-set.wait" (func $waitable-set.wait (param i32 i32) (result i32)))
+                (import "" "waitable.join" (func $waitable.join (param i32 i32)))
+                (import "" "waitable-set.drop" (func $waitable-set.drop (param i32)))
+                (import "" "thread.new-indirect" (func $thread-new-indirect (param i32 i32) (result i32)))
+                (import "" "thread.yield-then-resume" (func $thread-yield-then-resume (param i32) (result i32)))
+                (import "libc" "t" (table $t 1 funcref))
+                (import "libc" "m" (memory 1))
+
+                (global $woke (mut i32) (i32.const 0))
+                (global $reader (mut i32) (i32.const 0))
+                (global $set (mut i32) (i32.const 0))
+
+                (func (export "run")
+                    (local $writer i32) (local $t i32)
+                    (local $tmp i64)
+                    ;; Create a future and a set; the thread will wait on the
+                    ;; future's readable end joined to the set.
+                    (local.set $tmp (call $future.new))
+                    (global.set $reader (i32.wrap_i64 (local.get $tmp)))
+                    (local.set $writer (i32.wrap_i64 (i64.shr_u (local.get $tmp) (i64.const 32))))
+                    (global.set $set (call $waitable-set.new))
+
+                    (local.set $t (call $thread-new-indirect (i32.const 0) (i32.const 0)))
+                    ;; Run the thread until it blocks in the wait.
+                    (drop (call $thread-yield-then-resume (local.get $t)))
+
+                    ;; Wake the thread: this queues a high-priority work item
+                    ;; resuming it.
+                    (drop (call $future.write (local.get $writer) (i32.const 0)))
+                    (call $future.drop-writable (local.get $writer))
+
+                    ;; Return from the task immediately: the caller future is
+                    ;; ready while the thread's wake-up is still queued.
+                )
+                (func $thread-entry (param i32)
+                    ;; Read the future, join its readable end to the set, and
+                    ;; block until the event arrives.
+                    (if (i32.ne (call $future.read (global.get $reader) (i32.const 0)) (i32.const -1 (; BLOCKED ;)))
+                        (then unreachable))
+                    (call $waitable.join (global.get $reader) (global.get $set))
+                    (if (i32.ne (call $waitable-set.wait (global.get $set) (i32.const 0)) (i32.const 4 (; FUTURE_READ ;)))
+                        (then unreachable))
+                    (global.set $woke (i32.const 1))
+                    ;; Release every handle so the instance's handle table is
+                    ;; empty when the test asserts a clean state.
+                    (call $future.drop-readable (global.get $reader))
+                    (call $waitable-set.drop (global.get $set))
+                )
+                (elem (table $t) (i32.const 0) func $thread-entry)
+            )
+            (core instance $libc (instantiate $libc))
+            (core type $start-func-ty (func (param i32)))
+            (type $f (future))
+            (core func $future.new (canon future.new $f))
+            (core func $future.read (canon future.read $f async))
+            (core func $future.write (canon future.write $f async))
+            (core func $future.drop-readable (canon future.drop-readable $f))
+            (core func $future.drop-writable (canon future.drop-writable $f))
+            (core func $waitable-set.new (canon waitable-set.new))
+            (core func $waitable-set.wait (canon waitable-set.wait (memory (core memory $libc "m"))))
+            (core func $waitable.join (canon waitable.join))
+            (core func $waitable-set.drop (canon waitable-set.drop))
+            (core func $thread-new-indirect (canon thread.new-indirect $start-func-ty (core table $libc "t")))
+            (core func $thread-yield-then-resume (canon thread.yield-then-resume))
+            (core instance $i (instantiate $m
+                (with "" (instance
+                    (export "future.new" (func $future.new))
+                    (export "future.read" (func $future.read))
+                    (export "future.write" (func $future.write))
+                    (export "future.drop-readable" (func $future.drop-readable))
+                    (export "future.drop-writable" (func $future.drop-writable))
+                    (export "waitable-set.new" (func $waitable-set.new))
+                    (export "waitable-set.wait" (func $waitable-set.wait))
+                    (export "waitable.join" (func $waitable.join))
+                    (export "waitable-set.drop" (func $waitable-set.drop))
+                    (export "thread.new-indirect" (func $thread-new-indirect))
+                    (export "thread.yield-then-resume" (func $thread-yield-then-resume))
+                ))
+                (with "libc" (instance $libc))
+            ))
+            (func (export "run") async
+                (canon lift (core func $i "run")))
+        )"#,
+    )?;
+
+    let mut store = Store::new(&engine, ());
+    let instance = Linker::<()>::new(&engine)
+        .instantiate_async(&mut store, &component)
+        .await?;
+    let func = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+
+    // The first call would previously complete while the thread's wake-up was
+    // still queued, wedging the instance; the second call would then be
+    // refused forever.
+    func.call_async(&mut store, ()).await?;
+    func.call_async(&mut store, ()).await?;
+
+    store.assert_concurrent_state_empty();
+
+    Ok(())
+}
+
+
 #[tokio::test]
 #[cfg_attr(miri, ignore)]
 async fn bytes_stream_producer() -> Result<()> {

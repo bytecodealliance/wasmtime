@@ -1520,7 +1520,25 @@ impl<T> StoreContextMut<'_, T> {
                 if deferred.is_none() {
                     let urgent = {
                         let state = reset.store.0.concurrent_state_mut()?;
-                        state.switch_item.is_some() || !state.high_priority.is_empty()
+                        // EXPERIMENT (variant a5): defer only when the pending
+                        // urgent work is exclusively thread resumes. Such work
+                        // merely lets another thread of the completing task
+                        // run to completion — finishing it before the caller
+                        // future completes prevents abandoned threads leaking
+                        // instance state. A `GuestCall::DeliverEvent` can
+                        // change a still-pending task's outcome (it may
+                        // trap), so its presence keeps the stock semantics of
+                        // completing the caller future immediately.
+                        let thread_resume = |item: &WorkItem| {
+                            matches!(
+                                item,
+                                WorkItem::ResumeThread { .. } | WorkItem::ResumeFiber { .. }
+                            )
+                        };
+                        let no_deliver_event = state.switch_item.as_ref().is_none_or(thread_resume)
+                            && state.high_priority.iter().all(thread_resume);
+                        no_deliver_event
+                            && (state.switch_item.is_some() || !state.high_priority.is_empty())
                     };
                     if let Poll::Ready(value) = tls::set(reset.store.0, || future.as_mut().poll(cx))
                     {
