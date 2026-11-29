@@ -1936,11 +1936,6 @@ impl<M: ABIMachineSpec> Callee<M> {
             );
 
             if !call_conv.supports_arbitrary_tail_calls() {
-                debug_assert!(
-                    call_conv.supports_matching_tail_calls(),
-                    "Can only do `return_call`s from within a `tail` calling convention function"
-                );
-
                 // Outside the `tail` calling convention the incoming argument
                 // area is never resized, so the callee must need exactly the
                 // stack space the caller was given.

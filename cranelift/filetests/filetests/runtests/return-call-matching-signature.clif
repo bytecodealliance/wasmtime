@@ -4,6 +4,7 @@ set preserve_frame_pointers=true
 set enable_multi_ret_implicit_sret
 
 target x86_64
+target pulley64
 
 ;; Calling conventions other than `tail` support `return_call` and
 ;; `return_call_indirect` when the callee's signature is identical to the

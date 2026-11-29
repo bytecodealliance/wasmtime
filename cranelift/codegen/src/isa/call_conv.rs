@@ -103,6 +103,8 @@ impl CallConv {
 
     /// Does this calling convention support tail calls to functions whose
     /// signature is identical to the caller's?
+    ///
+    /// Tail-call signatures must omit struct arguments (`sarg`).
     pub fn supports_matching_tail_calls(&self) -> bool {
         match self {
             CallConv::Tail

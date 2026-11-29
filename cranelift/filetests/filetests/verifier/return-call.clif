@@ -50,10 +50,16 @@ function %test_4d(i32 uext) -> i32 system_v { ; extension attributes are part of
         return_call fn0(v0) ; error: calling convention `system_v` only supports tail calls when the callee's signature is identical to the caller's
 }
 
-function %test_4e(i64 sarg(8)) system_v {
+function %tail_call_sarg(i64 sarg(8)) system_v {
     fn0 = %wow(i64 sarg(8)) system_v
     block0(v0: i64):
-        return_call fn0(v0) ; error: tail calls cannot pass struct arguments (`sarg`)
+        return_call fn0(v0) ; error: tail calls with matching signatures cannot have struct arguments (`sarg`)
+}
+
+function %tail_call_indirect_sarg(i64 sarg(8), i64) system_v {
+    sig0 = (i64 sarg(8), i64) system_v
+    block0(v0: i64, v1: i64):
+        return_call_indirect sig0, v1(v0, v1) ; error: tail calls with matching signatures cannot have struct arguments (`sarg`)
 }
 
 function %test_5(i32) tail {

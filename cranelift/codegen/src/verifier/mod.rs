@@ -1759,8 +1759,7 @@ impl<'a> Verifier<'a> {
                          callee's signature is identical to the caller's"
                     ),
                 ));
-            }
-            if signature
+            } else if signature
                 .params
                 .iter()
                 .any(|p| matches!(p.purpose, ArgumentPurpose::StructArgument(_)))
@@ -1768,9 +1767,10 @@ impl<'a> Verifier<'a> {
                 errors.report((
                     inst,
                     self.context(inst),
-                    "tail calls cannot pass struct arguments (`sarg`)",
+                    "tail calls with matching signatures cannot have struct arguments (`sarg`)",
                 ));
             }
+
             // The s390x backend only implements `return_call` for the
             // `tail` calling convention, whose stack arguments live in a
             // different place than the other conventions'.
