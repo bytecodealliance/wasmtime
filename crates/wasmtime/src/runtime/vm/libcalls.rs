@@ -1023,28 +1023,18 @@ fn i8x16_swizzle(_store: &mut dyn VMStore, _instance: InstanceId, a: i8x16, b: i
         // index, rather than the x86 pshufb semantics, since Wasmtime uses
         // this to implement `i8x16.swizzle`.
         let select = |arr: &[u8; 16], byte: u8| {
-            if byte >= 16 { 0x00 } else { arr[byte as usize] }
+            // Safety: arr is known to have a size of 16,
+            //         and (byte & 0xf) = (byte % 16) < 16
+            let index = byte & 0xf;
+            core::hint::select_unpredictable(
+                byte != index,
+                0x00,
+                *arr.get_unchecked(index as usize),
+            )
         };
 
         U {
-            mem: [
-                select(&a, b[0]),
-                select(&a, b[1]),
-                select(&a, b[2]),
-                select(&a, b[3]),
-                select(&a, b[4]),
-                select(&a, b[5]),
-                select(&a, b[6]),
-                select(&a, b[7]),
-                select(&a, b[8]),
-                select(&a, b[9]),
-                select(&a, b[10]),
-                select(&a, b[11]),
-                select(&a, b[12]),
-                select(&a, b[13]),
-                select(&a, b[14]),
-                select(&a, b[15]),
-            ],
+            mem: core::array::from_fn(move |i| select(&a, b[i])),
         }
         .reg
     }
@@ -1078,34 +1068,21 @@ fn i8x16_shuffle(
         // index, rather than the x86 pshufb semantics, since Wasmtime uses
         // this to implement `i8x16.shuffle`.
         let select = |arr: &[[u8; 16]; 2], byte: u8| {
-            if byte >= 32 {
-                0x00
-            } else if byte >= 16 {
-                arr[1][byte as usize - 16]
-            } else {
-                arr[0][byte as usize]
-            }
+            // Safety: arr is known to have a byte count of 32,
+            //         and (byte & 0x1f) = (byte % 32) < 32
+            let index = byte & 0x1f;
+            core::hint::select_unpredictable(
+                byte != index,
+                0x00,
+                // [[u8; 16]; 2] will be laid out as arr[0] then arr[1] directly in memory
+                // so index directly into arr at the index, index >= 16 indexes into arr[1]
+                // and index < 16 index into arr[0]
+                *arr.as_ptr().cast::<u8>().add(index as usize),
+            )
         };
 
         U {
-            mem: [
-                select(&ab, c[0]),
-                select(&ab, c[1]),
-                select(&ab, c[2]),
-                select(&ab, c[3]),
-                select(&ab, c[4]),
-                select(&ab, c[5]),
-                select(&ab, c[6]),
-                select(&ab, c[7]),
-                select(&ab, c[8]),
-                select(&ab, c[9]),
-                select(&ab, c[10]),
-                select(&ab, c[11]),
-                select(&ab, c[12]),
-                select(&ab, c[13]),
-                select(&ab, c[14]),
-                select(&ab, c[15]),
-            ],
+            mem: core::array::from_fn(move |i| select(&ab, c[i])),
         }
         .reg
     }
@@ -1120,6 +1097,16 @@ fn i8x16_shuffle(
     _c: i8x16,
 ) -> i8x16 {
     unreachable!()
+}
+
+#[inline(always)]
+fn canonical_f32(val: f32) -> f32 {
+    core::hint::select_unpredictable(val.is_nan(), f32::NAN, val)
+}
+
+#[inline(always)]
+fn canonical_f64(val: f64) -> f64 {
+    core::hint::select_unpredictable(val.is_nan(), f64::NAN, val)
 }
 
 // The FMA intrinsics are used when the target has no native FMA, to provide
@@ -1145,12 +1132,7 @@ fn fma_f32x4(
         let z = U { reg: z }.mem;
 
         U {
-            mem: [
-                canonical_f32(x[0].wasm_mul_add(y[0], z[0])),
-                canonical_f32(x[1].wasm_mul_add(y[1], z[1])),
-                canonical_f32(x[2].wasm_mul_add(y[2], z[2])),
-                canonical_f32(x[3].wasm_mul_add(y[3], z[3])),
-            ],
+            mem: core::array::from_fn(move |i| canonical_f32(x[i].wasm_mul_add(y[i], z[i]))),
         }
         .reg
     }
@@ -1174,21 +1156,10 @@ fn fma_f64x2(
         let z = U { reg: z }.mem;
 
         U {
-            mem: [
-                canonical_f64(x[0].wasm_mul_add(y[0], z[0])),
-                canonical_f64(x[1].wasm_mul_add(y[1], z[1])),
-            ],
+            mem: core::array::from_fn(move |i| canonical_f64(x[i].wasm_mul_add(y[i], z[i]))),
         }
         .reg
     }
-}
-
-fn canonical_f32(val: f32) -> f32 {
-    if val.is_nan() { f32::NAN } else { val }
-}
-
-fn canonical_f64(val: f64) -> f64 {
-    if val.is_nan() { f64::NAN } else { val }
 }
 
 /// This intrinsic is just used to record trap information.
