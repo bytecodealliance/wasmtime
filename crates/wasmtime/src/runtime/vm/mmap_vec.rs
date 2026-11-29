@@ -290,32 +290,37 @@ impl MmapVec {
         }
     }
 
-    /// Create a copy of this `MmapVec` that can be separately
-    /// mutated.
+    /// Make an independently writable copy of `range` and return its offset
+    /// in the new mapping. A file-backed copy stays lazy and copy-on-write.
     #[cfg(feature = "debug")]
-    pub(crate) fn deep_clone(&self) -> Result<MmapVec> {
-        match self {
+    pub(crate) fn clone_range(&self, range: Range<usize>) -> Result<(MmapVec, usize)> {
+        let bytes = &self[range.clone()];
+        let alignment = match self {
             #[cfg(not(has_virtual_memory))]
-            MmapVec::Alloc { layout, .. } => {
-                MmapVec::from_slice_with_alignment(&self[..], layout.align())
-            }
+            MmapVec::Alloc { layout, .. } => layout.align(),
             MmapVec::ExternallyOwned { .. } => {
                 crate::bail!("Cannot clone an externally-owned code memory.");
             }
             #[cfg(has_virtual_memory)]
-            #[allow(
-                unused_variables,
-                reason = "`mmap` and `len` only used with `std` feature"
-            )]
-            MmapVec::Mmap { mmap, len } => {
+            MmapVec::Mmap { .. } => {
                 #[cfg(feature = "std")]
-                if let Some(original_file) = mmap.original_file() {
-                    let mmap = Mmap::from_file(original_file.clone())?;
-                    return Ok(MmapVec::Mmap { mmap, len: *len });
+                if let Some(file) = self.original_file() {
+                    // Keep the short ELF prefix: file mappings on Windows have
+                    // a coarser offset granularity than the alignment of .text.
+                    let len = range.end.max(1);
+                    let mmap = Mmap::from_file_prefix(file.clone(), len)?;
+                    return Ok((Self::new_mmap(mmap, len), range.start));
                 }
-                MmapVec::from_slice_with_alignment(&self[..], crate::runtime::vm::host_page_size())
+                crate::runtime::vm::host_page_size()
             }
-        }
+        };
+        // Even an empty text needs a distinct address in the store registry.
+        let copy = if bytes.is_empty() {
+            Self::with_capacity_and_alignment(1, alignment)?
+        } else {
+            Self::from_slice_with_alignment(bytes, alignment)?
+        };
+        Ok((copy, 0))
     }
 }
 
@@ -382,5 +387,28 @@ mod tests {
         let mmap = MmapVec::with_capacity_and_alignment(10, 4096).unwrap();
         let raw_ptr = &mmap[0] as *const _ as usize;
         assert_eq!(raw_ptr & (4096 - 1), 0);
+    }
+
+    #[cfg(all(feature = "debug", feature = "std", has_virtual_memory))]
+    #[test]
+    fn clone_only_requested_range() -> crate::Result<()> {
+        let page = crate::runtime::vm::host_page_size();
+        let range = page..page + 23;
+        let mut data = vec![0; 4 * page];
+        data[range.clone()].fill(0x7b);
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("image");
+        std::fs::write(&path, &data)?;
+        let file = crate::runtime::vm::open_file_for_mmap(&path)?;
+        for image in [MmapVec::from_slice(&data)?, MmapVec::from_file(file)?] {
+            let (mut copy, offset) = image.clone_range(range.clone())?;
+            assert_eq!(&copy[offset..], &data[range.clone()]);
+            assert!(copy.len() <= range.end);
+            assert_ne!(copy[offset..].as_ptr(), image[range.clone()].as_ptr());
+            // SAFETY: the fresh copy is writable and is owned only by this test.
+            unsafe { copy.as_mut_slice()[offset] = 0 };
+            assert_eq!(image[range.start], 0x7b);
+        }
+        Ok(())
     }
 }

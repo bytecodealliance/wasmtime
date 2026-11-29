@@ -2094,6 +2094,49 @@ impl DebugHandler for CountBreakpoints {
 
 #[tokio::test]
 #[cfg_attr(miri, ignore)]
+async fn breakpoints_are_private_to_each_store() -> wasmtime::Result<()> {
+    let mut config = Config::new();
+    config.guest_debug(true);
+    // SAFETY: this changes only where Cranelift places constants.
+    unsafe { config.cranelift_flag_enable("separate_constant_pool") };
+    let engine = Engine::new(&config)?;
+    let module = Module::new(
+        &engine,
+        r#"(module (func (export "f") (result v128) v128.const i32x4 1 2 3 4))"#,
+    )?;
+    let expected = wasmtime::V128::from((4u128 << 96) | (3u128 << 64) | (2u128 << 32) | 1);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("module.cwasm");
+    std::fs::write(&path, module.serialize()?)?;
+    // SAFETY: only this test writes the file, and the same engine compiled it.
+    let from_file = unsafe { Module::deserialize_file(&engine, path)? };
+    for module in [module, from_file] {
+        let mut first = Store::new(&engine, ());
+        let mut second = Store::new(&engine, ());
+        let hits = Arc::new(AtomicUsize::new(0));
+        first.set_debug_handler(CountBreakpoints(hits.clone()));
+        second.set_debug_handler(CountBreakpoints(hits.clone()));
+        let first_func = Instance::new_async(&mut first, &module, &[])
+            .await?
+            .get_typed_func::<(), wasmtime::V128>(&mut first, "f")?;
+        let second_func = Instance::new_async(&mut second, &module, &[])
+            .await?
+            .get_typed_func::<(), wasmtime::V128>(&mut second, "f")?;
+
+        first.edit_breakpoints(|edit| edit.add_breakpoint(&module, ModulePC::new(0)))?;
+        assert_eq!(second_func.call_async(&mut second, ()).await?, expected);
+        assert_eq!(hits.load(Ordering::Relaxed), 0);
+        assert_eq!(first_func.call_async(&mut first, ()).await?, expected);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+        drop(first);
+        assert_eq!(second_func.call_async(&mut second, ()).await?, expected);
+        assert_eq!(hits.load(Ordering::Relaxed), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
 async fn panicking_breakpoint_edit_takes_no_effect() -> wasmtime::Result<()> {
     let _ = env_logger::try_init();
 
