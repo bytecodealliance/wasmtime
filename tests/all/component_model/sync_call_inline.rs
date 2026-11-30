@@ -3,7 +3,7 @@
 #![cfg(not(miri))]
 
 use wasmtime::component::*;
-use wasmtime::{Config, Engine, Result, Store, StoreContextMut};
+use wasmtime::{CallHook, Config, Engine, Result, Store, StoreContextMut, WasmBacktrace};
 
 fn engine() -> Engine {
     let mut config = Config::new();
@@ -320,5 +320,109 @@ async fn trap_then_instantiate_uses_freed_deferred_thread() -> Result<()> {
     );
 
     let _ = linker.instantiate_async(&mut store, &other).await?;
+    Ok(())
+}
+
+#[test]
+fn backtrace_in_resource_drop_after_destructor_calls_host() -> Result<()> {
+    let component = r#"
+(component
+  ;; Defines a resource whose destructor calls the host, and a function to
+  ;; create one.
+  (component $Def
+    (core func $waitable-set.new (canon waitable-set.new))
+    (core module $Dtor
+      (import "" "waitable-set.new" (func $waitable-set.new (result i32)))
+      (func (export "dtor") (param i32)
+        ;; This leaves the exit FP/PC pointing at a frame that's popped once
+        ;; this returns.
+        (drop (call $waitable-set.new))))
+    (core instance $dtor (instantiate $Dtor (with "" (instance
+      (export "waitable-set.new" (func $waitable-set.new))))))
+
+    (type $r (resource (rep i32) (dtor (core func $dtor "dtor"))))
+    (export $r' "r" (type $r))
+    (core func $resource.new (canon resource.new $r))
+    (core module $M
+      (import "" "resource.new" (func $resource.new (param i32) (result i32)))
+      (func (export "new") (result i32)
+        (call $resource.new (i32.const 42))))
+    (core instance $m (instantiate $M (with "" (instance
+      (export "resource.new" (func $resource.new))))))
+    (func (export "new") (result (own $r'))
+      (canon lift (core func $m "new"))))
+  (instance $def (instantiate $Def))
+  (alias export $def "r" (type $r))
+
+  ;; The resource is dropped in a different component instance than the one
+  ;; that defines it, which is what makes `resource.drop` call the
+  ;; `enter_sync_call` and `exit_sync_call` libcalls around the destructor.
+  (component $Dropper
+    (import "r" (type $r (sub resource)))
+    (core func $resource.drop (canon resource.drop $r))
+    (core module $M
+      (import "" "resource.drop" (func $resource.drop (param i32)))
+      (func (export "consume") (param i32)
+        (call $resource.drop (local.get 0))))
+    (core instance $m (instantiate $M (with "" (instance
+      (export "resource.drop" (func $resource.drop))))))
+    (func (export "consume") (param "r" (own $r))
+      (canon lift (core func $m "consume"))))
+  (instance $dropper (instantiate $Dropper (with "r" (type $r))))
+
+  ;; Creates a resource and passes it to `$Dropper`. This is a sibling of the
+  ;; other two components so that calling into them isn't reentrance.
+  (component $Main
+    (import "r" (type $r (sub resource)))
+    (import "new" (func $new (result (own $r))))
+    (import "consume" (func $consume (param "r" (own $r))))
+    (core func $new (canon lower (func $new)))
+    (core func $consume (canon lower (func $consume)))
+    (core module $M
+      (import "" "new" (func $new (result i32)))
+      (import "" "consume" (func $consume (param i32)))
+      (func (export "run")
+        (call $consume (call $new))))
+    (core instance $m (instantiate $M (with "" (instance
+      (export "new" (func $new))
+      (export "consume" (func $consume))))))
+    (func (export "run") (canon lift (core func $m "run"))))
+  (instance $main (instantiate $Main
+    (with "r" (type $r))
+    (with "new" (func $def "new"))
+    (with "consume" (func $dropper "consume"))))
+  (export "run" (func $main "run"))
+)
+    "#;
+
+    let engine = engine();
+    let component = Component::new(&engine, component)?;
+
+    // Record how many wasm frames are on the stack each time wasm calls the
+    // host.
+    let mut store = Store::new(&engine, Vec::new());
+    store.call_hook(|mut store, hook| {
+        if let CallHook::CallingHost = hook {
+            let frames = WasmBacktrace::force_capture(&store).frames().len();
+            store.data_mut().push(frames);
+        }
+        Ok(())
+    });
+    let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+
+    // The host is called:
+    //
+    // * by `$Def` for `resource.new` (3 frames: `$Def`, the adapter, `$Main`),
+    // * twice by the adapter for `new` and once by the adapter for `consume`,
+    // * by `$Dropper` for `resource.drop` and then by `resource.drop` for
+    //   `enter_sync_call` (3 frames: `$Dropper`, the adapter, `$Main`),
+    // * by the destructor for `waitable-set.new` (4 frames),
+    // * by `resource.drop` for `exit_sync_call` after the destructor returns.
+    //   This must not include the destructor's frame, which has since been
+    //   popped.
+    // * by the adapter for `consume` once more.
+    assert_eq!(*store.data(), [3, 2, 2, 2, 3, 3, 4, 3, 2]);
     Ok(())
 }
