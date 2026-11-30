@@ -65,7 +65,8 @@ pub(crate) struct Elaborator<'a> {
     /// hoist cold code out of blocks that terminate with a trap into loop
     /// headers.
     ///
-    /// Always zero in `cold` blocks, so we never hoist out of them.
+    /// Always zero in `cold` blocks, so we never hoist out of them, and
+    /// always zero when LICM is disabled.
     active_loop_depth: usize,
     /// For each loop currently on `loop_stack`, its index in that stack;
     /// `NOT_ON_LOOP_STACK` for every other loop.
@@ -93,6 +94,8 @@ pub(crate) struct Elaborator<'a> {
     /// Chaos-mode control-plane so we can test that we still get
     /// correct results when our heuristics make bad decisions.
     ctrl_plane: &'a mut ControlPlane,
+    /// Whether loop-invariant code motion is enabled.
+    enable_licm: bool,
 }
 
 /// Sentinel for `Elaborator::loop_stack_index`: this loop is not currently on
@@ -180,6 +183,7 @@ impl<'a> Elaborator<'a> {
         remat_values: &'a FxHashSet<Value>,
         stats: &'a mut Stats,
         ctrl_plane: &'a mut ControlPlane,
+        enable_licm: bool,
     ) -> Self {
         let num_values = func.dfg.num_values();
         let mut value_to_best_value =
@@ -202,6 +206,7 @@ impl<'a> Elaborator<'a> {
             remat_copies: FxHashMap::default(),
             stats,
             ctrl_plane,
+            enable_licm,
         }
     }
 
@@ -248,8 +253,9 @@ impl<'a> Elaborator<'a> {
         }
 
         // Never hoist out of a cold block: that would move cold-path work into
-        // a (likely hotter) loop preheader.
-        self.active_loop_depth = if self.func.layout.is_cold(block) {
+        // a (likely hotter) loop preheader. And never hoist at all when LICM
+        // is disabled.
+        self.active_loop_depth = if !self.enable_licm || self.func.layout.is_cold(block) {
             0
         } else {
             self.find_active_loop_depth(block)
