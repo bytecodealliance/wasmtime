@@ -382,6 +382,11 @@ impl<T: 'static> Linker<T> {
     /// is still defined, but traps when called rather than preventing
     /// instantiation, so a component which never calls it can still be run.
     ///
+    /// Note that any API defined this way which receives an `own<T>` will leak
+    /// the `own<T>`. The value will get destroyed when the `Store` itself is
+    /// dropped, but this means that this is not suitable for APIs which are
+    /// called frequently as the store will otherwise just fill up on resources.
+    ///
     /// # Errors
     ///
     /// This function will return an [`OutOfMemory`][crate::OutOfMemory] error when
@@ -569,11 +574,19 @@ fn drop_params(mut store: impl AsContextMut, params: &[Val]) -> Result<()> {
 /// Drop every handle within `val`.
 fn drop_val<T>(mut store: StoreContextMut<'_, T>, val: &Val) -> Result<()> {
     match val {
-        // Drop through the internal entry point rather than the public
-        // `resource_drop`: this runs while servicing a guest call on a fiber,
-        // where `resource_drop`'s `validate_sync_call` check would reject the
-        // drop with "cannot do blocking `call` from an async context".
-        Val::Resource(resource) => resource.resource_drop_in_guest_call(&mut store)?,
+        // Borrows must be released before the call returns, so always drop all
+        // borrows here.
+        //
+        // For `own<T>`, however, that's intentionally leaked. Invoking a
+        // destructor can recursively execute wasm or host code which requires
+        // juggling async which requires duplicate `drop_val` which ... just
+        // kind of isn't worth it for the use case of this API with
+        // `define_unknown_imports_as_default_values`.
+        Val::Resource(resource) => {
+            if !resource.owned() {
+                resource.drop_borrow(&mut store)?;
+            }
+        }
 
         // Without `component-model-async` these are uninhabited, so there is
         // nothing to close.

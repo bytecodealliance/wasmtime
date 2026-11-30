@@ -6,7 +6,7 @@ use std::iter;
 use std::mem;
 use std::ops::DerefMut;
 use std::pin::{Pin, pin};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -4326,5 +4326,69 @@ async fn poll_ready_for_concurrent_call_no_busy_wait() -> Result<()> {
     let _ = tokio::time::timeout(Duration::from_millis(10), wait).await;
     let count = POLLS.load(Ordering::Relaxed);
     assert!(count <= 10, "{count} > 10");
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn unknown_async_import_with_async_dtor() -> Result<()> {
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "r" (type $r (sub resource)))
+  (import "new" (func $new (result (own $r))))
+  (import "unknown" (func $unknown async (param "r" (own $r))))
+  (core func $new (canon lower (func $new)))
+  (core func $unknown (canon lower (func $unknown)))
+  (core module $m
+    (import "" "new" (func $new (result i32)))
+    (import "" "unknown" (func $unknown (param i32)))
+    (func (export "run") (call $unknown (call $new))))
+  (core instance $i (instantiate $m (with "" (instance
+    (export "new" (func $new))
+    (export "unknown" (func $unknown))))))
+  (func (export "run") async (canon lift (core func $i "run")))
+)
+        "#,
+    )?;
+
+    let mut inner = Store::new(&engine, ());
+    let mut linker = Linker::<()>::new(&engine);
+    let mut root = linker.root();
+    root.resource_async("r", ResourceType::host::<u32>(), |_, _| {
+        Box::new(async {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok(())
+        })
+    })?;
+    root.func_wrap("new", |_: StoreContextMut<'_, ()>, (): ()| {
+        Ok((Resource::<u32>::new_own(0),))
+    })?;
+    linker.define_unknown_imports_as_default_values(&mut inner, &component)?;
+    let instance = linker.instantiate_async(&mut inner, &component).await?;
+    let run = instance.get_typed_func::<(), ()>(&mut inner, "run")?;
+
+    // Make the call from within another store's `run_concurrent`, whose
+    // accessor must keep working while the call is in progress.
+    let mut outer = Store::new(&engine, ());
+    let done = AtomicBool::new(false);
+    outer
+        .run_concurrent(async |accessor| {
+            let call = async {
+                run.call_async(&mut inner, ()).await?;
+                done.store(true, Ordering::Relaxed);
+                wasmtime::error::Ok(())
+            };
+            let use_accessor = async {
+                while !done.load(Ordering::Relaxed) {
+                    accessor.with(|_| {});
+                    tokio::task::yield_now().await;
+                }
+            };
+            futures::future::join(call, use_accessor).await.0
+        })
+        .await??;
     Ok(())
 }
