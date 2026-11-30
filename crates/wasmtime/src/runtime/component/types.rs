@@ -646,7 +646,7 @@ where
             if T::IS_RUST_UNIT_TYPE {
                 Ok(())
             } else {
-                crate::bail!("future payload types differ")
+                crate::bail!("future or stream payload types differ")
             }
         }
     }
