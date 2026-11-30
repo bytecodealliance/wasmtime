@@ -108,6 +108,16 @@ impl CompilerBuilder for Builder {
     }
 
     fn set_tunables(&mut self, tunables: Tunables) -> Result<()> {
+        // LICM in Cranelift is speculative: it may hoist pure computation out
+        // of a loop block that is never actually executed, into the loop's
+        // preheader. When fuel is enabled, the fuel for that computation is
+        // charged only in the (untaken) block, so hoisting it would allow a
+        // potentially unbounded amount of unmetered work per loop entry.
+        // Disable LICM in that case.
+        if tunables.consume_fuel {
+            self.inner.set("enable_licm", "false")?;
+        }
+
         self.tunables = Some(tunables);
         Ok(())
     }
