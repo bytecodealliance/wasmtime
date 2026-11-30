@@ -1071,8 +1071,8 @@ impl<'a> EgraphPass<'a> {
                             inst,
                         );
                         if ends_block {
-                            // External SSA uses of discarded definitions were dominated
-                            // by this block. They cannot be reached after the cut.
+                            // This block now ends in a trap, so every block it strictly
+                            // dominates is unreachable.
                             blocks.skip_children();
                             break;
                         }
