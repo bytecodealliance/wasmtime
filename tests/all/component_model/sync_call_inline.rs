@@ -3,7 +3,7 @@
 #![cfg(not(miri))]
 
 use wasmtime::component::*;
-use wasmtime::{Config, Engine, Result, Store, StoreContextMut};
+use wasmtime::{CallHook, Config, Engine, Result, Store, StoreContextMut, WasmBacktrace};
 
 fn engine() -> Engine {
     let mut config = Config::new();
@@ -288,5 +288,61 @@ async fn trap_then_instantiate_uses_freed_deferred_thread() -> Result<()> {
         let _ = linker.instantiate_async(&mut store, &other).await?;
         wasmtime::component::FutureReader::new(&mut store, async move { wasmtime::error::Ok(1) })?;
     }
+    Ok(())
+}
+
+#[test]
+fn backtrace_in_resource_drop_after_destructor_calls_host() -> Result<()> {
+    let component = r#"
+(component
+  (core func $waitable-set.new (canon waitable-set.new))
+
+  (core module $Dtor
+    (import "" "waitable-set.new" (func $waitable-set.new (result i32)))
+    (func (export "dtor") (param i32)
+      ;; This both leaves the exit FP/PC pointing at a frame that's popped once
+      ;; this returns and forces `resource.drop` to call `exit_sync_call` once
+      ;; this destructor returns.
+      (drop (call $waitable-set.new))))
+  (core instance $dtor (instantiate $Dtor (with "" (instance
+    (export "waitable-set.new" (func $waitable-set.new))))))
+
+  (type $r (resource (rep i32) (dtor (core func $dtor "dtor"))))
+  (core func $resource.new (canon resource.new $r))
+  (core func $resource.drop (canon resource.drop $r))
+
+  (core module $M
+    (import "" "resource.new" (func $resource.new (param i32) (result i32)))
+    (import "" "resource.drop" (func $resource.drop (param i32)))
+    (func (export "run")
+      (call $resource.drop (call $resource.new (i32.const 42)))))
+  (core instance $m (instantiate $M (with "" (instance
+    (export "resource.new" (func $resource.new))
+    (export "resource.drop" (func $resource.drop))))))
+  (func (export "run") (canon lift (core func $m "run")))
+)
+    "#;
+
+    let engine = engine();
+    let component = Component::new(&engine, component)?;
+
+    // Record how many wasm frames are on the stack each time wasm calls the
+    // host.
+    let mut store = Store::new(&engine, Vec::new());
+    store.call_hook(|mut store, hook| {
+        if let CallHook::CallingHost = hook {
+            let frames = WasmBacktrace::force_capture(&store).frames().len();
+            store.data_mut().push(frames);
+        }
+        Ok(())
+    });
+    let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+
+    // The host is called for `resource.new`, `resource.drop`,
+    // `waitable-set.new` within the destructor, and then finally
+    // `exit_sync_call` by `resource.drop` after the destructor returns.
+    assert_eq!(*store.data(), [1, 1, 2, 1]);
     Ok(())
 }
