@@ -2984,6 +2984,40 @@ async fn retry_cancelled_future_write_to_host() -> Result<()> {
     }
 }
 
+/// `FutureReader::pipe` accepts a consumer which is not `Unpin`.
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn pipe_future_to_non_unpin_consumer() -> Result<()> {
+    let engine = super::async_engine();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut store = Store::new(&engine, Some(tx));
+    let reader = FutureReader::new(&mut store, async { wasmtime::error::Ok(42_u32) })?;
+    reader.pipe(&mut store, NotUnpin(std::marker::PhantomPinned))?;
+    let value = store.run_concurrent(async |_| rx.await).await??;
+    assert_eq!(value, 42);
+    return Ok(());
+
+    struct NotUnpin(std::marker::PhantomPinned);
+
+    impl FutureConsumer<Option<tokio::sync::oneshot::Sender<u32>>> for NotUnpin {
+        type Item = u32;
+
+        fn poll_consume(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            mut store: StoreContextMut<Option<tokio::sync::oneshot::Sender<u32>>>,
+            mut source: Source<'_, u32>,
+            _finish: bool,
+        ) -> Poll<Result<()>> {
+            let mut value = None;
+            source.read(&mut store, &mut value)?;
+            let tx = store.data_mut().take().unwrap();
+            _ = tx.send(value.unwrap());
+            Poll::Ready(Ok(()))
+        }
+    }
+}
+
 const THUNK_COMPONENT: &str = r#"
     (component
         (core module $m

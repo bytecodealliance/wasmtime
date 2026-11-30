@@ -1350,7 +1350,7 @@ impl<T> FutureReader<T> {
     pub fn pipe<S: AsContextMut>(
         self,
         mut store: S,
-        consumer: impl FutureConsumer<S::Data, Item = T> + Unpin,
+        consumer: impl FutureConsumer<S::Data, Item = T>,
     ) -> Result<()>
     where
         T: func::Lift + 'static,
