@@ -588,10 +588,13 @@ impl OutputStream for BodyWriteStream {
         if len > self.write_budget {
             return Err(StreamError::Trap(format_err!("write exceeded budget")));
         }
-        match self.writer.try_send(bytes) {
-            // If the message was sent then it's queued up now in hyper to get
-            // received.
-            Ok(()) => {
+        // Reserve space because we're about to update `written` and we want to
+        // ensure the bytes added to `written` will actually be passed to hyper.
+        match self.writer.try_reserve() {
+            Ok(permit) => {
+                // Note that bytes beyond `Content-Length` are still recorded as
+                // written despite not being sent, so all further writes and
+                // `HostOutgoingBody::finish` fail as well.
                 if let Some(written) = self.written.as_ref() {
                     if !written.update(len) {
                         let total = written.written();
@@ -601,18 +604,19 @@ impl OutputStream for BodyWriteStream {
                     }
                 }
 
+                permit.send(bytes);
                 Ok(())
             }
 
             // If this channel is full then that means `check_write` wasn't
             // called. The call to `check_write` always guarantees that there's
             // at least one capacity if a write is allowed.
-            Err(mpsc::error::TrySendError::Full(_)) => {
+            Err(mpsc::error::TrySendError::Full(())) => {
                 Err(StreamError::Trap(format_err!("write exceeded budget")))
             }
 
             // Hyper is gone so this stream is now closed.
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(StreamError::Closed),
+            Err(mpsc::error::TrySendError::Closed(())) => Err(StreamError::Closed),
         }
     }
 
@@ -673,5 +677,37 @@ mod tests {
             // Not panicking is the point: that is what the clamp buys us.
             let _ = tokio::sync::mpsc::channel::<u8>(capacity);
         }
+    }
+
+    /// A write which exceeds `Content-Length` must fail without any of its data
+    /// being handed to hyper, and so must all writes after it.
+    #[test]
+    fn outgoing_body_excess_is_not_sent() {
+        use super::{HostOutgoingBody, StreamContext};
+        use crate::p2::bindings::http::types::ErrorCode;
+        use bytes::Bytes;
+        use futures::FutureExt as _;
+        use http_body_util::BodyExt as _;
+        use wasmtime_wasi::p2::StreamError;
+
+        // Create a body with `Content-Length` 5.
+        let (mut host, mut body) = HostOutgoingBody::new(StreamContext::Request, Some(5), 4, 1024);
+        let mut stream = host.take_output_stream().unwrap();
+        stream.write(Bytes::from_static(b"abc")).unwrap();
+        for excess in ["defghi", "jk"] {
+            assert!(matches!(
+                stream.write(Bytes::from_static(excess.as_bytes())),
+                Err(StreamError::LastOperationFailed(_))
+            ));
+        }
+        drop(stream);
+        assert!(matches!(
+            host.finish(None),
+            Err(ErrorCode::HttpRequestBodySize(Some(11)))
+        ));
+
+        let frame = body.frame().now_or_never().unwrap().unwrap().unwrap();
+        assert_eq!(frame.into_data().unwrap(), b"abc"[..]);
+        assert!(body.frame().now_or_never().unwrap().unwrap().is_err());
     }
 }
