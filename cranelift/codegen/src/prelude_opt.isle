@@ -151,6 +151,9 @@
         ;; block terminator.
         (ReplaceWithTwo (first Inst) (second Inst))
 
+        ;; Terminate here. No result of this instruction is available on exit.
+        (TerminateWithTrap (code TrapCode))
+
         ;; Remove a dead store.
         (RemoveDeadStore (dead Inst) (overwriter Inst))))
 

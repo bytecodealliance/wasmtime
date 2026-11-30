@@ -1,0 +1,163 @@
+test optimize precise-output
+set opt_level=speed
+set enable_verifier=true
+target x86_64
+
+;; A value-producing trap, an observable prefix, and a shared successor.
+function %diamond(i64, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32):
+    brif v1, block1, block2
+block1:
+    store v2, v0
+    v3 = iconst.i32 0
+@0037 v4 = udiv v2, v3
+    store v4, v0+4
+    jump block3(v4)
+block2:
+    jump block3(v2)
+block3(v5: i32):
+    return v5
+}
+
+; function %diamond(i64, i32, i32) -> i32 fast {
+;                                 block0(v0: i64, v1: i32, v2: i32):
+;                                     brif v1, block1, block2
+;
+;                                 block1:
+;                                     store.i32 v2, v0
+; @0037                               trap int_divz
+;
+;                                 block2:
+;                                     jump block3(v2)
+;
+;                                 block3(v5: i32):
+;                                     return v5
+; }
+
+;; Direct uses in a child and grandchild of definitions lost at the cut.
+function %dominated(i64, i32) -> i32 {
+block0(v0: i64, v1: i32):
+    v2 = iconst.i32 0
+    v3 = sdiv v1, v2
+    v4 = load.i32 v0
+    jump block1
+block1:
+    store v3, v0
+    jump block2
+block2:
+    return v4
+}
+
+; function %dominated(i64, i32) -> i32 fast {
+; block0(v0: i64, v1: i32):
+;     trap int_divz
+; }
+
+;; The first trap wins even though the second has a different code.
+function %first_trap(i64, i32) {
+block0(v0: i64, v1: i32):
+    store v1, v0
+    v2 = iconst.i32 0
+@0041 trapz v2, user41
+    store v1, v0+4
+    v3 = iconst.i32 1
+    trapnz v3, user42
+    return
+}
+
+; function %first_trap(i64, i32) fast {
+;                                 block0(v0: i64, v1: i32):
+;                                     store v1, v0
+; @0041                               trap user41
+; }
+
+;; Neither arm originally dominates the join. Both are now trapping.
+function %both_arms(i32) -> i32 {
+block0(v0: i32):
+    brif v0, block1, block2
+block1:
+    v1 = iconst.i32 1
+    trapnz v1, user7
+    jump block3(v1)
+block2:
+    v2 = iconst.i32 0
+    trapz v2, user8
+    jump block3(v2)
+block3(v3: i32):
+    return v3
+}
+
+; function %both_arms(i32) -> i32 fast {
+; block0(v0: i32):
+;     brif v0, block1, block2
+;
+; block1:
+;     trap user7
+;
+; block2:
+;     trap user8
+; }
+
+;; The cycle originally has two entries. Cutting the block1 entry must
+;; preserve both cycle blocks, including block3 via the block4 backedge.
+function %irreducible(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    brif v0, block1, block2
+block1:
+    v2 = iconst.i32 0
+    trapz v2, user17
+    jump block3
+block2:
+    jump block4
+block3:
+    jump block4
+block4:
+    brif v1, block3, block5
+block5:
+    return v1
+}
+
+; function %irreducible(i32, i32) -> i32 fast {
+; block0(v0: i32, v1: i32):
+;     brif v0, block1, block2
+;
+; block1:
+;     trap user17
+;
+; block2:
+;     jump block4
+;
+; block3:
+;     jump block4
+;
+; block4:
+;     brif.i32 v1, block3, block5
+;
+; block5:
+;     return v1
+; }
+
+function %overflow() -> i32 {
+block0:
+    v0 = iconst.i32 -1
+    v1 = iconst.i32 1
+    v2 = uadd_overflow_trap v0, v1, user33
+    return v2
+}
+
+; function %overflow() -> i32 fast {
+; block0:
+;     trap user33
+; }
+
+function %unknown_divisor(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = udiv v0, v1
+    return v2
+}
+
+; function %unknown_divisor(i32, i32) -> i32 fast {
+; block0(v0: i32, v1: i32):
+;     v2 = udiv v0, v1
+;     return v2
+; }
