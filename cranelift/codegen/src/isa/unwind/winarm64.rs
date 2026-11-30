@@ -300,6 +300,11 @@ pub(crate) fn create_unwind_info_from_insts(
                     }
                 }
             }
+            // TODO:
+            // On Windows ARM64, FrameRecordMoved can be represented with two unwind ranges: one for PCs in the prologue,
+            // where the original frame record is still intact, and one for the body, where tail-call argument stores can overwrite it.
+            // The change will require a bigger refactoring of the current unwind info emission code.
+            &UnwindInst::FrameRecordMoved { .. } => {}
             &UnwindInst::RegStackOffset { .. } => {
                 unreachable!("only supported with DWARF");
             }
