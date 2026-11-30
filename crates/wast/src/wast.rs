@@ -736,7 +736,7 @@ impl WastContext {
                 self.register(name.as_deref(), &as_)?;
             }
             Action { action, line: _ } => {
-                self.perform_action(&action)?;
+                self.perform_action(&action)?.into_result()?;
             }
             AssertReturn {
                 action,
