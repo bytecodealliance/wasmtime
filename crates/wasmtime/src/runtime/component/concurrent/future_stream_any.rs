@@ -406,7 +406,7 @@ impl<T> PayloadType<T> {
                 if *id == TypeId::of::<P>() {
                     Ok(())
                 } else {
-                    bail!("future payload types differ")
+                    bail!("future or stream payload types differ")
                 }
             }
         }
