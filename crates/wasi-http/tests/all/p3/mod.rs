@@ -30,6 +30,9 @@ use wasmtime_wasi_http::{
 
 foreach_p3_http!(assert_test_exists);
 
+#[cfg(feature = "component-model-async")]
+mod proxy_worker;
+
 /// Channel over which a request forwarded to one of the `p3-test*` endpoints is
 /// sent once its body has been collected, or the error encountered while
 /// collecting it.

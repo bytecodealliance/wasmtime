@@ -527,9 +527,19 @@ where
                 start_times.add(start_time);
                 *status.try_lock().unwrap() = (WorkerStatus::Requests, start_time);
 
+                // A rejection that already answered its caller must not fail
+                // this task. `Poll::Ready(Some(Err(_)))` below drops every
+                // other request the worker is handling.
+                let rejected = prepared
+                    .as_ref()
+                    .is_err_and(|error| error.is::<RejectedBeforeGuest>());
                 futures.push(async move {
-                    let (prepared, expiration) = prepared?;
-                    let sent = prepared.run(accessor, expiration).await?;
+                    let sent = if rejected {
+                        true
+                    } else {
+                        let (prepared, expiration) = prepared?;
+                        prepared.run(accessor, expiration).await?
+                    };
                     wasmtime::error::Ok((sent, start_time))
                 });
             };
@@ -1072,6 +1082,19 @@ fn bad_request(message: &'static str) -> wasmtime::Error {
     wasmtime::Error::msg(message).context(crate::ErrorResponse::new(http::StatusCode::BAD_REQUEST))
 }
 
+/// `Prepared::new` already delivered this failure on the request's channel.
+/// Returning it from the worker task would be reported as an instance trap.
+#[derive(Debug)]
+struct RejectedBeforeGuest;
+
+impl fmt::Display for RejectedBeforeGuest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("request was rejected before it could be turned into a guest request")
+    }
+}
+
+impl error::Error for RejectedBeforeGuest {}
+
 impl<'a, T: Send> Prepared<'a, T> {
     /// Creates a new prepared request.
     pub fn new(
@@ -1090,9 +1113,7 @@ impl<'a, T: Send> Prepared<'a, T> {
                         // The request never reached the guest, so report the
                         // failure through `tx` like the p2 path does.
                         _ = tx.send(Err(e));
-                        wasmtime::bail!(
-                            "request was rejected before it could be turned into a guest request"
-                        );
+                        return Err(RejectedBeforeGuest.into());
                     }
                 };
 
@@ -1138,9 +1159,7 @@ impl<'a, T: Send> Prepared<'a, T> {
                 // request-target checks of the helper are used here.
                 if let Err(e) = get_request_target(&request) {
                     _ = tx.send(Err(e));
-                    wasmtime::bail!(
-                        "request was rejected before it could be turned into a guest request"
-                    );
+                    return Err(RejectedBeforeGuest.into());
                 }
 
                 // Here we wrap the sender in an `Arc<Mutex<Option<_>>>`, with one
@@ -1159,10 +1178,9 @@ impl<'a, T: Send> Prepared<'a, T> {
                         // `tx` would otherwise be dropped along with the error.
                         if let Some(tx) = tx.lock().unwrap().take() {
                             _ = tx.send(Err(e));
+                            return Err(RejectedBeforeGuest.into());
                         }
-                        wasmtime::bail!(
-                            "request was rejected before it could be turned into a guest request"
-                        );
+                        return Err(e);
                     }
                 };
 
