@@ -333,6 +333,9 @@ impl EqRef {
     ///
     /// Return an error if this reference has been unrooted.
     ///
+    /// Also returns an error if this reference is an `ManuallyRooted`; use
+    /// [`ManuallyRooted::to_rooted`] to get a `Rooted` reference first.
+    ///
     /// # Panics
     ///
     /// Panics if this reference is associated with a different store.
@@ -342,7 +345,7 @@ impl EqRef {
 
     pub(crate) fn _as_struct(&self, store: &StoreOpaque) -> Result<Option<Rooted<StructRef>>> {
         if self._is_struct(store)? {
-            Ok(Some(Rooted::from_gc_root_index(self.inner)))
+            Ok(Some(Rooted::try_alias_lifo_root_for_downcast(self.inner)?))
         } else {
             Ok(None)
         }
@@ -354,6 +357,9 @@ impl EqRef {
     /// # Errors
     ///
     /// Return an error if this reference has been unrooted.
+    ///
+    /// Also returns an error if this reference is an `ManuallyRooted`; use
+    /// [`ManuallyRooted::to_rooted`] to get a `Rooted` reference first.
     ///
     /// # Panics
     ///
@@ -397,6 +403,9 @@ impl EqRef {
     ///
     /// Return an error if this reference has been unrooted.
     ///
+    /// Also returns an error if this reference is an `ManuallyRooted`; use
+    /// [`ManuallyRooted::to_rooted`] to get a `Rooted` reference first.
+    ///
     /// # Panics
     ///
     /// Panics if this reference is associated with a different store.
@@ -406,7 +415,7 @@ impl EqRef {
 
     pub(crate) fn _as_array(&self, store: &StoreOpaque) -> Result<Option<Rooted<ArrayRef>>> {
         if self._is_array(store)? {
-            Ok(Some(Rooted::from_gc_root_index(self.inner)))
+            Ok(Some(Rooted::try_alias_lifo_root_for_downcast(self.inner)?))
         } else {
             Ok(None)
         }
@@ -418,6 +427,9 @@ impl EqRef {
     /// # Errors
     ///
     /// Return an error if this reference has been unrooted.
+    ///
+    /// Also returns an error if this reference is an `ManuallyRooted`; use
+    /// [`ManuallyRooted::to_rooted`] to get a `Rooted` reference first.
     ///
     /// # Panics
     ///
