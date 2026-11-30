@@ -68,6 +68,26 @@ pub(crate) fn define() -> SettingGroup {
     );
 
     settings.add_bool(
+        "enable_licm",
+        "Hoist loop-invariant computations out of loops.",
+        r#"
+            This enables loop-invariant code motion (LICM) during egraph
+            elaboration, which moves pure computations whose operands are
+            available outside a loop into the loop's preheader.
+
+            Note that this hoisting is speculative: a computation needed only
+            on a path within the loop that is never taken may be hoisted and
+            executed anyway on every entry to the loop. Embedders that meter
+            execution in terms of the operations actually executed (e.g., by
+            counting "fuel") may wish to disable this, as otherwise the amount
+            of unmetered work performed can be large.
+
+            Only effective when `opt_level` is `speed` or `speed_and_size`.
+        "#,
+        true,
+    );
+
+    settings.add_bool(
         "enable_verifier",
         "Run the Cranelift IR verifier at strategic times during compilation.",
         r#"
