@@ -7,6 +7,7 @@ macro_rules! assert_test_exists {
     };
 }
 
+mod default_send_request;
 mod http_server;
 mod p2;
 #[cfg(feature = "p3")]
