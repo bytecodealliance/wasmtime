@@ -113,31 +113,29 @@
 ;; @002b                               v107 = iadd.i64 v58, v170
 ;; @002b                               v108 = iadd.i64 v82, v170
 ;; @002b                               v110 = iadd.i32 v5, v6
-;; @002b                               v56 = iconst.i64 4
-;; @002b                               v133 = iconst.i32 1
 ;; @002b                               brif v102, block7(v58, v82, v5), block8(v107, v108, v110)
 ;;
 ;;                                 block7(v111: i64, v112: i64, v113: i32):
 ;; @002b                               v116 = load.i32 user2 little region5 v112
 ;; @002b                               store user2 little region5 v116, v111
-;;                                     v180 = iconst.i64 4
-;;                                     v181 = iadd v112, v180  ; v180 = 4
-;; @002b                               v123 = icmp eq v181, v108
-;;                                     v182 = iadd v111, v180  ; v180 = 4
-;;                                     v183 = iconst.i32 1
-;;                                     v184 = iadd v113, v183  ; v183 = 1
-;; @002b                               brif v123, block9, block7(v182, v181, v184)
+;;                                     v175 = iconst.i64 4
+;; @002b                               v120 = iadd v112, v175  ; v175 = 4
+;; @002b                               v123 = icmp eq v120, v108
+;; @002b                               v118 = iadd v111, v175  ; v175 = 4
+;;                                     v176 = iconst.i32 1
+;; @002b                               v122 = iadd v113, v176  ; v176 = 1
+;; @002b                               brif v123, block9, block7(v118, v120, v122)
 ;;
 ;;                                 block8(v124: i64, v125: i64, v126: i32):
-;;                                     v175 = iconst.i64 4
-;;                                     v176 = isub v125, v175  ; v175 = 4
-;; @002b                               v135 = load.i32 user2 little region5 v176
-;;                                     v177 = isub v124, v175  ; v175 = 4
-;; @002b                               store user2 little region5 v135, v177
-;; @002b                               v136 = icmp eq v176, v82
-;;                                     v178 = iconst.i32 1
-;;                                     v179 = isub v126, v178  ; v178 = 1
-;; @002b                               brif v136, block9, block8(v177, v176, v179)
+;; @002b                               v56 = iconst.i64 4
+;; @002b                               v132 = isub v125, v56  ; v56 = 4
+;; @002b                               v135 = load.i32 user2 little region5 v132
+;; @002b                               v130 = isub v124, v56  ; v56 = 4
+;; @002b                               store user2 little region5 v135, v130
+;; @002b                               v136 = icmp eq v132, v82
+;; @002b                               v133 = iconst.i32 1
+;; @002b                               v134 = isub v126, v133  ; v133 = 1
+;; @002b                               brif v136, block9, block8(v130, v132, v134)
 ;;
 ;;                                 block9:
 ;; @002f                               jump block1

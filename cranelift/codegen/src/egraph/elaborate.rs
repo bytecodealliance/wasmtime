@@ -69,6 +69,8 @@ pub(crate) struct Elaborator<'a> {
     /// Chaos-mode control-plane so we can test that we still get
     /// correct results when our heuristics make bad decisions.
     ctrl_plane: &'a mut ControlPlane,
+    /// Whether loop-invariant code motion is enabled.
+    enable_licm: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +147,7 @@ impl<'a> Elaborator<'a> {
         remat_values: &'a FxHashSet<Value>,
         stats: &'a mut Stats,
         ctrl_plane: &'a mut ControlPlane,
+        enable_licm: bool,
     ) -> Self {
         let num_values = func.dfg.num_values();
         let mut value_to_best_value =
@@ -165,6 +168,7 @@ impl<'a> Elaborator<'a> {
             remat_copies: FxHashMap::default(),
             stats,
             ctrl_plane,
+            enable_licm,
         }
     }
 
@@ -597,8 +601,8 @@ impl<'a> Elaborator<'a> {
                     // place the instruction. This is the current
                     // block *unless* we hoist above a loop when all
                     // args are loop-invariant (and this op is pure).
-                    let (scope_depth, before, insert_block) = if loop_hoist_level
-                        == self.loop_stack.len()
+                    let (scope_depth, before, insert_block) = if !self.enable_licm
+                        || loop_hoist_level == self.loop_stack.len()
                     {
                         // Depends on some value at the current
                         // loop depth, or remat forces it here:

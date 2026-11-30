@@ -499,6 +499,7 @@ log2_min_function_alignment = 0
 regalloc_checker = false
 regalloc_verbose_logs = false
 enable_alias_analysis = true
+enable_licm = true
 enable_verifier = true
 is_pic = false
 use_colocated_libcalls = false
