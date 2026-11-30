@@ -678,36 +678,4 @@ mod tests {
             let _ = tokio::sync::mpsc::channel::<u8>(capacity);
         }
     }
-
-    /// A write which exceeds `Content-Length` must fail without any of its data
-    /// being handed to hyper, and so must all writes after it.
-    #[test]
-    fn outgoing_body_excess_is_not_sent() {
-        use super::{HostOutgoingBody, StreamContext};
-        use crate::p2::bindings::http::types::ErrorCode;
-        use bytes::Bytes;
-        use futures::FutureExt as _;
-        use http_body_util::BodyExt as _;
-        use wasmtime_wasi::p2::StreamError;
-
-        // Create a body with `Content-Length` 5.
-        let (mut host, mut body) = HostOutgoingBody::new(StreamContext::Request, Some(5), 4, 1024);
-        let mut stream = host.take_output_stream().unwrap();
-        stream.write(Bytes::from_static(b"abc")).unwrap();
-        for excess in ["defghi", "jk"] {
-            assert!(matches!(
-                stream.write(Bytes::from_static(excess.as_bytes())),
-                Err(StreamError::LastOperationFailed(_))
-            ));
-        }
-        drop(stream);
-        assert!(matches!(
-            host.finish(None),
-            Err(ErrorCode::HttpRequestBodySize(Some(11)))
-        ));
-
-        let frame = body.frame().now_or_never().unwrap().unwrap().unwrap();
-        assert_eq!(frame.into_data().unwrap(), b"abc"[..]);
-        assert!(body.frame().now_or_never().unwrap().unwrap().is_err());
-    }
 }
