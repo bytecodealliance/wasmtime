@@ -42,7 +42,7 @@ pub(crate) enum Body {
     /// Body constructed by the host.
     Host {
         /// The [`http_body::Body`]
-        body: UnsyncBoxBody<Bytes, Error>,
+        body: BodyWithPrefix<UnsyncBoxBody<Bytes, Error>>,
         /// Channel, on which transmission result will be written
         result_tx: oneshot::Sender<Box<dyn Future<Output = Result<(), Error>> + Send>>,
     },
@@ -506,7 +506,7 @@ impl http_body::Body for GuestBody {
 
 /// [StreamProducer] implementation for bodies originating in the host.
 pub(crate) struct HostBodyStreamProducer {
-    pub(crate) body: UnsyncBoxBody<Bytes, Error>,
+    pub(crate) body: BodyWithPrefix<UnsyncBoxBody<Bytes, Error>>,
     trailers: Option<oneshot::Sender<Result<Option<HeaderMap>, Error>>>,
 }
 
@@ -616,11 +616,17 @@ where
             if !buffer.is_empty() {
                 // Data buffered by a previous read has already been taken from
                 // `body`, so it must be yielded before the rest of `body`.
-                let body = mem::take(&mut me.body);
-                me.body = UnsyncBoxBody::new(BodyWithPrefix {
-                    prefix: buffer,
-                    body,
-                });
+                // Concatenate the buffered read to the front of the body's
+                // prefix.
+                me.body.prefix = if me.body.prefix.is_empty() {
+                    buffer
+                } else {
+                    let mut prefix =
+                        bytes::BytesMut::with_capacity(buffer.len() + me.body.prefix.len());
+                    prefix.extend_from_slice(&buffer);
+                    prefix.extend_from_slice(&me.body.prefix);
+                    prefix.freeze()
+                };
             }
             Ok(me)
         } else {
@@ -630,9 +636,19 @@ where
 }
 
 /// A wrapper around [http_body::Body], which yields `prefix` before `body`
-struct BodyWithPrefix<T> {
+#[derive(Default)]
+pub(crate) struct BodyWithPrefix<T> {
     prefix: Bytes,
     body: T,
+}
+
+impl<T> BodyWithPrefix<T> {
+    pub(crate) fn new(body: T) -> Self {
+        Self {
+            prefix: Bytes::new(),
+            body,
+        }
+    }
 }
 
 impl<T> http_body::Body for BodyWithPrefix<T>

@@ -1,5 +1,5 @@
 use crate::p3::bindings::http::types::ErrorCode;
-use crate::p3::body::{Body, BodyExt as _, GuestBody};
+use crate::p3::body::{Body, BodyExt as _, BodyWithPrefix, GuestBody};
 use crate::{Error, FieldMap, WasiHttpCtxView, WasiHttpHooks, WasiHttpView, get_content_length};
 use bytes::Bytes;
 use http::StatusCode;
@@ -122,7 +122,7 @@ impl Response {
             status: parts.status,
             headers: FieldMap::new_immutable(hooks, parts.headers),
             body: Body::Host {
-                body: body.map_err(Into::into).boxed_unsync(),
+                body: BodyWithPrefix::new(body.map_err(Into::into).boxed_unsync()),
                 result_tx,
             },
         };
