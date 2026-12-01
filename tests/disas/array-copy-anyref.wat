@@ -37,64 +37,70 @@
 ;; @002b                               v20 = icmp ugt v19, v14
 ;; @002b                               trapnz v20, user17
 ;; @002b                               trapz v4, user16
-;; @002b                               v31 = uextend.i64 v4
-;; @002b                               v34 = iadd v9, v31
-;; @002b                               v36 = iadd v34, v11  ; v11 = 16
-;; @002b                               v37 = load.i32 user2 readonly region4 v36
-;; @002b                               v39 = uextend.i64 v5
-;; @002b                               v43 = iadd v39, v16
-;; @002b                               v38 = uextend.i64 v37
-;; @002b                               v44 = icmp ugt v43, v38
-;; @002b                               trapnz v44, user17
-;; @002b                               v63 = load.i64 notrap aligned region3 v8+32
+;; @002b                               v33 = uextend.i64 v4
+;; @002b                               v36 = iadd v9, v33
+;; @002b                               v38 = iadd v36, v11  ; v11 = 16
+;; @002b                               v39 = load.i32 user2 readonly region4 v38
+;; @002b                               v41 = uextend.i64 v5
+;; @002b                               v45 = iadd v41, v16
+;; @002b                               v40 = uextend.i64 v39
+;; @002b                               v46 = icmp ugt v45, v40
+;; @002b                               trapnz v46, user17
+;; @002b                               v71 = load.i64 notrap aligned region3 v8+32
+;;                                     v117 = iconst.i64 0
 ;; @002b                               v25 = iconst.i64 20
 ;; @002b                               v26 = iadd v10, v25  ; v25 = 20
-;;                                     v111 = iconst.i64 2
-;;                                     v112 = ishl v15, v111  ; v111 = 2
-;; @002b                               v30 = iadd v26, v112
-;;                                     v116 = ishl v16, v111  ; v111 = 2
-;; @002b                               v65 = uadd_overflow_trap v30, v116, user2
-;; @002b                               v64 = iadd v9, v63
-;; @002b                               v66 = icmp ugt v65, v64
-;; @002b                               trapnz v66, user2
-;; @002b                               v50 = iadd v34, v25  ; v25 = 20
-;;                                     v114 = ishl v39, v111  ; v111 = 2
-;; @002b                               v54 = iadd v50, v114
-;; @002b                               v72 = uadd_overflow_trap v54, v116, user2
-;; @002b                               v73 = icmp ugt v72, v64
-;; @002b                               trapnz v73, user2
-;; @002b                               brif v6, block2, block5
+;;                                     v119 = iconst.i64 2
+;;                                     v120 = ishl v15, v119  ; v119 = 2
+;; @002b                               v30 = iadd v26, v120
+;; @002b                               v32 = select_spectre_guard v20, v117, v30  ; v117 = 0
+;; @002b                               v61 = select_spectre_guard v20, v117, v16  ; v117 = 0
+;; @002b                               v63 = select_spectre_guard v46, v117, v61  ; v117 = 0
+;;                                     v124 = ishl v63, v119  ; v119 = 2
+;; @002b                               v73 = uadd_overflow_trap v32, v124, user2
+;; @002b                               v72 = iadd v9, v71
+;; @002b                               v74 = icmp ugt v73, v72
+;; @002b                               trapnz v74, user2
+;; @002b                               v52 = iadd v36, v25  ; v25 = 20
+;;                                     v122 = ishl v41, v119  ; v119 = 2
+;; @002b                               v56 = iadd v52, v122
+;; @002b                               v58 = select_spectre_guard v46, v117, v56  ; v117 = 0
+;; @002b                               v80 = uadd_overflow_trap v58, v124, user2
+;; @002b                               v81 = icmp ugt v80, v72
+;; @002b                               trapnz v81, user2
+;; @002b                               brif v63, block2, block5
 ;;
 ;;                                 block2:
-;; @002b                               v74 = icmp.i64 ult v30, v54
-;; @002b                               v79 = iadd.i64 v30, v116
-;; @002b                               v80 = iadd.i64 v54, v116
-;; @002b                               v82 = iadd.i32 v5, v6
+;; @002b                               v82 = icmp.i64 ult v32, v58
+;; @002b                               v87 = iadd.i64 v32, v124
+;; @002b                               v88 = iadd.i64 v58, v124
+;; @002b                               v89 = ireduce.i32 v63
+;; @002b                               v90 = iadd.i32 v5, v89
 ;; @002b                               v28 = iconst.i64 4
-;; @002b                               v105 = iconst.i32 1
-;; @002b                               brif v74, block3(v30, v54, v5), block4(v79, v80, v82)
+;; @002b                               v113 = iconst.i32 1
+;; @002b                               brif v82, block3(v32, v58, v5), block4(v87, v88, v90)
 ;;
-;;                                 block3(v83: i64, v84: i64, v85: i32):
-;; @002b                               v88 = load.i32 user2 little region5 v84
-;; @002b                               store user2 little region5 v88, v83
-;; @002b                               v123 = iconst.i64 4
-;; @002b                               v124 = iadd v84, v123  ; v123 = 4
-;; @002b                               v95 = icmp eq v124, v80
-;; @002b                               v125 = iadd v83, v123  ; v123 = 4
-;; @002b                               v126 = iconst.i32 1
-;; @002b                               v127 = iadd v85, v126  ; v126 = 1
-;; @002b                               brif v95, block5, block3(v125, v124, v127)
+;;                                 block3(v91: i64, v92: i64, v93: i32):
+;; @002b                               v96 = load.i32 user2 little region5 v92
+;; @002b                               store user2 little region5 v96, v91
+;; @002b                               v131 = iconst.i64 4
+;; @002b                               v132 = iadd v92, v131  ; v131 = 4
+;; @002b                               v103 = icmp eq v132, v88
+;; @002b                               v133 = iadd v91, v131  ; v131 = 4
+;; @002b                               v134 = iconst.i32 1
+;; @002b                               v135 = iadd v93, v134  ; v134 = 1
+;; @002b                               brif v103, block5, block3(v133, v132, v135)
 ;;
-;;                                 block4(v96: i64, v97: i64, v98: i32):
-;; @002b                               v118 = iconst.i64 4
-;; @002b                               v119 = isub v97, v118  ; v118 = 4
-;; @002b                               v107 = load.i32 user2 little region5 v119
-;; @002b                               v120 = isub v96, v118  ; v118 = 4
-;; @002b                               store user2 little region5 v107, v120
-;; @002b                               v108 = icmp eq v119, v54
-;; @002b                               v121 = iconst.i32 1
-;; @002b                               v122 = isub v98, v121  ; v121 = 1
-;; @002b                               brif v108, block5, block4(v120, v119, v122)
+;;                                 block4(v104: i64, v105: i64, v106: i32):
+;; @002b                               v126 = iconst.i64 4
+;; @002b                               v127 = isub v105, v126  ; v126 = 4
+;; @002b                               v115 = load.i32 user2 little region5 v127
+;; @002b                               v128 = isub v104, v126  ; v126 = 4
+;; @002b                               store user2 little region5 v115, v128
+;; @002b                               v116 = icmp eq v127, v58
+;; @002b                               v129 = iconst.i32 1
+;; @002b                               v130 = isub v106, v129  ; v129 = 1
+;; @002b                               brif v116, block5, block4(v128, v127, v130)
 ;;
 ;;                                 block5:
 ;; @002f                               jump block1

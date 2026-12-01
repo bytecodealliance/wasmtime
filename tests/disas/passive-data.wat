@@ -41,20 +41,28 @@
 ;; @003d                               v14 = iconst.i64 1
 ;; @003d                               v15 = imul v13, v14  ; v14 = 1
 ;; @003d                               v16 = iadd v12, v15
-;; @003d                               v17 = load.i32 notrap aligned region4 v0+152
-;; @003d                               v18 = uextend.i64 v17
-;; @003d                               v19 = uextend.i64 v3
-;; @003d                               v20 = uextend.i64 v4
-;; @003d                               v21 = iconst.i64 1
-;; @003d                               v22 = imul v20, v21  ; v21 = 1
-;; @003d                               v23 = iadd v19, v22
-;; @003d                               v24 = icmp ugt v23, v18
-;; @003d                               trapnz v24, heap_oob
-;; @003d                               v25 = load.i64 notrap aligned region5 v0+144
-;; @003d                               v26 = uextend.i64 v3
-;; @003d                               v27 = iadd v25, v26
-;; @003d                               v28 = uextend.i64 v4
-;; @003d                               call fn0(v0, v16, v27, v28)
+;; @003d                               v17 = iconst.i64 0
+;; @003d                               v18 = select_spectre_guard v11, v17, v16  ; v17 = 0
+;; @003d                               v19 = load.i32 notrap aligned region4 v0+152
+;; @003d                               v20 = uextend.i64 v19
+;; @003d                               v21 = uextend.i64 v3
+;; @003d                               v22 = uextend.i64 v4
+;; @003d                               v23 = iconst.i64 1
+;; @003d                               v24 = imul v22, v23  ; v23 = 1
+;; @003d                               v25 = iadd v21, v24
+;; @003d                               v26 = icmp ugt v25, v20
+;; @003d                               trapnz v26, heap_oob
+;; @003d                               v27 = load.i64 notrap aligned region5 v0+144
+;; @003d                               v28 = uextend.i64 v3
+;; @003d                               v29 = iadd v27, v28
+;; @003d                               v30 = iconst.i64 0
+;; @003d                               v31 = select_spectre_guard v26, v30, v29  ; v30 = 0
+;; @003d                               v32 = uextend.i64 v4
+;; @003d                               v33 = iconst.i64 0
+;; @003d                               v34 = select_spectre_guard v11, v33, v32  ; v33 = 0
+;; @003d                               v35 = iconst.i64 0
+;; @003d                               v36 = select_spectre_guard v26, v35, v34  ; v35 = 0
+;; @003d                               call fn0(v0, v18, v31, v36)
 ;; @0041                               jump block1
 ;;
 ;;                                 block1:
