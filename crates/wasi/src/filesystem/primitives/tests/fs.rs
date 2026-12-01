@@ -39,7 +39,7 @@ fn able_to_not_follow_symlinks_while_hard_linking() -> bool {
 }
 
 #[test]
-fn open_directory_with_truncate_is_error() {
+fn open_directory_with_truncate_is_directory() {
     let tmpdir = tmpdir();
     let start = h::dir_of(&tmpdir);
     let mut options = p::OpenOptions::new();
@@ -49,7 +49,21 @@ fn open_directory_with_truncate_is_error() {
         .read(true)
         .write(true);
     p::create_dir(&start, Path::new("test")).unwrap();
-    assert!(p::open(&start, Path::new("test"), &options).is_err());
+    for path in [Path::new("test"), Path::new(".")] {
+        for follow in [p::FollowSymlinks::Yes, p::FollowSymlinks::No] {
+            for create in [false, true] {
+                options.follow(follow).create(create);
+                let err = p::open(&start, path, &options).unwrap_err();
+                assert!(
+                    matches!(
+                        crate::filesystem::ErrorCode::from(&err),
+                        crate::filesystem::ErrorCode::IsDirectory
+                    ),
+                    "{path:?}, {options:?}: {err}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
