@@ -4584,6 +4584,12 @@ criteria = "safe-to-deploy"
 delta = "0.15.2 -> 0.15.3"
 notes = "This is a Bytecode Alliance project"
 
+[[audits.regalloc2]]
+who = "Chris Fallin <chris@cfallin.org>"
+criteria = "safe-to-deploy"
+delta = "0.15.3 -> 0.15.4"
+notes = "This is a Bytecode Alliance crate."
+
 [[audits.region]]
 who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
