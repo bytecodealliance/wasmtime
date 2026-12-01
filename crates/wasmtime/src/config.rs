@@ -1326,11 +1326,7 @@ impl Config {
     /// Configures whether the WebAssembly memory64 [proposal] will
     /// be enabled for compilation.
     ///
-    /// Note that this the upstream specification is not finalized and Wasmtime
-    /// may also have bugs for this feature since it hasn't been exercised
-    /// much.
-    ///
-    /// This is `false` by default.
+    /// This is `true` by default.
     ///
     /// [proposal]: https://github.com/webassembly/memory64
     pub fn wasm_memory64(&mut self, enable: bool) -> &mut Self {
