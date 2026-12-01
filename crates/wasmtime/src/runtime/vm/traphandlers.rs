@@ -139,7 +139,13 @@ pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore) {
 /// propagate the exception to their wasm caller, but component host functions
 /// and intrinsics are a component boundary which exceptions cannot cross, so
 /// there the exception is instead turned into a trap.
-pub fn catch_unwind_and_record_trap<R>(
+///
+/// # Safety
+///
+/// See `HostResult::maybe_catch_unwind` for the safety requirements of this
+/// function.
+#[inline]
+pub unsafe fn catch_unwind_and_record_trap<R>(
     store: &mut dyn VMStore,
     uncaught_exception: UncaughtException,
     f: impl FnOnce(&mut dyn VMStore) -> R,
@@ -151,7 +157,10 @@ where
     // return value is always provided and if unwind information is provided
     // (e.g. `ret` is a "false"-y value) then it's recorded in TLS for the
     // unwind operation that's about to happen from Cranelift-generated code.
-    let (ret, unwind) = R::maybe_catch_unwind(store, |store| f(store));
+    //
+    // SAFETY: the unsafety of `maybe_catch_unwind` is the same as this
+    // function's unsafety requirement.
+    let (ret, unwind) = unsafe { R::maybe_catch_unwind(store, |store| f(store)) };
     if let Some(mut unwind) = unwind {
         if let UnwindReason::Trap(Ok(trap)) = &mut unwind {
             uncaught_exception.apply(&mut trap.reason);
@@ -188,7 +197,15 @@ pub trait HostResult {
     /// back to wasm (which should be soon after calling this through
     /// `catch_unwind_and_record_trap`) then wasm will very quickly turn around
     /// and initiate an unwind (currently through `raise_preexisting_trap`).
-    fn maybe_catch_unwind(
+    ///
+    ///
+    /// # Safety
+    ///
+    /// This function may be suspended during its execution if call hooks are
+    /// configured to be async. In that situation this'll be on a fiber but the
+    /// caller needs to ensure that it's in a suspendable-context, for example
+    /// all variables on the stack are `Send`.
+    unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (Self::Abi, Option<UnwindReason>);
@@ -205,7 +222,7 @@ macro_rules! host_result_no_catch {
             impl HostResult for $t {
                 type Abi = $t;
                 #[allow(unreachable_code, reason = "some types uninhabited on some platforms")]
-                fn maybe_catch_unwind(
+                unsafe fn maybe_catch_unwind(
                     store: &mut dyn VMStore,
                     f: impl FnOnce(&mut dyn VMStore) -> $t,
                 ) -> ($t, Option<UnwindReason>) {
@@ -232,7 +249,8 @@ host_result_no_catch! {
 
 impl HostResult for NonNull<u8> {
     type Abi = *mut u8;
-    fn maybe_catch_unwind(
+
+    unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (*mut u8, Option<UnwindReason>) {
@@ -262,7 +280,7 @@ where
 {
     type Abi = T::Abi;
 
-    fn maybe_catch_unwind(
+    unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
         f: impl FnOnce(&mut dyn VMStore) -> Result<T, E>,
     ) -> (T::Abi, Option<UnwindReason>) {
@@ -286,15 +304,13 @@ where
         // which otherwise can't be optimized away.
         #[cfg(feature = "call-hook")]
         let f = move |store: &mut dyn VMStore| {
-            store.call_hook(crate::CallHook::CallingHost)?;
-
-            let res = f(store);
-
-            // Note that if this returns a trap then `ret` is discarded
-            // entirely.
-            store.call_hook(crate::CallHook::ReturningFromHost)?;
-
-            res.map_err(|e| e.into())
+            if T::CALL_HOOKS {
+                // SAFETY: the safety requirement of our `maybe_catch_unwind`
+                // function is the same as what `with_call_hooks` requires.
+                unsafe { with_call_hooks(store, |store| f(store).map_err(|e| e.into())) }
+            } else {
+                f(store).map_err(|e| e.into())
+            }
         };
 
         // Next prepare the closure `f` as something that'll be invoked to
@@ -347,6 +363,34 @@ where
     }
 }
 
+/// Invokes `f` between the `CallHook::CallingHost` and
+/// `CallHook::ReturningFromHost` call hooks, if the `call-hook` feature is
+/// enabled.
+///
+/// # Safety
+///
+/// See `HostResult::maybe_catch_unwind` for its unsafety and this is the same
+/// as that.
+#[inline]
+pub(crate) unsafe fn with_call_hooks<T, E>(
+    store: &mut dyn VMStore,
+    f: impl FnOnce(&mut dyn VMStore) -> Result<T, E>,
+) -> Result<T, E>
+where
+    E: From<crate::Error>,
+{
+    #[cfg(feature = "call-hook")]
+    store.call_hook(crate::CallHook::CallingHost)?;
+
+    let res = f(store);
+
+    // Note that if this returns a trap then `res` is discarded entirely.
+    #[cfg(feature = "call-hook")]
+    store.call_hook(crate::CallHook::ReturningFromHost)?;
+
+    res
+}
+
 /// Trait used in conjunction with `HostResult for Result<T, E>` where this is
 /// the trait bound on `T`.
 ///
@@ -363,6 +407,14 @@ pub unsafe trait HostResultHasUnwindSentinel {
     /// A value that indicates that an unwind should happen and is tested for in
     /// Cranelift-generated code.
     const SENTINEL: Self::Abi;
+
+    /// Whether call hooks are invoked around the host code returning this
+    /// value, which defaults to `true`.
+    ///
+    /// Libcalls that set this to `false` are expected to handle call hooks
+    /// internally as necessary.
+    #[cfg_attr(not(feature = "call-hook"), allow(dead_code))]
+    const CALL_HOOKS: bool = true;
 
     /// Converts this value into the ABI representation. Should never returned
     /// the `SENTINEL` value.
