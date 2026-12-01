@@ -1884,3 +1884,133 @@ async fn drop_start_call_concurrent_outside_event_loop() -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn no_fiber_resume_after_host_task_swallows_trap() -> Result<()> {
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "spawn" (func $spawn))
+  (component $Boom
+    (core module $m (func (export "boom") unreachable))
+    (core instance $i (instantiate $m))
+    (func (export "boom") (canon lift (core func $i "boom"))))
+  (component $Run
+    (import "spawn" (func $spawn))
+    (core func $spawn (canon lower (func $spawn)))
+    (core func $thread.yield (canon thread.yield))
+    (core module $m
+      (import "" "spawn" (func $spawn))
+      (import "" "thread.yield" (func $thread.yield (result i32)))
+      (func (export "run")
+        (call $spawn)
+        (drop (call $thread.yield))
+        unreachable))
+    (core instance $i (instantiate $m (with "" (instance
+      (export "spawn" (func $spawn))
+      (export "thread.yield" (func $thread.yield))))))
+    (func (export "run") async (canon lift (core func $i "run"))))
+  (instance $b (instantiate $Boom))
+  (instance $r (instantiate $Run (with "spawn" (func $spawn))))
+  (export "boom" (func $b "boom"))
+  (export "run" (func $r "run")))
+"#,
+    )?;
+
+    let mut linker = Linker::<Option<TypedFunc<(), ()>>>::new(&engine);
+    linker.root().func_wrap(
+        "spawn",
+        |store: StoreContextMut<'_, Option<TypedFunc<(), ()>>>, (): ()| {
+            struct Task;
+
+            impl AccessorTask<Option<TypedFunc<(), ()>>> for Task {
+                async fn run(self, accessor: &Accessor<Option<TypedFunc<(), ()>>>) -> Result<()> {
+                    accessor.with(|mut access| {
+                        let boom = access.get().unwrap();
+                        assert!(boom.call(&mut access, ()).is_err());
+                    });
+                    Ok(())
+                }
+            }
+
+            store.spawn(Task)?;
+            Ok(())
+        },
+    )?;
+    let mut store = Store::new(&engine, None);
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    *store.data_mut() = Some(instance.get_typed_func::<(), ()>(&mut store, "boom")?);
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call_async(&mut store, ()).await.unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn no_guest_code_after_inline_producer_swallows_trap() -> Result<()> {
+    type Data = Option<TypedFunc<(), ()>>;
+
+    struct Producer;
+
+    impl StreamProducer<Data> for Producer {
+        type Item = u8;
+        type Buffer = Option<u8>;
+
+        fn poll_produce<'a>(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            mut store: StoreContextMut<'a, Data>,
+            _destination: Destination<'a, Self::Item, Self::Buffer>,
+            _finish: bool,
+        ) -> Poll<Result<StreamResult>> {
+            let boom = store.data().unwrap();
+            assert!(boom.call(&mut store, ()).is_err());
+            Poll::Ready(Ok(StreamResult::Dropped))
+        }
+    }
+
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (component $Boom
+    (core module $m (func (export "boom") unreachable))
+    (core instance $i (instantiate $m))
+    (func (export "boom") (canon lift (core func $i "boom"))))
+  (component $Read
+    (type $s (stream u8))
+    (core module $libc (memory (export "mem") 1))
+    (core instance $libc (instantiate $libc))
+    (core func $stream.read (canon stream.read $s async (memory (core memory $libc "mem"))))
+    (core module $m
+      (import "" "stream.read" (func $stream.read (param i32 i32 i32) (result i32)))
+      (func (export "read") (param i32)
+        (drop (call $stream.read (local.get 0) (i32.const 0) (i32.const 1)))
+        unreachable))
+    (core instance $i (instantiate $m (with "" (instance
+      (export "stream.read" (func $stream.read))))))
+    (func (export "read") (param "s" $s) (canon lift (core func $i "read"))))
+  (instance $b (instantiate $Boom))
+  (instance $r (instantiate $Read))
+  (export "boom" (func $b "boom"))
+  (export "read" (func $r "read")))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, None);
+    let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
+    // Use a separate instance for `boom`, as reentering `instance` itself is
+    // disallowed in concurrent mode.
+    let other = Linker::new(&engine).instantiate(&mut store, &component)?;
+    *store.data_mut() = Some(other.get_typed_func::<(), ()>(&mut store, "boom")?);
+    let read = instance.get_typed_func::<(StreamReader<u8>,), ()>(&mut store, "read")?;
+    let reader = StreamReader::new(&mut store, Producer)?;
+    let err = read.call(&mut store, (reader,)).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
+}

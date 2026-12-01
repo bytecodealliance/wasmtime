@@ -1716,6 +1716,10 @@ impl StoreOpaque {
     fn current_host_thread(&mut self) -> Result<TableId<HostTask>> {
         match self.current_thread()?.host() {
             Some(id) => Ok(id),
+            // If a trap happened then `?` short-circuits cleanup in most of
+            // this file, so it's expected that the current thread state may
+            // be a bit off in which case that's not a `bail_bug!`
+            None if self.trapped() => bail!(Trap::CannotEnterComponent),
             None => bail_bug!("current thread is not a host thread"),
         }
     }
