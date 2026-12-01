@@ -1244,3 +1244,59 @@ fn hostcall_fuel_limits_val() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn hostcall_fuel_limits_zero_sized_list_elements() -> Result<()> {
+    #[derive(ComponentType, Lift, Lower)]
+    #[component(variant)]
+    enum V {
+        #[component(name = "a")]
+        A,
+    }
+    assert_eq!(size_of::<V>(), 0);
+
+    let engine = super::engine();
+    let component = Component::new(
+        &engine,
+        r#"(component
+            (type $v' (variant (case "a")))
+            (import "v" (type $v (eq $v')))
+            (import "hi" (func $hi (param "x" (list $v))))
+            (core module $libc
+                (memory (export "memory") 10)
+            )
+            (core module $m
+                (import "libc" "memory" (memory 1))
+                (import "" "hi" (func $hi (param i32 i32)))
+
+                (func (export "run")
+                    i32.const 0
+                    memory.size
+                    i32.const 65536
+                    i32.mul
+                    call $hi)
+            )
+            (core instance $libc (instantiate $libc))
+            (core func $hi (canon lower (func $hi) (memory $libc "memory")))
+            (core instance $i (instantiate $m
+                (with "libc" (instance $libc))
+                (with "" (instance (export "hi" (func $hi))))
+            ))
+            (func (export "run") (canon lift (core func $i "run")))
+        )"#,
+    )?;
+    let mut store = Store::new(&engine, 0);
+    let mut linker = Linker::new(&engine);
+    linker.root().func_wrap("hi", |_, (list,): (Vec<V>,)| {
+        assert_eq!(list.len(), 10 * 65536);
+        Ok(())
+    })?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+
+    store.set_hostcall_fuel(100);
+    run.call(&mut store, ()).unwrap_err();
+
+    Ok(())
+}
