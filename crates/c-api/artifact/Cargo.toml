@@ -39,6 +39,7 @@ default = [
   'threads',
   'gc',
   'gc-drc',
+  'gc-copying',
   'gc-null',
   'cranelift',
   'winch',
