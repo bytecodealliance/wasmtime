@@ -2,7 +2,7 @@
 
 use wasmtime::Result;
 use wasmtime::component::*;
-use wasmtime::{Config, Engine, Store};
+use wasmtime::{Config, Engine, Store, StoreContextMut, Trap};
 
 #[test]
 fn host_resource_types() -> Result<()> {
@@ -1854,4 +1854,264 @@ mod multiple_host_borrows {
         store.assert_concurrent_state_empty();
         Ok(())
     }
+}
+
+#[test]
+fn reenter_during_host_dtor_and_trap() -> Result<()> {
+    struct MyType;
+
+    let engine = super::engine();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "t" (type $t (sub resource)))
+  (import "new" (func $new (result (own $t))))
+  (core func $new (canon lower (func $new)))
+  (core func $drop (canon resource.drop $t))
+
+  (core module $m
+    (import "" "new" (func $new (result i32)))
+    (import "" "drop" (func $drop (param i32)))
+
+    (func (export "run")
+      (call $drop (call $new))
+      unreachable)
+    (func (export "trap")
+      unreachable)
+  )
+  (core instance $m (instantiate $m
+    (with "" (instance
+      (export "new" (func $new))
+      (export "drop" (func $drop))
+    ))
+  ))
+
+  (func (export "run") (canon lift (core func $m "run")))
+  (func (export "trap") (canon lift (core func $m "trap")))
+)
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, None);
+    let mut linker = Linker::new(&engine);
+    linker.root().resource(
+        "t",
+        ResourceType::host::<MyType>(),
+        |mut store: StoreContextMut<'_, Option<TypedFunc<(), ()>>>, _| {
+            let func = store.data().unwrap();
+            assert!(func.call(&mut store, ()).is_err());
+            Ok(())
+        },
+    )?;
+    linker
+        .root()
+        .func_wrap("new", |_, ()| Ok((Resource::<MyType>::new_own(1),)))?;
+
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    *store.data_mut() = Some(instance.get_typed_func::<(), ()>(&mut store, "trap")?);
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+
+    Ok(())
+}
+
+#[test]
+fn host_dtor_swallows_trap_then_adapter_call() -> Result<()> {
+    struct MyType;
+
+    let engine = super::engine();
+    let provider = Component::new(
+        &engine,
+        r#"
+(component
+  (core module $m (func (export "close") unreachable))
+  (core instance $m (instantiate $m))
+  (func (export "close") (canon lift (core func $m "close"))))
+"#,
+    )?;
+    let app = Component::new(
+        &engine,
+        r#"
+(component
+  (import "t" (type $t (sub resource)))
+  (import "new" (func $new (result (own $t))))
+  (import "log" (func $log))
+
+  (component $logger
+    (import "log" (func $log))
+    (core func $log (canon lower (func $log)))
+    (core module $m
+      (import "" "log" (func $log))
+      (func (export "log") (call $log)))
+    (core instance $m (instantiate $m (with "" (instance (export "log" (func $log))))))
+    (func (export "log") (canon lift (core func $m "log"))))
+
+  (component $main
+    (import "t" (type $t (sub resource)))
+    (import "new" (func $new (result (own $t))))
+    (import "log" (func $log))
+    (core func $new (canon lower (func $new)))
+    (core func $drop (canon resource.drop $t))
+    (core func $log (canon lower (func $log)))
+    (core module $m
+      (import "" "new" (func $new (result i32)))
+      (import "" "drop" (func $drop (param i32)))
+      (import "" "log" (func $log))
+      (func (export "run")
+        (call $drop (call $new))
+        (call $log)))
+    (core instance $m (instantiate $m
+      (with "" (instance
+        (export "new" (func $new))
+        (export "drop" (func $drop))
+        (export "log" (func $log))))))
+    (func (export "run") (canon lift (core func $m "run"))))
+
+  (instance $logger (instantiate $logger (with "log" (func $log))))
+  (instance $main (instantiate $main
+    (with "t" (type $t))
+    (with "new" (func $new))
+    (with "log" (func $logger "log"))))
+  (export "run" (func $main "run")))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, None);
+    let provider = Linker::new(&engine).instantiate(&mut store, &provider)?;
+    *store.data_mut() = Some(provider.get_typed_func::<(), ()>(&mut store, "close")?);
+
+    let mut linker = Linker::new(&engine);
+    linker.root().resource(
+        "t",
+        ResourceType::host::<MyType>(),
+        |mut store: StoreContextMut<'_, Option<TypedFunc<(), ()>>>, _| {
+            let func = store.data().unwrap();
+            assert!(func.call(&mut store, ()).is_err());
+            Ok(())
+        },
+    )?;
+    linker
+        .root()
+        .func_wrap("new", |_, ()| Ok((Resource::<MyType>::new_own(1),)))?;
+    linker.root().func_wrap("log", |_, ()| -> Result<()> {
+        panic!("guest kept running")
+    })?;
+
+    let app = linker.instantiate(&mut store, &app)?;
+    let run = app.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+
+    Ok(())
+}
+
+#[test]
+fn host_drops_guest_resource_and_trap() -> Result<()> {
+    let engine = super::engine();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "f" (func $f))
+  (core module $d (func (export "dtor") (param i32) unreachable))
+  (core instance $d (instantiate $d))
+  (type $r' (resource (rep i32) (dtor (core func $d "dtor"))))
+  (export $r "r" (type $r'))
+  (core func $new (canon resource.new $r))
+  (core func $f (canon lower (func $f)))
+  (core module $m
+    (import "" "new" (func $new (param i32) (result i32)))
+    (import "" "f" (func $f))
+    (func (export "make") (result i32) (call $new (i32.const 1)))
+    (func (export "run") (call $f) unreachable))
+  (core instance $m (instantiate $m (with "" (instance
+    (export "new" (func $new))
+    (export "f" (func $f))))))
+  (func (export "make") (result (own $r)) (canon lift (core func $m "make")))
+  (func (export "run") (canon lift (core func $m "run"))))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, None::<ResourceAny>);
+    let mut linker = Linker::new(&engine);
+    linker.root().func_wrap(
+        "f",
+        |mut store: StoreContextMut<'_, Option<ResourceAny>>, (): ()| -> Result<()> {
+            let resource = store.data_mut().take().unwrap();
+            assert!(resource.resource_drop(&mut store).is_err());
+            Ok(())
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    let make = instance.get_typed_func::<(), (ResourceAny,)>(&mut store, "make")?;
+    let (resource,) = make.call(&mut store, ())?;
+    *store.data_mut() = Some(resource);
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
+}
+
+#[test]
+fn host_lowers_borrow_after_trap() -> Result<()> {
+    let engine = super::engine();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "t" (type $t (sub resource)))
+  (import "f" (func $f))
+  (core func $f (canon lower (func $f)))
+  (core module $m
+    (import "" "f" (func $f))
+    (func (export "trap") unreachable)
+    (func (export "take") (param i32))
+    (func (export "run") (call $f)))
+  (core instance $m (instantiate $m (with "" (instance (export "f" (func $f))))))
+  (func (export "trap") (canon lift (core func $m "trap")))
+  (func (export "take") (param "r" (borrow $t))
+    (canon lift (core func $m "take")))
+  (func (export "run") (canon lift (core func $m "run"))))
+"#,
+    )?;
+
+    struct MyType;
+
+    #[derive(Default)]
+    struct State {
+        trap: Option<TypedFunc<(), ()>>,
+        take: Option<TypedFunc<(Resource<MyType>,), ()>>,
+    }
+
+    let mut store = Store::new(&engine, State::default());
+    let mut linker = Linker::new(&engine);
+    linker
+        .root()
+        .resource("t", ResourceType::host::<MyType>(), |_, _| Ok(()))?;
+    linker.root().func_wrap(
+        "f",
+        |mut store: StoreContextMut<'_, State>, (): ()| -> Result<()> {
+            let trap = store.data().trap.unwrap();
+            let take = store.data().take.unwrap();
+            let err = trap.call(&mut store, ()).unwrap_err();
+            assert_eq!(err.downcast::<Trap>()?, Trap::UnreachableCodeReached);
+            let err = take
+                .call(&mut store, (Resource::new_borrow(1),))
+                .unwrap_err();
+            assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+            Ok(())
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    store.data_mut().trap = Some(instance.get_typed_func(&mut store, "trap")?);
+    store.data_mut().take = Some(instance.get_typed_func(&mut store, "take")?);
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+
+    // What exactly happens here is a bit up for grabs given that the
+    // `new_borrow` above was never dropped, but no matter what this should be
+    // some form of error which doesn't panic or anything like that.
+    run.call(&mut store, ()).unwrap_err();
+    Ok(())
 }

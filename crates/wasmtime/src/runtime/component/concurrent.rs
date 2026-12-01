@@ -1502,18 +1502,6 @@ impl<T> StoreContextMut<'_, T> {
                     return Poll::Ready(Ok(PollResult::Complete(value)));
                 }
 
-                // If the store has been poisoned by a trap, either before this
-                // event loop started or while it was running, then refuse to
-                // make any further progress. Any work items, suspended fibers,
-                // or pending futures left over from the trap might otherwise
-                // resume guest code or observe scheduler state which was never
-                // unwound. Note that this is checked after polling `future`
-                // above so that it can observe the original error, e.g. a
-                // trap delivered over a oneshot channel by a work item.
-                if reset.store.0.component_trapped() {
-                    return Poll::Ready(Err(Trap::CannotEnterComponent.into()));
-                }
-
                 // Next, poll `ConcurrentState::futures` (which includes any
                 // pending host tasks and/or background tasks), returning
                 // immediately if one of them fails.
@@ -2124,7 +2112,16 @@ impl StoreOpaque {
         match self.current_thread()? {
             CurrentThread::Host(id) => Ok(Some(id)),
             CurrentThread::DeferredHost(_) | CurrentThread::None => Ok(None),
-            _ => bail_bug!("current thread is not a host thread"),
+            CurrentThread::Guest(_) => {
+                // If a trap happened then `?` short-circuits cleanup in most of
+                // this file, so it's expected that the current thread state may
+                // be a bit off in which case that's not a `bail_bug!`
+                if self.component_trapped() {
+                    bail!(Trap::CannotEnterComponent)
+                } else {
+                    bail_bug!("current thread is not a host thread")
+                }
+            }
         }
     }
 
@@ -6217,6 +6214,10 @@ enum Priority {
 
 /// Represents the Component Model Async state of a store.
 pub struct ConcurrentState {
+    /// Whether a component instance in this store has trapped, poisoning the
+    /// store.
+    trapped: bool,
+
     /// The currently running thread, if any.
     ///
     /// Note that we lazily materialize threads on-demand and this field is not
@@ -6328,6 +6329,7 @@ pub struct ConcurrentState {
 impl Default for ConcurrentState {
     fn default() -> Self {
         Self {
+            trapped: false,
             unforced_current_thread: CurrentThread::None,
             deferred_host_call_context: None,
             table: AlwaysMut::new(ResourceTable::new()),
@@ -6384,6 +6386,7 @@ impl ConcurrentState {
             saved_next_switch_items,
             futures: pending_futures,
             worker_item: _,
+            trapped: _,
             unforced_current_thread: _,
             deferred_host_call_context: _,
             suspend_reason: _,
@@ -6496,6 +6499,7 @@ impl ConcurrentState {
 
             // These fields do not contain GC references.
             worker_item: _,
+            trapped: _,
             unforced_current_thread: _,
             deferred_host_call_context: _,
             suspend_reason: _,
@@ -6893,12 +6897,28 @@ impl ConcurrentState {
         Ok(CurrentThread::Host(task))
     }
 
+    #[inline]
+    pub(crate) fn trapped(&self) -> bool {
+        self.trapped
+    }
+
+    #[inline]
+    pub(crate) fn set_trapped(&mut self) {
+        self.trapped = true;
+    }
+
     fn materialize_current_host_task_id(&mut self) -> Result<Option<TableId<HostTask>>> {
         match self.materialize_host_task()? {
             CurrentThread::Host(id) => Ok(Some(id)),
             CurrentThread::None => Ok(None),
             CurrentThread::Guest(_) => {
-                bail_bug!("tried to materialize a host task id from a guest thread")
+                // See `current_materialized_host_task` for why the error
+                // differs here.
+                if self.trapped {
+                    bail!(Trap::CannotEnterComponent)
+                } else {
+                    bail_bug!("tried to materialize a host task id from a guest thread")
+                }
             }
             CurrentThread::DeferredHost(_) => {
                 bail_bug!(
@@ -7103,13 +7123,6 @@ pub(crate) fn prepare_call<T, R>(
     + Sync
     + 'static,
 ) -> Result<PreparedCall<R>> {
-    // This check should be redundant, but leave it here so that there is a
-    // clear error when trying to execute wasm in a poisoned store instead of
-    // possibly hitting some other `bail_bug!` because of inconsistent state.
-    if !store.0.may_enter() {
-        bail!(Trap::CannotEnterComponent);
-    }
-
     let (options, _flags, ty, raw_options) = handle.abi_info(store.0);
 
     let instance = handle.instance().id().get(store.0);
