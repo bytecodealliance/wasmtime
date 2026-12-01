@@ -6,6 +6,22 @@ use std::ops::Deref;
 use std::sync::Arc;
 use wasmtime::Result;
 
+/// The maximum number of distinct field names allowed in a mutable
+/// [`FieldMap`], independent of the configured byte size limit.
+///
+/// `FieldMap` only mutates its [`http::HeaderMap`] with fallible methods, but
+/// the map is later handed off as the headers of a request or response to code
+/// such as `hyper`, which adds fields of its own (e.g. `transfer-encoding`,
+/// `content-length`, `connection`, `date`) with methods that panic if the map
+/// cannot grow. The internal implementation details of `http::HeaderMap` as
+/// of Nov 2026 make it possible for a map with as few as 6554 entries to
+/// refuse to grow. If or when internals of `http::HeaderMap` or `hyper`
+/// change, this limit might be raised or eliminated.
+///
+/// Limiting guests to 4096 names leaves plenty of headroom below that for
+/// fields added by the host and embedder after the guest is done.
+const MAX_FIELD_NAMES: usize = 4096;
+
 /// A wrapper around [`http::HeaderMap`] which implements `wasi:http` semantics.
 ///
 /// The main differences from [`http::HeaderMap`] and this type are:
@@ -16,7 +32,9 @@ use wasmtime::Result;
 /// * `FieldMap` is either immutable or mutable. Mutations on immutable values
 ///   are rejected with an error. Mutations on mutable values will never panic
 ///   unlike `HeaderMap` and additionally require a limit to be set on the size
-///   of the map.
+///   of the map. Mutable maps are also limited to 4096 distinct field names,
+///   regardless of the size limit, to leave room for fields the host adds
+///   later on.
 ///
 /// Overall the intention is that this is a slim wrapper around
 /// [`http::HeaderMap`] with slightly different ownership, panic, and error
@@ -117,9 +135,13 @@ impl FieldMap {
             .collect::<Result<Vec<_>, _>>()?;
         let values_size = values.iter().map(header_value_size).sum::<usize>();
         let mut values = values.into_iter();
+        let at_limit = map.keys_len() >= MAX_FIELD_NAMES;
         let mut entry = match map.try_entry(key)? {
             Entry::Vacant(e) => match values.next() {
                 Some(v) => {
+                    if at_limit {
+                        return Err(FieldMapError::TooManyFields);
+                    }
                     update_size(size, limit, *size + values_size + key_size)?;
                     e.try_insert_entry(v)?
                 }
@@ -220,6 +242,9 @@ impl FieldMap {
         let key_size = header_name_size(&key);
         let val_size = header_value_size(&value);
         let new_size = if !map.contains_key(&key) {
+            if map.keys_len() >= MAX_FIELD_NAMES {
+                return Err(FieldMapError::TooManyFields);
+            }
             *size + key_size + val_size
         } else {
             *size + val_size
@@ -291,8 +316,8 @@ pub enum FieldMapError {
     Immutable,
     /// The map has too many fields and is not allowed to add more.
     ///
-    /// Note that this is currently a limitation inherited from
-    /// [`http::HeaderMap`].
+    /// Mutable maps are limited to 4096 distinct field names, regardless of
+    /// the configured size limit.
     TooManyFields,
     /// The map's total size, of keys and values, is too large.
     TotalSizeTooBig,
