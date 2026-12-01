@@ -4,7 +4,7 @@ use super::REALLOC_AND_FREE;
 use std::ops::Deref;
 use wasmtime::Result;
 use wasmtime::component::*;
-use wasmtime::{Config, Engine, Store, StoreContextMut, WasmBacktrace};
+use wasmtime::{Config, Engine, Store, StoreContextMut, Trap, WasmBacktrace};
 
 #[test]
 fn can_compile() -> Result<()> {
@@ -477,6 +477,74 @@ fn reenter_during_host() -> Result<()> {
     let func = instance.get_func(&mut store, "run").unwrap();
     store.data_mut().func = Some(func);
     func.call(&mut store, &[], &mut [])?;
+
+    Ok(())
+}
+
+#[test]
+fn reenter_during_host_and_trap() -> Result<()> {
+    reenter_during_host_and_trap_with(super::config())
+}
+
+#[test]
+fn reenter_during_host_and_trap_not_concurrent() -> Result<()> {
+    let mut config = super::config();
+    config.concurrency_support(false);
+    reenter_during_host_and_trap_with(config)
+}
+
+fn reenter_during_host_and_trap_with(config: Config) -> Result<()> {
+    let component = r#"
+(component
+  (import "thunk" (func $thunk))
+  (core func $thunk_lower (canon lower (func $thunk)))
+
+  (core module $m
+    (import "host" "thunk" (func $thunk))
+
+    (func (export "run")
+      call $thunk
+      unreachable)
+    (func (export "trap")
+      unreachable)
+  )
+  (core instance $m (instantiate $m
+    (with "host" (instance (export "thunk" (func $thunk_lower))))
+  ))
+
+  (func (export "run")
+    (canon lift (core func $m "run"))
+  )
+  (func (export "trap")
+    (canon lift (core func $m "trap"))
+  )
+)
+    "#;
+
+    let engine = Engine::new(&config)?;
+    let component = Component::new(&engine, component)?;
+
+    // The host handles the reentrant call's trap and returns normally, but
+    // the store is now poisoned so the guest must not continue running.
+    let mut store = Store::new(&engine, None);
+    let mut linker = Linker::new(&engine);
+    linker.root().func_wrap(
+        "thunk",
+        |mut store: StoreContextMut<'_, Option<TypedFunc<(), ()>>>, _: ()| -> Result<()> {
+            let func = store.data().unwrap();
+            assert!(func.call(&mut store, ()).is_err());
+            Ok(())
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    *store.data_mut() = Some(instance.get_typed_func::<(), ()>(&mut store, "trap")?);
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<Trap>(),
+        Some(&Trap::CannotEnterComponent),
+        "{err:?}"
+    );
 
     Ok(())
 }
@@ -1249,5 +1317,47 @@ fn hostcall_fuel_limits_val() -> Result<()> {
     store.set_hostcall_fuel(100);
     assert!(run.call(&mut store, &[], &mut []).is_err());
 
+    Ok(())
+}
+#[test]
+fn instantiate_during_host_and_trap() -> Result<()> {
+    let engine = super::engine();
+    let trapping = Component::new(
+        &engine,
+        r#"
+(component
+  (core module $m (func $start unreachable) (start $start))
+  (core instance (instantiate $m)))
+"#,
+    )?;
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "thunk" (func $thunk))
+  (core func $thunk (canon lower (func $thunk)))
+  (core module $m
+    (import "" "thunk" (func $thunk))
+    (func (export "run") (call $thunk) unreachable))
+  (core instance $m (instantiate $m
+    (with "" (instance (export "thunk" (func $thunk))))))
+  (func (export "run") (canon lift (core func $m "run"))))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, ());
+    let mut linker = Linker::new(&engine);
+    linker.root().func_wrap(
+        "thunk",
+        move |mut store: StoreContextMut<'_, ()>, (): ()| -> Result<()> {
+            let linker = Linker::new(store.engine());
+            assert!(linker.instantiate(&mut store, &trapping).is_err());
+            Ok(())
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
     Ok(())
 }

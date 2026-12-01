@@ -39,8 +39,8 @@ pub struct ComponentStoreData {
     /// are managed.
     instances: TryPrimaryMap<ComponentInstanceId, Option<OwnedComponentInstance>>,
 
-    /// Whether an instance belonging to this store has trapped.
-    trapped: bool,
+    /// Whether a component instance has ever been created in this store.
+    has_components: bool,
 
     /// Total number of component instances in this store, used to track
     /// resources in the instance allocator.
@@ -95,7 +95,7 @@ impl ComponentStoreData {
     pub fn new(engine: &Engine) -> ComponentStoreData {
         ComponentStoreData {
             instances: Default::default(),
-            trapped: false,
+            has_components: false,
             num_component_instances: 0,
             component_host_table: Default::default(),
             handle_counter: HandleCounter::new(DEFAULT_MAX_COMPONENT_HANDLES),
@@ -295,6 +295,7 @@ impl StoreData {
         let expected = data.get().id();
         let ret = self.components.instances.push(Some(data))?;
         assert_eq!(expected, ret);
+        self.components.has_components = true;
         Ok(ret)
     }
 
@@ -323,12 +324,16 @@ impl StoreData {
 }
 
 impl StoreOpaque {
-    pub(crate) fn trapped(&self) -> bool {
-        self.store_data().components.trapped
+    #[inline]
+    pub(crate) fn component_trapped(&self) -> bool {
+        self.store_data().components.task_state.trapped()
     }
 
     pub(crate) fn set_trapped(&mut self) {
-        self.store_data_mut().components.trapped = true;
+        let component_data = &mut self.store_data_mut().components;
+        if component_data.has_components {
+            component_data.task_state.set_trapped();
+        }
         self.clean_up_task_groups();
     }
 
@@ -336,7 +341,7 @@ impl StoreOpaque {
     ///
     /// We return `false` here only `self` has been poisoned due to a trap.
     pub(crate) fn may_enter(&mut self) -> bool {
-        !self.trapped()
+        !self.component_trapped()
     }
 
     pub(crate) fn component_data(&self) -> &ComponentStoreData {
@@ -642,6 +647,9 @@ impl<T> StoreContextMut<'_, T> {
 #[derive(Default)]
 pub struct ComponentTasksNotConcurrent {
     scopes: TryVec<CallContext>,
+
+    /// See `ComponentTaskState::trapped`.
+    trapped: bool,
 }
 
 impl ComponentTaskState {
@@ -681,6 +689,24 @@ impl ComponentTaskState {
             ComponentTaskState::NotConcurrent(_) => {
                 panic!("expected concurrent state to be present")
             }
+        }
+    }
+
+    #[inline]
+    fn trapped(&self) -> bool {
+        match self {
+            ComponentTaskState::NotConcurrent(state) => state.trapped,
+            #[cfg(feature = "component-model-async")]
+            ComponentTaskState::Concurrent(state) => state.trapped(),
+        }
+    }
+
+    #[inline]
+    fn set_trapped(&mut self) {
+        match self {
+            ComponentTaskState::NotConcurrent(state) => state.trapped = true,
+            #[cfg(feature = "component-model-async")]
+            ComponentTaskState::Concurrent(state) => state.set_trapped(),
         }
     }
 
