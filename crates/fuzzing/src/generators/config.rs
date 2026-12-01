@@ -732,6 +732,9 @@ impl WasmtimeConfig {
 
             CompilerStrategy::CraneliftPulley => {
                 config.config.threads_enabled = false;
+
+                // Pulley doesn't support signals-based-traps at all.
+                self.signals_based_traps = false;
             }
         }
 
