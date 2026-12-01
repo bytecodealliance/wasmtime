@@ -3,7 +3,7 @@ set opt_level=speed_and_size
 set is_pic
 target riscv64 has_m has_a has_f has_d has_zca has_zcd
 
-function u0:388(i64 vmctx) tail {
+function u0:388(i64 vmctx, i32) tail {
     gv0 = vmctx
     gv1 = load.i64 notrap aligned readonly gv0+8
     gv2 = load.i64 notrap aligned gv1+16
@@ -19,7 +19,7 @@ function u0:388(i64 vmctx) tail {
 
     region0 = 0 "heap"
 
-block0(v0: i64):
+block0(v0: i64, v40000: i32):
     v8 = iconst.i32 0
     v10 = iconst.i32 0
     v13 = iconst.i32 0x6a64_d003
@@ -2094,7 +2094,9 @@ block0(v0: i64):
     brif v10, block42, block43  
 
 block43:
-    brif.i32 v13, block41, block44  
+    ;; A runtime condition keeps the long sequence of stores in block82 reachable
+    ;; after trap folding, so this test still exercises compressed-jump veneers.
+    brif v40000, block41, block82
 
 block44:
     brif.i32 v14, block40, block45  
@@ -3417,308 +3419,195 @@ block2:
 ;   addi t6,t6,16
 ;   trap_if stk_ovf##(sp ult t6)
 ; block0:
-;   li a1,0
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   li a2,1
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
+;   li a2,0
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
 ;   li a3,1
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   li a4,9
-;   sd a4,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   li a4,4
-;   sd a4,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   li a5,8
-;   sd a5,0(a1)
-;   sw zero,0(a1)
-;   sd a5,0(a1)
-;   sw a3,0(a1)
-;   sd a2,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a4,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   li t0,3
-;   sw t0,0(a1)
-;   sd a2,0(a1)
-;   sb a3,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a4,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a5,0(a1)
-;   sw a3,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd zero,0(a1)
-;   sw zero,0(a1)
-;   sd a2,0(a1)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   li a4,1
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   li a5,9
+;   sd a5,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   li a5,4
+;   sd a5,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   li t0,8
+;   sd t0,0(a2)
+;   sw zero,0(a2)
+;   sd t0,0(a2)
+;   sw a4,0(a2)
+;   sd a3,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a5,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   li t1,3
+;   sw t1,0(a2)
+;   sd a3,0(a2)
+;   sb a4,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a5,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd t0,0(a2)
+;   sw a4,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd zero,0(a2)
+;   sw zero,0(a2)
+;   sd a3,0(a2)
 ;   j label1
 ; block1:
-;   lui a1,435789
-;   addi a1,a1,3
 ;   sext.w a1,a1
 ;   trap_if user11##(a1 ne zero)
 ;   j label2
 ; block2:
-;   lui a1,154029
-;   addi a1,a1,-1574
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label3
-; block3:
-;   j label4
-; block4:
-;   j label5
-; block5:
-;   li a1,1
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label6
-; block6:
-;   j label7
-; block7:
-;   j label8
-; block8:
-;   j label9
-; block9:
-;   j label10
-; block10:
-;   j label11
-; block11:
-;   j label12
-; block12:
-;   j label13
-; block13:
-;   j label14
-; block14:
-;   j label15
-; block15:
-;   j label16
-; block16:
-;   j label17
-; block17:
-;   lui a1,509913
-;   addi a1,a1,-193
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label18
-; block18:
-;   j label19
-; block19:
-;   j label20
-; block20:
-;   lui a1,373234
-;   addi a1,a1,1763
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label21
-; block21:
-;   j label22
-; block22:
-;   j label23
-; block23:
-;   j label24
-; block24:
-;   j label25
-; block25:
-;   j label26
-; block26:
-;   lui a1,456913
-;   addi a1,a1,-324
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label27
-; block27:
-;   j label28
-; block28:
-;   lui a1,296162
-;   addi a1,a1,-1144
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label29
-; block29:
-;   j label30
-; block30:
-;   j label31
-; block31:
-;   j label32
-; block32:
-;   lui a1,69861
-;   addi a1,a1,-1634
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label33
-; block33:
-;   j label34
-; block34:
-;   j label35
-; block35:
-;   lui a1,466898
-;   addi a1,a1,1094
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label36
-; block36:
-;   j label37
-; block37:
-;   j label38
-; block38:
-;   lui a1,-515203
-;   addi a1,a1,1463
-;   sext.w a1,a1
-;   trap_if user11##(a1 ne zero)
-;   j label39
-; block39:
-;   j label40
-; block40:
 ;   ld a2,[const(144)]
 ;   li a1,0
 ;   sd a2,0(a1)
@@ -3769,8 +3658,8 @@ block2:
 ;   sw zero,0(a1)
 ;   sd zero,0(a1)
 ;   ld a5,[const(125)]
-;   ld a7,[const(124)]
-;   sd a5,0(a7)
+;   ld t1,[const(124)]
+;   sd a5,0(t1)
 ;   sw zero,0(a1)
 ;   sd zero,0(a1)
 ;   sw zero,0(a1)
@@ -4078,8 +3967,8 @@ block2:
 ;   sw zero,0(a1)
 ;   lui a5,309522
 ;   addi a5,a5,-111
-;   ld t2,[const(61)]
-;   sw a5,0(t2)
+;   ld t0,[const(61)]
+;   sw a5,0(t0)
 ;   sw zero,0(a1)
 ;   ld a5,[const(60)]
 ;   sd a5,0(a1)
@@ -4408,8 +4297,8 @@ block2:
 ;   sw zero,0(a1)
 ;   sd zero,0(a1)
 ;   sw zero,0(a1)
-;   j label41
-; block41:
+;   j label3
+; block3:
 ;   li a2,1
 ;   li a3,2
 ;   mv a1,a0
@@ -4428,430 +4317,402 @@ block2:
 ;   bgeu sp, t6, 6
 ;   c.unimp ; trap: stk_ovf
 ; block1: ; offset 0x18
-;   c.li a1, 0
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.li a2, 1
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
+;   c.li a2, 0
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
 ;   c.li a3, 1
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.li a4, 9
-;   c.sd a4, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.li a4, 4
-;   c.sd a4, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.li a5, 8
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a4, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   c.li t0, 3
-;   sw t0, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sb a3, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a4, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   c.sw a3, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.sd a2, 0(a1) ; trap: heap_oob
-; block2: ; offset 0x2a6
-;   lui a1, 0x6a64d
-;   c.addi a1, 3
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   c.li a4, 1
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.li a5, 9
+;   c.sd a5, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.li a5, 4
+;   c.sd a5, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.li t0, 8
+;   sd t0, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd t0, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a5, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   c.li t1, 3
+;   sw t1, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sb a4, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a5, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd t0, 0(a2) ; trap: heap_oob
+;   c.sw a4, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   sd zero, 0(a2) ; trap: heap_oob
+;   sw zero, 0(a2) ; trap: heap_oob
+;   c.sd a3, 0(a2) ; trap: heap_oob
+; block2: ; offset 0x2ac
 ;   c.addiw a1, 0
 ;   beqz a1, 6
 ;   c.unimp ; trap: user11
 ; block3: ; offset 0x2b4
-;   lui a1, 0x259ad
-;   addi a1, a1, -0x626
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block4: ; offset 0x2c4
-;   c.li a1, 1
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block5: ; offset 0x2ce
-;   lui a1, 0x7c7d9
-;   addi a1, a1, -0xc1
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block6: ; offset 0x2de
-;   lui a1, 0x5b1f2
-;   addi a1, a1, 0x6e3
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block7: ; offset 0x2ee
-;   lui a1, 0x6f8d1
-;   addi a1, a1, -0x144
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block8: ; offset 0x2fe
-;   lui a1, 0x484e2
-;   addi a1, a1, -0x478
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block9: ; offset 0x30e
-;   lui a1, 0x110e5
-;   addi a1, a1, -0x662
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block10: ; offset 0x31e
-;   lui a1, 0x71fd2
-;   addi a1, a1, 0x446
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block11: ; offset 0x32e
-;   lui a1, 0x8237d
-;   addi a1, a1, 0x5b7
-;   c.addiw a1, 0
-;   beqz a1, 6
-;   c.unimp ; trap: user11
-; block12: ; offset 0x33e
 ;   auipc a2, 0
-;   ld a2, 0x292(a2)
+;   ld a2, 0x2f4(a2)
 ;   c.li a1, 0
 ;   c.sd a2, 0(a1) ; trap: heap_oob
 ;   auipc a2, 0
-;   ld a2, 0x28e(a2)
+;   ld a2, 0x2f0(a2)
 ;   sd zero, 0(a2) ; trap: heap_oob
 ;   auipc a2, 0
-;   ld a2, 0x28a(a2)
+;   ld a2, 0x2ec(a2)
 ;   c.sd a2, 0(a1) ; trap: heap_oob
 ;   c.li a2, 1
 ;   auipc a3, 0
-;   ld a3, 0x286(a3)
+;   ld a3, 0x2e8(a3)
 ;   c.sd a2, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x284(a3)
+;   ld a3, 0x2e6(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x282(a3)
+;   ld a3, 0x2e4(a3)
 ;   sd zero, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x27e(a3)
+;   ld a3, 0x2e0(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x27c(a3)
+;   ld a3, 0x2de(a3)
 ;   sd zero, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x278(a3)
+;   ld a3, 0x2da(a3)
 ;   sd zero, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x274(a3)
+;   ld a3, 0x2d6(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x272(a3)
+;   ld a3, 0x2d4(a3)
 ;   c.sd a2, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x270(a3)
+;   ld a3, 0x2d2(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x26e(a3)
+;   ld a3, 0x2d0(a3)
 ;   sd zero, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x26a(a3)
+;   ld a3, 0x2cc(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   c.li a4, 1
 ;   auipc a3, 0
-;   ld a3, 0x266(a3)
+;   ld a3, 0x2c8(a3)
 ;   c.sw a4, 0(a3) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x264(a3)
+;   ld a3, 0x2c6(a3)
 ;   c.sd a3, 0(a1) ; trap: heap_oob
 ;   auipc a3, 0
-;   ld a3, 0x262(a3)
+;   ld a3, 0x2c4(a3)
 ;   sd zero, 0(a3) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
 ;   c.li a3, 0
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x254(a5)
+;   ld a5, 0x2b6(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x24e(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x23c(a5)
-;   auipc a7, 0
-;   ld a7, 0x23c(a7)
-;   sd a5, 0(a7) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x21c(a5)
+;   ld a5, 0x2b0(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x29e(a5)
+;   auipc t1, 0
+;   ld t1, 0x29e(t1)
+;   sd a5, 0(t1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x206(a5)
+;   ld a5, 0x27e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x268(a5)
 ;   sd zero, 0(a5) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x260(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x24a(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x244(a5)
+;   sd zero, 0(a5) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x240(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x212(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x20c(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
 ;   ld a5, 0x1fe(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x1e8(a5)
+;   ld a5, 0x1f8(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x1e2(a5)
-;   sd zero, 0(a5) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x1de(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x1b0(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x1aa(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x19c(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x196(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x190(a5)
+;   ld a5, 0x1f2(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x18e(a5)
+;   ld a5, 0x1f0(a5)
 ;   c.ld a5, 0(a5) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x1e6(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x1e0(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x1c6(a5)
+;   sd zero, 0(a5) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x1b2(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x1ac(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x19e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x198(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x18a(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
 ;   ld a5, 0x184(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x17e(a5)
+;   ld a5, 0x172(a5)
+;   c.ld a5, 0(a5) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x16c(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x164(a5)
-;   sd zero, 0(a5) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x150(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x14a(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x13c(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   c.j 0x13a
+;   c.j 0x162
 ;   c.lw a2, 0xc(a4)
 ;   c.sd s0, 0x70(s0)
 ;   c.slli a7, 1
@@ -4998,81 +4859,6 @@ block2:
 ;   .byte 0xbf, 0x7f
 ;   c.fsdsp ft7, 0x180(sp)
 ;   c.bnez a1, 0x3c
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x10c(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xfe(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xf8(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xe6(a5)
-;   c.ld a5, 0(a5) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xe0(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xd2(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xb4(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xae(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x98(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x92(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x8c(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x8a(a5)
-;   sd zero, 0(a5) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x82(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.j 0x6c
-;   c.unimp
 ;   c.slli s10, 0x39
 ;   c.fldsp ft8, 0x80(sp)
 ;   c.slli t1, 0x3d
@@ -5093,6 +4879,62 @@ block2:
 ;   c.mv s1, s3
 ;   c.addiw a7, -0xa
 ;   c.j -0x71e
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0xc4(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0xa6(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0xa0(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x8a(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x84(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x7e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x7c(a5)
+;   sd zero, 0(a5) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x74(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x5e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x58(a5)
+;   c.j 0x58
+;   c.unimp
+;   c.unimp
+;   c.unimp
 ;   .byte 0x0f, 0x5a
 ;   c.addiw a1, -0x1b
 ;   .byte 0x69, 0x40
@@ -5122,66 +4964,6 @@ block2:
 ;   c.add t4, s9
 ;   c.sw a5, 0(s1)
 ;   c.fld fa4, 0x60(a2)
-;   auipc a5, 0
-;   ld a5, 0xd8(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xd2(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xbc(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xae(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0xa0(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x9a(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x94(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x7e(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x68(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x62(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x5c(a5)
-;   c.j 0x5c
-;   c.unimp
 ;   .byte 0xac, 0x88
 ;   c.mv a7, a0
 ;   c.addiw a1, 0x1c
@@ -5189,7 +4971,65 @@ block2:
 ;   .byte 0xd3, 0xbf
 ;   .byte 0x8f, 0xc1
 ;   c.lui s6, 0xfffe5
-;   jal s2, -0x20d7a
+;   jal s2, -0x301e8 ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0xba(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0xac(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x9e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x98(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x92(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x7c(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x66(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x60(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x5a(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x54(a5)
+;   c.j 0x54
+;   c.unimp
+;   c.j 0xba
 ;   fnmsub.d fs2, fs11, fs7, fa3, rmm
 ;   c.swsp a7, 0x3c(sp)
 ;   .byte 0xbf, 0x97
@@ -5224,43 +5064,39 @@ block2:
 ;   .byte 0xd7, 0x0b
 ;   c.fldsp fs5, 0x120(sp)
 ;   c.li s8, 0x1d
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x6a(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x64(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x56(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x50(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x4a(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   c.j 0x30
-;   c.unimp
-;   c.unimp
-;   c.unimp
 ;   c.fsd fa1, 0xb0(a4)
 ;   c.mv s9, s0
 ;   c.beqz s1, 0x44
-;   csrrw s3, 1696, t5
+;   csrrw s3, 3609, s8 ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x62(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x54(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x4e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x48(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x2a(a5)
+;   c.j 0x2a
+;   .byte 0x0f, 0x6a
 ;   xori t0, t6, 0x273
 ;   c.fsdsp fa7, 0x1a0(sp)
 ;   c.sw s1, 0x28(a3)
@@ -5275,28 +5111,32 @@ block2:
 ;   c.lwsp t4, 0xd0(sp)
 ;   .byte 0x4b, 0x75
 ;   c.beqz s0, 0xce
+;   c.sdsp t2, 0xe8(sp)
+;   c.lui t0, 0xfffea
+;   c.xor a3, s0
+;   c.sd a2, 0x58(a4)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x42(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
 ;   ld a5, 0x3c(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x36(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x30(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
 ;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x22(a5)
-;   c.j 0x22
-;   c.sdsp t2, 0xe8(sp)
-;   c.lui t0, 0xfffea
-;   c.xor a3, s0
-;   c.sd a2, 0x58(a4)
+;   ld a5, 0x2e(a5)
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x28(a5)
+;   c.j 0x28
+;   c.unimp
+;   c.unimp
+;   c.unimp
 ;   lui a1, 0xe0c6
 ;   c.sd s1, 0x48(a3)
 ;   c.ld a4, 0x58(a0)
@@ -5307,42 +5147,37 @@ block2:
 ;   c.sw a4, 0x34(s0)
 ;   c.or a5, s0
 ;   c.sd a4, 0xc8(a1)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   auipc a5, 0
-;   ld a5, 0x2a(a5)
-;   c.sd a5, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
-;   sw zero, 0(a1) ; trap: heap_oob
-;   c.j 0xc
-;   c.unimp
 ;   c.beqz a2, -0xe0
 ;   fnmadd.d fa1, fs5, fs3, ft2
 ;   .byte 0x23, 0xf3
-;   auipc a5, 0
-;   ld a5, 0x18(a5)
 ;   c.sd a5, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
-;   ld a5, 0x12(a5)
-;   c.j 0x12
+;   ld a5, 0xa(a5)
+;   c.j 0xa
 ;   c.sw s0, 8(a0)
 ;   c.lwsp tp, 0xe8(sp)
 ;   c.j -0x662
 ;   c.li s0, -0x15
+;   c.sd a5, 0(a1) ; trap: heap_oob
+;   sw zero, 0(a1) ; trap: heap_oob
+;   auipc a5, 0
+;   ld a5, 0x12(a5)
+;   c.sd a2, 0(a5) ; trap: heap_oob
+;   sd zero, 0(a1) ; trap: heap_oob
+;   c.j 0xc
+;   c.unimp
 ;   c.beqz a1, -0x82
 ;   c.beqz a5, 4
 ;   c.unimp
 ;   c.unimp
-;   c.sd a2, 0(a5) ; trap: heap_oob
-;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
-;   c.j 2
 ;   sd zero, 0(a1) ; trap: heap_oob
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   auipc a5, 0
@@ -5499,8 +5334,8 @@ block2:
 ;   c.j 2
 ;   addi a5, a5, -0x6f
 ;   c.j 2
-;   auipc t2, 0
-;   ld t2, 0x10(t2)
+;   auipc t0, 0
+;   ld t0, 0x10(t0)
 ;   c.j 0x10
 ;   c.unimp
 ;   c.unimp
@@ -5509,7 +5344,7 @@ block2:
 ;   c.beqz s1, -0x54
 ;   c.unimp
 ;   c.unimp
-;   sw a5, 0(t2) ; trap: heap_oob
+;   sw a5, 0(t0) ; trap: heap_oob
 ;   c.j 2
 ;   sw zero, 0(a1) ; trap: heap_oob
 ;   c.j 2
@@ -6142,7 +5977,7 @@ block2:
 ;   c.addi4spn s0, sp, 0x84
 ;   andi a7, s11, -0x6ab
 ;   c.swsp t5, 0xb4(sp)
-; block13: ; offset 0x1488
+; block4: ; offset 0x1400
 ;   c.li a2, 1
 ;   c.li a3, 2
 ;   c.mv a1, a0
