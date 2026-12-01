@@ -236,6 +236,105 @@ fn stack_values_dead_gc_ref() -> wasmtime::Result<()> {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn stack_values_if_params() -> wasmtime::Result<()> {
+    let _ = env_logger::try_init();
+
+    let (module, mut store) = get_module_and_store(
+        |_config| {},
+        r#"
+    (module
+      (import "" "host" (func $host (param i32)))
+      (func (export "main") (param i32)
+        (i32.const 100)
+
+        (i32.const 7)
+        (i64.const 8)
+        (if (param i32 i64) (local.get 0)
+          (then
+            (i32.const 0) (call $host)
+            (drop)
+            (i32.const 1) (call $host)
+            (i64.const 0x4141) (drop)
+            (drop)
+            (i32.const 2) (call $host))
+          (else
+            (i32.const 3) (call $host)
+            (drop)
+            (i32.const 4) (call $host)
+            (drop)))
+
+        (i32.const 7)
+        (i64.const 8)
+        (if (param i32 i64) (result i32 i64) (local.get 0)
+          (then
+            (if (param i64) (result i64) (i32.const 1)
+              (then
+                (i32.const 5) (call $host)
+                (drop)
+                (i32.const 6) (call $host)
+                (i64.const 9))
+              (else)))
+          (else
+            (if (param i64) (result i64) (i32.const 0)
+              (then)
+              (else
+                (drop)
+                (i32.const 7) (call $host)
+                (i64.const 10)))))
+        (i32.const 8) (call $host)
+        (drop)
+        (drop)
+
+        (drop)))
+    "#,
+    )?;
+
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen2 = seen.clone();
+    let func = Func::wrap(&mut store, move |mut caller: Caller<'_, ()>, id: i32| {
+        let frame = caller.debug_exit_frames().next().unwrap();
+        let mut stack = vec![];
+        for i in 0..frame.num_stacks(&mut caller)? {
+            stack.push(match frame.stack(&mut caller, i)? {
+                Val::I32(x) => i64::from(x),
+                Val::I64(x) => x,
+                other => panic!("unexpected value on operand stack: {other:?}"),
+            });
+        }
+        // The call's own argument is still on the operand stack.
+        assert_eq!(stack.pop(), Some(i64::from(id)));
+        seen2.lock().unwrap().push((id, stack));
+        Ok(())
+    });
+    let instance = Instance::new(&mut store, &module, &[Extern::Func(func)])?;
+    let main = instance.get_typed_func::<i32, ()>(&mut store, "main")?;
+    main.call(&mut store, 1)?;
+    main.call(&mut store, 0)?;
+
+    // The operand stack (as `i32` or `i64` values, bottom to top) at each
+    // call to `host`, by its argument.
+    let expected: &[(i32, &[i64])] = &[
+        // `main(1)`
+        (0, &[100, 7, 8]),
+        (1, &[100, 7]),
+        (2, &[100]),
+        (5, &[100, 7, 8]),
+        (6, &[100, 7]),
+        (8, &[100, 7, 9]),
+        // `main(0)`
+        (3, &[100, 7, 8]),
+        (4, &[100, 7]),
+        (7, &[100, 7]),
+        (8, &[100, 7, 10]),
+    ];
+    let seen = seen.lock().unwrap();
+    let seen: Vec<(i32, &[i64])> = seen.iter().map(|(id, s)| (*id, &s[..])).collect();
+    assert_eq!(seen, expected);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn gc_access_during_call() -> wasmtime::Result<()> {
     test_stack_values(
         r#"

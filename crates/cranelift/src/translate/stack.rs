@@ -55,6 +55,9 @@ pub enum ControlStackFrame {
     If {
         destination: Block,
         else_data: ElseData,
+        /// The values of the `if`'s parameters, to be pushed again at the
+        /// start of the `else` block.
+        else_params: SmallVec<[Value; 4]>,
         num_param_values: usize,
         num_return_values: usize,
         original_stack_size: usize,
@@ -140,7 +143,7 @@ impl ControlStackFrame {
         }
     }
 
-    /// Private helper. Use `truncate_value_stack_to_else_params()` or
+    /// Private helper. Use `reset_value_stack_to_else_params()` or
     /// `truncate_value_stack_to_original_size()` to restore value-stack state.
     fn original_stack_size(&self) -> usize {
         match *self {
@@ -194,41 +197,33 @@ impl ControlStackFrame {
         }
     }
 
-    /// Pop values from the value stack so that it is left at the
-    /// input-parameters to an else-block.
-    pub fn truncate_value_stack_to_else_params(
+    /// Reset the value stack to the state at the start of an else-block:
+    /// pop values so that it is left at the state it was before the `if`'s
+    /// parameters, then push the parameters again.
+    ///
+    /// The parameters are pushed without stack shapes, so with debug
+    /// instrumentation they are flushed to the state slot again like any
+    /// newly-pushed value.
+    pub fn reset_value_stack_to_else_params(
         &self,
         stack: &mut Vec<Value>,
         stack_shape: &mut Vec<FrameStackShape>,
     ) {
-        debug_assert!(matches!(self, &ControlStackFrame::If { .. }));
-        stack.truncate(self.original_stack_size());
-        stack_shape.truncate(self.original_stack_size());
+        let ControlStackFrame::If { else_params, .. } = self else {
+            unreachable!()
+        };
+        self.truncate_value_stack_to_original_size(stack, stack_shape);
+        stack.extend_from_slice(else_params);
     }
 
     /// Pop values from the value stack so that it is left at the state it was
-    /// before this control-flow frame.
+    /// before this control-flow frame (and its parameters).
     pub fn truncate_value_stack_to_original_size(
         &self,
         stack: &mut Vec<Value>,
         stack_shape: &mut Vec<FrameStackShape>,
     ) {
-        // The "If" frame pushes its parameters twice, so they're available to the else block
-        // (see also `FuncTranslationStacks::push_if`).
-        // Yet, the original_stack_size member accounts for them only once, so that the else
-        // block can see the same number of parameters as the consequent block. As a matter of
-        // fact, we need to subtract an extra number of parameter values for if blocks.
-        let num_duplicated_params = match self {
-            &ControlStackFrame::If {
-                num_param_values, ..
-            } => {
-                debug_assert!(num_param_values <= self.original_stack_size());
-                num_param_values
-            }
-            _ => 0,
-        };
-
-        let new_len = self.original_stack_size() - num_duplicated_params;
+        let new_len = self.original_stack_size();
         stack.truncate(new_len);
         stack_shape.truncate(new_len);
     }
@@ -528,32 +523,18 @@ impl FuncTranslationStacks {
         else_is_cold: bool,
     ) {
         debug_assert!(num_param_types <= self.stack.len());
-        self.assert_debug_stack_is_synced();
 
-        // Push a second copy of our `if`'s parameters on the stack. This lets
-        // us avoid saving them on the side in the `ControlStackFrame` for our
-        // `else` block (if it exists), which would require a second heap
-        // allocation. See also the comment in `translate_operator` for
-        // `Operator::Else`.
-        self.stack.reserve(num_param_types);
-        for i in (self.stack.len() - num_param_types)..self.stack.len() {
-            let val = self.stack[i];
-            self.stack.push(val);
-            // Duplicate the stack-shape as well, if we're doing debug
-            // instrumentation. Note that we must have flushed
-            // everything before processing an `if`, so (as per the
-            // assert above) we can rely on either no shapes (if no
-            // instrumentation) or all shapes being present.
-            if !self.stack_shape.is_empty() {
-                let shape = self.stack_shape[i];
-                self.stack_shape.push(shape);
-            }
-        }
+        // Save the `if`'s parameters so that they can be pushed again at the
+        // start of the `else` block (if it exists). See also the comment in
+        // `translate_operator` for `Operator::Else`.
+        let original_stack_size = self.stack.len() - num_param_types;
+        let else_params = SmallVec::from_slice(&self.stack[original_stack_size..]);
 
         self.control_stack.push(ControlStackFrame::If {
             destination,
             else_data,
-            original_stack_size: self.stack.len() - num_param_types,
+            else_params,
+            original_stack_size,
             num_param_values: num_param_types,
             num_return_values: num_result_types,
             exit_is_branched_to: false,
