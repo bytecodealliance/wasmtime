@@ -30,8 +30,44 @@ use wasmtime_wasi_http::{
 
 foreach_p3_http!(assert_test_exists);
 
+/// The data of a request body which `TestHooks::send_request` received for
+/// `p3-test-record`, and how the body ended.
+type ReceivedBody = (Vec<u8>, Result<(), Error>);
+
 struct TestHooks {
     request_tx: Option<oneshot::Sender<http::Request<WasiBody>>>,
+    received_tx: Option<std::sync::mpsc::Sender<ReceivedBody>>,
+}
+
+/// Reads the body of `request` to its end and sends what was received over
+/// `received_tx`. Fails like the body did, if it did.
+async fn record_request(
+    request: http::Request<WasiBody>,
+    received_tx: Option<std::sync::mpsc::Sender<ReceivedBody>>,
+) -> Result<(), Error> {
+    let mut body = request.into_body();
+    let mut data = Vec::new();
+    let result = loop {
+        match body.frame().await {
+            Some(Ok(frame)) => {
+                if let Ok(buf) = frame.into_data() {
+                    data.extend_from_slice(&buf);
+                }
+            }
+            Some(Err(err)) => break Err(err),
+            None => break Ok(()),
+        }
+    };
+    // `Error` is not `Clone`, so fail with an equivalent error
+    let ret = match &result {
+        Ok(()) => Ok(()),
+        Err(Error::HttpRequestBodySize(n)) => Err(Error::HttpRequestBodySize(*n)),
+        Err(_) => Err(Error::HttpProtocolError),
+    };
+    if let Some(received_tx) = received_tx {
+        _ = received_tx.send((data, result));
+    }
+    ret
 }
 
 impl WasiHttpHooks for TestHooks {
@@ -65,6 +101,16 @@ impl WasiHttpHooks for TestHooks {
         if let Some("p3-test") = request.uri().authority().map(|v| v.as_str()) {
             _ = self.request_tx.take().unwrap().send(request);
             Box::new(async {
+                Ok((
+                    http::Response::new(Default::default()),
+                    Box::new(async { Ok(()) }) as Box<dyn Future<Output = _> + Send>,
+                ))
+            })
+        } else if let Some("p3-test-record") = request.uri().authority().map(|v| v.as_str()) {
+            // Like `p3-test`, but records the body as it is received.
+            let received_tx = self.received_tx.clone();
+            Box::new(async move {
+                record_request(request, received_tx).await?;
                 Ok((
                     http::Response::new(Default::default()),
                     Box::new(async { Ok(()) }) as Box<dyn Future<Output = _> + Send>,
@@ -111,6 +157,7 @@ impl Ctx {
             http: WasiHttpCtx::new(),
             hooks: TestHooks {
                 request_tx: Some(request_tx),
+                received_tx: None,
             },
         }
     }
@@ -136,6 +183,18 @@ impl WasiHttpView for Ctx {
 }
 
 async fn run_cli(path: &str, server: &Server) -> wasmtime::Result<()> {
+    run_cli_with_hooks(
+        path,
+        server,
+        TestHooks {
+            request_tx: None,
+            received_tx: None,
+        },
+    )
+    .await
+}
+
+async fn run_cli_with_hooks(path: &str, server: &Server, hooks: TestHooks) -> wasmtime::Result<()> {
     let engine = test_programs_artifacts::engine(|config| {
         config.wasm_backtrace_details(wasmtime::WasmBacktraceDetails::Enable);
         config.wasm_component_model_async(true);
@@ -148,6 +207,7 @@ async fn run_cli(path: &str, server: &Server) -> wasmtime::Result<()> {
                 .env("HTTP_SERVER", server.addr())
                 .inherit_stdio()
                 .build(),
+            hooks,
             ..Ctx::new(oneshot::channel().0)
         },
     );
@@ -305,6 +365,45 @@ async fn p3_http_outbound_request_forward_duplicate_content_length() -> wasmtime
 async fn p3_http_outbound_request_content_length() -> wasmtime::Result<()> {
     let server = Server::http1(4)?;
     run_cli(P3_HTTP_OUTBOUND_REQUEST_CONTENT_LENGTH_COMPONENT, &server).await
+}
+
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p3_http_outbound_request_content_length_buffered() -> wasmtime::Result<()> {
+    // The requests go to `p3-test-record`, which `TestHooks` serves itself
+    let server = Server::http1(0)?;
+    let (received_tx, received_rx) = std::sync::mpsc::channel();
+    let hooks = TestHooks {
+        request_tx: None,
+        received_tx: Some(received_tx),
+    };
+    run_cli_with_hooks(
+        P3_HTTP_OUTBOUND_REQUEST_CONTENT_LENGTH_BUFFERED_COMPONENT,
+        &server,
+        hooks,
+    )
+    .await?;
+
+    // What `send_request` received for each request of the guest: never more
+    // than `content-length`, and an error rather than the end of the body if
+    // that does not match.
+    let received: Vec<_> = received_rx.try_iter().collect();
+    let expected: [(&[u8], Option<u64>); 5] = [
+        (b"", Some(0)),
+        (b"", Some(0)),
+        (b"hello", Some(5)),
+        (b"", Some(12)),
+        (b"helloworld", None),
+    ];
+    assert_eq!(received.len(), expected.len(), "{received:?}");
+    for ((data, result), (expected_data, expected_error)) in received.iter().zip(expected) {
+        assert_eq!(&data[..], expected_data, "{received:?}");
+        match (result, expected_error) {
+            (Ok(()), None) => {}
+            (Err(Error::HttpRequestBodySize(Some(n))), Some(expected)) if *n == expected => {}
+            _ => panic!("unexpected result {result:?}, expected error {expected_error:?}"),
+        }
+    }
+    Ok(())
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
