@@ -4257,6 +4257,17 @@ impl FuncEnvironment<'_> {
         // The bound is empirical: measured on aarch64, inline is ~1.7-2.7x faster
         // than the libcall through 128 bytes and ties by 256 (cost grows with the
         // length, since every chunk is loaded before any is stored).
+        //
+        // Spectre safety: this path uses the constant `bytes` rather than the
+        // speculation-guarded `len`, which is fine because `dst` and `src` are
+        // themselves guarded (see `BulkOp::MemoryCopy`). The inline expansion
+        // is not a libcall: it is a fixed set of loads and stores at constant
+        // offsets in `[0, bytes)` from `src`/`dst`, with no data-dependent
+        // direction or tail-first access as in a host `memmove`. So past a
+        // mispredicted bounds check, every access is within
+        // `INLINE_COPY_MAX_BYTES` of a null base, which is never mapped.
+        // Constant lengths above this bound take the libcall below with the
+        // guarded `len`, like dynamic lengths.
         const INLINE_COPY_MAX_BYTES: u64 = 128;
         if let BulkOp::MemoryCopy {
             dst,
@@ -7052,6 +7063,14 @@ enum BulkOp {
     /// must have type `env.pointer_type()`. `const_len`, when set, is the
     /// statically-known byte length (from a constant wasm length); the inline
     /// fast path in `raw_bulk_memory_operation` uses it to expand small copies.
+    ///
+    /// When Spectre mitigations are enabled, `dst`, `src` and `len` must also
+    /// be speculation-guarded, i.e. derived from the `addr` and `spectre_oob`
+    /// of `translate_entity_bounds_check`, so that they are null (addresses)
+    /// or zero (length) past a mispredicted bounds check. `const_len` is not
+    /// guarded; the inline fast path relies solely on the guarded `dst` and
+    /// `src` for safety, which suffices because it only accesses a small,
+    /// constant range from each.
     ///
     /// `src_entity`/`dst_entity` are the source and destination entities,
     /// carried so that the inline fast path can tag its loads/stores with each
