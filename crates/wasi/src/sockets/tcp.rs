@@ -618,7 +618,25 @@ pub(crate) struct TcpSendStream {
 }
 impl TcpSendStream {
     pub(crate) fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<()> {
-        self.inner.poll_write_ready(cx).map(|_| ())
+        // `poll_write_ready` can report stale readiness after a short `try_write`; `try_io`
+        // clears it on `WouldBlock`. Errors are left for the subsequent write to report.
+        loop {
+            let _ = ready!(self.inner.poll_write_ready(cx));
+            let writable = self.inner.try_io(tokio::io::Interest::WRITABLE, || {
+                #[cfg(unix)]
+                {
+                    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+                    let mut fds = [PollFd::new(&*self.inner, PollFlags::OUT)];
+                    if let Ok(0) = poll(&mut fds, Some(&Timespec::default())) {
+                        return Err(std::io::ErrorKind::WouldBlock.into());
+                    }
+                }
+                Ok(())
+            });
+            if !matches!(writable, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock) {
+                return Poll::Ready(());
+            }
+        }
     }
 
     pub(crate) fn poll_write(

@@ -1,6 +1,8 @@
+use futures::future::{Either, select};
 use futures::join;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
+use test_programs::p3::wasi::clocks::monotonic_clock::wait_for;
 use test_programs::p3::wasi::sockets::types::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket,
 };
@@ -302,9 +304,73 @@ fn assert_probe_pending(stream: &mut StreamReader<u8>, what: &str) {
     }
 }
 
+/// A zero-length write is a readiness probe; it must stay pending while the send buffer is full
+/// and complete again once the peer has drained it.
+async fn test_tcp_send_probe_pending_when_buffer_full(family: IpAddressFamily) {
+    const CHUNK: usize = 1 << 20;
+    const TIMEOUT_NS: u64 = 10_000_000_000;
+
+    // Small buffers so that the send buffer fills after a few writes.
+    let bind_address = IpSocketAddress::new(IpAddress::new_loopback(family), 0);
+    let listener = TcpSocket::create(family).unwrap();
+    listener.bind(bind_address).unwrap();
+    listener.set_receive_buffer_size(1024).unwrap();
+    let mut accept = listener.listen().unwrap();
+    let bound_address = listener.get_local_address().unwrap();
+    let client_socket = TcpSocket::create(family).unwrap();
+    client_socket.set_send_buffer_size(1024).unwrap();
+    let ((), accepted_socket) = join!(
+        async {
+            client_socket.connect(bound_address).await.unwrap();
+        },
+        async { accept.next().await.unwrap() },
+    );
+    let mut server = Connection::new(accepted_socket);
+    let mut client = Connection::new(client_socket);
+
+    // The peer doesn't read yet, so the send buffer fills.
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut sent = 0;
+    for _ in 0..1000 {
+        {
+            // A zero-length write probes whether the socket is writable.
+            let mut probe = pin!(client.send_stream.write(Vec::new()));
+            if probe.as_mut().poll(&mut cx).is_pending() {
+                // Leave the probe outstanding while the peer drains the buffer; it must then complete.
+                let mut received = 0;
+                while received < sent {
+                    let (status, buf) = server
+                        .receive_stream
+                        .read(Vec::with_capacity(64 * 1024))
+                        .await;
+                    assert!(matches!(status, StreamResult::Complete(_)), "{status:?}");
+                    received += buf.len();
+                }
+                match select(probe, pin!(wait_for(TIMEOUT_NS))).await {
+                    Either::Left(_) => return,
+                    Either::Right(_) => panic!("probe never became writable after the drain"),
+                }
+            }
+        }
+
+        // The probe claims writability, so a real write must make progress.
+        let mut write = pin!(client.send_stream.write(vec![0; CHUNK]));
+        match write.as_mut().poll(&mut cx) {
+            Poll::Ready((StreamResult::Complete(n), _)) => {
+                assert!(n > 0);
+                sent += n;
+            }
+            Poll::Ready((status, _)) => panic!("unexpected write status {status:?}"),
+            Poll::Pending => panic!("probe reported writable but the send buffer is full"),
+        }
+    }
+    panic!("send buffer never filled");
+}
+
 impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_tcp_receive_probe_pending_without_data(IpAddressFamily::Ipv4).await;
+        test_tcp_send_probe_pending_when_buffer_full(IpAddressFamily::Ipv4).await;
         test_tcp_ping_pong(IpAddressFamily::Ipv4).await;
         test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv4).await;
         test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
@@ -317,6 +383,7 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
 
         if supports_ipv6() {
             test_tcp_receive_probe_pending_without_data(IpAddressFamily::Ipv6).await;
+            test_tcp_send_probe_pending_when_buffer_full(IpAddressFamily::Ipv6).await;
             test_tcp_ping_pong(IpAddressFamily::Ipv6).await;
             test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv6)
                 .await;
