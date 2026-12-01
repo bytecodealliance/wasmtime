@@ -455,15 +455,13 @@ pub fn translate_operator(
                             builder.set_cold_block(else_block);
                         }
 
-                        // You might be expecting that we push the parameters for this
-                        // `else` block here, something like this:
-                        //
-                        //     state.pushn(&control_stack_frame.params);
-                        //
-                        // We don't do that because they are already on the top of the stack
-                        // for us: we pushed the parameters twice when we saw the initial
-                        // `if` so that we wouldn't have to save the parameters in the
-                        // `ControlStackFrame` as another `Vec` allocation.
+                        // Push the parameters for this `else` block again; they
+                        // were saved in the control frame by `push_if`.
+                        let frame = &environ.stacks.control_stack[i];
+                        frame.reset_value_stack_to_else_params(
+                            &mut environ.stacks.stack,
+                            &mut environ.stacks.stack_shape,
+                        );
 
                         builder.switch_to_block(else_block);
 
@@ -3514,7 +3512,7 @@ fn translate_unreachable_operator(
                             } => {
                                 let else_block = builder.create_block();
                                 let frame = environ.stacks.control_stack.last().unwrap();
-                                frame.truncate_value_stack_to_else_params(
+                                frame.reset_value_stack_to_else_params(
                                     &mut environ.stacks.stack,
                                     &mut environ.stacks.stack_shape,
                                 );
@@ -3530,7 +3528,7 @@ fn translate_unreachable_operator(
                             }
                             ElseData::WithElse { else_block } => {
                                 let frame = environ.stacks.control_stack.last().unwrap();
-                                frame.truncate_value_stack_to_else_params(
+                                frame.reset_value_stack_to_else_params(
                                     &mut environ.stacks.stack,
                                     &mut environ.stacks.stack_shape,
                                 );
@@ -3539,11 +3537,6 @@ fn translate_unreachable_operator(
                         };
 
                         builder.switch_to_block(else_block);
-
-                        // Again, no need to push the parameters for the `else`,
-                        // since we already did when we saw the original `if`. See
-                        // the comment for translating `Operator::Else` in
-                        // `translate_operator` for details.
                     }
                 }
                 _ => unreachable!(),
