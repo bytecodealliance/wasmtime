@@ -662,7 +662,11 @@ pub(crate) struct TcpReceiveStream {
 }
 impl TcpReceiveStream {
     pub(crate) fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<()> {
-        self.inner.poll_read_ready(cx).map(|_| ())
+        // `poll_read_ready` can report stale readiness after a short `try_read`; peeking
+        // clears it on `WouldBlock`. Errors are left for the subsequent read to report.
+        let mut byte = [mem::MaybeUninit::uninit()];
+        let mut buf = tokio::io::ReadBuf::uninit(&mut byte);
+        self.inner.poll_peek(cx, &mut buf).map(|_| ())
     }
 
     pub(crate) fn poll_read(

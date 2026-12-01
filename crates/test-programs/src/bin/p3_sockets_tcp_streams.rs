@@ -269,8 +269,42 @@ async fn test_tcp_read_cancellation(family: IpAddressFamily) {
     .await;
 }
 
+/// A zero-length read is a readiness probe; it must stay pending on a fresh connection and once the socket has been drained.
+async fn test_tcp_receive_probe_pending_without_data(family: IpAddressFamily) {
+    setup(family, |server, client| async move {
+        // Capture both connections whole; otherwise unused halves are dropped and shut down.
+        let (mut server, mut client) = (server, client);
+
+        // Nothing has been sent in either direction yet:
+        assert_probe_pending(&mut client.receive_stream, "fresh client");
+        assert_probe_pending(&mut server.receive_stream, "fresh server");
+
+        let rest = server.send_stream.write_all(b"hello".into()).await;
+        assert!(rest.is_empty());
+
+        let (status, buf) = client.receive_stream.read(Vec::with_capacity(64)).await;
+        assert_eq!(status, StreamResult::Complete(5));
+        assert_eq!(buf, b"hello");
+
+        assert_probe_pending(&mut client.receive_stream, "drained client");
+    })
+    .await;
+}
+
+fn assert_probe_pending(stream: &mut StreamReader<u8>, what: &str) {
+    let mut fut = pin!(stream.read(Vec::new()));
+    let mut cx = Context::from_waker(Waker::noop());
+    match fut.as_mut().poll(&mut cx) {
+        Poll::Ready(result) => panic!("{what} reported readable: {result:?}"),
+        Poll::Pending => {
+            fut.cancel();
+        }
+    }
+}
+
 impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
+        test_tcp_receive_probe_pending_without_data(IpAddressFamily::Ipv4).await;
         test_tcp_ping_pong(IpAddressFamily::Ipv4).await;
         test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv4).await;
         test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
@@ -282,6 +316,7 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
         test_tcp_read_cancellation(IpAddressFamily::Ipv4).await;
 
         if supports_ipv6() {
+            test_tcp_receive_probe_pending_without_data(IpAddressFamily::Ipv6).await;
             test_tcp_ping_pong(IpAddressFamily::Ipv6).await;
             test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv6)
                 .await;
