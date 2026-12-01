@@ -18,6 +18,7 @@ const FEATURES: &[&str] = &[
     "THREADS",
     "GC",
     "GC_DRC",
+    "GC_COPYING",
     "GC_NULL",
     "CRANELIFT",
     "WINCH",
