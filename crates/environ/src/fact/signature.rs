@@ -14,9 +14,9 @@ use super::LinearMemoryOptions;
 #[derive(Debug)]
 pub struct Signature {
     /// Core wasm parameters.
-    pub params: Vec<ValType>,
+    pub params: Box<[ValType]>,
     /// Core wasm results.
-    pub results: Vec<ValType>,
+    pub results: Box<[ValType]>,
 }
 
 impl ComponentTypesBuilder {
@@ -97,7 +97,10 @@ impl ComponentTypesBuilder {
             }
         };
 
-        Signature { params, results }
+        Signature {
+            params: params.into(),
+            results: results.into(),
+        }
     }
 
     pub(super) fn flatten_lowering_types(
