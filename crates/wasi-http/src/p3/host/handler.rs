@@ -1,7 +1,7 @@
 use crate::FieldMap;
 use crate::p3::bindings::http::client::{Host, HostWithStore};
 use crate::p3::bindings::http::types::{Request, Response};
-use crate::p3::body::{Body, BodyExt as _};
+use crate::p3::body::{Body, BodyExt as _, BodyWithPrefix};
 use crate::p3::{HttpError, HttpResult};
 use crate::{Error, WasiHttp, WasiHttpCtxView};
 use core::task::{Context, Poll, Waker};
@@ -163,7 +163,7 @@ where
             headers: FieldMap::new_immutable(view.hooks, headers),
             extensions,
             body: Body::Host {
-                body,
+                body: BodyWithPrefix::new(body),
                 result_tx: res_result_tx,
             },
         };
