@@ -1,5 +1,4 @@
-use crate::p3::bindings::http::types::ErrorCode;
-use crate::p3::body::{Body, BodyExt as _, BodyWithPrefix, GuestBody};
+use crate::p3::body::{Body, BodyExt as _, BodyKind, BodyWithPrefix, GuestBody};
 use crate::{Error, FieldMap, WasiHttpCtxView, WasiHttpHooks, WasiHttpView, get_content_length};
 use bytes::Bytes;
 use http::StatusCode;
@@ -75,7 +74,7 @@ impl Response {
                 result_tx,
                 fut,
                 content_length,
-                ErrorCode::HttpResponseBodySize,
+                BodyKind::Response,
                 getter,
             )?
             .boxed_unsync(),
