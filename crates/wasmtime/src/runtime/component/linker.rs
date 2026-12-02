@@ -378,9 +378,11 @@ impl<T: 'static> Linker<T> {
     /// type depends on the instance it is flowing into.
     ///
     /// Not every result has a default: a `future`, `stream`, or
-    /// `error-context`, or a guest-defined resource, has none. Such an import
-    /// is still defined, but traps when called rather than preventing
-    /// instantiation, so a component which never calls it can still be run.
+    /// `error-context` has none for example. Resources only have a default when
+    /// the resource definition is stubbed out via this function as well.
+    /// Imports using unsupported types are still defined, but trap when called
+    /// rather than preventing instantiation, so a component which never calls
+    /// it can still be run.
     ///
     /// # Errors
     ///
@@ -505,7 +507,7 @@ impl<T: 'static> Linker<T> {
                     }
                 }
                 TypeDef::Resource(_) => {
-                    let ty = crate::component::ResourceType::host::<()>();
+                    let ty = crate::component::ResourceType::host::<UnknownImportResource>();
                     linker.resource(item_name, ty, |_, _| Ok(()))?;
                 }
                 TypeDef::Component(_) | TypeDef::Module(_) => {
@@ -536,6 +538,9 @@ impl<T: 'static> Linker<T> {
         Ok(())
     }
 }
+
+/// The host type of resources stubbed out by `Linker::define_unknown_imports`.
+pub(crate) struct UnknownImportResource;
 
 /// Which flavor of stub `Linker::define_unknown_imports` installs.
 #[derive(Copy, Clone)]
