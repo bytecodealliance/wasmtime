@@ -972,8 +972,20 @@
 
 (rule 3 (lower (load $I128 (mem_flags_data flags) addr offset))
   (if-let offsetp8 (i32_checked_add offset 8))
-  (let ((lo XReg (pulley_xload (amode addr offset) $I64 flags))
-        (hi XReg (pulley_xload (amode addr offsetp8) $I64 flags)))
+  (emit_load_i128 flags addr offset offsetp8))
+
+;; The half at the lower address is the low half for little-endian and the high
+;; half for big-endian, matching `emit_store_i128` below.
+(decl emit_load_i128 (MemFlagsData Value Offset32 Offset32) ValueRegs)
+(rule 0 (emit_load_i128 flags addr off0 off8)
+  (if-let (Endianness.Little) (endianness flags))
+  (let ((lo XReg (gen_xload addr off0 flags $I64 (ExtKind.None)))
+        (hi XReg (gen_xload addr off8 flags $I64 (ExtKind.None))))
+    (value_regs lo hi)))
+(rule 1 (emit_load_i128 flags addr off0 off8)
+  (if-let (Endianness.Big) (endianness flags))
+  (let ((hi XReg (gen_xload addr off0 flags $I64 (ExtKind.None)))
+        (lo XReg (gen_xload addr off8 flags $I64 (ExtKind.None))))
     (value_regs lo hi)))
 
 (rule 0 (lower (uload8 (ty_int (fits_in_32 _)) (mem_flags_data flags) addr offset))
@@ -1280,25 +1292,38 @@
 ;; i128 stores
 
 (rule 3 (lower (store (mem_flags_data flags) src @ (value_type $I128) addr offset))
-  (let
-    ((src_regs ValueRegs src)
-      (src_lo XReg (value_regs_get src_regs 0))
-      (src_hi XReg (value_regs_get src_regs 1))
-      (addrp0 XReg addr)
-      (addrp8 Amode (Amode.RegOffset addrp0 8)))
-  (side_effect (emit_store_i128 flags src_lo src_hi (Amode.RegOffset addrp0 0) addrp8))))
+  (if-let offsetp8 (i32_checked_add offset 8))
+  (let ((src_regs ValueRegs src)
+        (src_lo XReg (value_regs_get src_regs 0))
+        (src_hi XReg (value_regs_get src_regs 1)))
+    (side_effect (emit_store_i128 flags src_lo src_hi addr offset offsetp8))))
 
 ;; Helper to handle big/little endian to determine which order the lo/hi
 ;; halves of the i128 are stored.
-(decl emit_store_i128 (MemFlagsData XReg XReg Amode Amode) SideEffectNoResult)
-(rule 0 (emit_store_i128 flags lo hi addrp0 addrp8)
+(decl emit_store_i128 (MemFlagsData XReg XReg Value Offset32 Offset32) SideEffectNoResult)
+(rule 0 (emit_store_i128 flags lo hi addr off0 off8)
   (if-let (Endianness.Little) (endianness flags))
-  (let ((_ InstOutput (side_effect (pulley_xstore addrp0 lo $I64 flags))))
-    (pulley_xstore addrp8 hi $I64 flags)))
-(rule 1 (emit_store_i128 flags lo hi addrp0 addrp8)
+  (let ((_ InstOutput (side_effect (gen_store_xreg64 lo addr off0 flags))))
+    (gen_store_xreg64 hi addr off8 flags)))
+(rule 1 (emit_store_i128 flags lo hi addr off0 off8)
   (if-let (Endianness.Big) (endianness flags))
-  (let ((_ InstOutput (side_effect (pulley_xstore addrp0 hi $I64 flags))))
-    (pulley_xstore addrp8 lo $I64 flags)))
+  (let ((_ InstOutput (side_effect (gen_store_xreg64 hi addr off0 flags))))
+    (gen_store_xreg64 lo addr off8 flags)))
+
+;; Store the 64-bit register `src` at `addr + offset`. This is `gen_store` for
+;; `$I64` when the value is already in a register, as for the halves of an `i128`.
+(decl gen_store_xreg64 (XReg Value Offset32 MemFlagsData) SideEffectNoResult)
+(rule 0 (gen_store_xreg64 src addr offset flags)
+  (if-let true (memflags_nontrapping flags))
+  (pulley_xstore (amode addr offset) src $I64 flags))
+(rule 1 (gen_store_xreg64 src addr offset flags)
+  (if-let code (memflags_trapping flags))
+  (if-let (Endianness.Little) (endianness flags))
+  (pulley_xstore64le_z (addrz addr offset) src code))
+(rule 1 (gen_store_xreg64 src addr offset flags)
+  (if-let code (memflags_trapping flags))
+  (if-let (Endianness.Big) (endianness flags))
+  (pulley_xstore64be_z (addrz addr offset) src code))
 
 ;; Helper function to store the first argument into the second argument. This
 ;; only stores up to the width of the `Type` specified, regardless of what the

@@ -1,0 +1,69 @@
+test run
+set enable_llvm_abi_extensions=true
+set enable_multi_ret_implicit_sret
+target s390x
+target pulley64
+target pulley64be
+
+;; Only the s390x and Pulley backends implement non-native byte order for
+;; memory accesses.
+
+;; A big-endian i128 has its high half at the lower address.
+function %big_store_load_halves(i128) -> i64, i64 {
+    ss0 = explicit_slot 16
+block0(v0: i128):
+    v1 = stack_addr.i64 ss0
+    store.i128 big notrap v0, v1
+    v2 = load.i64 big notrap v1
+    v3 = load.i64 big notrap v1+8
+    return v2, v3
+}
+; run: %big_store_load_halves(0x01234567_89ABCDEF_FEDCBA98_76543210) == [0x0123456789ABCDEF, 0xFEDCBA9876543210]
+
+function %big_load_from_halves(i64, i64) -> i128 {
+    ss0 = explicit_slot 16
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i64 ss0
+    store.i64 big notrap v0, v2
+    store.i64 big notrap v1, v2+8
+    v3 = load.i128 big notrap v2
+    return v3
+}
+; run: %big_load_from_halves(0x0123456789ABCDEF, 0xFEDCBA9876543210) == 0x01234567_89ABCDEF_FEDCBA98_76543210
+
+function %big_store_load_roundtrip(i128) -> i8 {
+    ss0 = explicit_slot 32
+block0(v0: i128):
+    v1 = stack_addr.i64 ss0
+    store.i128 big notrap v0, v1+16
+    v2 = load.i128 big notrap v1+16
+    v3 = icmp eq v0, v2
+    return v3
+}
+; run: %big_store_load_roundtrip(0x01234567_89ABCDEF_FEDCBA98_76543210) == 1
+; run: %big_store_load_roundtrip(0) == 1
+; run: %big_store_load_roundtrip(-1) == 1
+
+;; Same, with the default (trapping) flags.
+function %big_trapping_store_load_roundtrip(i128) -> i8 {
+    ss0 = explicit_slot 32
+block0(v0: i128):
+    v1 = stack_addr.i64 ss0
+    store.i128 big v0, v1+16
+    v2 = load.i128 big v1+16
+    v3 = icmp eq v0, v2
+    return v3
+}
+; run: %big_trapping_store_load_roundtrip(0x01234567_89ABCDEF_FEDCBA98_76543210) == 1
+
+;; A little-endian i128 has its low half at the lower address.
+function %little_store_load_halves(i128) -> i64, i64 {
+    ss0 = explicit_slot 16
+block0(v0: i128):
+    v1 = stack_addr.i64 ss0
+    store.i128 little notrap v0, v1
+    v2 = load.i64 little notrap v1
+    v3 = load.i64 little notrap v1+8
+    return v2, v3
+}
+; run: %little_store_load_halves(0x01234567_89ABCDEF_FEDCBA98_76543210) == [0xFEDCBA9876543210, 0x0123456789ABCDEF]

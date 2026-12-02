@@ -61,3 +61,54 @@ block0(v0: i64):
 ; xload64be_o32 x0, x0, 8
 ; ret
 
+function %load_i128(i64) -> i128 {
+block0(v0: i64):
+    v1 = load.i128 notrap v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   xload64be_o32 x1, x0, 0
+;   xload64be_o32 x0, x0, 8
+;   ret
+;
+; Disassembled:
+; xload64be_o32 x1, x0, 0
+; xload64be_o32 x0, x0, 8
+; ret
+
+function %load_i128_offset(i64) -> i128 {
+block0(v0: i64):
+    v1 = load.i128 notrap v0+16
+    return v1
+}
+
+; VCode:
+; block0:
+;   xload64be_o32 x1, x0, 16
+;   xload64be_o32 x0, x0, 24
+;   ret
+;
+; Disassembled:
+; xload64be_o32 x1, x0, 16
+; xload64be_o32 x0, x0, 24
+; ret
+
+function %load_i128_trapping(i64) -> i128 {
+block0(v0: i64):
+    v1 = load.i128 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   xload64be_z x1, x0, 0 // trap=TrapCode(253)
+;   xload64be_z x0, x0, 8 // trap=TrapCode(253)
+;   ret
+;
+; Disassembled:
+; xload64be_z x1, x0, 0
+; xload64be_z x0, x0, 8
+; ret
+
