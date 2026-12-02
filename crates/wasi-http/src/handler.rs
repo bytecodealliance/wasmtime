@@ -29,7 +29,7 @@ use std::sync::{
 };
 use std::task::{Context, Poll};
 use std::time::Instant;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use wasmtime::component::{Accessor, Resource, TaskGroupId, TypedFuncCallConcurrent};
 #[cfg(feature = "p2")]
 use wasmtime::error::Context as _;
@@ -78,10 +78,18 @@ pub enum Proxy {
     P3(p3::bindings::Service),
 }
 
+const QUEUE_CAPACITY: usize = 32;
+
 /// Async MPMC channel where each item is delivered to at most one consumer.
+///
+/// The size of the internal queue is bounded to avoid high memory consumption
+/// situations, and this is managed with a tokio Semaphore at this time. Each
+/// item in the `queue` below carries its own permit which is restored to the
+/// semaphore upon drop.
 struct Queue<T> {
-    queue: Mutex<VecDeque<T>>,
+    queue: Mutex<VecDeque<(T, OwnedSemaphorePermit)>>,
     notify_push: Notify,
+    capacity: Arc<Semaphore>,
 }
 
 impl<T> Default for Queue<T> {
@@ -89,6 +97,7 @@ impl<T> Default for Queue<T> {
         Self {
             queue: Default::default(),
             notify_push: Default::default(),
+            capacity: Arc::new(Semaphore::new(QUEUE_CAPACITY)),
         }
     }
 }
@@ -99,7 +108,8 @@ impl<T> Queue<T> {
     }
 
     fn try_pop(&self) -> Option<T> {
-        self.queue.lock().unwrap().pop_front()
+        let (item, _permit) = self.queue.lock().unwrap().pop_front()?;
+        Some(item)
     }
 
     async fn pop(&self) -> T {
@@ -394,7 +404,7 @@ where
                     // In this case, the worker was spawned to handle any queued
                     // requests.  Since we can't handle those requests, we send
                     // them all an instantiation error.
-                    for (request_data, request, tx) in mem::take(
+                    for ((request_data, request, tx), _permit) in mem::take(
                         self.handler
                             .0
                             .request_queue
@@ -913,8 +923,15 @@ where
             // about 15%.
             self.start_worker(Some(req));
         } else {
+            let permit = self
+                .0
+                .request_queue
+                .capacity
+                .clone()
+                .acquire_owned()
+                .await?;
             let mut queue = self.0.request_queue.queue.lock().unwrap();
-            queue.push_back(req);
+            queue.push_back((req, permit));
 
             // Start a new worker to handle the request if the last worker just
             // went unavailable.  See also `Worker::set_available` for what
@@ -935,7 +952,7 @@ where
             // instantiation error, we'll give the request back to the caller in
             // an `Err(_)`, allowing the application to decide what to do next.
             if self.0.worker_count.load(Relaxed) == 0 {
-                let req = queue.pop_back().unwrap();
+                let (req, _permit) = queue.pop_back().unwrap();
                 drop(queue);
                 self.start_worker(Some(req));
             } else {
