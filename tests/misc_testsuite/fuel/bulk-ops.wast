@@ -87,7 +87,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 973))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 953))
 
 ;; A large constant size (> 128) instead defers that variable fuel until
 ;; after the op has run.
@@ -163,7 +163,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 793))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 593))
 
 ;; A dynamic (runtime) size likewise defers the variable fuel until after
 ;; the op has run, whatever its magnitude.
@@ -245,7 +245,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 943))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 893))
 
 ;; Growing a memory or table charges a small constant size's variable fuel up
 ;; front, but defers a large or dynamic size's variable fuel until the grow has

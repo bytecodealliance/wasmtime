@@ -141,7 +141,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 974))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 954))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
@@ -156,7 +156,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 870))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 850))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
@@ -251,7 +251,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 794))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 594))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
@@ -266,7 +266,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 590))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 390))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
@@ -365,7 +365,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 944))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 894))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
@@ -381,7 +381,7 @@
   )
   (start $f)
   (elem $e func $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f $f))
-(assert_return (invoke $Fuel "get-fuel") (i64.const 890))
+(assert_return (invoke $Fuel "get-fuel") (i64.const 840))
 
 (invoke $Fuel "set-fuel" (i64.const 1000))
 (module
