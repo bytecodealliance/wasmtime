@@ -75,6 +75,44 @@ TEST(async, call_func_async) {
   EXPECT_EQ(results[0].of.i32, 69);
 }
 
+TEST(async, call_func_async_gc_results) {
+  Config config;
+  config.wasm_gc(true);
+  Engine engine(std::move(config));
+  Store store(engine);
+  auto context = store.context();
+
+  Module m =
+      Module::compile(engine, "(module"
+                              "  (type $s (struct (field i32)))"
+                              "  (func (export \"f\") (result anyref anyref)"
+                              "    (struct.new $s (i32.const 1))"
+                              "    (struct.new $s (i32.const 2))))")
+          .unwrap();
+
+  Instance instance = Instance::create(store, m, {}).unwrap();
+  auto f = std::get<Func>(*instance.get(store, "f"));
+
+  wasmtime_val_t results[2] = {};
+  wasm_trap_t *trap = nullptr;
+  wasmtime_error_t *error = nullptr;
+
+  auto *future = wasmtime_func_call_async(context.capi(), &f.capi(), nullptr, 0,
+                                          results, 2, &trap, &error);
+
+  while (!wasmtime_call_future_poll(future)) {
+  }
+  wasmtime_call_future_delete(future);
+
+  EXPECT_EQ(trap, nullptr);
+  EXPECT_EQ(error, nullptr);
+  for (auto &result : results) {
+    EXPECT_EQ(result.kind, WASMTIME_ANYREF);
+    EXPECT_FALSE(wasmtime_anyref_is_null(&result.of.anyref));
+    wasmtime_val_unroot(&result);
+  }
+}
+
 TEST(async, instantiate_async) {
   Engine engine;
   Store store(engine);
