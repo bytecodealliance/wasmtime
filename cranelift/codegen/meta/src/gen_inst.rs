@@ -1631,6 +1631,12 @@ fn gen_builder(
         gen_stack_access_builders(fmt);
         fmt.empty_line();
         gen_bitwise_not_builders(fmt);
+        fmt.doc_comment("Deprecated spelling for [`uavg_round`][Self::uavg_round].");
+        fmt.line(r#"#[deprecated(note = "use `uavg_round` instead")]"#);
+        fmt.add_block("fn avg_round(self, x: Value, y: Value) -> Value", |fmt| {
+            fmt.line("self.uavg_round(x, y)");
+        });
+        fmt.empty_line();
         for (i, format) in formats.iter().enumerate() {
             gen_format_constructor(format, fmt);
             if i + 1 != formats.len() {

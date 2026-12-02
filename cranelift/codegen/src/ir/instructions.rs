@@ -333,6 +333,8 @@ impl FromStr for Opcode {
         use crate::constant_hash::{probe, simple_hash};
 
         match probe::<&str, [Option<Self>]>(&OPCODE_HASH_TABLE, s, simple_hash(s)) {
+            // Keep the old spelling as a CLIF input alias.
+            Err(_) if s == "avg_round" => Ok(Self::UavgRound),
             Err(_) => Err("Unknown opcode"),
             // We unwrap here because probe() should have ensured that the entry
             // at this index is not None.

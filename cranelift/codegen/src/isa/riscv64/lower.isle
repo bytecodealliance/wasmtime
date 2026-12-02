@@ -3105,9 +3105,9 @@
         (rhs VReg (rv_vslideup_vvi rhs_lo rhs_hi half_size (unmasked) ty)))
     (rv_vadd_vv lhs rhs (unmasked) ty)))
 
-;;;; Rules for `avg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Rules for `uavg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; `avg_round` computes the unsigned average with rounding: a := (x + y + 1) // 2
+;; `uavg_round` computes the unsigned average with rounding: a := (x + y + 1) // 2
 ;;
 ;; See Section "2–5 Average of Two Integers" of the Hacker's Delight book
 ;;
@@ -3122,8 +3122,8 @@
 ;; For the right shift instruction we use `vssrl` which is a Scaling Shift
 ;; Right Logical instruction using the `vxrm` fixed-point rounding mode. The
 ;; default rounding mode is `rnu` (round-to-nearest-up (add +0.5 LSB)).
-;; Which is coincidentally the rounding mode we want for `avg_round`.
-(rule (lower (avg_round (ty_supported_vec ty) x y))
+;; Which is coincidentally the rounding mode we want for `uavg_round`.
+(rule (lower (uavg_round (ty_supported_vec ty) x y))
   (if-let one (u64_to_uimm5 1))
   (let ((lhs VReg (rv_vand_vv x y (unmasked) ty))
         (xor  VReg (rv_vxor_vv x y (unmasked) ty))
@@ -3206,3 +3206,39 @@
 (rule (lower (sequence_point))
       (side_effect
        (rv64_sequence_point)))
+
+;;;; Integer averages and absolute differences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (avg_bin (AvgBinOp.And) (ty_supported_vec ty) x y)
+      (rv_vand_vv x y (unmasked) ty))
+
+(rule (avg_bin (AvgBinOp.AndNot) (ty_supported_vec ty) x y)
+      (rv_vand_vv x (rv_vnot_v y (unmasked) ty) (unmasked) ty))
+
+(rule (avg_bin (AvgBinOp.Or) (ty_supported_vec ty) x y)
+      (rv_vor_vv x y (unmasked) ty))
+
+(rule (avg_bin (AvgBinOp.Xor) (ty_supported_vec ty) x y)
+      (rv_vxor_vv x y (unmasked) ty))
+
+(rule (avg_bin (AvgBinOp.Add) (ty_supported_vec ty) x y)
+      (rv_vadd_vv x y (unmasked) ty))
+
+(rule (avg_bin (AvgBinOp.Sub) (ty_supported_vec ty) x y)
+      (rv_vsub_vv x y (unmasked) ty))
+
+(rule (avg_half true (ty_supported_vec ty) x)
+      (if-let one (u64_to_uimm5 1))
+      (rv_vsra_vi x one (unmasked) ty))
+
+(rule (avg_half false (ty_supported_vec ty) x)
+      (if-let one (u64_to_uimm5 1))
+      (rv_vsrl_vi x one (unmasked) ty))
+
+(rule (abs_diff (IntCC.SignedLessThan) (ty_supported_vec ty) x y)
+      (let ((x VReg x) (y VReg y))
+        (rv_vsub_vv (rv_vmax_vv x y (unmasked) ty) (rv_vmin_vv x y (unmasked) ty) (unmasked) ty)))
+
+(rule (abs_diff (IntCC.UnsignedLessThan) (ty_supported_vec ty) x y)
+      (let ((x VReg x) (y VReg y))
+        (rv_vsub_vv (rv_vmaxu_vv x y (unmasked) ty) (rv_vminu_vv x y (unmasked) ty) (unmasked) ty)))
