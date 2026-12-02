@@ -1295,7 +1295,10 @@
 ;; Use word multiplies for the even and odd bytes. The low byte of each
 ;; word product depends only on the low bytes of its inputs.
 (rule (lower (imul (multi_lane 8 16) x y))
-      (let ((even Xmm (x64_pmullw x y))
+      ;; Both inputs are used twice, so neither may be sunk into PMULLW.
+      (let ((x Xmm x)
+            (y Xmm y)
+            (even Xmm (x64_pmullw x y))
             (x_odd Xmm (x64_psrlw x (xmi_imm 8)))
             (y_odd Xmm (x64_psrlw y (xmi_imm 8)))
             (odd Xmm (x64_psllw (x64_pmullw x_odd y_odd) (xmi_imm 8)))
