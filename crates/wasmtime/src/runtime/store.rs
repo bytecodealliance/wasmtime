@@ -2635,6 +2635,11 @@ unsafe impl<T> VMStore for StoreInner<T> {
     }
 
     #[cfg(feature = "debug")]
+    fn has_debug_handler(&self) -> bool {
+        self.debug_handler.is_some()
+    }
+
+    #[cfg(feature = "debug")]
     fn block_on_debug_handler(&mut self, event: crate::DebugEvent<'_>) -> crate::Result<()> {
         if let Some(handler) = self.debug_handler.take() {
             if !self.can_block() {

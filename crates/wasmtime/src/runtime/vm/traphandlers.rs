@@ -884,8 +884,16 @@ impl CallThreadState {
         // Also note that this can execute arbitrary WebAssembly code within
         // this block due to the store's debug handler. That means that we
         // might be paused here for quite some time.
+        //
+        // We only construct a debug event if a debug handler is actually
+        // registered: constructing some events (e.g. `DebugEvent::Exception`)
+        // requires allocation (rooting the exception), and we don't want to
+        // introduce that cost or failure mode (OOM) in the common case where
+        // no debugger is attached.
         #[cfg(feature = "debug")]
-        if let Some(UnwindReason::Trap(Ok(trap))) = &unwind {
+        if store.has_debug_handler()
+            && let Some(UnwindReason::Trap(Ok(trap))) = &unwind
+        {
             #[cfg(feature = "gc")]
             use wasmtime_core::alloc::PanicOnOom;
 
