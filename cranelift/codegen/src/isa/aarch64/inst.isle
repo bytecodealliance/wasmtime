@@ -5081,6 +5081,25 @@
       (if (ty_vector_float ty))
       (vec_rrr (VecALUOp.Fcmge) rm rn (vector_size ty)))
 
+;; Floating-point unordered comparisons. Any NaN lane makes the ordered
+;; comparisons false, so each of these is the inversion of the opposite one.
+(rule 1 (vec_cmp rn rm ty (Cond.Lt))
+      (if (ty_vector_float ty))
+      (let ((tmp Reg (vec_rrr (VecALUOp.Fcmge) rn rm (vector_size ty))))
+       (vec_misc (VecMisc2.Not) tmp (vector_size ty))))
+(rule 1 (vec_cmp rn rm ty (Cond.Le))
+      (if (ty_vector_float ty))
+      (let ((tmp Reg (vec_rrr (VecALUOp.Fcmgt) rn rm (vector_size ty))))
+       (vec_misc (VecMisc2.Not) tmp (vector_size ty))))
+(rule 1 (vec_cmp rn rm ty (Cond.Hi))
+      (if (ty_vector_float ty))
+      (let ((tmp Reg (vec_rrr (VecALUOp.Fcmge) rm rn (vector_size ty))))
+       (vec_misc (VecMisc2.Not) tmp (vector_size ty))))
+(rule (vec_cmp rn rm ty (Cond.Pl))
+      (if (ty_vector_float ty))
+      (let ((tmp Reg (vec_rrr (VecALUOp.Fcmgt) rm rn (vector_size ty))))
+       (vec_misc (VecMisc2.Not) tmp (vector_size ty))))
+
 ;; Integer
 (rule 1 (vec_cmp rn rm ty (Cond.Eq))
       (if (ty_vector_not_float ty))
