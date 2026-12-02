@@ -1,3 +1,13 @@
+## 48.0.11
+
+### Fixed
+
+* An interrupted receive in the macOS Mach exception handler no longer aborts
+  the process.
+  [#14414](https://github.com/bytecodealliance/wasmtime/pull/14414)
+
+--------------------------------------------------------------------------------
+
 ## 48.0.10
 
 Fixed 2026-11-19.
