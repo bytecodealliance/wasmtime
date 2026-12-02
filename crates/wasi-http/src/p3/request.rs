@@ -229,9 +229,11 @@ impl Request {
         }
         let scheme = match scheme {
             None => hooks.default_scheme().ok_or(ErrorCode::HttpProtocolError)?,
-            Some(scheme) if hooks.is_supported_scheme(&scheme) => scheme,
-            Some(..) => return Err(ErrorCode::HttpProtocolError.into()),
+            Some(scheme) => scheme,
         };
+        if !hooks.is_supported_scheme(&scheme) {
+            return Err(ErrorCode::HttpProtocolError.into());
+        }
         let mut uri = Uri::builder().scheme(scheme);
         if let Some(authority) = authority {
             uri = uri.authority(authority)
