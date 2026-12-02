@@ -441,8 +441,7 @@ impl<'a, B> Destination<'a, u8, B> {
         capacity: usize,
     ) -> DirectDestination<'a, D> {
         if let Some(buffer) = &mut self.host_buffer {
-            *buffer.marked_written = 0;
-            buffer.dst.resize(capacity, 0);
+            buffer.dst.resize(capacity.max(*buffer.marked_written), 0);
         }
 
         DirectDestination {
@@ -5423,7 +5422,7 @@ mod tests {
         let mut buffer = ();
         let mut dst = Vec::new();
         let mut marked_written = 0;
-        let destination = Destination::<u8, ()> {
+        let mut destination = Destination::<u8, ()> {
             id: TableId::new(0),
             buffer: &mut buffer,
             host_buffer: Some(HostBuffer {
@@ -5435,12 +5434,15 @@ mod tests {
 
         // Each write must land after the bytes already marked as written,
         // not overwrite them.
-        let mut direct = destination.as_direct(store.as_context_mut(), 6);
+        let mut direct = destination.reborrow().as_direct(store.as_context_mut(), 6);
         direct.write_all(&[1, 2, 3]).unwrap();
         direct.write_all(&[4, 5, 6]).unwrap();
         drop(direct);
+        let mut direct = destination.as_direct(store.as_context_mut(), 9);
+        direct.write_all(&[7, 8, 9]).unwrap();
+        drop(direct);
 
-        assert_eq!(marked_written, 6);
-        assert_eq!(dst, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(marked_written, 9);
+        assert_eq!(dst, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
     }
 }
