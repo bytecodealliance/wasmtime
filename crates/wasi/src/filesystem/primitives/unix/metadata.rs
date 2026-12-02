@@ -80,8 +80,8 @@ impl Metadata {
     pub fn modified(&self) -> io::Result<SystemTime> {
         match self {
             Metadata::Stat(m) => {
-                system_time_from_rustix(m.st_mtime, m.st_mtime_nsec.try_into().unwrap())
-                    .ok_or_else(time_unavailable)
+                let nsec = m.st_mtime_nsec.try_into().map_err(|_| time_unavailable())?;
+                system_time_from_rustix(m.st_mtime, nsec).ok_or_else(time_unavailable)
             }
             #[cfg(target_os = "linux")]
             Metadata::Statx(m) => {
@@ -102,8 +102,8 @@ impl Metadata {
     pub fn accessed(&self) -> io::Result<SystemTime> {
         match self {
             Metadata::Stat(m) => {
-                system_time_from_rustix(m.st_atime, m.st_atime_nsec.try_into().unwrap())
-                    .ok_or_else(time_unavailable)
+                let nsec = m.st_atime_nsec.try_into().map_err(|_| time_unavailable())?;
+                system_time_from_rustix(m.st_atime, nsec).ok_or_else(time_unavailable)
             }
             #[cfg(target_os = "linux")]
             Metadata::Statx(m) => {
@@ -131,11 +131,11 @@ impl Metadata {
                         target_os = "openbsd",
                         target_vendor = "apple",
                     ) => {
-                        system_time_from_rustix(
-                            m.st_birthtime,
-                            m.st_birthtime_nsec.try_into().unwrap(),
-                        )
-                        .ok_or_else(time_unavailable)
+                        let nsec = m
+                            .st_birthtime_nsec
+                            .try_into()
+                            .map_err(|_| time_unavailable())?;
+                        system_time_from_rustix(m.st_birthtime, nsec).ok_or_else(time_unavailable)
                     }
                     _ => {
                         // `stat.st_ctime` is the latest status change; we want
@@ -213,7 +213,7 @@ impl Metadata {
 
 fn system_time_from_rustix(sec: i64, nsec: u64) -> Option<SystemTime> {
     if sec >= 0 {
-        SystemTime::UNIX_EPOCH.checked_add(Duration::new(u64::try_from(sec).unwrap(), nsec as _))
+        SystemTime::UNIX_EPOCH.checked_add(Duration::new(u64::try_from(sec).ok()?, nsec as _))
     } else {
         SystemTime::UNIX_EPOCH
             .checked_sub(Duration::new(sec.unsigned_abs(), 0))
