@@ -3603,12 +3603,11 @@ impl Instance {
                     let bytes = &lift.memory()[write_address..][..write_length_in_bytes];
                     lift.consume_fuel_array(count, size_of::<Val>())?;
 
-                    let values = (0..count)
-                        .map(|index| {
-                            let size = usize::try_from(write_abi.size32)?;
-                            Val::load(lift, *write_payload_ty, &bytes[(index * size)..][..size])
-                        })
-                        .collect::<Result<Vec<_>>>()?;
+                    let values = (0..count).map(|index| {
+                        let size = usize::try_from(write_abi.size32)?;
+                        Val::load(lift, *write_payload_ty, &bytes[(index * size)..][..size])
+                    });
+                    let values: Vec<_> = values.try_collect::<TryVec<_>, Error>()?.into();
 
                     let id = TableId::<TransmitHandle>::new(rep);
                     log::trace!("copy values {values:?} for {id:?}");

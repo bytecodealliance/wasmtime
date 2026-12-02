@@ -151,27 +151,19 @@ impl Val {
             }
             InterfaceType::Record(i) => {
                 let fields = &cx.types[i].fields;
-                cx.consume_fuel_array(fields.len(), size_of::<Val>())?;
-                Val::Record(
-                    fields
-                        .iter()
-                        .map(|field| {
-                            let val = Self::lift(cx, field.ty, src)?;
-                            cx.consume_fuel(field.name.len())?;
-                            Ok((field.name.to_string(), val))
-                        })
-                        .collect::<Result<_>>()?,
-                )
+                cx.consume_fuel_array(fields.len(), size_of::<(String, Val)>())?;
+                let fields = fields.iter().map(|field| {
+                    let val = Self::lift(cx, field.ty, src)?;
+                    cx.consume_fuel(field.name.len())?;
+                    Ok((field.name.to_string(), val))
+                });
+                Val::Record(fields.try_collect::<TryVec<_>, Error>()?.into())
             }
             InterfaceType::Tuple(i) => {
                 let types = &cx.types[i].types;
                 cx.consume_fuel_array(types.len(), size_of::<Val>())?;
-                Val::Tuple(
-                    types
-                        .iter()
-                        .map(|ty| Self::lift(cx, *ty, src))
-                        .collect::<Result<_>>()?,
-                )
+                let vals = types.iter().map(|ty| Self::lift(cx, *ty, src));
+                Val::Tuple(vals.try_collect::<TryVec<_>, Error>()?.into())
             }
             InterfaceType::Variant(i) => {
                 let vty = &cx.types[i];
@@ -247,11 +239,8 @@ impl Val {
             InterfaceType::FixedLengthList(i) => {
                 let number_elements = usize::try_from(cx.types[i].size)?;
                 cx.consume_fuel_array(number_elements, size_of::<Val>())?;
-                Val::FixedLengthList(
-                    (0..number_elements)
-                        .map(|_| Self::lift(cx, cx.types[i].element, src))
-                        .collect::<Result<_>>()?,
-                )
+                let vals = (0..number_elements).map(|_| Self::lift(cx, cx.types[i].element, src));
+                Val::FixedLengthList(vals.try_collect::<TryVec<_>, Error>()?.into())
             }
         })
     }
@@ -287,38 +276,32 @@ impl Val {
             InterfaceType::Record(i) => {
                 let mut offset = 0;
                 let fields = cx.types[i].fields.iter();
-                cx.consume_fuel_array(fields.len(), size_of::<Val>())?;
-                Val::Record(
-                    fields
-                        .map(|field| -> Result<(String, Val)> {
-                            cx.consume_fuel(field.name.len())?;
-                            let abi = cx.types.canonical_abi(&field.ty);
-                            let offset = abi.next_field32(&mut offset);
-                            let offset = usize::try_from(offset).unwrap();
-                            let size = usize::try_from(abi.size32).unwrap();
-                            Ok((
-                                field.name.to_string(),
-                                Val::load(cx, field.ty, &bytes[offset..][..size])?,
-                            ))
-                        })
-                        .collect::<Result<_>>()?,
-                )
+                cx.consume_fuel_array(fields.len(), size_of::<(String, Val)>())?;
+                let fields = fields.map(|field| -> Result<(String, Val)> {
+                    cx.consume_fuel(field.name.len())?;
+                    let abi = cx.types.canonical_abi(&field.ty);
+                    let offset = abi.next_field32(&mut offset);
+                    let offset = usize::try_from(offset).unwrap();
+                    let size = usize::try_from(abi.size32).unwrap();
+                    Ok((
+                        field.name.to_string(),
+                        Val::load(cx, field.ty, &bytes[offset..][..size])?,
+                    ))
+                });
+                Val::Record(fields.try_collect::<TryVec<_>, Error>()?.into())
             }
             InterfaceType::Tuple(i) => {
                 let types = cx.types[i].types.iter().copied();
                 cx.consume_fuel_array(types.len(), size_of::<Val>())?;
                 let mut offset = 0;
-                Val::Tuple(
-                    types
-                        .map(|ty| {
-                            let abi = cx.types.canonical_abi(&ty);
-                            let offset = abi.next_field32(&mut offset);
-                            let offset = usize::try_from(offset).unwrap();
-                            let size = usize::try_from(abi.size32).unwrap();
-                            Val::load(cx, ty, &bytes[offset..][..size])
-                        })
-                        .collect::<Result<_>>()?,
-                )
+                let vals = types.map(|ty| {
+                    let abi = cx.types.canonical_abi(&ty);
+                    let offset = abi.next_field32(&mut offset);
+                    let offset = usize::try_from(offset).unwrap();
+                    let size = usize::try_from(abi.size32).unwrap();
+                    Val::load(cx, ty, &bytes[offset..][..size])
+                });
+                Val::Tuple(vals.try_collect::<TryVec<_>, Error>()?.into())
             }
             InterfaceType::Variant(i) => {
                 let ty = &cx.types[i];
@@ -396,15 +379,12 @@ impl Val {
                 match number_elements.checked_mul(element_size) {
                     Some(total_size) if total_size <= bytes.len() => {
                         cx.consume_fuel_array(number_elements, size_of::<Val>())?;
-                        Val::FixedLengthList(
-                            (0..number_elements)
-                                .map(|n| {
-                                    // the match already checked that the whole array fits into usize
-                                    let offset = element_size.wrapping_mul(n);
-                                    Val::load(cx, element_type, &bytes[offset..][..element_size])
-                                })
-                                .collect::<Result<_>>()?,
-                        )
+                        let vals = (0..number_elements).map(|n| {
+                            // the match already checked that the whole array fits into usize
+                            let offset = element_size.wrapping_mul(n);
+                            Val::load(cx, element_type, &bytes[offset..][..element_size])
+                        });
+                        Val::FixedLengthList(vals.try_collect::<TryVec<_>, Error>()?.into())
                     }
                     _ => bail!("fixed length list out of bounds of memory"),
                 }
@@ -1052,17 +1032,14 @@ fn load_list(cx: &mut LiftContext<'_>, ty: TypeListIndex, ptr: usize, len: usize
         bail!("list pointer is not aligned")
     }
 
-    Ok(Val::List(
-        (0..len)
-            .map(|index| {
-                Val::load(
-                    cx,
-                    elem,
-                    &cx.memory()[ptr + (index * element_size)..][..element_size],
-                )
-            })
-            .collect::<Result<_>>()?,
-    ))
+    let vals = (0..len).map(|index| {
+        Val::load(
+            cx,
+            elem,
+            &cx.memory()[ptr + (index * element_size)..][..element_size],
+        )
+    });
+    Ok(Val::List(vals.try_collect::<TryVec<_>, Error>()?.into()))
 }
 
 fn load_map(cx: &mut LiftContext<'_>, ty: TypeMapIndex, ptr: usize, len: usize) -> Result<Val> {
@@ -1235,6 +1212,7 @@ fn push_flags(
     mut offset: u32,
     mut bits: u32,
 ) -> Result<()> {
+    let capacity = flags.capacity();
     while bits > 0 && usize::try_from(offset).unwrap() < ty.names.len() {
         if bits & 1 != 0 {
             let name = &ty.names[offset as usize];
@@ -1244,6 +1222,7 @@ fn push_flags(
         bits >>= 1;
         offset += 1;
     }
+    cx.consume_fuel_array(flags.capacity() - capacity, size_of::<String>())?;
     Ok(())
 }
 
