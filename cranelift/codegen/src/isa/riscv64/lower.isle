@@ -320,6 +320,64 @@
         (_ InstOutput (gen_trapif (cmp_ltu tmp x) tc)))
     tmp))
 
+;;;; Add with carry-in and subtract with borrow-in ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; The incoming CLIF boolean is an i8. Ignore its undefined upper bits.
+(decl carry_bit (Value) XReg)
+(rule (carry_bit c) (rv_snez (zext c)))
+
+(decl carry_result (AluOPRRR XReg XReg XReg) XReg)
+(rule (carry_result op x y c) (alu_rrr op (alu_rrr op x y) c))
+
+(decl lower_carry (bool Type AluOPRRR ExtendOp Value Value XReg) InstOutput)
+(rule (lower_carry false _ op _ x y c)
+      (output_pair (carry_result op x y c) (value_regs_invalid)))
+
+;; The sum of two zero-extended narrow inputs and a carry fits in XLEN.
+;; For subtraction, the wide result is negative exactly when a borrow occurred.
+(rule (lower_carry true (fits_in_32 ty) (AluOPRRR.Add) (ExtendOp.Zero) x y c)
+      (let ((r XReg (carry_result (AluOPRRR.Add) (zext x) (zext y) c)))
+        (output_pair r (rv_srli r (imm_from_bits (ty_bits ty))))))
+(rule (lower_carry true (fits_in_32 _) (AluOPRRR.Sub) (ExtendOp.Zero) x y b)
+      (let ((r XReg (carry_result (AluOPRRR.Sub) (zext x) (zext y) b)))
+        (output_pair r (rv_slt r (zero_reg)))))
+
+;; At XLEN either step can produce carry or borrow.
+(rule 1 (lower_carry true $I64 (AluOPRRR.Add) (ExtendOp.Zero) x y c)
+      (let ((sum XReg (rv_add x y))
+            (r XReg (rv_add sum c)))
+        (output_pair r (rv_or (rv_sltu sum x) (rv_sltu r sum)))))
+(rule 1 (lower_carry true $I64 (AluOPRRR.Sub) (ExtendOp.Zero) x y b)
+      (let ((diff XReg (rv_sub x y))
+            (r XReg (rv_sub diff b)))
+        (output_pair r (rv_or (rv_sltu x y) (rv_sltu diff b)))))
+
+;; Signed overflow is determined by the input signs and the final result sign,
+;; even when carry-in cancels overflow in the intermediate sum or difference.
+(decl carry_sign_bit (Type XReg) XReg)
+(rule 1 (carry_sign_bit $I64 bits) (rv_srli bits (imm12_const 63)))
+(rule (carry_sign_bit (fits_in_32 ty) bits)
+      (rv_andi (rv_srli bits (imm_from_bits (ty_shift_mask ty))) (imm12_const 1)))
+
+(decl signed_overflow_bit (Type AluOPRRR XReg XReg XReg) XReg)
+(rule (signed_overflow_bit ty (AluOPRRR.Add) x y r)
+      (carry_sign_bit ty (rv_and (rv_xor x r) (rv_xor y r))))
+(rule (signed_overflow_bit ty (AluOPRRR.Sub) x y r)
+      (carry_sign_bit ty (rv_and (rv_xor x r) (rv_xor x y))))
+
+(rule (lower_carry true ty op (ExtendOp.Signed) x y c)
+      (let ((r XReg (carry_result op x y c)))
+        (output_pair r (signed_overflow_bit ty op x y r))))
+
+(rule (lower i @ (uadd_overflow_cin (fits_in_64 ty) x y c))
+      (lower_carry (second_result_used i) ty (AluOPRRR.Add) (ExtendOp.Zero) x y (carry_bit c)))
+(rule (lower i @ (sadd_overflow_cin (fits_in_64 ty) x y c))
+      (lower_carry (second_result_used i) ty (AluOPRRR.Add) (ExtendOp.Signed) x y (carry_bit c)))
+(rule (lower i @ (usub_overflow_bin (fits_in_64 ty) x y b))
+      (lower_carry (second_result_used i) ty (AluOPRRR.Sub) (ExtendOp.Zero) x y (carry_bit b)))
+(rule (lower i @ (ssub_overflow_bin (fits_in_64 ty) x y b))
+      (lower_carry (second_result_used i) ty (AluOPRRR.Sub) (ExtendOp.Signed) x y (carry_bit b)))
+
 ;;;; Rules for uadd_overflow ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; For i64, we can use the fact that if a + b < a, then overflow occurred
