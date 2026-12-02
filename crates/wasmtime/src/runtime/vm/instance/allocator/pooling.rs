@@ -710,14 +710,15 @@ unsafe impl InstanceAllocator for PoolingInstanceAllocator {
                 // SAFETY: `allocation_index` comes from this pool, as an unsafe
                 // contract of this function itself, and it's guaranteed to be no
                 // longer in use so safe to deallocate. The slot couldn't be
-                // preserved so it's dropped here.
+                // preserved so it's dropped here. The next allocation of this
+                // slot will re-create the image state and will reset the
+                // contents back to zero before attempting to use it.
                 //
                 // Note that at this point it's not clear how many bytes are
                 // resident in memory, so it's inevitably going to leave statistics
                 // a little off. Also note though that non-Linux platforms don't
-                // keep track of resident bytes anyway, and this path is only
-                // reachable on non-Linux platforms because Linux can't return an
-                // error.
+                // keep track of resident bytes anyway, and on Linux this path
+                // is only reachable for a slot poisoned by a failed grow.
                 unsafe {
                     self.memories.deallocate(allocation_index, None, 0);
                 }
