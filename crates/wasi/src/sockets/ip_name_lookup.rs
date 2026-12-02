@@ -3,6 +3,14 @@ use tracing::debug;
 use crate::sockets::WasiSocketsCtx;
 use std::{net::IpAddr, str::FromStr};
 
+/// Maximum length, in bytes, of a name that a guest may ask to resolve.
+///
+/// DNS has a mostly 253-byte limit anyway
+/// (https://www.rfc-editor.org/info/rfc1035/#section-2.3.4) so this serves as a
+/// gate on incoming names so we don't even have to process/parse names that a
+/// longer than this.
+const MAX_NAME_LEN: usize = 512;
+
 #[derive(Debug, Clone)]
 #[allow(unused, reason = "want to retain parity with the WIT enum")]
 pub enum ErrorCode {
@@ -23,6 +31,10 @@ pub(crate) fn resolve_addresses(
     async move {
         if !allowed {
             return Err(ErrorCode::PermanentResolverFailure);
+        }
+
+        if name.len() > MAX_NAME_LEN {
+            return Err(ErrorCode::InvalidArgument);
         }
 
         // `url::Host::parse` serves us two purposes:
