@@ -1,6 +1,7 @@
 ;;! bulk_memory = true
 ;;! reference_types = true
 ;;! exceptions = true
+;;! extended_const = true
 ;;! # Force table-lazy-init on to avoid fuzzing turning it off in order to keep
 ;;! # fuel costs deterministic below.
 ;;! flags = "-W fuel=1000000000 -O table-lazy-init"
@@ -393,3 +394,13 @@
   )
   (start $f))
 (assert_return (invoke $Fuel "get-fuel") (i64.const 945))
+
+;; Note that CoW or not can adjust the cost of the instantiation here, so
+;; there's two possible fuel results from this.
+(invoke $Fuel "set-fuel" (i64.const 1000))
+(module
+  (memory 1)
+  (global i32 (i32.add (i32.const 1) (i32.const 2)))
+  (data (i32.const 0) "x"))
+(assert_return (invoke $Fuel "get-fuel")
+  (either (i64.const 996) (i64.const 994)))
