@@ -3169,12 +3169,14 @@
 
 ;; CLIF treats any nonzero i8 as one. ADC takes C as its carry-in, whereas
 ;; SBC subtracts 1-C. Compare the zero-extended byte in the appropriate order.
+(attr carry_input_flags (veri chain))
 (decl carry_input_flags (ALUOp Value) ProducesFlags)
 (rule (carry_input_flags (ALUOp.Adc) c)
       (cmp_imm (OperandSize.Size32) (put_in_reg_zext32 c) (u8_into_imm12 1)))
 (rule (carry_input_flags (ALUOp.Sbc) b)
       (cmp (OperandSize.Size32) (zero_reg) (put_in_reg_zext32 b)))
 
+(attr carry_arithmetic (veri chain))
 (decl carry_arithmetic (Type Reg Reg ALUOp) ConsumesFlags)
 (rule (carry_arithmetic ty x y op)
       (let ((dst WritableReg (temp_writable_reg $I64)))
@@ -3185,13 +3187,22 @@
 (rule (carry_results (MultiReg.Two result flag))
       (output_pair result flag))
 
+;; Parameters, in order:
+;; - Whether the second result (carry, borrow, or signed overflow) is used.
+;; - The CLIF type of the arithmetic operands and result.
+;; - The left and right arithmetic operands, then the i8 carry-in or borrow-in.
+;; - The opcode that consumes flags without setting them (ADC or SBC).
+;; - The opcode that consumes and sets flags at native widths (ADCS or SBCS).
+;; - How to extend narrow operands and the narrow result for the overflow check.
+;; - The condition that materializes the second result at native widths.
+(attr lower_carry (veri chain))
 (decl lower_carry (bool Type Value Value Value ALUOp ALUOp ArgumentExtension Cond) InstOutput)
 (rule (lower_carry false ty x y c op _ _ _)
       (output_pair (with_flags (carry_input_flags op c) (carry_arithmetic ty x y op))
                    (value_regs_invalid)))
 
 ;; At native widths ADCS/SBCS compute the requested flag directly.
-(rule 1 (lower_carry true (ty_32_or_64 ty) x y c op flag_op _ cond)
+(rule lower_carry_native_flags 1 (lower_carry true (ty_32_or_64 ty) x y c op flag_op _ cond)
       (carry_results (with_flags_chained (carry_input_flags op c)
                                          (alu_rrr_with_flags_chained ty x y flag_op)
                                          (cset cond))))
@@ -3207,6 +3218,50 @@
                         (cset (Cond.Ne)))))
         (output_pair r flag)))
 
+;; a + ~b + C = a - b - (1-C). Keep the ADC carry-in convention
+;; when selecting SBC, including when the original add's C or V is used.
+(decl adc_complement_with_flags (Type Reg Reg Value Cond) InstOutput)
+(rule (adc_complement_with_flags ty x y c cond)
+      (carry_results (with_flags_chained (carry_input_flags (ALUOp.Adc) c)
+                                         (alu_rrr_with_flags_chained ty x y (ALUOp.SbcS))
+                                         (cset cond))))
+
+(decl adc_complement (bool Type Value Value Value ArgumentExtension Cond) InstOutput)
+(rule (adc_complement false ty x y c _ _)
+      (output_pair (with_flags (carry_input_flags (ALUOp.Adc) c)
+                              (carry_arithmetic ty x y (ALUOp.Sbc)))
+                   (value_regs_invalid)))
+(rule 1 (adc_complement true (ty_32_or_64 ty) x y c _ cond)
+      (adc_complement_with_flags ty x y c cond))
+
+;; Zero extension preserves the unsigned comparison behind SBCS's C flag,
+;; so W-register SBCS also reports the original narrow add's carry.
+(rule (adc_complement true (fits_in_16 _) x y c (ArgumentExtension.Uext) cond)
+      (adc_complement_with_flags $I32 (put_in_reg_zext32 x) (put_in_reg_zext32 y) c cond))
+
+;; For narrow signed lanes, compare the full difference with its
+;; sign-extended low bits to detect overflow at the original width.
+(rule (adc_complement true (fits_in_16 ty) x y c (ArgumentExtension.Sext) _)
+      (let ((a Reg (put_in_reg_ext32 x (ArgumentExtension.Sext)))
+            (b Reg (put_in_reg_ext32 y (ArgumentExtension.Sext)))
+            (r Reg (with_flags_reg (carry_input_flags (ALUOp.Adc) c)
+                                  (carry_arithmetic $I32 a b (ALUOp.Sbc))))
+            (flag Reg (with_flags_reg
+                        (cmp_extend (OperandSize.Size32) r r
+                                    (lower_extend_op ty (ArgumentExtension.Sext)))
+                        (cset (Cond.Ne)))))
+        (output_pair r flag)))
+
+(rule 1 (lower i @ (uadd_overflow_cin (fits_in_64 ty) x (bnot _ y) c))
+      (adc_complement (second_result_used i) ty x y c (ArgumentExtension.Uext) (Cond.Hs)))
+(rule 1 (lower i @ (sadd_overflow_cin (fits_in_64 ty) x (bnot _ y) c))
+      (adc_complement (second_result_used i) ty x y c (ArgumentExtension.Sext) (Cond.Vs)))
+
+(rule 2 (lower i @ (uadd_overflow_cin (fits_in_64 ty) (bnot _ y) x c))
+      (adc_complement (second_result_used i) ty x y c (ArgumentExtension.Uext) (Cond.Hs)))
+(rule 2 (lower i @ (sadd_overflow_cin (fits_in_64 ty) (bnot _ y) x c))
+      (adc_complement (second_result_used i) ty x y c (ArgumentExtension.Sext) (Cond.Vs)))
+
 (rule (lower i @ (uadd_overflow_cin (fits_in_64 ty) x y c))
       (lower_carry (second_result_used i) ty x y c (ALUOp.Adc) (ALUOp.AdcS) (ArgumentExtension.Uext) (Cond.Hs)))
 (rule (lower i @ (sadd_overflow_cin (fits_in_64 ty) x y c))
@@ -3215,6 +3270,14 @@
       (lower_carry (second_result_used i) ty x y b (ALUOp.Sbc) (ALUOp.SbcS) (ArgumentExtension.Uext) (Cond.Lo)))
 (rule (lower i @ (ssub_overflow_bin (fits_in_64 ty) x y b))
       (lower_carry (second_result_used i) ty x y b (ALUOp.Sbc) (ALUOp.SbcS) (ArgumentExtension.Sext) (Cond.Vs)))
+
+;; VeriISLE lacks the SBC family instruction models and the native
+;; three-instruction flags chain. The lowering spec models the first
+;; output only, even when a narrow lowering materializes the overflow flag.
+(attr usub_overflow_bin (tag TODO))
+(attr ssub_overflow_bin (tag TODO))
+(attr adc_complement (tag TODO))
+(attr rule lower_carry_native_flags (tag TODO))
 
 ;;;; Rules for `uadd_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

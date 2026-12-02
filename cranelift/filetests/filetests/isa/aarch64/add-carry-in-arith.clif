@@ -1,0 +1,194 @@
+test compile precise-output
+set opt_level=none
+set preserve_frame_pointers=false
+target aarch64
+
+function %uadd_i8_result_only(i8, i8, i8) -> i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w2
+;   subs wzr, w4, #1
+;   adc w0, w0, w1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w2
+;   cmp w4, #1
+;   adc w0, w0, w1
+;   ret
+
+function %uadd_i8_with_carry(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w0
+;   uxtb w6, w1
+;   uxtb w8, w2
+;   subs wzr, w8, #1
+;   adc w0, w4, w6
+;   subs wzr, w0, w0, UXTB
+;   cset x1, ne
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w0
+;   uxtb w6, w1
+;   uxtb w8, w2
+;   cmp w8, #1
+;   adc w0, w4, w6
+;   cmp w0, w0, uxtb
+;   cset x1, ne
+;   ret
+
+function %sadd_i32_with_overflow(i32, i32, i8) -> i32, i8 {
+block0(v0: i32, v1: i32, v2: i8):
+    v3, v4 = sadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w2
+;   subs wzr, w4, #1
+;   adcs w0, w0, w1
+;   cset x1, vs
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w2
+;   cmp w4, #1
+;   adcs w0, w0, w1
+;   cset x1, vs
+;   ret
+
+function %usub_i8_with_borrow(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w0
+;   uxtb w6, w1
+;   uxtb w8, w2
+;   subs wzr, wzr, w8
+;   sbc w0, w4, w6
+;   subs wzr, w0, w0, UXTB
+;   cset x1, ne
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w0
+;   uxtb w6, w1
+;   uxtb w8, w2
+;   cmp wzr, w8
+;   sbc w0, w4, w6
+;   cmp w0, w0, uxtb
+;   cset x1, ne
+;   ret
+
+function %usub_i64_result_only(i64, i64, i8) -> i64 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w2
+;   subs wzr, wzr, w4
+;   sbc x0, x0, x1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w2
+;   cmp wzr, w4
+;   sbc x0, x0, x1
+;   ret
+
+function %usub_i64_with_borrow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w2
+;   subs wzr, wzr, w4
+;   sbcs x0, x0, x1
+;   cset x1, lo
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w2
+;   cmp wzr, w4
+;   sbcs x0, x0, x1
+;   cset x1, lo
+;   ret
+
+function %ssub_i16_with_overflow(i16, i16, i8) -> i16, i8 {
+block0(v0: i16, v1: i16, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   sxth w4, w0
+;   sxth w6, w1
+;   uxtb w8, w2
+;   subs wzr, wzr, w8
+;   sbc w0, w4, w6
+;   subs wzr, w0, w0, SXTH
+;   cset x1, ne
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   sxth w4, w0
+;   sxth w6, w1
+;   uxtb w8, w2
+;   cmp wzr, w8
+;   sbc w0, w4, w6
+;   cmp w0, w0, sxth
+;   cset x1, ne
+;   ret
+
+function %ssub_i64_with_overflow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   uxtb w4, w2
+;   subs wzr, wzr, w4
+;   sbcs x0, x0, x1
+;   cset x1, vs
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb w4, w2
+;   cmp wzr, w4
+;   sbcs x0, x0, x1
+;   cset x1, vs
+;   ret

@@ -1,0 +1,236 @@
+test compile precise-output
+set opt_level=none
+set preserve_frame_pointers=false
+target riscv64
+
+function %uadd_i8_result_only(i8, i8, i8) -> i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   add a0,a0,a1
+;   add a0,a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   add a0, a0, a1
+;   add a0, a0, a2
+;   ret
+
+function %uadd_i8_with_carry(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   andi a0,a0,255
+;   andi a1,a1,255
+;   add a3,a0,a1
+;   add a0,a3,a2
+;   srli a1,a0,8
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   andi a0, a0, 0xff
+;   andi a1, a1, 0xff
+;   add a3, a0, a1
+;   add a0, a3, a2
+;   srli a1, a0, 8
+;   ret
+
+function %sadd_i32_with_overflow(i32, i32, i8) -> i32, i8 {
+block0(v0: i32, v1: i32, v2: i8):
+    v3, v4 = sadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   add a3,a0,a1
+;   mv a4,a0
+;   add a0,a3,a2
+;   mv a2,a4
+;   xor a2,a2,a0
+;   xor a4,a1,a0
+;   and a1,a2,a4
+;   srli a1,a1,31
+;   andi a1,a1,1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   add a3, a0, a1
+;   mv a4, a0
+;   add a0, a3, a2
+;   mv a2, a4
+;   xor a2, a2, a0
+;   xor a4, a1, a0
+;   and a1, a2, a4
+;   srli a1, a1, 0x1f
+;   andi a1, a1, 1
+;   ret
+
+function %usub_i8_with_borrow(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   andi a0,a0,255
+;   andi a1,a1,255
+;   sub a3,a0,a1
+;   sub a0,a3,a2
+;   slt a1,a0,zero
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   andi a0, a0, 0xff
+;   andi a1, a1, 0xff
+;   sub a3, a0, a1
+;   sub a0, a3, a2
+;   sltz a1, a0
+;   ret
+
+function %usub_i64_result_only(i64, i64, i8) -> i64 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   sub a0,a0,a1
+;   sub a0,a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   sub a0, a0, a1
+;   sub a0, a0, a2
+;   ret
+
+function %usub_i64_with_borrow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a3,zero,a2
+;   sub a4,a0,a1
+;   sub a2,a4,a3
+;   sltu a5,a0,a1
+;   sltu a4,a4,a3
+;   or a1,a5,a4
+;   mv a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a3, a2
+;   sub a4, a0, a1
+;   sub a2, a4, a3
+;   sltu a5, a0, a1
+;   sltu a4, a4, a3
+;   or a1, a5, a4
+;   mv a0, a2
+;   ret
+
+function %ssub_i16_with_overflow(i16, i16, i8) -> i16, i8 {
+block0(v0: i16, v1: i16, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   sub a3,a0,a1
+;   sub a2,a3,a2
+;   xor a3,a0,a2
+;   xor a4,a0,a1
+;   and a0,a3,a4
+;   srli a0,a0,15
+;   andi a1,a0,1
+;   mv a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   sub a3, a0, a1
+;   sub a2, a3, a2
+;   xor a3, a0, a2
+;   xor a4, a0, a1
+;   and a0, a3, a4
+;   srli a0, a0, 0xf
+;   andi a1, a0, 1
+;   mv a0, a2
+;   ret
+
+function %ssub_i64_with_overflow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+; block0:
+;   andi a2,a2,255
+;   sltu a2,zero,a2
+;   sub a3,a0,a1
+;   sub a2,a3,a2
+;   xor a3,a0,a2
+;   xor a4,a0,a1
+;   and a0,a3,a4
+;   srli a1,a0,63
+;   mv a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a2, a2, 0xff
+;   snez a2, a2
+;   sub a3, a0, a1
+;   sub a2, a3, a2
+;   xor a3, a0, a2
+;   xor a4, a0, a1
+;   and a0, a3, a4
+;   srli a1, a0, 0x3f
+;   mv a0, a2
+;   ret

@@ -243,6 +243,80 @@
                 (= result (conv_to (widthof result) low))))))
 (instantiate smul_overflow bv_binary_8_to_64_with_flag)
 
+;; The carry or borrow input is an i8, with any nonzero value treated as one.
+(form bv_carry_8_to_64
+    ((args (named Type) (bv  8) (bv  8) (bv 8)) (ret (bv  8)))
+    ((args (named Type) (bv  8) (bv  8) (bv 8)) (ret (bv  1)))
+    ((args (named Type) (bv 16) (bv 16) (bv 8)) (ret (bv 16)))
+    ((args (named Type) (bv 16) (bv 16) (bv 8)) (ret (bv  1)))
+    ((args (named Type) (bv 32) (bv 32) (bv 8)) (ret (bv 32)))
+    ((args (named Type) (bv 32) (bv 32) (bv 8)) (ret (bv  1)))
+    ((args (named Type) (bv 64) (bv 64) (bv 8)) (ret (bv 64)))
+    ((args (named Type) (bv 64) (bv 64) (bv 8)) (ret (bv  1))))
+
+;; Widen before performing either operation. A result that changes when
+;; truncated and extended again signals carry, borrow, or signed overflow.
+
+(spec (uadd_overflow_cin ty x y input)
+    (require (= (:lanes ty) 1))
+    (provide
+        (= (:bits ty) (widthof x))
+        (= (widthof x) (widthof y))
+        (let ((wide (widthof (concat #b0 x)))
+              (bit (if (= input #x00) #b0 #b1))
+              (full (bvadd (bvadd (zero_ext wide x) (zero_ext wide y))
+                           (zero_ext wide bit)))
+              (low (conv_to (widthof x) full)))
+            (if (= (widthof result) 1)
+                (= result (zero_ext (widthof result) (if (= full (zero_ext wide low)) #b0 #b1)))
+                (= result (conv_to (widthof result) low))))))
+(instantiate uadd_overflow_cin bv_carry_8_to_64)
+
+(spec (sadd_overflow_cin ty x y input)
+    (require (= (:lanes ty) 1))
+    (provide
+        (= (:bits ty) (widthof x))
+        (= (widthof x) (widthof y))
+        (let ((wide (widthof (concat #b0 x)))
+              (bit (if (= input #x00) #b0 #b1))
+              (full (bvadd (bvadd (sign_ext wide x) (sign_ext wide y))
+                           (zero_ext wide bit)))
+              (low (conv_to (widthof x) full)))
+            (if (= (widthof result) 1)
+                (= result (zero_ext (widthof result) (if (= full (sign_ext wide low)) #b0 #b1)))
+                (= result (conv_to (widthof result) low))))))
+(instantiate sadd_overflow_cin bv_carry_8_to_64)
+
+(spec (usub_overflow_bin ty x y input)
+    (require (= (:lanes ty) 1))
+    (provide
+        (= (:bits ty) (widthof x))
+        (= (widthof x) (widthof y))
+        (let ((wide (widthof (concat #b0 x)))
+              (bit (if (= input #x00) #b0 #b1))
+              (full (bvsub (bvsub (zero_ext wide x) (zero_ext wide y))
+                           (zero_ext wide bit)))
+              (low (conv_to (widthof x) full)))
+            (if (= (widthof result) 1)
+                (= result (zero_ext (widthof result) (if (= full (zero_ext wide low)) #b0 #b1)))
+                (= result (conv_to (widthof result) low))))))
+(instantiate usub_overflow_bin bv_carry_8_to_64)
+
+(spec (ssub_overflow_bin ty x y input)
+    (require (= (:lanes ty) 1))
+    (provide
+        (= (:bits ty) (widthof x))
+        (= (widthof x) (widthof y))
+        (let ((wide (widthof (concat #b0 x)))
+              (bit (if (= input #x00) #b0 #b1))
+              (full (bvsub (bvsub (sign_ext wide x) (sign_ext wide y))
+                           (zero_ext wide bit)))
+              (low (conv_to (widthof x) full)))
+            (if (= (widthof result) 1)
+                (= result (zero_ext (widthof result) (if (= full (sign_ext wide low)) #b0 #b1)))
+                (= result (conv_to (widthof result) low))))))
+(instantiate ssub_overflow_bin bv_carry_8_to_64)
+
 (spec (smulhi ty x y)
     (provide
         (= (:bits ty) (widthof result))
