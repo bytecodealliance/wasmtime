@@ -13,8 +13,8 @@
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
-;;     sig0 = (i64 vmctx) -> i64 tail
-;;     fn0 = colocated u805306368:12 sig0
+;;     sig0 = (i64 vmctx) preserve_all
+;;     fn0 = colocated u1073741824:12 sig0
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64):
@@ -26,26 +26,28 @@
 ;; @0016                               brif v6, block3, block2(v5)
 ;;
 ;;                                 block3 cold:
-;; @0016                               v7 = call fn0(v0)
-;; @0016                               jump block2(v7)
+;; @0016                               call fn0(v0)
+;; @0016                               v8 = load.i64 notrap aligned region4 v4+8
+;; @0016                               jump block2(v8)
 ;;
-;;                                 block2(v18: i64):
-;; @0017                               jump block4(v18)
+;;                                 block2(v20: i64):
+;; @0017                               jump block4(v20)
 ;;
-;;                                 block4(v10: i64):
-;; @0017                               v9 = load.i64 notrap aligned region3 v2
-;; @0017                               v11 = icmp uge v9, v10
-;; @0017                               brif v11, block7, block6(v10)
+;;                                 block4(v11: i64):
+;; @0017                               v10 = load.i64 notrap aligned region3 v2
+;; @0017                               v12 = icmp uge v10, v11
+;; @0017                               brif v12, block7, block6(v11)
 ;;
 ;;                                 block7 cold:
-;; @0017                               v13 = load.i64 notrap aligned region4 v4+8
-;; @0017                               v14 = icmp.i64 uge v9, v13
-;; @0017                               brif v14, block8, block6(v13)
+;; @0017                               v14 = load.i64 notrap aligned region4 v4+8
+;; @0017                               v15 = icmp.i64 uge v10, v14
+;; @0017                               brif v15, block8, block6(v14)
 ;;
 ;;                                 block8 cold:
-;; @0017                               v15 = call fn0(v0)
-;; @0017                               jump block6(v15)
+;; @0017                               call fn0(v0)
+;; @0017                               v17 = load.i64 notrap aligned region4 v4+8
+;; @0017                               jump block6(v17)
 ;;
-;;                                 block6(v19: i64):
-;; @0019                               jump block4(v19)
+;;                                 block6(v21: i64):
+;; @0019                               jump block4(v21)
 ;; }

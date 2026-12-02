@@ -565,3 +565,65 @@ fn epoch_deadline_never_equals_sentinel(config: &mut Config) -> Result<()> {
     run.call(&mut store, ())?;
     Ok(())
 }
+
+/// Runs `live_values_across_loop_header_wat` with an epoch deadline that is
+/// always reached, so every loop header calls `new_epoch` and returns into
+/// the loop with all the live values; the checksum must not change.
+async fn epoch_preserves_values_live_across_loop_header(
+    config: &mut Config,
+    mode: InterruptMode,
+) -> Result<(usize, usize)> {
+    use crate::fuel::{
+        clobbering_between_polls, live_values_across_loop_header_expected,
+        live_values_across_loop_header_wat,
+    };
+    const ITERATIONS: i32 = 200;
+    let expected = live_values_across_loop_header_expected(config, ITERATIONS)?;
+
+    let engine = build_engine(config)?;
+    let module = Module::new(&engine, live_values_across_loop_header_wat())?;
+    let mut store = Store::new(&engine, 0);
+    // A deadline 0 ticks ahead is reached at once, and stays reached after
+    // every update below.
+    store.set_epoch_deadline(0);
+    match mode {
+        InterruptMode::Yield(delta) => store.epoch_deadline_async_yield_and_update(delta),
+        InterruptMode::Callback(callback) => store.epoch_deadline_callback(callback),
+        InterruptMode::Trap => unreachable!(),
+    }
+    let instance = Instance::new_async(&mut store, &module, &[]).await?;
+    let run = instance.get_typed_func::<i32, i64>(&mut store, "run")?;
+    let (result, yields) = clobbering_between_polls(run.call_async(&mut store, ITERATIONS)).await;
+    assert_eq!(result?, expected);
+    Ok((yields, *store.data()))
+}
+
+#[wasmtime_test(wasm_features(simd))]
+async fn epoch_callback_continue_preserves_live_values(config: &mut Config) -> Result<()> {
+    let (yields, callbacks) = epoch_preserves_values_live_across_loop_header(
+        config,
+        InterruptMode::Callback(|mut cx| {
+            *cx.data_mut() += 1;
+            crate::fuel::clobber_caller_saved_registers();
+            Ok(UpdateDeadline::Continue(0))
+        }),
+    )
+    .await?;
+    assert_eq!(yields, 0);
+    assert!(
+        callbacks >= 200,
+        "expected a callback per iteration, got {callbacks}"
+    );
+    Ok(())
+}
+
+#[wasmtime_test(wasm_features(simd))]
+async fn epoch_yield_preserves_live_values(config: &mut Config) -> Result<()> {
+    let (yields, _) =
+        epoch_preserves_values_live_across_loop_header(config, InterruptMode::Yield(0)).await?;
+    assert!(
+        yields >= 200,
+        "expected a yield per iteration, got {yields}"
+    );
+    Ok(())
+}

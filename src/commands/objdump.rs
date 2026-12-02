@@ -215,7 +215,7 @@ impl ObjdumpCommand {
             let bytes = &text[sym.address() as usize..][..sym.size() as usize];
 
             let kind = if name.starts_with("wasmtime_builtin")
-                || name.starts_with("wasmtime_patchable_builtin")
+                || name.starts_with("wasmtime_preserve_all_builtin")
             {
                 Func::Builtin
             } else if name.contains("]::function[") {

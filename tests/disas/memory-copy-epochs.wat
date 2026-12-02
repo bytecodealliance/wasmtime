@@ -19,9 +19,9 @@
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
-;;     sig0 = (i64 vmctx) -> i64 tail
+;;     sig0 = (i64 vmctx) preserve_all
 ;;     sig1 = (i64 vmctx, i64, i64, i64) tail
-;;     fn0 = colocated u805306368:12 sig0
+;;     fn0 = colocated u1073741824:12 sig0
 ;;     fn1 = colocated u805306368:1 sig1
 ;;     stack_limit = gv2
 ;;
@@ -34,35 +34,37 @@
 ;; @001e                               brif v9, block3, block2(v8)
 ;;
 ;;                                 block3 cold:
-;; @001e                               v10 = call fn0(v0)
-;; @001e                               jump block2(v10)
+;; @001e                               call fn0(v0)
+;; @001e                               v11 = load.i64 notrap aligned region4 v7+8
+;; @001e                               jump block2(v11)
 ;;
-;;                                 block2(v41: i64):
-;; @0025                               v14 = load.i64 notrap aligned region6 v0+64
-;; @0025                               v15 = uextend.i64 v2
-;; @0025                               v16 = uextend.i64 v4
-;; @0025                               v19 = iadd v15, v16
-;; @0025                               v20 = icmp ugt v19, v14
-;; @0025                               trapnz v20, heap_oob
-;; @0025                               v27 = uextend.i64 v3
-;; @0025                               v31 = iadd v27, v16
-;; @0025                               v32 = icmp ugt v31, v14
-;; @0025                               trapnz v32, heap_oob
-;; @0025                               v21 = load.i64 notrap aligned readonly can_move region5 v0+56
-;; @0025                               v25 = iadd v21, v15
-;; @0025                               v37 = iadd v21, v27
-;; @0025                               call fn1(v0, v25, v37, v16)
-;; @0025                               v40 = load.i64 notrap aligned region3 v5
-;; @0025                               v42 = icmp uge v40, v41
-;; @0025                               brif v42, block5, block4
+;;                                 block2(v42: i64):
+;; @0025                               v15 = load.i64 notrap aligned region6 v0+64
+;; @0025                               v16 = uextend.i64 v2
+;; @0025                               v17 = uextend.i64 v4
+;; @0025                               v20 = iadd v16, v17
+;; @0025                               v21 = icmp ugt v20, v15
+;; @0025                               trapnz v21, heap_oob
+;; @0025                               v28 = uextend.i64 v3
+;; @0025                               v32 = iadd v28, v17
+;; @0025                               v33 = icmp ugt v32, v15
+;; @0025                               trapnz v33, heap_oob
+;; @0025                               v22 = load.i64 notrap aligned readonly can_move region5 v0+56
+;; @0025                               v26 = iadd v22, v16
+;; @0025                               v38 = iadd v22, v28
+;; @0025                               call fn1(v0, v26, v38, v17)
+;; @0025                               v41 = load.i64 notrap aligned region3 v5
+;; @0025                               v43 = icmp uge v41, v42
+;; @0025                               brif v43, block5, block4
 ;;
 ;;                                 block5 cold:
-;; @0025                               v44 = load.i64 notrap aligned region4 v7+8
-;; @0025                               v45 = icmp.i64 uge v40, v44
-;; @0025                               brif v45, block6, block4
+;; @0025                               v45 = load.i64 notrap aligned region4 v7+8
+;; @0025                               v46 = icmp.i64 uge v41, v45
+;; @0025                               brif v46, block6, block4
 ;;
 ;;                                 block6 cold:
-;; @0025                               v46 = call fn0(v0)
+;; @0025                               call fn0(v0)
+;; @0025                               v48 = load.i64 notrap aligned region4 v7+8
 ;; @0025                               jump block4
 ;;
 ;;                                 block4:

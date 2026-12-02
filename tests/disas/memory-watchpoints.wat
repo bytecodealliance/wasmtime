@@ -23,7 +23,7 @@
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx) -> i8 tail
-;;     sig1 = (i64) preserve_all
+;;     sig1 = (i64 vmctx) preserve_all
 ;;     sig2 = (i64 vmctx, i8) tail
 ;;     sig3 = (i64 vmctx) tail
 ;;     sig4 = (i64 vmctx, i32, i64, i32, i64, i64) -> i8 tail

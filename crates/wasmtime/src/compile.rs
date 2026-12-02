@@ -361,7 +361,7 @@ impl<'a> CompileInputs<'a> {
                         match abi {
                             Abi::Wasm => "wasm-call",
                             Abi::Array => "array-call",
-                            Abi::Patchable => "patchable-call",
+                            Abi::PreserveAll => "preserve-all-call",
                         },
                         intrinsic.name(),
                     );
@@ -390,7 +390,7 @@ impl<'a> CompileInputs<'a> {
                         match abi {
                             Abi::Wasm => "wasm-call",
                             Abi::Array => "array-call",
-                            Abi::Patchable => "patchable-call",
+                            Abi::PreserveAll => "preserve-all-call",
                         },
                         trampoline.symbol_name(),
                     );
@@ -994,7 +994,7 @@ fn is_inlining_function(key: FuncKey) -> bool {
         FuncKey::ArrayToWasmTrampoline(..)
         | FuncKey::WasmToArrayTrampoline(..)
         | FuncKey::WasmToBuiltinTrampoline(..)
-        | FuncKey::PatchableToBuiltinTrampoline(..)
+        | FuncKey::PreserveAllToBuiltinTrampoline(..)
         | FuncKey::ModuleStartup(..) => false,
         FuncKey::ComponentTrampoline(..) | FuncKey::ResourceDropTrampoline => false,
 
@@ -1024,6 +1024,8 @@ fn compile_required_builtins<'a>(
     raw_outputs: &mut Vec<CompileOutput<'a>>,
 ) -> Result<()> {
     let compiler = engine.try_compiler()?;
+    // Keyed by `FuncKey`, since each trampoline kind of a builtin is a
+    // separate function.
     let mut builtins = HashSet::new();
     let mut new_inputs: Vec<CompileInput<'_>> = Vec::new();
 
@@ -1033,8 +1035,8 @@ fn compile_required_builtins<'a>(
                 FuncKey::WasmToBuiltinTrampoline(builtin) => {
                     format!("wasmtime_builtin_{}", builtin.name())
                 }
-                FuncKey::PatchableToBuiltinTrampoline(builtin) => {
-                    format!("wasmtime_patchable_builtin_{}", builtin.name())
+                FuncKey::PreserveAllToBuiltinTrampoline(builtin) => {
+                    format!("wasmtime_preserve_all_builtin_{}", builtin.name())
                 }
                 _ => unreachable!(),
             };
@@ -1058,9 +1060,9 @@ fn compile_required_builtins<'a>(
     for output in raw_outputs.iter() {
         for reloc in compiler.compiled_function_relocation_targets(&*output.function.code) {
             match reloc {
-                FuncKey::WasmToBuiltinTrampoline(builtin)
-                | FuncKey::PatchableToBuiltinTrampoline(builtin) => {
-                    if builtins.insert(builtin) {
+                FuncKey::WasmToBuiltinTrampoline(_)
+                | FuncKey::PreserveAllToBuiltinTrampoline(_) => {
+                    if builtins.insert(reloc) {
                         new_inputs.push(compile_builtin(reloc));
                     }
                 }
