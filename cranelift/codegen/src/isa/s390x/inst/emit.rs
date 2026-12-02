@@ -164,6 +164,18 @@ pub fn mem_finalize(
                     disp,
                     flags: mem.get_flags(),
                 }
+            } else if base == spilltmp_reg() {
+                // The base is the spill temp itself, as when following the
+                // stack-limit global value load chain (the result is loaded
+                // into the same register), so add the offset in place.
+                let imm = i32::try_from(off).unwrap();
+                insts.push(Inst::AluRSImm32 {
+                    alu_op: ALUOp::Add64,
+                    rd: writable_spilltmp_reg(),
+                    ri: spilltmp_reg(),
+                    imm,
+                });
+                MemArg::reg(spilltmp_reg(), mem.get_flags())
             } else {
                 let tmp = writable_spilltmp_reg();
                 assert!(base != tmp.to_reg());

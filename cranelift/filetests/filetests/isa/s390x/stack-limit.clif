@@ -200,3 +200,34 @@ block0(v0: i64):
 ;   aghi %r15, 0x18
 ;   br %r14
 
+function %limit_preamble_huge_offset_chain(i64 vmctx) {
+    gv0 = vmctx
+    gv1 = load.i64 notrap aligned gv0+8
+    gv2 = load.i64 notrap aligned gv1+524288
+    stack_limit = gv2
+    ss0 = explicit_slot 20
+block0(v0: i64):
+    return
+}
+
+; VCode:
+;   lg %r1, 8(%r2)
+;   agfi %r1, 524288 ; lg %r1, 0(%r1)
+;   la %r1, 24(%r1)
+;   clgrtle %r15, %r1
+;   aghi %r15, -24
+; block0:
+;   aghi %r15, 24
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lg %r1, 8(%r2)
+;   agfi %r1, 0x80000
+;   lg %r1, 0(%r1)
+;   la %r1, 0x18(%r1)
+;   clgrtle %r15, %r1 ; trap: stk_ovf
+;   aghi %r15, -0x18
+; block1: ; offset 0x1e
+;   aghi %r15, 0x18
+;   br %r14
