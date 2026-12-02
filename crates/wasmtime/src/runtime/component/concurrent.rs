@@ -4480,9 +4480,18 @@ impl Instance {
 
                 let mut store = token.as_context_mut(store);
                 let mut params = [ValRaw::i32(context)];
-                // Use call_unchecked rather than call or call_async, as we don't want to run the function
-                // on a separate fiber if we're running in an async store.
-                unsafe { callee.call_unchecked(store.as_context_mut(), &mut params)? };
+                // Use call_unchecked_raw rather than call or call_async, as we
+                // don't want to run the function on a separate fiber if we're
+                // running in an async store.
+                let func_ref = callee.vm_func_ref(store.0);
+                unsafe {
+                    crate::Func::call_unchecked_raw(
+                        &mut store,
+                        func_ref,
+                        NonNull::from(&mut params[..]),
+                        UncaughtException::Trap,
+                    )?;
+                }
 
                 store.0.set_thread(old_thread)?;
 
