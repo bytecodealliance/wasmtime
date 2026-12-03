@@ -61,18 +61,10 @@ impl outgoing_handler::Host for WasiHttpCtxView<'_> {
         });
 
         let scheme = match req.scheme {
-            Some(scheme) => {
-                let scheme = match scheme {
-                    Scheme::Http => http::uri::Scheme::HTTP,
-                    Scheme::Https => http::uri::Scheme::HTTPS,
-                    Scheme::Other(scheme) => http::uri::Scheme::try_from(scheme.as_str())
-                        .map_err(|_| types::ErrorCode::HttpProtocolError)?,
-                };
-                if !self.hooks.is_supported_scheme(&scheme) {
-                    return Err(types::ErrorCode::HttpProtocolError.into());
-                }
-                scheme
-            }
+            Some(Scheme::Http) => http::uri::Scheme::HTTP,
+            Some(Scheme::Https) => http::uri::Scheme::HTTPS,
+            Some(Scheme::Other(scheme)) => http::uri::Scheme::try_from(scheme.as_str())
+                .map_err(|_| types::ErrorCode::HttpProtocolError)?,
             // Note that a hook returning `None` here means that guests are
             // required to specify a scheme themselves.
             None => self
@@ -80,6 +72,9 @@ impl outgoing_handler::Host for WasiHttpCtxView<'_> {
                 .default_scheme()
                 .ok_or(types::ErrorCode::HttpProtocolError)?,
         };
+        if !self.hooks.is_supported_scheme(&scheme) {
+            return Err(types::ErrorCode::HttpProtocolError.into());
+        }
 
         let authority = req.authority.unwrap_or_else(String::new);
 
