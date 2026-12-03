@@ -32,7 +32,7 @@ const SINGLE_CRATE_BUCKETS = [
       // Everything else in the crate: library, binaries, and the smaller
       // integration tests. Cargo doesn't have an "exclude test" flag, so the
       // remaining `--test` targets are enumerated explicitly.
-      { "name": "other", "args": "--lib --bins --test disable_host_trap_handlers --test disas --test rlimited-memory --test wasi" },
+      { "name": "other", "args": "--lib --bins --test disable_host_trap_handlers --test disas --test mixed_signals_based_traps --test rlimited-memory --test wasi" },
     ],
   },
   "wasmtime-wasi",

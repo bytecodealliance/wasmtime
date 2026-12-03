@@ -6,14 +6,22 @@ cfg_select! {
         pub enum SignalHandler {}
 
         #[inline]
-        pub fn lazy_per_thread_init() {}
+        pub fn lazy_per_thread_init() -> bool {
+            true
+        }
     }
     target_vendor = "apple" => {
         // On macOS a dynamic decision is made to use mach ports or signals at
         // process initialization time.
 
-        /// Whether or not macOS is using mach ports.
-        static mut USE_MACH_PORTS: bool = false;
+        use core::sync::atomic::{AtomicU8, Ordering};
+
+        /// Installed trap mechanism, or `UNINIT` if no `TrapHandler` exists
+        /// yet, in which case per-thread init must be retried later.
+        static MECHANISM: AtomicU8 = AtomicU8::new(MECHANISM_UNINIT);
+        const MECHANISM_UNINIT: u8 = 0;
+        const MECHANISM_SIGNALS: u8 = 1;
+        const MECHANISM_MACH_PORTS: u8 = 2;
 
         pub use super::signals::SignalHandler;
 
@@ -25,14 +33,22 @@ cfg_select! {
 
         impl TrapHandler {
             pub unsafe fn new(macos_use_mach_ports: bool) -> TrapHandler {
-                unsafe {
-                    USE_MACH_PORTS = macos_use_mach_ports;
+                // Publish only after the handler (e.g. `WASMTIME_PORT`) is set up.
+                let (handler, mechanism) = unsafe {
                     if macos_use_mach_ports {
-                        TrapHandler::MachPorts(super::machports::TrapHandler::new())
+                        (
+                            TrapHandler::MachPorts(super::machports::TrapHandler::new()),
+                            MECHANISM_MACH_PORTS,
+                        )
                     } else {
-                        TrapHandler::Signals(super::signals::TrapHandler::new(false))
+                        (
+                            TrapHandler::Signals(super::signals::TrapHandler::new(false)),
+                            MECHANISM_SIGNALS,
+                        )
                     }
-                }
+                };
+                MECHANISM.store(mechanism, Ordering::Release);
+                handler
             }
 
             pub fn validate_config(&self, macos_use_mach_ports: bool) {
@@ -43,19 +59,29 @@ cfg_select! {
             }
         }
 
-        pub fn lazy_per_thread_init() {
-            unsafe {
-                if USE_MACH_PORTS {
+        /// Returns `false` if no mechanism is installed yet.
+        pub fn lazy_per_thread_init() -> bool {
+            match MECHANISM.load(Ordering::Acquire) {
+                MECHANISM_MACH_PORTS => {
                     super::machports::lazy_per_thread_init();
-                } else {
-                    super::signals::lazy_per_thread_init();
+                    true
                 }
+                MECHANISM_SIGNALS => {
+                    super::signals::lazy_per_thread_init();
+                    true
+                }
+                _ => false,
             }
         }
     }
     _ => {
         // Otherwise unix platforms use the signals-based implementation of
         // these functions.
-        pub use super::signals::{TrapHandler, SignalHandler, lazy_per_thread_init};
+        pub use super::signals::{TrapHandler, SignalHandler};
+
+        pub fn lazy_per_thread_init() -> bool {
+            super::signals::lazy_per_thread_init();
+            true
+        }
     }
 }
