@@ -2483,6 +2483,9 @@ impl Inst {
                     VecRRPairLongOp::Uaddlp16 => {
                         ("uaddlp", VectorSize::Size32x4, VectorSize::Size16x8)
                     }
+                    VecRRPairLongOp::Uaddlp32 => {
+                        ("uaddlp", VectorSize::Size64x2, VectorSize::Size32x4)
+                    }
                 };
                 let rd = pretty_print_vreg_vector(rd.to_reg(), dest);
                 let rn = pretty_print_vreg_vector(rn, src);
@@ -2679,6 +2682,9 @@ impl Inst {
                 let (op, size, suffix) = match op {
                     VecMisc2::Neg => ("neg", size, ""),
                     VecMisc2::Abs => ("abs", size, ""),
+                    VecMisc2::Clz => ("clz", size, ""),
+                    VecMisc2::Cls => ("cls", size, ""),
+                    VecMisc2::Rbit => ("rbit", size, ""),
                     VecMisc2::Fabs => ("fabs", size, ""),
                     VecMisc2::Fneg => ("fneg", size, ""),
                     VecMisc2::Fsqrt => ("fsqrt", size, ""),

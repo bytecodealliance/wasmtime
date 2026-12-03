@@ -729,6 +729,22 @@
 (rule 1 (lower (popcnt $I64 a)) (pulley_xpopcnt64 a))
 (rule 1 (lower (popcnt $I8X16 a)) (pulley_vpopcnt8x16 a))
 
+(rule (lower (clz $I8X16 x)) (pulley_vclz8x16 x))
+(rule (lower (clz $I16X8 x)) (pulley_vclz16x8 x))
+(rule (lower (clz $I32X4 x)) (pulley_vclz32x4 x))
+(rule (lower (clz $I64X2 x)) (pulley_vclz64x2 x))
+(rule (lower (cls $I8X16 x)) (pulley_vcls8x16 x))
+(rule (lower (cls $I16X8 x)) (pulley_vcls16x8 x))
+(rule (lower (cls $I32X4 x)) (pulley_vcls32x4 x))
+(rule (lower (cls $I64X2 x)) (pulley_vcls64x2 x))
+(rule 1 (lower (popcnt $I16X8 x)) (pulley_vpopcnt16x8 x))
+(rule 1 (lower (popcnt $I32X4 x)) (pulley_vpopcnt32x4 x))
+(rule 1 (lower (popcnt $I64X2 x)) (pulley_vpopcnt64x2 x))
+(rule (lower (bitrev $I8X16 x)) (pulley_vbitrev8x16 x))
+(rule (lower (bitrev $I16X8 x)) (pulley_vbitrev16x8 x))
+(rule (lower (bitrev $I32X4 x)) (pulley_vbitrev32x4 x))
+(rule (lower (bitrev $I64X2 x)) (pulley_vbitrev64x2 x))
+
 ;;;; Rules for `rotl` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (rotl $I32 a b)) (pulley_xrotl32 a (lo_xreg b)))

@@ -1414,6 +1414,36 @@ macro_rules! for_each_extended_op {
             vload128be_z = VLoad128BeZ { dst: VReg, addr: AddrZ };
             /// `*(ptr + offset) = src`
             vstore128be_z = Vstore128BeZ { addr: AddrZ, src: VReg };
+            /// Count leading zeros in each lane.
+            vclz8x16 = Vclz8x16 { dst: VReg, src: VReg };
+            /// Count leading zeros in each lane.
+            vclz16x8 = Vclz16x8 { dst: VReg, src: VReg };
+            /// Count leading zeros in each lane.
+            vclz32x4 = Vclz32x4 { dst: VReg, src: VReg };
+            /// Count leading zeros in each lane.
+            vclz64x2 = Vclz64x2 { dst: VReg, src: VReg };
+            /// Count leading sign bits in each lane, excluding the sign bit.
+            vcls8x16 = Vcls8x16 { dst: VReg, src: VReg };
+            /// Count leading sign bits in each lane, excluding the sign bit.
+            vcls16x8 = Vcls16x8 { dst: VReg, src: VReg };
+            /// Count leading sign bits in each lane, excluding the sign bit.
+            vcls32x4 = Vcls32x4 { dst: VReg, src: VReg };
+            /// Count leading sign bits in each lane, excluding the sign bit.
+            vcls64x2 = Vcls64x2 { dst: VReg, src: VReg };
+            /// Count set bits in each lane.
+            vpopcnt16x8 = Vpopcnt16x8 { dst: VReg, src: VReg };
+            /// Count set bits in each lane.
+            vpopcnt32x4 = Vpopcnt32x4 { dst: VReg, src: VReg };
+            /// Count set bits in each lane.
+            vpopcnt64x2 = Vpopcnt64x2 { dst: VReg, src: VReg };
+            /// Reverse bits in each lane.
+            vbitrev8x16 = Vbitrev8x16 { dst: VReg, src: VReg };
+            /// Reverse bits in each lane.
+            vbitrev16x8 = Vbitrev16x8 { dst: VReg, src: VReg };
+            /// Reverse bits in each lane.
+            vbitrev32x4 = Vbitrev32x4 { dst: VReg, src: VReg };
+            /// Reverse bits in each lane.
+            vbitrev64x2 = Vbitrev64x2 { dst: VReg, src: VReg };
         }
     };
 }
