@@ -552,7 +552,7 @@ impl CompiledFunctionsTable {
 
             FuncKeyKind::ArrayToWasmTrampoline
             | FuncKeyKind::WasmToBuiltinTrampoline
-            | FuncKeyKind::PatchableToBuiltinTrampoline
+            | FuncKeyKind::PreserveAllToBuiltinTrampoline
             | FuncKeyKind::ModuleStartup => false,
 
             // `FactInlineIntrinsic` never names a compiled function, so it is
@@ -571,7 +571,7 @@ impl CompiledFunctionsTable {
             FuncKeyKind::ArrayToWasmTrampoline
             | FuncKeyKind::WasmToArrayTrampoline
             | FuncKeyKind::WasmToBuiltinTrampoline
-            | FuncKeyKind::PatchableToBuiltinTrampoline
+            | FuncKeyKind::PreserveAllToBuiltinTrampoline
             | FuncKeyKind::PulleyHostCall
             | FuncKeyKind::ModuleStartup => false,
             #[cfg(feature = "component-model")]

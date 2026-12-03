@@ -458,3 +458,209 @@ fn else_and_end_operator_cost_on_taken_paths(config: &mut Config) -> Result<()> 
 
     Ok(())
 }
+
+/// A module whose `run` function keeps 16 `i64`, 16 `v128` and 8 `f64`
+/// values live across the header of a loop that runs `n` times, and returns
+/// a checksum over all of them.
+///
+/// The fuel and epoch checks in that loop header call into the host when
+/// fuel or the epoch deadline runs out. The values are live across that
+/// call, so a call that does not preserve them changes the checksum. Each
+/// value depends on the previous iteration, and every lane of every vector
+/// feeds the checksum, so a lost or half-restored register shows up.
+pub(crate) fn live_values_across_loop_header_wat() -> String {
+    const INTS: usize = 16;
+    const VECS: usize = 16;
+    const FLOATS: usize = 8;
+
+    let mut locals = String::new();
+    let mut init = String::new();
+    let mut body = String::new();
+    let mut sum = String::from("(local.set $sum (i64.const 0))\n");
+    for i in 0..INTS {
+        locals.push_str(&format!("(local $x{i} i64)\n"));
+        init.push_str(&format!(
+            "(local.set $x{i} (i64.const {}))\n",
+            0x0123_4567_89ab_cdefu64.wrapping_mul(i as u64 + 1) as i64
+        ));
+        body.push_str(&format!(
+            "(local.set $x{i} (i64.add (i64.rotl (local.get $x{i}) (i64.const {})) (i64.xor (local.get $x{j}) (i64.const {}))))\n",
+            i + 1,
+            i as i64 * 7 + 3,
+            j = (i + 1) % INTS,
+        ));
+        sum.push_str(&format!(
+            "(local.set $sum (i64.add (i64.rotl (local.get $sum) (i64.const 5)) (local.get $x{i})))\n"
+        ));
+    }
+    for i in 0..VECS {
+        locals.push_str(&format!("(local $v{i} v128)\n"));
+        init.push_str(&format!(
+            "(local.set $v{i} (v128.const i32x4 {} {} {} {}))\n",
+            i * 4 + 1,
+            i * 4 + 2,
+            i * 4 + 3,
+            i * 4 + 4,
+        ));
+        body.push_str(&format!(
+            "(local.set $v{i} (v128.xor (i32x4.add (i32x4.mul (local.get $v{i}) (v128.const i32x4 3 5 7 11)) (local.get $v{j})) (v128.const i32x4 {i} 0x5a5a5a5a {i} 0x3c3c3c3c)))\n",
+            j = (i + 1) % VECS,
+        ));
+        for lane in 0..2 {
+            sum.push_str(&format!(
+                "(local.set $sum (i64.add (i64.rotl (local.get $sum) (i64.const 5)) (i64x2.extract_lane {lane} (local.get $v{i}))))\n"
+            ));
+        }
+    }
+    for i in 0..FLOATS {
+        locals.push_str(&format!("(local $f{i} f64)\n"));
+        init.push_str(&format!("(local.set $f{i} (f64.const {}.25))\n", i + 1));
+        body.push_str(&format!(
+            "(local.set $f{i} (f64.add (f64.mul (local.get $f{i}) (f64.const 0.5)) (local.get $f{j})))\n",
+            j = (i + 1) % FLOATS,
+        ));
+        sum.push_str(&format!(
+            "(local.set $sum (i64.add (i64.rotl (local.get $sum) (i64.const 5)) (i64.reinterpret_f64 (local.get $f{i}))))\n"
+        ));
+    }
+
+    format!(
+        r#"
+        (module
+          (func (export "run") (param $n i32) (result i64)
+            (local $sum i64)
+            {locals}
+            {init}
+            (loop $l
+              {body}
+              (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1)))))
+            {sum}
+            (local.get $sum)))
+        "#
+    )
+}
+
+/// Runs `live_values_across_loop_header_wat` without any instrumentation,
+/// for the checksum the instrumented runs must reproduce.
+pub(crate) fn live_values_across_loop_header_expected(config: &Config, n: i32) -> Result<i64> {
+    let mut config = config.clone();
+    config.consume_fuel(false);
+    config.epoch_interruption(false);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(&engine, live_values_across_loop_header_wat())?;
+    let mut store = Store::new(&engine, ());
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let run = instance.get_typed_func::<i32, i64>(&mut store, "run")?;
+    run.call(&mut store, n)
+}
+
+#[wasmtime_test(wasm_features(simd))]
+#[cfg_attr(miri, ignore)]
+async fn fuel_yield_preserves_values_live_across_loop_header(config: &mut Config) -> Result<()> {
+    const ITERATIONS: i32 = 200;
+    let expected = live_values_across_loop_header_expected(config, ITERATIONS)?;
+
+    config.consume_fuel(true);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(&engine, live_values_across_loop_header_wat())?;
+    let mut store = Store::new(&engine, ());
+    store.set_fuel(u64::MAX)?;
+    // Fuel for the interval runs out within every iteration, so the loop
+    // header's check calls `out_of_gas`, which refuels, yields and returns
+    // into the loop with all the live values. The registers are overwritten
+    // before every resume.
+    store.fuel_async_yield_interval(Some(1))?;
+    let instance = Instance::new_async(&mut store, &module, &[]).await?;
+    let run = instance.get_typed_func::<i32, i64>(&mut store, "run")?;
+    let (result, yields) = clobbering_between_polls(run.call_async(&mut store, ITERATIONS)).await;
+    assert_eq!(result?, expected);
+    assert!(
+        yields >= ITERATIONS as usize,
+        "expected a yield per iteration, got {yields}"
+    );
+    Ok(())
+}
+
+/// Overwrites every register the native calling convention lets a callee
+/// clobber, including all vector registers in full.
+///
+/// Host code between a builtin call and the return into Wasm usually leaves
+/// most registers alone. Tests that check that Wasm values survive such a call
+/// run this on the host side, so a missing save fails reliably instead of
+/// depending on what the host happened to do.
+#[inline(never)]
+pub(crate) fn clobber_caller_saved_registers() {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        core::arch::asm!(
+            "mov rax, -1", "mov rcx, -1", "mov rdx, -1", "mov rsi, -1", "mov rdi, -1",
+            "mov r8, -1", "mov r9, -1", "mov r10, -1", "mov r11, -1",
+            "pcmpeqd xmm0, xmm0", "pcmpeqd xmm1, xmm1", "pcmpeqd xmm2, xmm2", "pcmpeqd xmm3, xmm3",
+            "pcmpeqd xmm4, xmm4", "pcmpeqd xmm5, xmm5", "pcmpeqd xmm6, xmm6", "pcmpeqd xmm7, xmm7",
+            "pcmpeqd xmm8, xmm8", "pcmpeqd xmm9, xmm9", "pcmpeqd xmm10, xmm10", "pcmpeqd xmm11, xmm11",
+            "pcmpeqd xmm12, xmm12", "pcmpeqd xmm13, xmm13", "pcmpeqd xmm14, xmm14", "pcmpeqd xmm15, xmm15",
+            out("rax") _, out("rcx") _, out("rdx") _, out("rsi") _, out("rdi") _,
+            out("r8") _, out("r9") _, out("r10") _, out("r11") _,
+            out("xmm0") _, out("xmm1") _, out("xmm2") _, out("xmm3") _,
+            out("xmm4") _, out("xmm5") _, out("xmm6") _, out("xmm7") _,
+            out("xmm8") _, out("xmm9") _, out("xmm10") _, out("xmm11") _,
+            out("xmm12") _, out("xmm13") _, out("xmm14") _, out("xmm15") _,
+        );
+    }
+    // On aarch64 only the low 64 bits of v8-v15 are callee-saved, so all 32
+    // vector registers are overwritten; Rust saves and restores the low
+    // halves of v8-v15 around this block, which leaves their high halves
+    // overwritten.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        core::arch::asm!(
+            "mov x0, #-1", "mov x1, #-1", "mov x2, #-1", "mov x3, #-1", "mov x4, #-1",
+            "mov x5, #-1", "mov x6, #-1", "mov x7, #-1", "mov x8, #-1", "mov x9, #-1",
+            "mov x10, #-1", "mov x11, #-1", "mov x12, #-1", "mov x13, #-1", "mov x14, #-1",
+            "mov x15, #-1", "mov x16, #-1", "mov x17, #-1",
+            "movi v0.16b, #0xff", "movi v1.16b, #0xff", "movi v2.16b, #0xff", "movi v3.16b, #0xff",
+            "movi v4.16b, #0xff", "movi v5.16b, #0xff", "movi v6.16b, #0xff", "movi v7.16b, #0xff",
+            "movi v8.16b, #0xff", "movi v9.16b, #0xff", "movi v10.16b, #0xff", "movi v11.16b, #0xff",
+            "movi v12.16b, #0xff", "movi v13.16b, #0xff", "movi v14.16b, #0xff", "movi v15.16b, #0xff",
+            "movi v16.16b, #0xff", "movi v17.16b, #0xff", "movi v18.16b, #0xff", "movi v19.16b, #0xff",
+            "movi v20.16b, #0xff", "movi v21.16b, #0xff", "movi v22.16b, #0xff", "movi v23.16b, #0xff",
+            "movi v24.16b, #0xff", "movi v25.16b, #0xff", "movi v26.16b, #0xff", "movi v27.16b, #0xff",
+            "movi v28.16b, #0xff", "movi v29.16b, #0xff", "movi v30.16b, #0xff", "movi v31.16b, #0xff",
+            out("x0") _, out("x1") _, out("x2") _, out("x3") _, out("x4") _,
+            out("x5") _, out("x6") _, out("x7") _, out("x8") _, out("x9") _,
+            out("x10") _, out("x11") _, out("x12") _, out("x13") _, out("x14") _,
+            out("x15") _, out("x16") _, out("x17") _,
+            out("v0") _, out("v1") _, out("v2") _, out("v3") _,
+            out("v4") _, out("v5") _, out("v6") _, out("v7") _,
+            out("v8") _, out("v9") _, out("v10") _, out("v11") _,
+            out("v12") _, out("v13") _, out("v14") _, out("v15") _,
+            out("v16") _, out("v17") _, out("v18") _, out("v19") _,
+            out("v20") _, out("v21") _, out("v22") _, out("v23") _,
+            out("v24") _, out("v25") _, out("v26") _, out("v27") _,
+            out("v28") _, out("v29") _, out("v30") _, out("v31") _,
+        );
+    }
+}
+
+/// Polls `future` to completion like `CountPending`, overwriting the
+/// caller-saved registers before every poll, i.e. before every resume of a
+/// suspended Wasm fiber.
+pub(crate) async fn clobbering_between_polls<F: std::future::Future>(
+    future: F,
+) -> (F::Output, usize) {
+    let mut future = std::pin::pin!(future);
+    let mut pending = 0;
+    let output = std::future::poll_fn(|cx| {
+        clobber_caller_saved_registers();
+        match future.as_mut().poll(cx) {
+            std::task::Poll::Ready(output) => std::task::Poll::Ready(output),
+            std::task::Poll::Pending => {
+                pending += 1;
+                cx.waker().wake_by_ref();
+                std::task::Poll::Pending
+            }
+        }
+    })
+    .await;
+    (output, pending)
+}

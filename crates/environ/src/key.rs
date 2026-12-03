@@ -29,8 +29,8 @@ pub enum FuncKeyKind {
     /// A trampoline from a Wasm-caller to the given builtin.
     WasmToBuiltinTrampoline = FuncKey::new_kind(0b0011),
 
-    /// A trampoline from the patchable ABI to the given builtin.
-    PatchableToBuiltinTrampoline = FuncKey::new_kind(0b0100),
+    /// A trampoline from the `preserve_all` ABI to the given builtin.
+    PreserveAllToBuiltinTrampoline = FuncKey::new_kind(0b0100),
 
     /// A Pulley-specific host call.
     PulleyHostCall = FuncKey::new_kind(0b0101),
@@ -73,8 +73,8 @@ impl FuncKeyKind {
             x if x == Self::ArrayToWasmTrampoline.into() => Self::ArrayToWasmTrampoline,
             x if x == Self::WasmToArrayTrampoline.into() => Self::WasmToArrayTrampoline,
             x if x == Self::WasmToBuiltinTrampoline.into() => Self::WasmToBuiltinTrampoline,
-            x if x == Self::PatchableToBuiltinTrampoline.into() => {
-                Self::PatchableToBuiltinTrampoline
+            x if x == Self::PreserveAllToBuiltinTrampoline.into() => {
+                Self::PreserveAllToBuiltinTrampoline
             }
             x if x == Self::PulleyHostCall.into() => Self::PulleyHostCall,
             x if x == Self::ModuleStartup.into() => Self::ModuleStartup,
@@ -135,7 +135,7 @@ impl FuncKeyNamespace {
             | FuncKeyKind::ModuleStartup => Self(raw),
             FuncKeyKind::WasmToArrayTrampoline
             | FuncKeyKind::WasmToBuiltinTrampoline
-            | FuncKeyKind::PatchableToBuiltinTrampoline
+            | FuncKeyKind::PreserveAllToBuiltinTrampoline
             | FuncKeyKind::PulleyHostCall => {
                 assert_eq!(raw & FuncKey::MODULE_MASK, 0);
                 Self(raw)
@@ -206,10 +206,10 @@ pub enum Abi {
     Wasm = 0,
     /// The "array" ABI, or suitable to be an `array_call` field.
     Array = 1,
-    /// The "patchable" ABI. Signature same as Wasm ABI, but
+    /// The `preserve_all` ABI. Signature same as Wasm ABI, but
     /// Cranelift-level (machine-level) ABI is different (no
     /// clobbers).
-    Patchable = 2,
+    PreserveAll = 2,
 }
 
 impl Abi {
@@ -217,7 +217,7 @@ impl Abi {
         match raw {
             x if x == Self::Wasm.into_raw() => Self::Wasm,
             x if x == Self::Array.into_raw() => Self::Array,
-            x if x == Self::Patchable.into_raw() => Self::Patchable,
+            x if x == Self::PreserveAll.into_raw() => Self::PreserveAll,
             _ => panic!("invalid raw representation passed to `Abi::from_raw`: {raw}"),
         }
     }
@@ -246,8 +246,11 @@ pub enum FuncKey {
     /// A Pulley-specific host call.
     PulleyHostCall(HostCall),
 
-    /// A trampoline from the patchable ABI to the given builtin.
-    PatchableToBuiltinTrampoline(BuiltinFunctionIndex),
+    /// A trampoline from the `preserve_all` ABI to the given builtin.
+    ///
+    /// Debugger breakpoints call it from patchable call sites, and fuel and
+    /// epoch checks from ordinary ones.
+    PreserveAllToBuiltinTrampoline(BuiltinFunctionIndex),
 
     /// A Wasm-caller to component builtin trampoline.
     #[cfg(feature = "component-model")]
@@ -322,8 +325,8 @@ impl FuncKey {
                 let index = builtin.index();
                 (namespace, index)
             }
-            FuncKey::PatchableToBuiltinTrampoline(builtin) => {
-                let namespace = FuncKeyKind::PatchableToBuiltinTrampoline.into_raw();
+            FuncKey::PreserveAllToBuiltinTrampoline(builtin) => {
+                let namespace = FuncKeyKind::PreserveAllToBuiltinTrampoline.into_raw();
                 let index = builtin.index();
                 (namespace, index)
             }
@@ -388,7 +391,7 @@ impl FuncKey {
             FuncKey::ArrayToWasmTrampoline(_, _) => Abi::Array,
             FuncKey::WasmToArrayTrampoline(_) => Abi::Wasm,
             FuncKey::WasmToBuiltinTrampoline(_) => Abi::Wasm,
-            FuncKey::PatchableToBuiltinTrampoline(_) => Abi::Patchable,
+            FuncKey::PreserveAllToBuiltinTrampoline(_) => Abi::PreserveAll,
             FuncKey::PulleyHostCall(_) => Abi::Wasm,
             #[cfg(feature = "component-model")]
             FuncKey::ComponentTrampoline(abi, _) => abi,
@@ -454,10 +457,10 @@ impl FuncKey {
                 let builtin = BuiltinFunctionIndex::from_u32(b);
                 Self::WasmToBuiltinTrampoline(builtin)
             }
-            FuncKeyKind::PatchableToBuiltinTrampoline => {
+            FuncKeyKind::PreserveAllToBuiltinTrampoline => {
                 assert_eq!(a & Self::MODULE_MASK, 0);
                 let builtin = BuiltinFunctionIndex::from_u32(b);
-                Self::PatchableToBuiltinTrampoline(builtin)
+                Self::PreserveAllToBuiltinTrampoline(builtin)
             }
             FuncKeyKind::PulleyHostCall => {
                 assert_eq!(a & Self::MODULE_MASK, 0);
@@ -588,7 +591,7 @@ impl FuncKey {
             | Self::ModuleStartup(..) => false,
             Self::WasmToArrayTrampoline(..)
             | Self::WasmToBuiltinTrampoline(..)
-            | Self::PatchableToBuiltinTrampoline(..)
+            | Self::PreserveAllToBuiltinTrampoline(..)
             | Self::PulleyHostCall(..) => true,
             #[cfg(feature = "component-model")]
             Self::ComponentTrampoline(..)

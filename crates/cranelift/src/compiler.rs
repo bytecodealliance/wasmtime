@@ -364,9 +364,9 @@ impl Compiler {
 
         let (builtin_func_index, wasm_sig) = match key {
             FuncKey::WasmToBuiltinTrampoline(builtin) => (builtin, sigs.wasm_signature(builtin)),
-            FuncKey::PatchableToBuiltinTrampoline(builtin) => {
+            FuncKey::PreserveAllToBuiltinTrampoline(builtin) => {
                 let mut sig = sigs.wasm_signature(builtin);
-                // Patchable functions cannot return anything. We
+                // `preserve_all` functions cannot return anything. We
                 // raise any errors that occur below so this is fine.
                 sig.returns.clear();
                 sig.call_conv = CallConv::PreserveAll;
@@ -703,7 +703,7 @@ impl wasmtime_environ::Compiler for Compiler {
                 panic!("use `compile_function` instead")
             }
 
-            FuncKey::WasmToBuiltinTrampoline(..) | FuncKey::PatchableToBuiltinTrampoline(_) => {
+            FuncKey::WasmToBuiltinTrampoline(..) | FuncKey::PreserveAllToBuiltinTrampoline(_) => {
                 self.compile_wasm_to_builtin(key, symbol)
             }
 
@@ -744,7 +744,7 @@ impl wasmtime_environ::Compiler for Compiler {
                     ),
                     // Delegate to a helper to finish compiling this.
                     Abi::Wasm => self.compile_module_startup(translation, types, key, ty),
-                    Abi::Patchable => unreachable!(),
+                    Abi::PreserveAll => unreachable!(),
                 }
             }
         }
@@ -1176,7 +1176,7 @@ impl InliningCompiler for Compiler {
             None => Cow::Borrowed(symbol),
             Some(Abi::Wasm) => Cow::Owned(format!("{symbol}_wasm_call")),
             Some(Abi::Array) => Cow::Owned(format!("{symbol}_array_call")),
-            Some(Abi::Patchable) => Cow::Owned(format!("{symbol}_patchable_call")),
+            Some(Abi::PreserveAll) => Cow::Owned(format!("{symbol}_preserve_all_call")),
         };
 
         let compiled_func = if let Some(input) = input {

@@ -27,7 +27,7 @@
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx) -> i8 tail
-;;     sig1 = (i64) preserve_all
+;;     sig1 = (i64 vmctx) preserve_all
 ;;     fn0 = colocated u805306368:41 sig0
 ;;     fn1 = colocated patchable u1073741824:46 sig1
 ;;     stack_limit = gv2, handler = fn0
