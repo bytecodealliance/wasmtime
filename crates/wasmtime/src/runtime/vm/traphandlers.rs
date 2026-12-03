@@ -73,8 +73,10 @@ pub(crate) enum TrapTest {
     Trap(Handler),
 }
 
-fn lazy_per_thread_init() {
-    traphandlers::lazy_per_thread_init();
+/// Returns `false` if initialization can't complete yet (e.g. no trap handler
+/// installed on macOS) and should be retried.
+fn lazy_per_thread_init() -> bool {
+    traphandlers::lazy_per_thread_init()
 }
 
 /// Raises a preexisting trap or exception and unwinds.
@@ -1325,11 +1327,11 @@ pub(crate) mod tls {
             // When a new value is configured that means that we may be
             // entering WebAssembly so check to see if this thread has
             // performed per-thread initialization for traps.
-            let (prev, initialized) = tls_get();
+            let (prev, mut initialized) = tls_get();
             if !initialized {
-                super::super::lazy_per_thread_init();
+                initialized = super::super::lazy_per_thread_init();
             }
-            tls_set(val, true);
+            tls_set(val, initialized);
             prev
         }
 
@@ -1342,8 +1344,8 @@ pub(crate) mod tls {
             if initialized {
                 return;
             }
-            super::super::lazy_per_thread_init();
-            tls_set(state, true);
+            let initialized = super::super::lazy_per_thread_init();
+            tls_set(state, initialized);
         }
 
         #[cfg_attr(feature = "async", inline(never))] // see module docs

@@ -1,5 +1,6 @@
-pub fn lazy_per_thread_init() {
+pub fn lazy_per_thread_init() -> bool {
     // unused on Windows
+    true
 }
 
 cfg_select! {
