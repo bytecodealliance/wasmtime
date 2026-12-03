@@ -231,15 +231,32 @@ impl<D> StreamConsumer<D> for GuestBodyConsumer {
     }
 }
 
+/// Whether a body is the body of a request or of a response.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BodyKind {
+    Request,
+    Response,
+}
+
+impl BodyKind {
+    /// The error for a body of this kind whose length, `sent`, does not match
+    /// `Content-Length`.
+    fn size_error(self, sent: u64) -> ErrorCode {
+        match self {
+            Self::Request => ErrorCode::HttpRequestBodySize(Some(sent)),
+            Self::Response => ErrorCode::HttpResponseBodySize(Some(sent)),
+        }
+    }
+}
+
 /// [http_body::Body] implementation for bodies originating in the guest.
 pub(crate) struct GuestBody {
     contents_rx: Option<mpsc::Receiver<Bytes>>,
     trailers_rx: Option<oneshot::Receiver<Result<Option<Arc<FieldMap>>, ErrorCode>>>,
-    /// `Content-Length`, if any, along with a closure to report a content
-    /// length error. If the actual body length differs, that length can be
-    /// passed to the closure which will produce an appropriate error and also
-    /// send that error to the guest.
-    content_length: Option<(u64, Box<dyn FnOnce(u64) -> ErrorCode + Send>)>,
+    /// `Content-Length`, if any, along with the channel on which to report the
+    /// error to the guest if the actual body length differs.
+    content_length: Option<(u64, oneshot::Sender<ErrorCode>)>,
+    kind: BodyKind,
     /// Number of bytes of the contents sent so far.
     sent: u64,
 }
@@ -253,7 +270,7 @@ impl GuestBody {
         result_tx: oneshot::Sender<Box<dyn Future<Output = Result<(), Error>> + Send>>,
         result_fut: impl Future<Output = Result<(), Error>> + Send + 'static,
         content_length: Option<u64>,
-        make_error: fn(Option<u64>) -> ErrorCode,
+        kind: BodyKind,
         mut getter: impl FnMut(&mut T) -> WasiHttpCtxView<'_> + Unpin + Send + 'static,
     ) -> wasmtime::Result<Self> {
         let max_chunk_size = getter(store.as_context_mut().data_mut())
@@ -292,15 +309,7 @@ impl GuestBody {
                 };
                 result_fut.await
             }));
-            let report_error = move |sent| {
-                let err = make_error(Some(sent));
-                _ = error_tx.send(err.clone());
-                err
-            };
-            Some((
-                limit,
-                Box::new(report_error) as Box<dyn FnOnce(u64) -> _ + Send>,
-            ))
+            Some((limit, error_tx))
         } else {
             _ = result_tx.send(Box::new(result_fut));
             None
@@ -326,6 +335,7 @@ impl GuestBody {
             trailers_rx: Some(trailers_http_rx),
             contents_rx,
             content_length,
+            kind,
             sent: 0,
         })
     }
@@ -342,11 +352,13 @@ impl GuestBody {
     fn length_error(&mut self, end: bool) -> Option<Error> {
         let (limit, _) = self.content_length.as_ref()?;
         if self.sent > *limit || (end && self.sent < *limit) {
-            let (_, report_error) = self.content_length.take()?;
+            let (_, error_tx) = self.content_length.take()?;
             // Closes the contents stream
             self.contents_rx = None;
             self.trailers_rx = None;
-            return Some(report_error(self.sent).into());
+            let err = self.kind.size_error(self.sent);
+            _ = error_tx.send(err.clone());
+            return Some(err.into());
         }
         None
     }
