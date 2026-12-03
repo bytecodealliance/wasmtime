@@ -2268,6 +2268,14 @@ type PollStream = Box<
     dyn Fn() -> Pin<Box<dyn Future<Output = Result<StreamResult>> + Send + 'static>> + Send + Sync,
 >;
 
+type ConsumeFn = Box<
+    dyn for<'a> Fn(
+            Option<&'a mut UntypedWriteBuffer<'a>>,
+        ) -> Pin<Box<dyn Future<Output = Result<StreamResult>> + Send + 'a>>
+        + Send
+        + Sync,
+>;
+
 type TryInto = Box<dyn Fn(TypeId) -> Option<Box<dyn Any>> + Send + Sync>;
 
 /// Represents the state of the write end of a stream or future.
@@ -2297,6 +2305,22 @@ enum WriteState {
     Dropped,
 }
 
+impl WriteState {
+    /// A `HostReady` state whose `produce` closure was taken for
+    /// `pipe_host_to_host`.
+    fn host_placeholder() -> Self {
+        WriteState::HostReady {
+            produce: Box::new(|| {
+                Box::pin(async { bail_bug!("unexpected invocation of `produce`") })
+            }),
+            try_into: Box::new(|_| None),
+            guest_offset: ItemCount::ZERO,
+            cancel: false,
+            cancel_waker: None,
+        }
+    }
+}
+
 impl fmt::Debug for WriteState {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -2323,9 +2347,11 @@ enum ReadState {
         count: ItemCount,
         handle: u32,
     },
-    /// The read end is owned by a host task, and it is ready to consume items.
+    /// The read end is owned by a host task, and it is ready to consume items,
+    /// either from the write end of the same stream or future (when passed
+    /// `None`) or from a host-owned buffer (when passed `Some`).
     HostReady {
-        consume: PollStream,
+        consume: ConsumeFn,
         guest_offset: ItemCount,
         cancel: bool,
         cancel_waker: Option<Waker>,
@@ -2345,6 +2371,31 @@ enum ReadState {
     },
     /// The read end has been dropped.
     Dropped,
+}
+
+impl ReadState {
+    /// Takes the closure of an idle `HostReady` consumer, leaving `Open`.
+    fn take_idle_host_consumer(&mut self) -> Result<ConsumeFn> {
+        let ReadState::HostReady {
+            consume,
+            guest_offset,
+            cancel,
+            cancel_waker,
+        } = mem::replace(self, ReadState::Open)
+        else {
+            bail_bug!("expected ReadState::HostReady")
+        };
+        if cancel_waker.is_some() {
+            bail_bug!("expected cancel_waker to be none");
+        }
+        if cancel {
+            bail_bug!("expected cancel to be false");
+        }
+        if guest_offset != 0 {
+            bail_bug!("expected guest_offset to be 0");
+        }
+        Ok(consume)
+    }
 }
 
 impl fmt::Debug for ReadState {
@@ -3025,13 +3076,14 @@ impl<T> StoreContextMut<'_, T> {
                 Ok(result)
             }
         };
-        let consume = {
+        let consume: ConsumeFn = Box::new(move |input| {
             let consume = consume_with_buffer.clone();
-            Box::new(move || {
-                let consume = consume.clone();
-                async move { consume(None).await }.boxed()
-            })
-        };
+            async move {
+                let input = input.map(|input| input.get_mut::<C::Item>()).transpose()?;
+                consume(input).await
+            }
+            .boxed()
+        });
 
         match &transmit.write {
             WriteState::Open => {
@@ -3055,7 +3107,7 @@ impl<T> StoreContextMut<'_, T> {
                 let future = if write_has_event {
                     None
                 } else {
-                    Some(consume())
+                    Some(consume(None))
                 };
                 state.get_mut(id)?.read = ReadState::HostReady {
                     consume,
@@ -3068,57 +3120,21 @@ impl<T> StoreContextMut<'_, T> {
                 }
             }
             WriteState::HostReady { .. } => {
-                let WriteState::HostReady { produce, .. } = mem::replace(
-                    &mut transmit.write,
-                    WriteState::HostReady {
-                        produce: Box::new(|| {
-                            Box::pin(async { bail_bug!("unexpected invocation of `produce`") })
-                        }),
-                        try_into: Box::new(|_| None),
-                        guest_offset: ItemCount::ZERO,
-                        cancel: false,
-                        cancel_waker: None,
-                    },
-                ) else {
+                let WriteState::HostReady { produce, .. } =
+                    mem::replace(&mut transmit.write, WriteState::host_placeholder())
+                else {
                     bail_bug!("expected WriteState::HostReady")
                 };
 
                 transmit.read = ReadState::HostToHost {
-                    accept: Box::new(move |input| {
-                        let consume = consume_with_buffer.clone();
-                        async move { consume(Some(input.get_mut::<C::Item>()?)).await }.boxed()
-                    }),
+                    accept: Box::new(move |input| consume(Some(input))),
                     buffer: Vec::new(),
                     limit: 0,
                 };
 
-                let future = async move {
-                    loop {
-                        if tls::get(|store| {
-                            crate::error::Ok(matches!(
-                                store.concurrent_state_mut()?.get_mut(id)?.read,
-                                ReadState::Dropped
-                            ))
-                        })? {
-                            break Ok(());
-                        }
-
-                        match produce().await? {
-                            StreamResult::Completed | StreamResult::Cancelled => {}
-                            StreamResult::Dropped => break Ok(()),
-                        }
-
-                        if let TransmitKind::Future = kind {
-                            break Ok(());
-                        }
-                    }
-                }
-                .map(move |result| {
-                    tls::get(|store| store.concurrent_state_mut()?.delete_transmit(id))?;
-                    result
-                });
-
-                state.push_future(Box::pin(future));
+                state.push_future(pipe_host_to_host(kind, id, produce, move |state| {
+                    state.delete_transmit(id)
+                }));
             }
             WriteState::Dropped => {
                 let reader = transmit.read_handle;
@@ -3301,6 +3317,46 @@ async fn write<D: 'static, P: Send + 'static, T: func::Lower + 'static, B: Write
     }
 }
 
+/// Drives the host producer `produce` of the stream or future `id`, whose read
+/// state is `ReadState::HostToHost`, until either end is dropped (or, for a
+/// future, until the first item is produced), then runs `finish`.
+fn pipe_host_to_host(
+    kind: TransmitKind,
+    id: TableId<TransmitState>,
+    produce: PollStream,
+    finish: impl FnOnce(&mut ConcurrentState) -> Result<()> + Send + 'static,
+) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+    async move {
+        loop {
+            if tls::get(|store| {
+                crate::error::Ok(matches!(
+                    store.concurrent_state_mut()?.get_mut(id)?.read,
+                    ReadState::Dropped
+                ))
+            })? {
+                break Ok(());
+            }
+
+            match produce().await? {
+                StreamResult::Completed | StreamResult::Cancelled => {}
+                StreamResult::Dropped => break Ok(()),
+            }
+
+            if let TransmitKind::Future = kind {
+                break Ok(());
+            }
+        }
+    }
+    .map(move |result| {
+        tls::get(|store| {
+            let state = store.concurrent_state_mut()?;
+            finish(state)
+        })?;
+        result
+    })
+    .boxed()
+}
+
 /// Polls a `StreamProducer` or `StreamConsumer` future once, inline, from
 /// within a guest's `{stream,future}.{read,write}` intrinsic.
 ///
@@ -3329,11 +3385,11 @@ impl Instance {
         store: &mut dyn VMStore,
         kind: TransmitKind,
         transmit_id: TableId<TransmitState>,
-        consume: PollStream,
+        consume: ConsumeFn,
         guest_offset: ItemCount,
         cancel: bool,
     ) -> Result<ReturnCode> {
-        let mut future = consume();
+        let mut future = consume(None);
         store.concurrent_state_mut()?.get_mut(transmit_id)?.read = ReadState::HostReady {
             consume,
             guest_offset,
@@ -3961,7 +4017,62 @@ impl Instance {
         if !async_ {
             Waitable::Transmit(transmit_handle).trap_if_in_waitable_set(concurrent_state)?;
         }
+
+        let mut result = self.perform_guest_read(
+            store.as_context_mut(),
+            transmit_id,
+            ty,
+            options,
+            flat_abi,
+            handle,
+            address,
+            count,
+            caller_instance,
+            false,
+        )?;
+
+        if result == ReturnCode::Blocked && !async_ {
+            result = self.wait_for_read(store.0, caller_instance, transmit_handle)?;
+        }
+
+        if result != ReturnCode::Blocked {
+            *self.id().get_mut(store.0).get_mut_by_index(ty, handle)?.1 =
+                VMTransmitLocalState::read(matches!(
+                    (result, ty),
+                    (ReturnCode::Dropped(_), TransmitIndex::Stream(_))
+                ));
+        }
+
+        log::trace!(
+            "guest_read result for {transmit_handle:?} (handle {handle}; state {transmit_id:?}): {result:?}",
+        );
+
+        Ok(result)
+    }
+
+    /// Matches a guest read with the write end of `transmit_id`, either
+    /// completing it or leaving it in `ReadState::GuestReady`.
+    ///
+    /// If `pending`, the read is one already pending before a forward, so a
+    /// rendezvous with a guest write is delivered as an event and `Blocked` is
+    /// returned.
+    fn perform_guest_read<T: 'static>(
+        self,
+        mut store: StoreContextMut<T>,
+        transmit_id: TableId<TransmitState>,
+        ty: TransmitIndex,
+        options: OptionsIndex,
+        flat_abi: Option<FlatAbi>,
+        handle: u32,
+        address: usize,
+        count: ItemCount,
+        caller_instance: RuntimeComponentInstanceIndex,
+        pending: bool,
+    ) -> Result<ReturnCode> {
+        let concurrent_state = store.0.concurrent_state_mut()?;
         let transmit = concurrent_state.get_mut(transmit_id)?;
+        let transmit_handle = transmit.read_handle;
+        let rep = transmit_handle.rep();
 
         let new_state = if let WriteState::Dropped = &transmit.write {
             WriteState::Dropped
@@ -3987,7 +4098,7 @@ impl Instance {
             Ok::<_, crate::Error>(())
         };
 
-        let mut result = match mem::replace(&mut transmit.write, new_state) {
+        let result = match mem::replace(&mut transmit.write, new_state) {
             WriteState::GuestReady {
                 instance: write_instance,
                 ty: write_ty,
@@ -4012,9 +4123,11 @@ impl Instance {
                 // `ReadState::GuestReady` case concerning zero-length reads and
                 // writes.
 
+                let read_count = count;
                 let write_complete = write_count == 0 || count > 0;
                 let read_complete = write_count > 0;
                 let write_buffer_remaining = count < write_count;
+                let read_buffer_remaining = write_count < count;
 
                 let count = count.min(write_count);
 
@@ -4077,7 +4190,38 @@ impl Instance {
                     };
                 }
 
-                if read_complete {
+                if read_complete && pending {
+                    let total = if let Some(Event::StreamRead {
+                        code: ReturnCode::Completed(old_total),
+                        ..
+                    }) = concurrent_state.take_event(rep)?
+                    {
+                        count.add(old_total)?
+                    } else {
+                        count
+                    };
+
+                    let code = ReturnCode::completed(ty.kind(), total);
+
+                    concurrent_state.send_read_result(ty, transmit_id, handle, code)?;
+
+                    if read_buffer_remaining {
+                        let address = address + (count.as_usize() * item_size);
+                        let count = read_count.sub(count)?;
+                        let transmit = concurrent_state.get_mut(transmit_id)?;
+                        transmit.read = ReadState::GuestReady {
+                            ty,
+                            flat_abi,
+                            options,
+                            address,
+                            count,
+                            handle,
+                            instance: self,
+                            caller_instance,
+                        };
+                    }
+                    ReturnCode::Blocked
+                } else if read_complete {
                     ReturnCode::completed(ty.kind(), count)
                 } else {
                     set_guest_ready(concurrent_state)?;
@@ -4145,23 +4289,191 @@ impl Instance {
             }
         };
 
-        if result == ReturnCode::Blocked && !async_ {
-            result = self.wait_for_read(store.0, caller_instance, transmit_handle)?;
+        Ok(result)
+    }
+
+    fn take_forwarded_end(
+        self,
+        store: &mut StoreOpaque,
+        ty: TransmitIndex,
+        idx: u32,
+        readable: bool,
+    ) -> Result<(TableId<TransmitHandle>, TableId<TransmitState>)> {
+        let desc = match ty {
+            TransmitIndex::Stream(_) => "stream",
+            TransmitIndex::Future(_) => "future",
+        };
+        let (end, other_end, op) = if readable {
+            ("readable", "writable", "read")
+        } else {
+            ("writable", "readable", "write")
+        };
+
+        let (rep, state) = self.id().get_mut(store).get_mut_by_index(ty, idx)?;
+        let done = match (state.kind(), readable) {
+            (TransmitLocalStateKind::Read { done }, true)
+            | (TransmitLocalStateKind::Write { done }, false) => done,
+            (TransmitLocalStateKind::Read { .. } | TransmitLocalStateKind::Write { .. }, _) => {
+                bail!(
+                    "handle index {idx} used with the wrong type, \
+                     expected {end} {desc} but found {other_end} {desc}"
+                )
+            }
+            (TransmitLocalStateKind::Busy | TransmitLocalStateKind::Cancelling, _) => {
+                bail!("cannot forward busy {desc}")
+            }
+        };
+        if done {
+            bail!("cannot forward {desc} after being notified that the {other_end} end dropped");
+        }
+        let handle = TableId::<TransmitHandle>::new(rep);
+        let concurrent_state = store.concurrent_state_mut()?;
+        let transmit_handle = concurrent_state.get_mut(handle)?;
+        if transmit_handle.common.set.is_some() {
+            bail!("cannot forward {desc} while it's in a waitable set");
+        }
+        let transmit_id = transmit_handle.state;
+        let transmit = concurrent_state.get_mut(transmit_id)?;
+        if transmit.done {
+            bail!("cannot forward {desc} after previous {op} succeeded");
         }
 
-        if result != ReturnCode::Blocked {
-            *self.id().get_mut(store.0).get_mut_by_index(ty, handle)?.1 =
-                VMTransmitLocalState::read(matches!(
-                    (result, ty),
-                    (ReturnCode::Dropped(_), TransmitIndex::Stream(_))
-                ));
-        }
+        self.id()
+            .get_mut(store)
+            .table_for_transmit(ty)
+            .remove(idx)?;
+
+        Ok((handle, transmit_id))
+    }
+
+    /// Implements the `{stream,future}.forward` intrinsics.
+    ///
+    /// Instead of the specification's delegation from the destination to the
+    /// source, the two `TransmitState`s are fused into one. Host producer and
+    /// consumer closures capture the `TransmitState` they were registered
+    /// with, so the destination survives if its reader is a host consumer,
+    /// and both survive, piped host to host, if the source's writer is also a
+    /// host producer.
+    pub(super) fn guest_forward<T: 'static>(
+        self,
+        mut store: StoreContextMut<T>,
+        ty: TransmitIndex,
+        src: u32,
+        dst: u32,
+    ) -> Result<()> {
+        let kind = ty.kind();
+        let (src_handle, src_id) = self.take_forwarded_end(store.0, ty, src, true)?;
+        let (dst_handle, dst_id) = self.take_forwarded_end(store.0, ty, dst, false)?;
 
         log::trace!(
-            "guest_read result for {transmit_handle:?} (handle {handle}; state {transmit_id:?}): {result:?}",
+            "guest_forward from {src_handle:?} ({src_id:?}) to {dst_handle:?} ({dst_id:?})"
         );
 
-        Ok(result)
+        let state = store.0.concurrent_state_mut()?;
+        if src_id == dst_id {
+            return state.delete_transmit(src_id);
+        }
+
+        let src_transmit = state.get_mut(src_id)?;
+        let src_dropped = matches!(src_transmit.write, WriteState::Dropped);
+        let src_host = matches!(src_transmit.write, WriteState::HostReady { .. });
+        let dst_transmit = state.get_mut(dst_id)?;
+        let dst_dropped = matches!(dst_transmit.read, ReadState::Dropped);
+        let dst_host = matches!(dst_transmit.read, ReadState::HostReady { .. });
+
+        if src_dropped || dst_dropped {
+            store.0.host_drop_writer(dst_handle, None)?;
+            return store.0.host_drop_reader(src_handle, kind);
+        }
+
+        if src_host && dst_host {
+            let consume = dst_transmit.read.take_idle_host_consumer()?;
+            dst_transmit.write = WriteState::host_placeholder();
+            let src_transmit = state.get_mut(src_id)?;
+            let WriteState::HostReady { produce, .. } =
+                mem::replace(&mut src_transmit.write, WriteState::host_placeholder())
+            else {
+                bail_bug!("expected WriteState::HostReady")
+            };
+            src_transmit.read = ReadState::HostToHost {
+                accept: Box::new(move |input| consume(Some(input))),
+                buffer: Vec::default(),
+                limit: 0,
+            };
+            state.push_future(pipe_host_to_host(kind, src_id, produce, move |state| {
+                state.delete_transmit(src_id)?;
+                state.delete_transmit(dst_id)
+            }));
+            return Ok(());
+        }
+
+        if dst_host {
+            let src_transmit = state.delete(src_id)?;
+            state.delete(src_handle)?;
+            state.delete(dst_handle)?;
+            let write_handle = src_transmit.write_handle;
+            let common = Waitable::Transmit(write_handle).common(state)?;
+            let write_has_event = common.event.is_some();
+            let transmit_handle = state.get_mut(write_handle)?;
+            transmit_handle.state = dst_id;
+            let dst_transmit = state.get_mut(dst_id)?;
+            dst_transmit.write_handle = write_handle;
+            dst_transmit.origin = src_transmit.origin;
+            dst_transmit.write = src_transmit.write;
+            if let WriteState::GuestReady { ty, handle, .. } = dst_transmit.write
+                && !write_has_event
+            {
+                let consume = dst_transmit.read.take_idle_host_consumer()?;
+                let code = self.consume(store.0, kind, dst_id, consume, ItemCount::ZERO, false)?;
+                if code != ReturnCode::Blocked {
+                    let state = store.0.concurrent_state_mut()?;
+                    state.send_write_result(ty, dst_id, handle, code)?;
+                }
+            }
+            return Ok(());
+        }
+
+        let dst_transmit = state.delete(dst_id)?;
+        state.delete(dst_handle)?;
+        state.delete(src_handle)?;
+        let read_handle = dst_transmit.read_handle;
+        let common = Waitable::Transmit(read_handle).common(state)?;
+        let read_has_event = common.event.is_some();
+        let transmit_handle = state.get_mut(read_handle)?;
+        transmit_handle.state = src_id;
+        let src_transmit = state.get_mut(src_id)?;
+        src_transmit.read_handle = read_handle;
+        match dst_transmit.read {
+            ReadState::GuestReady {
+                ty,
+                flat_abi,
+                options,
+                address,
+                count,
+                handle,
+                instance,
+                caller_instance,
+            } if !(src_host && read_has_event) => {
+                let code = instance.perform_guest_read(
+                    store.as_context_mut(),
+                    src_id,
+                    ty,
+                    options,
+                    flat_abi,
+                    handle,
+                    address,
+                    count,
+                    caller_instance,
+                    true,
+                )?;
+                if code != ReturnCode::Blocked {
+                    let state = store.0.concurrent_state_mut()?;
+                    state.send_read_result(ty, src_id, handle, code)?;
+                }
+            }
+            read => src_transmit.read = read,
+        }
+        Ok(())
     }
 
     fn wait_for_write(
