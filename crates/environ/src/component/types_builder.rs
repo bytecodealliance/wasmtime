@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::ops::Index;
 use wasmparser::component_types::{
-    ComponentAnyTypeId, ComponentCoreModuleTypeId, ComponentDefinedType, ComponentDefinedTypeId,
-    ComponentEntityType, ComponentFuncTypeId, ComponentInstanceTypeId, ComponentTypeId,
-    ComponentValType, RecordType, ResourceId, TupleType, VariantType,
+    ComponentAnyTypeId, ComponentCoreModuleTypeId, ComponentCoreTypeId, ComponentDefinedType,
+    ComponentDefinedTypeId, ComponentEntityType, ComponentFuncTypeId, ComponentInstanceTypeId,
+    ComponentTypeId, ComponentValType, RecordType, ResourceId, TupleType, VariantType,
 };
 use wasmparser::names::KebabString;
 use wasmparser::types::TypesRef;
@@ -340,6 +340,7 @@ impl ComponentTypesBuilder {
     ) -> Result<TypeComponentIndex> {
         assert_eq!(types.id(), self.module_types.validator_id());
         let ty = &types[id];
+        self.intern_core_types(types, &ty.core_types)?;
         let mut result = TypeComponent::default();
         for (name, ty) in ty.imports.iter() {
             self.register_abstract_component_entity_type(types, ty.ty);
@@ -363,6 +364,7 @@ impl ComponentTypesBuilder {
     ) -> Result<TypeComponentInstanceIndex> {
         assert_eq!(types.id(), self.module_types.validator_id());
         let ty = &types[id];
+        self.intern_core_types(types, &ty.core_types)?;
         let mut result = TypeComponentInstance::default();
         for (name, ty) in ty.exports.iter() {
             self.register_abstract_component_entity_type(types, ty.ty);
@@ -371,6 +373,23 @@ impl ComponentTypesBuilder {
                 .insert(name.clone().into(), self.convert_component_item(types, ty)?)?;
         }
         Ok(self.component_types.component_instances.push(result)?)
+    }
+
+    /// Interns all core types declared within a component or instance type.
+    fn intern_core_types(
+        &mut self,
+        types: TypesRef<'_>,
+        core_types: &[ComponentCoreTypeId],
+    ) -> Result<()> {
+        for id in core_types {
+            match id {
+                ComponentCoreTypeId::Sub(id) => {
+                    self.module_types_builder_mut().intern_type(types, *id)?;
+                }
+                ComponentCoreTypeId::Module(_) => {}
+            }
+        }
+        Ok(())
     }
 
     fn register_abstract_component_entity_type(
