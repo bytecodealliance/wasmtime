@@ -384,6 +384,13 @@ impl<T: 'static> Linker<T> {
     /// rather than preventing instantiation, so a component which never calls
     /// it can still be run.
     ///
+    /// Note that this is currently built on the [`Val`] API in Wasmtime which
+    /// is known to be quite inefficient. This is not recommended for
+    /// high-performance embeddings but is instead primarily intended as a
+    /// debugging tool. Values built and returning in this API can be quite
+    /// large given an arbitrary component, so embedders which want to have
+    /// strict memory requirements should not use this API.
+    ///
     /// # Errors
     ///
     /// This function will return an [`OutOfMemory`][crate::OutOfMemory] error when
