@@ -1652,6 +1652,14 @@
                                             7 6 5 4 3 2 1 0))))
 
 
+(rule (bitrev_bytes $I8X16 x) x)
+(rule (bitrev_bytes $I16X8 x)
+      (vec_permute $I16X8 x x (vec_imm $I8X16 (imm8x16 1 0 3 2 5 4 7 6 9 8 11 10 13 12 15 14))))
+(rule (bitrev_bytes $I32X4 x)
+      (vec_permute $I32X4 x x (vec_imm $I8X16 (imm8x16 3 2 1 0 7 6 5 4 11 10 9 8 15 14 13 12))))
+(rule (bitrev_bytes $I64X2 x)
+      (vec_permute $I64X2 x x (vec_imm $I8X16 (imm8x16 7 6 5 4 3 2 1 0 15 14 13 12 11 10 9 8))))
+
 ;;;; Rules for `bswap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (bswap ty x))
@@ -1662,6 +1670,13 @@
 ;; The FLOGR hardware instruction always operates on the full 64-bit register.
 ;; We can zero-extend smaller types, but then we have to compensate for the
 ;; additional leading zero bits the instruction will actually see.
+(rule 4 (lower (clz (ty_vec128_int ty) x)) (vec_clz ty x))
+(rule 4 (lower (cls (ty_vec128_int ty) x))
+      (let ((x Reg x)
+            (changed Reg (vec_xor ty x (vec_add ty x x)))
+            (marked Reg (vec_or ty changed (vec_imm_splat ty 1))))
+        (vec_clz ty marked)))
+
 (decl clz_offset (Type Reg) Reg)
 (rule (clz_offset $I8 x) (add_simm16 $I8 x -56))
 (rule (clz_offset $I16 x) (add_simm16 $I16 x -48))

@@ -2020,6 +2020,38 @@
 ;; Reversing an 8-bit value with a 32-bit bitrev instruction will place
 ;; the reversed result in the highest 8 bits, so we need to shift them down into
 ;; place.
+;; RBIT reverses bits within bytes. Wider lanes also reverse their byte order.
+(decl rbit_vec_bytes (Reg) Reg)
+(rule (rbit_vec_bytes x) (vec_misc (VecMisc2.Rbit) x (VectorSize.Size8x16)))
+(rule (lower (bitrev $I8X16 x)) (rbit_vec_bytes x))
+(rule (lower (bitrev $I16X8 x)) (rev16 (rbit_vec_bytes x) (VectorSize.Size8x16)))
+(rule (lower (bitrev $I32X4 x)) (rev32 (rbit_vec_bytes x) (VectorSize.Size8x16)))
+(rule (lower (bitrev $I64X2 x)) (rev64 (rbit_vec_bytes x) (VectorSize.Size8x16)))
+
+(rule (lower (clz $I8X16 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size8x16)))
+(rule (lower (clz $I16X8 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size16x8)))
+(rule (lower (clz $I32X4 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
+(rule (lower (cls $I8X16 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size8x16)))
+(rule (lower (cls $I16X8 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size16x8)))
+(rule (lower (cls $I32X4 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size32x4)))
+
+(decl clz64x2 (Reg) Reg)
+(rule (clz64x2 x)
+      (let ((size VectorSize (VectorSize.Size64x2))
+            (counts Reg (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
+            (high Reg (ushr_vec_imm counts 32 size))
+            (low Reg (ushr_vec_imm (ushl_vec_imm counts 32 size) 32 size))
+            ;; The low half contributes only if the high half was all zero.
+            (mask Reg (vec_misc (VecMisc2.Cmeq0) (ushr_vec_imm x 32 size) size)))
+        (add_vec high (and_vec mask low size) size)))
+(rule (lower (clz $I64X2 x)) (clz64x2 x))
+(rule (lower (cls $I64X2 x))
+      (let ((size VectorSize (VectorSize.Size64x2))
+            (x Reg x)
+            (sign Reg (sshr_vec_imm x 63 size))
+            (count Reg (clz64x2 (eor_vec x sign size))))
+        (sub_vec count (splat_const 1 size) size)))
+
 (rule (lower (bitrev $I8 x))
       (lsr_imm $I32 (rbit $I32 x) (imm_shift_from_u8 24)))
 
@@ -2035,7 +2067,7 @@
             (hi_rev Reg (rbit $I64 (value_regs_get val 1))))
         (value_regs hi_rev lo_rev)))
 
-(rule -1 (lower (bitrev ty x))
+(rule -1 (lower (bitrev (ty_int ty) x))
       (rbit ty x))
 
 ;;;; Rules for `clz` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2050,7 +2082,7 @@
 (rule (lower (clz $I128 x))
       (lower_clz128 x))
 
-(rule clz_32_64 -1 (lower (clz ty x))
+(rule clz_32_64 -1 (lower (clz (ty_int ty) x))
       (a64_clz ty x))
 
 ;; clz hi_clz, hi
@@ -2119,7 +2151,7 @@
                            (csel (Cond.Eq) lo_sign_bits (zero_reg)))))
         (value_regs (add $I64 maybe_lo hi_cls) (imm $I64 (ImmExtend.Zero) 0))))
 
-(rule cls_32_64 -1 (lower (cls ty x))
+(rule cls_32_64 -1 (lower (cls (ty_int ty) x))
       (a64_cls ty x))
 
 ;;;; Rules for `bswap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2199,6 +2231,14 @@
 (attr rule popcnt_8x16 (tag vector))
 (rule popcnt_8x16 (lower (popcnt $I8X16 x))
       (vec_cnt x (VectorSize.Size8x16)))
+(rule (lower (popcnt $I16X8 x))
+      (uaddlp8 (vec_cnt x (VectorSize.Size8x16))))
+(rule (lower (popcnt $I32X4 x))
+      (uaddlp16 (uaddlp8 (vec_cnt x (VectorSize.Size8x16)))))
+(rule (lower (popcnt $I64X2 x))
+      (vec_rr_pair_long (VecRRPairLongOp.Uaddlp32)
+                         (uaddlp16 (uaddlp8 (vec_cnt x (VectorSize.Size8x16))))))
+
 
 ;;;; Rules for `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

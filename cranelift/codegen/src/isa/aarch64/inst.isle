@@ -1993,6 +1993,9 @@
     (Neg)
     ;; Absolute value
     (Abs)
+    (Clz)
+    (Cls)
+    (Rbit)
     ;; Floating-point absolute value
     (Fabs)
     ;; Floating-point negate
@@ -2112,6 +2115,7 @@
     ;; Unsigned extend and add pair of elements
     (Uaddlp8)
     (Uaddlp16)
+    (Uaddlp32)
 ))
 
 ;; An operation across the lanes of vectors.
