@@ -6560,6 +6560,12 @@ impl FuncEnvironment<'_> {
         match exprs {
             TableSegmentElements::Functions(indices) => {
                 for (i, func) in indices.iter().enumerate() {
+                    // Be sure to consume at least some fuel proportional to the
+                    // size of this segment since this otherwise has no fuel
+                    // accounting.
+                    self.fuel_consumed += self.tunables.operator_cost.cost(&Operator::RefFunc {
+                        function_index: func.as_u32(),
+                    });
                     let func = self.translate_ref_func(builder.cursor(), *func)?;
                     let flags = self.element_segment_memflags(builder.func);
                     builder.ins().store(
@@ -6712,6 +6718,12 @@ impl FuncEnvironment<'_> {
         match elements {
             TableSegmentElements::Functions(indices) => {
                 for (i, func) in indices.iter().enumerate() {
+                    // Be sure to consume at least some fuel proportional to the
+                    // size of this segment since this otherwise has no fuel
+                    // accounting.
+                    self.fuel_consumed += self.tunables.operator_cost.cost(&Operator::RefFunc {
+                        function_index: func.as_u32(),
+                    });
                     let func = self.translate_ref_func(builder.cursor(), *func)?;
                     let index = builder.ins().iadd_imm_s(offset, i64::try_from(i).unwrap());
                     self.translate_table_set(builder, segment.table_index, func, index)?;
