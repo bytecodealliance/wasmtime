@@ -914,6 +914,11 @@ where
         data: <S::WorkerState as WorkerState>::RequestData,
         request: Request,
     ) -> Result<Response, wasmtime::Error> {
+        // Reject an invalid request target before queuing the request to avoid
+        // going too much further. This is then redone once it hits a worker,
+        // but it's a pretty minor amount of work.
+        get_request_target(&request)?;
+
         let (tx, rx) = oneshot::channel();
         let req = (data, request, tx);
         if self.0.worker_count.load(Relaxed) == 0 {
