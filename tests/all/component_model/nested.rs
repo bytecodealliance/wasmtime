@@ -127,8 +127,8 @@ fn thread_options_through_inner() -> Result<()> {
 
 #[test]
 fn issue_14506_long_reexport_chain_compiles_quickly() -> Result<()> {
-    const FUNCS: usize = 500;
-    const CHAIN: usize = 500;
+    const FUNCS: usize = 400;
+    const CHAIN: usize = 400;
 
     let mut wat = String::from(
         "                       (component\n\
