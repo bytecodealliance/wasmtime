@@ -118,6 +118,38 @@ pub mod bindings {
     pub mod wit_bindgen_rt_shim {
         pub use bitflags;
 
+        #[macro_export]
+        macro_rules! __extern_wasm {
+            (
+                #[link(wasm_import_module = $module:literal)]
+                unsafe extern "C" {
+                    $(
+                        #[link_name = $name:literal]
+                        $vis:vis fn $func_name:ident ( $($arg:ident : $ty:ty),* $(,)? ) $(-> $ret:ty)?;
+                    )*
+                }
+            ) => {
+                $(
+                    #[cfg(not(target_family = "wasm"))]
+                    $vis unsafe fn $func_name($($arg: $ty),*) $(-> $ret)? {
+                        $(let _ = $arg;)*
+                        unreachable!();
+                    }
+                )*
+
+                #[cfg(target_family = "wasm")]
+                #[link(wasm_import_module = $module)]
+                unsafe extern "C" {
+                    $(
+                        #[link_name = $name]
+                        $vis fn $func_name($($arg: $ty),*) $(-> $ret)?;
+                    )*
+                }
+            };
+        }
+
+        pub use crate::__extern_wasm as extern_wasm;
+
         pub fn maybe_link_cabi_realloc() {}
     }
 }

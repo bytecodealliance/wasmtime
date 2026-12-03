@@ -631,6 +631,8 @@ impl WastTest {
             // Wasmtime doesn't implement `assert_{invalid,malformed}_custom`
             "spec_testsuite/proposals/extended-name-section/custom/name_annot.wast",
             "spec_testsuite/proposals/extended-name-section/custom/name.wast",
+            // Waiting on WebAssembly/component-model#776
+            "component-model/test/validation/outer-alias.wast",
         ];
         if unsupported.iter().any(|part| self.path.ends_with(part)) {
             return true;
