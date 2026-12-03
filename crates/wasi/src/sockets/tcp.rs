@@ -308,7 +308,8 @@ impl TcpSocket {
             bind(&sock, implicit)?;
         }
 
-        let listener = sock.listen(self.listen_backlog_size).map_err(|err| {
+        let listener = with_ambient_tokio_runtime(|| sock.listen(self.listen_backlog_size));
+        let listener = listener.map_err(|err| {
             match Errno::from_io_error(&err) {
                 // See: https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-listen#:~:text=WSAEMFILE
                 // According to the docs, `listen` can return EMFILE on Windows.

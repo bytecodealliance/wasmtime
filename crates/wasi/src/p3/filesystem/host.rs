@@ -7,6 +7,7 @@ use crate::p3::bindings::filesystem::types::{
     Filesize, MetadataHashValue, NewTimestamp, OpenFlags, PathFlags,
 };
 use crate::p3::filesystem::{FilesystemError, FilesystemResult, preopens};
+use crate::runtime::{AbortOnDropJoinHandle, spawn_blocking};
 use bytes::BytesMut;
 use core::pin::Pin;
 use core::task::{Context, Poll, ready};
@@ -16,7 +17,6 @@ use std::io;
 use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::sync::{mpsc, oneshot};
-use tokio::task::{JoinHandle, spawn_blocking};
 use wasmtime::component::{
     Access, Accessor, Destination, FutureReader, Resource, ResourceTable, Source, StreamConsumer,
     StreamProducer, StreamReader, StreamResult,
@@ -96,7 +96,7 @@ struct ReadStreamProducer {
     file: File,
     offset: u64,
     result: Option<oneshot::Sender<Result<(), ErrorCode>>>,
-    task: Option<JoinHandle<std::io::Result<BytesMut>>>,
+    task: Option<AbortOnDropJoinHandle<std::io::Result<BytesMut>>>,
     max_read_size: usize,
 }
 
@@ -186,13 +186,13 @@ impl<D> StreamProducer<D> for ReadStreamProducer {
         // Await the completion of the read task. Note that this is not a
         // cancellable await point because we can't cancel the other task, so
         // the `finish` parameter is ignored.
-        let result = match Pin::new(&mut *task).poll(cx) {
+        let result = match Pin::new(&mut **task).poll(cx) {
             // If cancellation is requested, then flag that to Tokio. Note that
             // this still waits for the actual completion of the spawned task,
             // which won't actually happen if it's already executing.
             Poll::Pending if finish => {
                 task.abort();
-                ready!(Pin::new(task).poll(cx))
+                ready!(Pin::new(&mut **task).poll(cx))
             }
             other => ready!(other),
         };
@@ -255,7 +255,7 @@ fn map_dir_entry(
 
 struct ReadDirStream {
     rx: mpsc::Receiver<DirectoryEntry>,
-    task: JoinHandle<Result<(), ErrorCode>>,
+    task: AbortOnDropJoinHandle<Result<(), ErrorCode>>,
     result: Option<oneshot::Sender<Result<(), ErrorCode>>>,
 }
 
@@ -323,7 +323,7 @@ impl<D> StreamProducer<D> for ReadDirStream {
             // with the result (sending an error code on our oneshot) and then
             // the stream is reported as dropped.
             Poll::Ready(None) => {
-                let result = ready!(Pin::new(&mut self.task).poll(cx))
+                let result = ready!(Pin::new(&mut *self.task).poll(cx))
                     .expect("spawned task should not panic");
                 self.close(result);
                 Poll::Ready(Ok(StreamResult::Dropped))
@@ -350,7 +350,7 @@ struct WriteStreamConsumer {
     location: WriteLocation,
     result: Option<oneshot::Sender<Result<(), ErrorCode>>>,
     buffer: BytesMut,
-    task: Option<JoinHandle<std::io::Result<(BytesMut, usize)>>>,
+    task: Option<AbortOnDropJoinHandle<std::io::Result<(BytesMut, usize)>>>,
     max_write_size: usize,
 }
 
@@ -446,13 +446,13 @@ impl<D> StreamConsumer<D> for WriteStreamConsumer {
             let location = me.location;
             spawn_blocking(move || location.write(&file, &buf).map(|n| (buf, n)))
         });
-        let result = match Pin::new(&mut *task).poll(cx) {
+        let result = match Pin::new(&mut **task).poll(cx) {
             // If cancellation is requested, then flag that to Tokio. Note that
             // this still waits for the actual completion of the spawned task,
             // which won't actually happen if it's already executing.
             Poll::Pending if finish => {
                 task.abort();
-                ready!(Pin::new(task).poll(cx))
+                ready!(Pin::new(&mut **task).poll(cx))
             }
             other => ready!(other),
         };
