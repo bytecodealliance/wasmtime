@@ -39,21 +39,20 @@ pub trait HostResourceType<D> {
 /// Internal dynamic state tracking for this resource. This can be one of
 /// four different states:
 ///
-/// * `BORROW` / `u64::MAX` - this indicates that this is a borrowed
-///   resource. The `rep` doesn't live in the host table and this `Resource`
-///   instance is transiently available. It's the host's responsibility to
-///   discard this resource when the borrow duration has finished.
+/// * `BORROW` - this indicates that this is a borrowed resource. The `rep`
+///   doesn't live in the host table and this `Resource` instance is transiently
+///   available. It's the host's responsibility to discard this resource when
+///   the borrow duration has finished.
 ///
-/// * `NOT_IN_TABLE` / `u64::MAX - 1` - this indicates that this is an owned
-///   resource not present in any store's table. This resource is not lent
-///   out. It can be passed as an `(own $t)` directly into a guest's table
-///   or it can be passed as a borrow to a guest which will insert it into
-///   a host store's table for dynamic borrow tracking.
+/// * `NOT_IN_TABLE` - this indicates that this is an owned resource not present
+///   in any store's table. This resource is not lent out. It can be passed as
+///   an `(own $t)` directly into a guest's table or it can be passed as a
+///   borrow to a guest which will insert it into a host store's table for
+///   dynamic borrow tracking.
 ///
-/// * `TAKEN` / `u64::MAX - 2` - while the `rep` is available the resource
-///   has been dynamically moved into a guest and cannot be moved in again.
-///   This is used for example to prevent the same resource from being
-///   passed twice to a guest.
+/// * `TAKEN` - while the `rep` is available the resource has been dynamically
+///   moved into a guest and cannot be moved in again.  This is used for example
+///   to prevent the same resource from being passed twice to a guest.
 ///
 /// * All other values - any other value indicates that the value is an
 ///   index into a store's table of host resources. It's guaranteed that the
@@ -108,11 +107,13 @@ impl AtomicResourceState {
     }
 }
 
+pub(super) const FIRST_RESERVED_GENERATION: u32 = u32::MAX - 2;
+
 impl ResourceState {
     // See comments on `state` above for info about these values.
-    const BORROW: u32 = u32::MAX;
-    const NOT_IN_TABLE: u32 = u32::MAX - 1;
-    const TAKEN: u32 = u32::MAX - 2;
+    const BORROW: u32 = FIRST_RESERVED_GENERATION;
+    const NOT_IN_TABLE: u32 = FIRST_RESERVED_GENERATION + 1;
+    const TAKEN: u32 = FIRST_RESERVED_GENERATION + 2;
 
     fn decode(idx: u32, generation: u32) -> ResourceState {
         match generation {
