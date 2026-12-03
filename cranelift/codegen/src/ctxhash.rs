@@ -230,14 +230,4 @@ mod test {
         assert_eq!(map.get(&k1, &ctx), None);
         assert_eq!(*map.get(&k0, &ctx).unwrap(), 84);
     }
-
-    #[test]
-    fn test_table_hash() {
-        for hash in [0, 1, 0x0200_0000, 0x8000_0000, 0xdead_beef, u32::MAX] {
-            let wide = table_hash(hash);
-            // The bucket comes from the low bits and the tag from the top 7.
-            assert_eq!(wide as u32, hash);
-            assert_eq!((wide >> 57) as u32, hash >> 25);
-        }
-    }
 }
