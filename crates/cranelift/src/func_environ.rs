@@ -6749,6 +6749,11 @@ impl FuncEnvironment<'_> {
         offset: &MemorySegmentOffset,
         data: RuntimeDataIndex,
     ) -> WasmResult<()> {
+        // Memory segment initialization can have a bit of control flow below,
+        // so make sure that any pending fuel isn't lost and is flushed out in
+        // counters before the control-flow takes effect.
+        self.fuel_flush_consumed(builder);
+
         let mut end = None;
         let offset = match offset {
             // This is a bit subtle, but the goal here is to make a dynamic
