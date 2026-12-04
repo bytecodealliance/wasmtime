@@ -1,0 +1,89 @@
+test run
+set opt_level=none
+target x86_64
+target aarch64
+target riscv64
+target s390x
+
+function %aligned_pair() -> i64 {
+    ss0 = explicit_slot 8
+    ss1 = explicit_slot 16, align = 32
+    ss2 = explicit_slot 8, align = 128
+    ss3 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = stack_addr.i64 ss1
+    v2 = stack_addr.i64 ss2
+    v3 = stack_addr.i64 ss3
+
+    ; Both aligned slots must fit between their neighbors for every incoming SP.
+    v4 = iconst.i64 8
+    v5 = iadd v0, v4
+    v6 = icmp ule v5, v1
+    v7 = iconst.i64 16
+    v8 = iadd v1, v7
+    v9 = icmp ule v8, v2
+    v10 = iconst.i64 8
+    v11 = iadd v2, v10
+    v12 = icmp ule v11, v3
+    v13 = band v6, v9
+    v14 = band v13, v12
+    v15 = iconst.i64 31
+    v16 = band v1, v15
+    v17 = iconst.i64 127
+    v18 = band v2, v17
+    v19 = bor v16, v18
+    v20 = iconst.i64 0
+    v21 = icmp eq v19, v20
+    v22 = band v14, v21
+    v23 = uextend.i64 v22
+    return v23
+}
+; run: %aligned_pair() == 1
+
+function %displacements() -> i64 {
+    ss0 = explicit_slot 16, align = 32
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = stack_addr.i64 ss0-1
+    v2 = stack_addr.i64 ss0+2147483647
+    v3 = isub v0, v1
+    v4 = isub v2, v0
+    v5 = iconst.i64 1
+    v6 = icmp eq v3, v5
+    v7 = iconst.i64 2147483647
+    v8 = icmp eq v4, v7
+    v9 = band v6, v8
+    v10 = uextend.i64 v9
+    return v10
+}
+; run: %displacements() == 1
+
+; A large alignment requires more than a short immediate mask on some targets.
+function %large_alignment() -> i64 {
+    ss0 = explicit_slot 1, align = 131072
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 131071
+    v2 = band v0, v1
+    return v2
+}
+; run: %large_alignment() == 0
+
+; Exercise folded loads and stores. The run-time argument makes the second
+; access go through a register, so it catches a fold that ignores alignment.
+function %folded_access(i64) -> i64 {
+    ss0 = explicit_slot 16, align = 64
+block0(v0: i64):
+    v1 = iconst.i64 0x12345678
+    v2 = stack_addr.i64 ss0+1
+    store v1, v2+2
+    v3 = stack_addr.i64 ss0
+    v4 = iadd v3, v0
+    v5 = load.i64 v4
+    v6 = iadd v5, v1
+    store v6, v4
+    v7 = load.i64 v2+2
+    return v7
+}
+; run: %folded_access(3) == 0x2468acf0

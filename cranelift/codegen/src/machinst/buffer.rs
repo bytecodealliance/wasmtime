@@ -2413,8 +2413,12 @@ pub struct MachBufferFrameLayout {
     derive(serde_derive::Serialize, serde_derive::Deserialize)
 )]
 pub struct MachBufferStackSlot {
-    /// Offset from the bottom of the stack frame.
+    /// Add this byte offset to the frame base, then clear the low
+    /// `align_down_shift` bits of the resulting address.
     pub offset: u32,
+
+    /// Zero for a slot at a fixed offset from the frame base.
+    pub align_down_shift: u8,
 
     /// User-provided key to describe this stack slot.
     pub key: Option<ir::StackSlotKey>,

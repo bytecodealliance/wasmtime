@@ -1460,6 +1460,10 @@
 (decl abi_unwrap_ret_area_ptr () Reg)
 (extern constructor abi_unwrap_ret_area_ptr abi_unwrap_ret_area_ptr)
 
+;; Negative power-of-two mask for a slot requiring run-time alignment.
+(decl pure partial stackslot_align_mask (StackSlot) i32)
+(extern constructor stackslot_align_mask stackslot_align_mask)
+
 ;; StackSlot addr. The offset must be small enough to address directly; see
 ;; `abi_stackslot_large_offset`.
 (decl abi_stackslot_addr (WritableReg StackSlot Offset32) MInst)

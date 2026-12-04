@@ -2800,6 +2800,24 @@
 
 ;;;; Rules for `stack_addr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; An over-aligned slot has a biased frame offset. Align its absolute address
+;; first: the CLIF displacement may point to an unaligned byte or outside it.
+(decl align_stack_addr (Type Reg u32) Reg)
+(rule 1 (align_stack_addr ty base (u16_pair 0xffff lo))
+      (and_uimm16shifted ty base (uimm16shifted lo 0)))
+(rule 0 (align_stack_addr ty base mask)
+      (and_uimm32shifted ty base (uimm32shifted mask 0)))
+
+(decl add_stack_displacement (Type Reg i32) Reg)
+(rule 1 (add_stack_displacement _ base 0) base)
+(rule 0 (add_stack_displacement ty base off) (add_simm32 ty base off))
+
+(rule 2 (lower (stack_addr ty slot off))
+      (if-let mask (stackslot_align_mask slot))
+      (add_stack_displacement ty
+          (align_stack_addr ty (stack_addr_impl ty slot (zero_offset)) (i32_cast_unsigned mask))
+          (offset32_to_i32 off)))
+
 ;; Load the address of a stack slot.
 (rule (lower (stack_addr ty stack_slot offset))
       (stack_addr_impl ty stack_slot offset))
