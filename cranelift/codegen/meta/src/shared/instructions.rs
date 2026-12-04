@@ -648,7 +648,9 @@ fn define_simd_arithmetic(
         Signed absolute difference: `a := abs(x - y)`.
 
         The subtraction is performed at full precision. The result is an unsigned
-        magnitude.
+        magnitude stored in the original lane width. For example, with 8-bit lanes,
+        `abs(-128 - 0)` produces `0x80` (128) and `abs(-128 - 127)` produces
+        `0xff` (255).
         "#,
             &formats.binary,
         )
@@ -677,8 +679,9 @@ fn define_simd_arithmetic(
             r#"
         Signed average rounded down: `a := (x + y) // 2`.
 
-        The addition does not lose any information (such as from overflow).
-        Division rounds toward negative infinity.
+        The sum is computed at full precision, even if it lies outside the signed
+        lane range. For example, with 8-bit lanes, `(-128 + -128) // 2` produces
+        `-128`. Division rounds toward negative infinity.
         "#,
             &formats.binary,
         )

@@ -1993,44 +1993,44 @@
 
 (decl pulley_avg_sub (Type VReg VReg) VReg)
 
-(decl pulley_avg_half (bool Type VReg XReg) VReg)
-
-(rule (avg_half signed (ty_vec128 ty) x)
-      (pulley_avg_half signed ty x (pulley_xconst8 1)))
-
 (rule (pulley_avg_add $I8X16 x y) (pulley_vaddi8x16 x y))
 
 (rule (pulley_avg_sub $I8X16 x y) (pulley_vsubi8x16 x y))
 
-(rule (pulley_avg_half true $I8X16 x n) (pulley_vshri8x16_s x n))
+(rule (savg_half $I8X16 x) (pulley_vshri8x16_s x (pulley_xconst8 1)))
 
-(rule (pulley_avg_half false $I8X16 x n) (pulley_vshri8x16_u x n))
+(rule (uavg_half $I8X16 x) (pulley_vshri8x16_u x (pulley_xconst8 1)))
 
 (rule (pulley_avg_add $I16X8 x y) (pulley_vaddi16x8 x y))
 
 (rule (pulley_avg_sub $I16X8 x y) (pulley_vsubi16x8 x y))
 
-(rule (pulley_avg_half true $I16X8 x n) (pulley_vshri16x8_s x n))
+(rule (savg_half $I16X8 x) (pulley_vshri16x8_s x (pulley_xconst8 1)))
 
-(rule (pulley_avg_half false $I16X8 x n) (pulley_vshri16x8_u x n))
+(rule (uavg_half $I16X8 x) (pulley_vshri16x8_u x (pulley_xconst8 1)))
 
 (rule (pulley_avg_add $I32X4 x y) (pulley_vaddi32x4 x y))
 
 (rule (pulley_avg_sub $I32X4 x y) (pulley_vsubi32x4 x y))
 
-(rule (pulley_avg_half true $I32X4 x n) (pulley_vshri32x4_s x n))
+(rule (savg_half $I32X4 x) (pulley_vshri32x4_s x (pulley_xconst8 1)))
 
-(rule (pulley_avg_half false $I32X4 x n) (pulley_vshri32x4_u x n))
+(rule (uavg_half $I32X4 x) (pulley_vshri32x4_u x (pulley_xconst8 1)))
 
 (rule (pulley_avg_add $I64X2 x y) (pulley_vaddi64x2 x y))
 
 (rule (pulley_avg_sub $I64X2 x y) (pulley_vsubi64x2 x y))
 
-(rule (pulley_avg_half true $I64X2 x n) (pulley_vshri64x2_s x n))
+(rule (savg_half $I64X2 x) (pulley_vshri64x2_s x (pulley_xconst8 1)))
 
-(rule (pulley_avg_half false $I64X2 x n) (pulley_vshri64x2_u x n))
+(rule (uavg_half $I64X2 x) (pulley_vshri64x2_u x (pulley_xconst8 1)))
 
-(rule (abs_diff cc (ty_vec128 ty) x y)
-      (let ((lt VReg (lower_vcmp ty cc x y))
-            (x VReg x) (y VReg y))
-        (pulley_vbitselect128 lt (pulley_avg_sub ty y x) (pulley_avg_sub ty x y))))
+(rule (sabs_diff_reg (ty_vec128 ty) x y)
+      (pulley_abs_diff ty x y (lower_vcmp ty (IntCC.SignedLessThan) x y)))
+
+(rule (uabs_diff_reg (ty_vec128 ty) x y)
+      (pulley_abs_diff ty x y (lower_vcmp ty (IntCC.UnsignedLessThan) x y)))
+
+(decl pulley_abs_diff (Type VReg VReg VReg) VReg)
+(rule (pulley_abs_diff ty x y lt)
+      (pulley_vbitselect128 lt (pulley_avg_sub ty y x) (pulley_avg_sub ty x y)))

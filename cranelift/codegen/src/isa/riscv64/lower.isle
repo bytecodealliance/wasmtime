@@ -3110,25 +3110,29 @@
 ;; `uavg_round` computes the unsigned average with rounding: a := (x + y + 1) // 2
 ;;
 ;; See Section "2–5 Average of Two Integers" of the Hacker's Delight book
+;; https://github.com/rust-lang/rust/blob/131d621014c34153296887977701462d25f397de/library/core/src/num/mod.rs#L162-L166
 ;;
 ;; The floor average of two integers without overflow can be computed as:
 ;;     t = (x & y) + ((x ^ y) >> 1)
 ;;
 ;; The right shift should be a logical shift if the integers are unsigned.
 ;;
-;; We are however interested in the ceiling average (x + y + 1). For that
-;; we use a special rounding mode in the right shift instruction.
+;; The corresponding ceiling average is:
+;;     a = (x | y) - ((x ^ y) >> 1)
 ;;
-;; For the right shift instruction we use `vssrl` which is a Scaling Shift
-;; Right Logical instruction using the `vxrm` fixed-point rounding mode. The
-;; default rounding mode is `rnu` (round-to-nearest-up (add +0.5 LSB)).
-;; Which is coincidentally the rounding mode we want for `uavg_round`.
+;; To see why, x | y = (x & y) + (x ^ y). Subtracting half of the
+;; differing bits, rounded down, leaves their contribution rounded up.
+;;
+;; The floor-average formula also gives the ceiling average if its shift
+;; rounds odd values up. RVV's scaling shift `vssrl` does that in RNU mode,
+;; but its result depends on vxrm. The formula above uses the ordinary
+;; logical shift `vsrl` and works for every vxrm setting.
 (rule (lower (uavg_round (ty_supported_vec ty) x y))
   (if-let one (u64_to_uimm5 1))
-  (let ((lhs VReg (rv_vand_vv x y (unmasked) ty))
-        (xor  VReg (rv_vxor_vv x y (unmasked) ty))
-        (rhs VReg (rv_vssrl_vi xor one (unmasked) ty)))
-    (rv_vadd_vv lhs rhs (unmasked) ty)))
+  (let ((either VReg (rv_vor_vv x y (unmasked) ty))
+        (diff VReg (rv_vxor_vv x y (unmasked) ty))
+        (half VReg (rv_vsrl_vi diff one (unmasked) ty)))
+    (rv_vsub_vv either half (unmasked) ty)))
 
 ;;;; Rules for `scalar_to_vector` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3227,18 +3231,18 @@
 (rule (avg_bin (AvgBinOp.Sub) (ty_supported_vec ty) x y)
       (rv_vsub_vv x y (unmasked) ty))
 
-(rule (avg_half true (ty_supported_vec ty) x)
+(rule (savg_half (ty_supported_vec ty) x)
       (if-let one (u64_to_uimm5 1))
       (rv_vsra_vi x one (unmasked) ty))
 
-(rule (avg_half false (ty_supported_vec ty) x)
+(rule (uavg_half (ty_supported_vec ty) x)
       (if-let one (u64_to_uimm5 1))
       (rv_vsrl_vi x one (unmasked) ty))
 
-(rule (abs_diff (IntCC.SignedLessThan) (ty_supported_vec ty) x y)
+(rule (sabs_diff_reg (ty_supported_vec ty) x y)
       (let ((x VReg x) (y VReg y))
         (rv_vsub_vv (rv_vmax_vv x y (unmasked) ty) (rv_vmin_vv x y (unmasked) ty) (unmasked) ty)))
 
-(rule (abs_diff (IntCC.UnsignedLessThan) (ty_supported_vec ty) x y)
+(rule (uabs_diff_reg (ty_supported_vec ty) x y)
       (let ((x VReg x) (y VReg y))
         (rv_vsub_vv (rv_vmaxu_vv x y (unmasked) ty) (rv_vminu_vv x y (unmasked) ty) (unmasked) ty)))

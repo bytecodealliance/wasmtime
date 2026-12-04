@@ -4823,16 +4823,16 @@
 (rule (avg_bin (AvgBinOp.Sub) (ty_vec128 ty) x y)
       (vec_sub ty x y))
 
-(rule (avg_half true (ty_vec128 ty) x)
+(rule (savg_half (ty_vec128 ty) x)
       (vec_ashr_imm ty x 1))
 
-(rule (avg_half false (ty_vec128 ty) x)
+(rule (uavg_half (ty_vec128 ty) x)
       (vec_lshr_imm ty x 1))
 
-(rule (abs_diff (IntCC.SignedLessThan) (ty_vec128 ty) x y)
+(rule (sabs_diff_reg (ty_vec128 ty) x y)
       (let ((x Reg x) (y Reg y))
         (vec_sub ty (vec_smax ty x y) (vec_smin ty x y))))
 
-(rule (abs_diff (IntCC.UnsignedLessThan) (ty_vec128 ty) x y)
+(rule (uabs_diff_reg (ty_vec128 ty) x y)
       (let ((x Reg x) (y Reg y))
         (vec_sub ty (vec_umax ty x y) (vec_umin ty x y))))

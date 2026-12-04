@@ -3495,6 +3495,16 @@
 (attr load_ext_name (tag TODO))
 (attr get_exception_handler_address (tag TODO))
 
+;; These shared SIMD helpers can also be expanded as roots by VeriISLE.
+(attr lower_avg_floor (tag TODO))
+(attr lower_avg_diff_floor (tag TODO))
+(attr lower_avg_round (tag TODO))
+(attr avg_bin (tag TODO))
+(attr savg_half (tag TODO))
+(attr uavg_half (tag TODO))
+(attr sabs_diff_reg (tag TODO))
+(attr uabs_diff_reg (tag TODO))
+
 ;; Multiplication, division, and remainder are slow for bitvector reasoning
 (attr rule imul_base_case (tag slow))
 (attr rule iadd_imul_right (tag slow))
@@ -3541,19 +3551,20 @@
 (rule (avg_bin (AvgBinOp.Sub) (ty_vec128 ty) x y)
       (sub_vec x y (vector_size ty)))
 
-(rule (avg_half true (ty_vec128 ty) x)
+(rule (savg_half (ty_vec128 ty) x)
       (sshr_vec_imm x 1 (vector_size ty)))
 
-(rule (avg_half false (ty_vec128 ty) x)
+(rule (uavg_half (ty_vec128 ty) x)
       (ushr_vec_imm x 1 (vector_size ty)))
 
-(rule (abs_diff cc $I64X2 x y)
+(rule (sabs_diff_reg $I64X2 x y)
+      (abs_diff64 (VecALUOp.Cmgt) x y))
+
+(rule (uabs_diff_reg $I64X2 x y)
+      (abs_diff64 (VecALUOp.Cmhi) x y))
+
+(decl abs_diff64 (VecALUOp Value Value) Reg)
+(rule (abs_diff64 cmp x y)
       (let ((sz VectorSize (VectorSize.Size64x2))
-            (mask Reg (vec_rrr (abs_diff_cmp cc) y x sz)))
+            (mask Reg (vec_rrr cmp y x sz)))
         (bsl $I64X2 mask (sub_vec y x sz) (sub_vec x y sz))))
-
-(decl abs_diff_cmp (IntCC) VecALUOp)
-
-(rule (abs_diff_cmp (IntCC.SignedLessThan)) (VecALUOp.Cmgt))
-
-(rule (abs_diff_cmp (IntCC.UnsignedLessThan)) (VecALUOp.Cmhi))
