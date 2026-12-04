@@ -72,6 +72,8 @@ impl X64ABIMachineSpec {
 impl IsaFlags for x64_settings::Flags {}
 
 impl ABIMachineSpec for X64ABIMachineSpec {
+    const CAN_REALIGN_STACK_SLOTS: bool = true;
+
     type I = Inst;
 
     type F = x64_settings::Flags;

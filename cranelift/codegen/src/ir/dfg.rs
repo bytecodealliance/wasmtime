@@ -607,6 +607,14 @@ impl DataFlowGraph {
         self.user_stack_maps.get(&inst).map(|es| &**es)
     }
 
+    /// Iterate over slots referenced by user stack maps.
+    pub(crate) fn user_stack_map_slots(&self) -> impl Iterator<Item = ir::StackSlot> + '_ {
+        self.user_stack_maps
+            .values()
+            .flatten()
+            .map(|entry| entry.slot)
+    }
+
     /// Append a new stack map entry for the given call instruction.
     ///
     /// # Panics

@@ -97,7 +97,13 @@ impl TargetIsa for X64Backend {
     ) -> CodegenResult<CompiledCodeStencil> {
         let vcode = self.compile_vcode(func, domtree, loop_analysis, regalloc_ctx, ctrl_plane)?;
 
-        let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
+        let emit_result = vcode.emit(
+            &func.sized_stack_slots,
+            &regalloc_ctx.output,
+            want_disasm,
+            &self.flags,
+            ctrl_plane,
+        )?;
         let value_labels_ranges = emit_result.value_labels_ranges;
         let buffer = emit_result.buffer;
 

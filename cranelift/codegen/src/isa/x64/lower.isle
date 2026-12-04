@@ -4664,6 +4664,19 @@
 (rule (lower (stack_addr _ stack_slot offset))
       (stack_addr_impl stack_slot offset))
 
+;; Align the slot base before applying the signed CLIF displacement.
+(decl add_stack_displacement (Gpr i32) Gpr)
+(rule 1 (add_stack_displacement base 0) base)
+(rule 0 (add_stack_displacement base off)
+      (x64_add $I64 base (gpr_mem_imm_64_imm (i32_cast_unsigned off))))
+
+(rule 2 (lower (stack_addr _ slot (offset32 off)))
+      (if-let mask (stackslot_align_mask slot))
+      (add_stack_displacement
+          (x64_and $I64 (stack_addr_impl slot (i32_to_offset32 0))
+                        (gpr_mem_imm_64_imm (i32_cast_unsigned mask)))
+          off))
+
 ;; An offset too large to fold into the stack slot's address computation is
 ;; added separately.
 (rule 1 (lower (stack_addr _ stack_slot offset))
