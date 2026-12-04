@@ -392,7 +392,13 @@ pub unsafe trait HostResultHasUnwindSentinel {
     ///
     /// Libcalls that set this to `false` are expected to handle call hooks
     /// internally as necessary.
-    #[cfg_attr(not(feature = "call-hook"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "call-hook"),
+        allow(
+            dead_code,
+            reason = "only read when the `call-hook` feature is enabled"
+        )
+    )]
     const CALL_HOOKS: bool = true;
 
     /// Converts this value into the ABI representation. Should never returned
