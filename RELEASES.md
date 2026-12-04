@@ -1,3 +1,47 @@
+## 36.0.24
+
+Released 2026-12-04.
+
+### Fixed
+
+* Component self-instantiation with resources may lead to runtime panics
+  [GHSA-6gh3-x826-qmwh](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-6gh3-x826-qmwh)
+
+* Cranelift: various jump offsets could overflow at extreme ends of ranges
+  [GHSA-wpp4-fx5c-2pjv](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-wpp4-fx5c-2pjv)
+
+* Cranelift spillslot offsets wrap for very large function frames
+  [GHSA-grwg-pjfq-cww7](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-grwg-pjfq-cww7)
+
+* Invalid roots returned from struct/array downcasts on
+  `OwnedRooted`/`ManuallyRooted`
+  [GHSA-5465-gf7f-ghgp](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-5465-gf7f-ghgp)
+
+* Memory corruption when a non-exported module from a component is instantiated
+  [GHSA-m52w-cccm-qw7c](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-m52w-cccm-qw7c)
+
+* Fuel amplification: Cranelift LICM can cause execution time superlinear in
+  fuel use
+  [GHSA-pv4f-cfmc-gph7](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-pv4f-cfmc-gph7)
+
+* wasi-http p2: body writes past Content-Length fail but are still sent
+  [GHSA-w2v8-7333-jx5p](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-w2v8-7333-jx5p)
+
+* wasmtime-wasi-http: Guest setting many header names can result in host panic
+  in hyper
+  [GHSA-gwgc-gc57-mv5f](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-gwgc-gc57-mv5f)
+
+* Lists of zero-sized types consume no hostcall fuel; guest can stall host
+  [GHSA-fc7q-w4mv-833p](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-fc7q-w4mv-833p)
+
+* Wasm bulk memory operations (`memory.copy`, `memory.fill`) lack Spectre guards
+  [GHSA-2w65-gj86-pqc2](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-2w65-gj86-pqc2)
+
+* Stale stack limit on cross-thread re-entry allows guest to overflow stack
+  [GHSA-6f38-8qp3-g7gf](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-6f38-8qp3-g7gf)
+
+--------------------------------------------------------------------------------
+
 ## 36.0.23
 
 Released 2026-11-19
