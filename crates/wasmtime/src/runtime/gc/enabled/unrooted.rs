@@ -379,6 +379,23 @@ impl Unrooted<AnyRef> {
         Ok(self.gc_ref(store.as_context().0)?.as_i31().map(Into::into))
     }
 
+    /// This reference as a reference to an `eqref`, if it refers to one (an
+    /// `i31`, a struct, or an array).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if this reference is no longer valid.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this reference is associated with a different store.
+    pub fn as_eqref(&self, store: impl AsContext) -> Result<Option<Unrooted<EqRef>>> {
+        let kind = self.kind(store.as_context().0)?;
+        Ok(kind
+            .is_none_or(|k| k.matches(VMGcKind::EqRef))
+            .then(|| self.cast()))
+    }
+
     /// This reference as a reference to a struct, if it refers to one.
     ///
     /// # Errors
