@@ -1584,47 +1584,63 @@
 ;; can compose machine instructions directly at every optimization level.
 (type AvgBinOp (enum (And) (AndNot) (Or) (Xor) (Add) (Sub)))
 (decl partial avg_bin (AvgBinOp Type Reg Reg) Reg)
-(decl partial avg_half (bool Type Reg) Reg)
-(decl partial abs_diff (IntCC Type Value Value) Reg)
+(decl partial savg_half (Type Reg) Reg)
+(decl partial uavg_half (Type Reg) Reg)
+(decl partial sabs_diff_reg (Type Value Value) Reg)
+(decl partial uabs_diff_reg (Type Value Value) Reg)
 
-(decl partial lower_avg_floor (bool Type Reg Reg) Reg)
-(rule (lower_avg_floor signed ty x y)
-      (avg_bin (AvgBinOp.Add) ty
-               (avg_bin (AvgBinOp.And) ty x y)
-               (avg_half signed ty (avg_bin (AvgBinOp.Xor) ty x y))))
+;; Compute the halving operation from the lane bits without overflowing.
+;; The shift of x ^ y is arithmetic for signed lanes and logical for unsigned lanes.
+(decl partial lower_avg_floor (Type Reg Reg Reg) Reg)
+(rule (lower_avg_floor ty x y half_xor)
+      (avg_bin (AvgBinOp.Add) ty (avg_bin (AvgBinOp.And) ty x y) half_xor))
 
-(decl partial lower_avg_diff_floor (bool Type Reg Reg) Reg)
-(rule (lower_avg_diff_floor signed ty x y)
-      (avg_bin (AvgBinOp.Sub) ty
-               (avg_half signed ty (avg_bin (AvgBinOp.Xor) ty x y))
-               (avg_bin (AvgBinOp.AndNot) ty y x)))
+(decl partial lower_avg_diff_floor (Type Reg Reg Reg) Reg)
+(rule (lower_avg_diff_floor ty x y half_xor)
+      (avg_bin (AvgBinOp.Sub) ty half_xor (avg_bin (AvgBinOp.AndNot) ty y x)))
 
-(decl partial lower_avg_round (bool Type Reg Reg) Reg)
-(rule (lower_avg_round signed ty x y)
-      (avg_bin (AvgBinOp.Sub) ty
-               (avg_bin (AvgBinOp.Or) ty x y)
-               (avg_half signed ty (avg_bin (AvgBinOp.Xor) ty x y))))
+(decl partial lower_avg_round (Type Reg Reg Reg) Reg)
+(rule (lower_avg_round ty x y half_xor)
+      (avg_bin (AvgBinOp.Sub) ty (avg_bin (AvgBinOp.Or) ty x y) half_xor))
 
 (rule -10 (lower (sabs_diff (ty_vec128_int ty) x y))
-      (output_reg (abs_diff (IntCC.SignedLessThan) ty x y)))
+      (output_reg (sabs_diff_reg ty x y)))
 
 (rule -10 (lower (uabs_diff (ty_vec128_int ty) x y))
-      (output_reg (abs_diff (IntCC.UnsignedLessThan) ty x y)))
+      (output_reg (uabs_diff_reg ty x y)))
 
 (rule -10 (lower (savg_floor (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_floor true ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (savg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_floor ty x y half_xor))))
 
 (rule -10 (lower (uavg_floor (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_floor false ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (uavg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_floor ty x y half_xor))))
 
 (rule -10 (lower (savg_diff_floor (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_diff_floor true ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (savg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_diff_floor ty x y half_xor))))
 
 (rule -10 (lower (uavg_diff_floor (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_diff_floor false ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (uavg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_diff_floor ty x y half_xor))))
 
 (rule -10 (lower (savg_round (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_round true ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (savg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_round ty x y half_xor))))
 
 (rule -10 (lower (uavg_round (ty_vec128_int ty) x y))
-      (output_reg (lower_avg_round false ty (put_in_reg x) (put_in_reg y))))
+      (let ((x Reg (put_in_reg x))
+            (y Reg (put_in_reg y))
+            (half_xor Reg (uavg_half ty (avg_bin (AvgBinOp.Xor) ty x y))))
+        (output_reg (lower_avg_round ty x y half_xor))))
