@@ -588,10 +588,13 @@ impl OutputStream for BodyWriteStream {
         if len > self.write_budget {
             return Err(StreamError::Trap(format_err!("write exceeded budget")));
         }
-        match self.writer.try_send(bytes) {
-            // If the message was sent then it's queued up now in hyper to get
-            // received.
-            Ok(()) => {
+        // Reserve space because we're about to update `written` and we want to
+        // ensure the bytes added to `written` will actually be passed to hyper.
+        match self.writer.try_reserve() {
+            Ok(permit) => {
+                // Note that bytes beyond `Content-Length` are still recorded as
+                // written despite not being sent, so all further writes and
+                // `HostOutgoingBody::finish` fail as well.
                 if let Some(written) = self.written.as_ref() {
                     if !written.update(len) {
                         let total = written.written();
@@ -601,18 +604,19 @@ impl OutputStream for BodyWriteStream {
                     }
                 }
 
+                permit.send(bytes);
                 Ok(())
             }
 
             // If this channel is full then that means `check_write` wasn't
             // called. The call to `check_write` always guarantees that there's
             // at least one capacity if a write is allowed.
-            Err(mpsc::error::TrySendError::Full(_)) => {
+            Err(mpsc::error::TrySendError::Full(())) => {
                 Err(StreamError::Trap(format_err!("write exceeded budget")))
             }
 
             // Hyper is gone so this stream is now closed.
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(StreamError::Closed),
+            Err(mpsc::error::TrySendError::Closed(())) => Err(StreamError::Closed),
         }
     }
 
