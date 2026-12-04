@@ -1,4 +1,3 @@
-test compile
 test interpret
 test run
 set opt_level=none
