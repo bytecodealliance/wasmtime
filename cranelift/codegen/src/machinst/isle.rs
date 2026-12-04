@@ -547,6 +547,15 @@ macro_rules! isle_lower_prelude_methods {
             self.lower_ctx.abi().ret_area_ptr().unwrap()
         }
 
+        fn stackslot_align_mask(&mut self, slot: StackSlot) -> Option<i32> {
+            let abi = self.lower_ctx.abi();
+            if !abi.has_overaligned_slots() {
+                return None;
+            }
+            let shift = abi.stackslot_align_down_shift(&self.lower_ctx.f.sized_stack_slots[slot]);
+            (shift != 0).then(|| -1_i32 << shift)
+        }
+
         fn abi_stackslot_addr(
             &mut self,
             dst: WritableReg,
@@ -581,6 +590,10 @@ macro_rules! isle_lower_prelude_methods {
             offset1: Offset32,
             offset2: Offset32,
         ) -> Option<i32> {
+            // A folded SP-relative operand cannot perform the slot's run-time alignment.
+            if self.stackslot_align_mask(stack_slot).is_some() {
+                return None;
+            }
             let offset = i64::from(i32::from(offset1)) + i64::from(i32::from(offset2));
             self.lower_ctx
                 .abi()

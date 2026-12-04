@@ -471,12 +471,17 @@ SS = explicit_slot Bytes, Flags...
     If no alignment is specified, Cranelift will pick an appropriate alignment
     for the stack slot based on its size and access patterns.
 
-    :arg Bytes: Stack slot size on bytes.
+    On x86-64, AArch64, RISC-V 64, and s390x, a slot may request a
+    power-of-two alignment greater than the ABI stack alignment. Padding for
+    such a slot counts toward the target's frame size limit. A user stack map
+    can refer only to slots at fixed offsets from the stack pointer.
+
+    :arg Bytes: Stack slot size in bytes.
     :flag align(N): Request at least N bytes alignment.
     :result SS: Stack slot index.
 
 The dedicated stack access instructions are easy for the compiler to reason
-about because stack slots and offsets are fixed at compile time. For example,
+about because the slot and the offset within it are known at compile time. For example,
 the alignment of these stack memory accesses can be inferred from the offsets
 and stack slot alignments.
 
