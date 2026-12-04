@@ -1588,18 +1588,29 @@ impl EntryStoreContext {
             // If this is a recursive call, e.g. our stack limit is already set,
             // then we may be able to keep the previous limit.
             //
-            // Synchronous recursive calls typically happen on the same native
-            // stack, in which case the previous limit still applies.
+            // Recursive calls typically happen on the same native stack, in
+            // which case the previous limit still applies. This ensures that
+            // the max-wasm-stack configuration value can be computed relative
+            // to the size of a stack itself and used as a general guideline.
+            // This does mean that max-wasm-stack is not
+            // stack-for-each-activation, and that's intentional.
             //
             // However, a host function _may_ re-enter wasm on a different stack
             // (by sending the `Store` to another thread, or using
             // `stacker::maybe_grow`). If the limit we've just computed is above
             // the previous one, then we've reentered on a stack at a higher
-            // address. So we only keep the existing limit if we're in a
-            // synchronous call _and_ the limit computed from our current sp is
-            // below the previous one. If we've reentered on a stack at a lower
-            // address then we might overflow early, but that's safe.
-            if prev_stack != usize::MAX && wasm_stack_limit <= prev_stack && !store.0.can_block() {
+            // address. So we only keep the existing limit if the limit computed
+            // from our current sp is below the previous one. If we've reentered
+            // on a stack at a lower address then we might overflow early, but
+            // that's safe.
+            //
+            // Note that fibers aren't really handled here at all, and that's
+            // intentional. Fibers manage the store stack limit themselves when
+            // they're suspended and resumed meaning it doesn't need explicit
+            // management here. When a fiber is started the initial limit is
+            // `usize::MAX`, and upon suspension it's restored to `usize::MAX`,
+            // meaning no special care is needed to handle fibers here.
+            if prev_stack != usize::MAX && wasm_stack_limit <= prev_stack {
                 stack_limit = None;
             } else {
                 unsafe { *limit = wasm_stack_limit };
