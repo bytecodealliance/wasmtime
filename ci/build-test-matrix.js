@@ -7,56 +7,32 @@
 const fs = require('fs');
 const { spawn } = require('node:child_process');
 
-// Number of generic buckets to shard crates into. Note that we additionally add
-// single-crate buckets for our biggest crates.
-const GENERIC_BUCKETS = 3;
+// Number of buckets, or jobs, that each sharded config is split into.
+const NUM_BUCKETS = 7;
 
-// Crates which are their own buckets. These are the very slowest to
-// compile-and-test crates.
+// Relative cost of building and testing each workspace crate, used to balance
+// crates across buckets. Crates not listed here have a weight of 1.
 //
-// An entry may be a string (the crate name, producing one bucket) or an
-// object `{ crate, sub: [{ name, args }, ...] }` to split a single crate's
-// tests across multiple buckets. Sub-bucketing is reserved for crates whose
-// integration tests dominate the wall clock and split cleanly along
-// `--test` boundaries; the build of the crate's dependencies and test
-// binaries is duplicated across the sub-buckets, but the test-execution
-// portion (the longer half on slow targets like QEMU) parallelizes.
-const SINGLE_CRATE_BUCKETS = [
-  "wasmtime",
-  {
-    "crate": "wasmtime-cli",
-    "sub": [
-      // The two largest integration suites; each gets its own bucket.
-      { "name": "all", "args": "--test all" },
-      { "name": "wast", "args": "--test wast" },
-      // Everything else in the crate: library, binaries, and the smaller
-      // integration tests. Cargo doesn't have an "exclude test" flag, so the
-      // remaining `--test` targets are enumerated explicitly.
-      { "name": "other", "args": "--lib --bins --test disable_host_trap_handlers --test disas --test rlimited-memory --test wasi" },
-    ],
-  },
-  "wasmtime-wasi",
-];
-
-// Helper: get just the crate name from a SINGLE_CRATE_BUCKETS entry.
-function singleBucketCrateName(entry) {
-  return typeof entry === "string" ? entry : entry.crate;
-}
+// A key of the form `<crate> --test <name>` splits that integration test out of
+// its crate, and then the crate's own weight covers all of its other targets.
+//
+// These weights are super scientifically derived through "hey dear LLM go look
+// at s390x and bucket things based off historical costs".
+const CRATE_WEIGHTS = {
+  "wasmtime-cli --test all": 115,
+  "wasmtime-cli": 95,
+  "component-async-tests": 70,
+  "wasmtime-wasi": 70,
+  "wasmtime-wasi-http": 60,
+  "wasmtime": 25,
+  "wasmtime-fuzzing": 20,
+  "wasmtime-wizer": 20,
+  "cranelift-tools": 10,
+};
 
 const ubuntu = 'ubuntu-26.04';
 const windows = 'windows-2025';
 const macos = 'macos-15';
-
-// This is the small, fast-to-execute matrix we use for PRs before they enter
-// the merge queue. Same schema as `FULL_MATRIX`.
-const FAST_MATRIX = [
-  {
-    "name": "Test Linux x86_64",
-    "os": ubuntu,
-    "filter": "linux-x64",
-    "isa": "x64",
-  },
-];
 
 // This is the full, unsharded, and unfiltered matrix of what we test on
 // CI. This includes a number of platforms and a number of cross-compiled
@@ -96,8 +72,17 @@ const FAST_MATRIX = [
 //   `default`
 //
 // * `env` - environment variables to set for this job.
-const FULL_MATRIX = [
-  ...FAST_MATRIX,
+//
+// * `fast` - if `true`, this config is part of the small, fast-to-execute
+//   subset of the matrix that's run on PRs before they enter the merge queue.
+const MATRIX = [
+  {
+    "name": "Test Linux x86_64",
+    "os": ubuntu,
+    "filter": "linux-x64",
+    "isa": "x64",
+    "fast": true,
+  },
   {
     // MPK is only observed at test time by code that reads
     // WASMTIME_TEST_FORCE_MPK (the `wasmtime` runtime crate and the
@@ -208,7 +193,7 @@ const FULL_MATRIX = [
   },
 ];
 
-/// Get the workspace's full list of member crates.
+/// Get the workspace's full list of member crates, as `cargo metadata` packages.
 async function getWorkspaceMembers() {
   // Spawn a `cargo metadata` subprocess, accumulate its JSON output from
   // `stdout`, and wait for it to exit.
@@ -220,15 +205,8 @@ async function getWorkspaceMembers() {
     child.on("error", reject);
   });
 
-  // Get the names of the crates in the workspace from the JSON metadata by
-  // building a package-id to name map and then translating the package-ids
-  // listed as workspace members.
   const metadata = JSON.parse(data);
-  const id_to_name = {};
-  for (const pkg of metadata.packages) {
-    id_to_name[pkg.id] = pkg.name;
-  }
-  return metadata.workspace_members.map(m => id_to_name[m]);
+  return metadata.packages.filter(p => metadata.workspace_members.includes(p.id));
 }
 
 /// For each given target configuration, shard the workspace's crates into
@@ -264,31 +242,45 @@ async function getWorkspaceMembers() {
 /// tests for just this config's subset of crates.
 async function shard(configs) {
   const members = await getWorkspaceMembers();
+  const names = members.map(m => m.name);
 
-  // Divide the workspace crates into N disjoint subsets. Crates that are
-  // particularly expensive to compile and test form their own singleton subset.
-  // A bucket is either a Set of crate names (used as-is for `cargo test
-  // --workspace --exclude ...`) or an object `{ crate, sub }` describing a
-  // single-crate bucket that should be further split by `--test` filter.
-  const singleBucketCrateNames = new Set(SINGLE_CRATE_BUCKETS.map(singleBucketCrateName));
-  const buckets = Array.from({ length: GENERIC_BUCKETS }, _ => new Set());
-  let i = 0;
-  for (const crate of members) {
-    if (singleBucketCrateNames.has(crate)) continue;
-    buckets[i].add(crate);
-    i = (i + 1) % GENERIC_BUCKETS;
-  }
-  for (const entry of SINGLE_CRATE_BUCKETS) {
-    if (typeof entry === "string") {
-      buckets.push(new Set([entry]));
-    } else {
-      // A crate with sub-buckets: push one bucket per `sub` entry, retaining
-      // the crate name and extra-args for naming and bucket-arg expansion.
-      for (const sub of entry.sub) {
-        buckets.push({ crate: entry.crate, name: sub.name, args: sub.args });
-      }
+  // Divide the workspace into units of work: one per crate, plus one per
+  // integration test that `CRATE_WEIGHTS` splits out of its crate. A unit with
+  // `args` restricts which targets of its crate are tested.
+  const units = [];
+  for (const { name, targets } of members) {
+    const tests = targets.filter(t => t.kind.includes("test")).map(t => t.name);
+    const split = tests.filter(t => `${name} --test ${t}` in CRATE_WEIGHTS);
+    for (const test of split) {
+      const key = `${name} --test ${test}`;
+      units.push({ name: key, crate: name, args: `--test ${test}`, weight: CRATE_WEIGHTS[key] });
     }
+    const rest = tests.filter(t => !split.includes(t)).map(t => `--test ${t}`);
+    units.push({
+      name,
+      crate: name,
+      args: split.length > 0 ? ["--lib --bins", ...rest].join(" ") : undefined,
+      weight: CRATE_WEIGHTS[name] ?? 1,
+    });
   }
+
+  // Units with `args` get a bucket to themselves. All other units are spread
+  // across the remaining buckets by placing each one, heaviest first, into the
+  // currently lightest bucket.
+  const solo = units.filter(u => u.args);
+  const shared = Array.from(
+    { length: NUM_BUCKETS - solo.length },
+    _ => ({ units: [], weight: 0 }),
+  );
+  for (const unit of units.filter(u => !u.args).sort((a, b) => b.weight - a.weight)) {
+    const lightest = shared.reduce((min, b) => b.weight < min.weight ? b : min);
+    lightest.units.push(unit);
+    lightest.weight += unit.weight;
+  }
+  const buckets = [
+    ...solo.map(u => ({ units: [u], weight: u.weight })),
+    ...shared,
+  ].sort((a, b) => b.weight - a.weight);
 
   // For each config, expand it into N configs, one for each disjoint set we
   // created above.
@@ -306,7 +298,7 @@ async function shard(configs) {
           config,
           {
             name: useSuffix ? `${config.name} (${crate})` : config.name,
-            bucket: members
+            bucket: names
               .map(c => c === crate ? `--package ${c}` : `--exclude ${c}`)
               .join(" ") + " " + (config.args || ""),
           }
@@ -315,38 +307,24 @@ async function shard(configs) {
       continue;
     }
 
-    let nbucket = 1;
-    for (const bucket of buckets) {
-      let bucket_name;
-      let bucket_args;
-      if (bucket instanceof Set) {
-        bucket_name = bucket.size === 1
-          ? Array.from(bucket)[0]
-          : `${nbucket}/${buckets.length}`;
-        bucket_args = members
-          .map(c => bucket.has(c) ? `--package ${c}` : `--exclude ${c}`)
-          .join(" ");
-      } else {
-        // Sub-bucket of a single crate.
-        bucket_name = `${bucket.crate}-${bucket.name}`;
-        bucket_args = members
-          .map(c => c === bucket.crate ? `--package ${c}` : `--exclude ${c}`)
-          .join(" ") + " " + bucket.args;
-      }
-
+    buckets.forEach((bucket, i) => {
+      const crates = new Set(bucket.units.map(u => u.crate));
       sharded.push(Object.assign(
         {},
         config,
         {
-          name: `${config.name} (${bucket_name})`,
+          name: bucket.units.length === 1
+            ? `${config.name} (${bucket.units[0].name})`
+            : `${config.name} (${i + 1}/${buckets.length})`,
           // We run tests via `cargo test --workspace`, so exclude crates that
           // aren't in this bucket, rather than naming only the crates that are
           // in this bucket.
-          bucket: bucket_args,
+          bucket: names
+            .map(c => crates.has(c) ? `--package ${c}` : `--exclude ${c}`)
+            .join(" ") + " " + (bucket.units[0].args || ""),
         }
       ));
-      nbucket += 1;
-    }
+    });
   }
   return sharded;
 }
@@ -361,7 +339,7 @@ async function main() {
   // for a PR, used for file-based filters.
   const names = fs.readFileSync(process.argv[3]).toString();
 
-  for (let config of FULL_MATRIX) {
+  for (let config of MATRIX) {
     if (config.rust === undefined) {
       config.rust = 'default';
     }
@@ -401,14 +379,14 @@ async function main() {
   // If the optional third argument to this script is `true` then that means all
   // tests are being run and no filtering should happen.
   if (process.argv[4] == 'true') {
-    console.log(JSON.stringify(await shard(FULL_MATRIX), undefined, 2));
+    console.log(JSON.stringify(await shard(MATRIX), undefined, 2));
     return;
   }
 
   // When we aren't running the full CI matrix, filter configs down to just the
   // relevant bits based on files changed in this commit or if the commit asks
   // for a certain config to run.
-  const filtered = FULL_MATRIX.filter(config => {
+  const filtered = MATRIX.filter(config => {
     // If an ISA-specific test was modified, then include that ISA config.
     if (config.isa && names.includes(`cranelift/codegen/src/isa/${config.isa}`)) {
       return true;
@@ -436,7 +414,7 @@ async function main() {
   }
 
   // Otherwise if nothing else is being run, run the fast subset of the matrix.
-  console.log(JSON.stringify(await shard(FAST_MATRIX), undefined, 2));
+  console.log(JSON.stringify(await shard(MATRIX.filter(c => c.fast)), undefined, 2));
 }
 
 main()
