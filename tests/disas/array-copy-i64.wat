@@ -38,33 +38,38 @@
 ;; @002b                               v20 = icmp ugt v19, v14
 ;; @002b                               trapnz v20, user17
 ;; @002b                               trapz v4, user16
-;; @002b                               v31 = uextend.i64 v4
-;; @002b                               v34 = iadd v9, v31
-;; @002b                               v36 = iadd v34, v11  ; v11 = 16
-;; @002b                               v37 = load.i32 user2 readonly region4 v36
-;; @002b                               v39 = uextend.i64 v5
-;; @002b                               v43 = iadd v39, v16
-;; @002b                               v38 = uextend.i64 v37
-;; @002b                               v44 = icmp ugt v43, v38
-;; @002b                               trapnz v44, user17
-;; @002b                               v63 = load.i64 notrap aligned region3 v8+32
+;; @002b                               v33 = uextend.i64 v4
+;; @002b                               v36 = iadd v9, v33
+;; @002b                               v38 = iadd v36, v11  ; v11 = 16
+;; @002b                               v39 = load.i32 user2 readonly region4 v38
+;; @002b                               v41 = uextend.i64 v5
+;; @002b                               v45 = iadd v41, v16
+;; @002b                               v40 = uextend.i64 v39
+;; @002b                               v46 = icmp ugt v45, v40
+;; @002b                               trapnz v46, user17
+;; @002b                               v71 = load.i64 notrap aligned region3 v8+32
+;;                                     v82 = iconst.i64 0
 ;; @002b                               v25 = iconst.i64 24
 ;; @002b                               v26 = iadd v10, v25  ; v25 = 24
-;;                                     v76 = iconst.i64 3
-;;                                     v77 = ishl v15, v76  ; v76 = 3
-;; @002b                               v30 = iadd v26, v77
-;;                                     v81 = ishl v16, v76  ; v76 = 3
-;; @002b                               v65 = uadd_overflow_trap v30, v81, user2
-;; @002b                               v64 = iadd v9, v63
-;; @002b                               v66 = icmp ugt v65, v64
-;; @002b                               trapnz v66, user2
-;; @002b                               v50 = iadd v34, v25  ; v25 = 24
-;;                                     v79 = ishl v39, v76  ; v76 = 3
-;; @002b                               v54 = iadd v50, v79
-;; @002b                               v72 = uadd_overflow_trap v54, v81, user2
-;; @002b                               v73 = icmp ugt v72, v64
-;; @002b                               trapnz v73, user2
-;; @002b                               call fn0(v0, v30, v54, v81)
+;;                                     v84 = iconst.i64 3
+;;                                     v85 = ishl v15, v84  ; v84 = 3
+;; @002b                               v30 = iadd v26, v85
+;; @002b                               v32 = select_spectre_guard v20, v82, v30  ; v82 = 0
+;; @002b                               v61 = select_spectre_guard v20, v82, v16  ; v82 = 0
+;; @002b                               v63 = select_spectre_guard v46, v82, v61  ; v82 = 0
+;;                                     v89 = ishl v63, v84  ; v84 = 3
+;; @002b                               v73 = uadd_overflow_trap v32, v89, user2
+;; @002b                               v72 = iadd v9, v71
+;; @002b                               v74 = icmp ugt v73, v72
+;; @002b                               trapnz v74, user2
+;; @002b                               v52 = iadd v36, v25  ; v25 = 24
+;;                                     v87 = ishl v41, v84  ; v84 = 3
+;; @002b                               v56 = iadd v52, v87
+;; @002b                               v58 = select_spectre_guard v46, v82, v56  ; v82 = 0
+;; @002b                               v80 = uadd_overflow_trap v58, v89, user2
+;; @002b                               v81 = icmp ugt v80, v72
+;; @002b                               trapnz v81, user2
+;; @002b                               call fn0(v0, v32, v58, v89)
 ;; @002f                               jump block1
 ;;
 ;;                                 block1:
