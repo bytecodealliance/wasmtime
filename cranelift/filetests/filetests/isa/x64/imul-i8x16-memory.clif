@@ -1,0 +1,19 @@
+test compile
+set opt_level=none
+target x86_64
+
+; The load has one CLIF use, but the byte multiply reads it twice.
+function %imul_i8x16_memory(i8x16, i64) -> i8x16 {
+block0(v0: i8x16, v1: i64):
+    v2 = load.i8x16 v1
+    v3 = imul v0, v2
+    return v3
+}
+; check: movdqu
+; check: pmullw
+; check: psrlw
+; check: psrlw
+; check: pmullw
+; check: psllw
+; check: pand
+; check: por
