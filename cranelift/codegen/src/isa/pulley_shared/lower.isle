@@ -559,10 +559,14 @@
 
 ;; vector shifts
 
-(rule (lower (ushr $I8X16 a b)) (pulley_vshri8x16_u a (lo_xreg b)))
-(rule (lower (ushr $I16X8 a b)) (pulley_vshri16x8_u a (lo_xreg b)))
-(rule (lower (ushr $I32X4 a b)) (pulley_vshri32x4_u a (lo_xreg b)))
-(rule (lower (ushr $I64X2 a b)) (pulley_vshri64x2_u a (lo_xreg b)))
+(rule -1 (lower (ushr (ty_vec128_int ty) a b))
+  (pulley_vec_ushr ty a (lo_xreg b)))
+
+(decl pulley_vec_ushr (Type VReg XReg) VReg)
+(rule (pulley_vec_ushr $I8X16 a b) (pulley_vshri8x16_u a b))
+(rule (pulley_vec_ushr $I16X8 a b) (pulley_vshri16x8_u a b))
+(rule (pulley_vec_ushr $I32X4 a b) (pulley_vshri32x4_u a b))
+(rule (pulley_vec_ushr $I64X2 a b) (pulley_vshri64x2_u a b))
 
 ;;;; Rules for `sshr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -727,7 +731,115 @@
 
 (rule 0 (lower (popcnt (fits_in_32 _) a)) (pulley_xpopcnt32 (zext32 a)))
 (rule 1 (lower (popcnt $I64 a)) (pulley_xpopcnt64 a))
-(rule 1 (lower (popcnt $I8X16 a)) (pulley_vpopcnt8x16 a))
+(rule -1 (lower (popcnt (ty_vec128_int ty) x)) (pulley_vec_popcnt ty x))
+
+;; Count bits in each byte with the existing byte popcount instruction.
+;; Shift by 8 and add to sum pairs of byte counts. Repeat with 16 and
+;; 32 to sum groups of four and eight. At each stage the low byte of
+;; each group holds its total. Discard the other byte positions after
+;; the final stage. Even the largest sum is 64, so no addition can
+;; carry into a neighboring byte.
+(decl pulley_sum_byte_counts (VReg i8) VReg)
+(rule (pulley_sum_byte_counts x shift)
+  (pulley_vaddi64x2 x (pulley_vshri64x2_u x (pulley_xconst8 shift))))
+
+(decl pulley_vec_popcnt (Type VReg) VReg)
+(rule (pulley_vec_popcnt $I8X16 x)
+  (pulley_vpopcnt8x16 x))
+(rule (pulley_vec_popcnt $I16X8 x)
+  (pulley_vband128 (pulley_sum_byte_counts (pulley_vpopcnt8x16 x) 8)
+                  (pulley_vconst128 0x00ff_00ff_00ff_00ff_00ff_00ff_00ff_00ff)))
+(rule (pulley_vec_popcnt $I32X4 x)
+  (let ((pairs VReg (pulley_sum_byte_counts (pulley_vpopcnt8x16 x) 8)))
+    (pulley_vband128 (pulley_sum_byte_counts pairs 16)
+                    (pulley_vconst128 0x0000_00ff_0000_00ff_0000_00ff_0000_00ff))))
+(rule (pulley_vec_popcnt $I64X2 x)
+  (let ((pairs VReg (pulley_sum_byte_counts (pulley_vpopcnt8x16 x) 8))
+        (quads VReg (pulley_sum_byte_counts pairs 16)))
+    (pulley_vband128 (pulley_sum_byte_counts quads 32)
+                    (pulley_vconst128 0x0000_0000_0000_00ff_0000_0000_0000_00ff))))
+
+;; OR a lane with itself shifted right by 1, 2, 4, ... positions. The
+;; highest set bit fills all lower positions with ones. After inversion
+;; only the original leading zeros are ones, so popcount gives CLZ.
+;; A zero lane stays zero through filling and yields its full width.
+(decl pulley_vec_fill_down (Type VReg i8) VReg)
+(rule (pulley_vec_fill_down ty x shift)
+  (pulley_vbor128 x (pulley_vec_ushr ty x (pulley_xconst8 shift))))
+
+(decl pulley_vec_filled (Type VReg) VReg)
+(rule (pulley_vec_filled $I8X16 x) (pulley_vec_fill_down_to_8 $I8X16 x))
+(rule (pulley_vec_filled $I16X8 x) (pulley_vec_fill_down_to_16 $I16X8 x))
+(rule (pulley_vec_filled $I32X4 x) (pulley_vec_fill_down_to_32 $I32X4 x))
+(rule (pulley_vec_filled $I64X2 x)
+  (pulley_vec_fill_down $I64X2 (pulley_vec_fill_down_to_32 $I64X2 x) 32))
+
+(decl pulley_vec_fill_down_to_8 (Type VReg) VReg)
+(rule (pulley_vec_fill_down_to_8 ty x)
+  (pulley_vec_fill_down ty (pulley_vec_fill_down ty (pulley_vec_fill_down ty x 1) 2) 4))
+
+(decl pulley_vec_fill_down_to_16 (Type VReg) VReg)
+(rule (pulley_vec_fill_down_to_16 ty x)
+  (pulley_vec_fill_down ty (pulley_vec_fill_down_to_8 ty x) 8))
+
+(decl pulley_vec_fill_down_to_32 (Type VReg) VReg)
+(rule (pulley_vec_fill_down_to_32 ty x)
+  (pulley_vec_fill_down ty (pulley_vec_fill_down_to_16 ty x) 16))
+
+(decl pulley_vec_clz (Type VReg) VReg)
+(rule (pulley_vec_clz ty x)
+  (pulley_vec_popcnt ty (pulley_vbnot128 (pulley_vec_filled ty x))))
+
+(rule -1 (lower (clz (ty_vec128_int ty) x)) (pulley_vec_clz ty x))
+
+;; XOR with a left shift marks the upper bit of each pair of adjacent
+;; bits that differ. The zeros above the first mark count the redundant
+;; sign bits. Force bit zero of every lane to one to cap the count at
+;; width minus one. This also overwrites any bits shifted across lane
+;; boundaries by the 64-bit left shift.
+(decl pulley_vec_low_bits (Type) u128)
+(rule (pulley_vec_low_bits $I8X16) 0x0101_0101_0101_0101_0101_0101_0101_0101)
+(rule (pulley_vec_low_bits $I16X8) 0x0001_0001_0001_0001_0001_0001_0001_0001)
+(rule (pulley_vec_low_bits $I32X4) 0x0000_0001_0000_0001_0000_0001_0000_0001)
+(rule (pulley_vec_low_bits $I64X2) 0x0000_0000_0000_0001_0000_0000_0000_0001)
+
+(rule (lower (cls (ty_vec128_int ty) x))
+  (let ((x VReg x)
+        (changes VReg (pulley_vbxor128 x (pulley_vshli64x2 x (pulley_xconst8 1))))
+        (marked VReg (pulley_vbor128 changes (pulley_vconst128 (pulley_vec_low_bits ty)))))
+    (pulley_vec_clz ty marked)))
+
+;; Swap adjacent groups of 1, 2, then 4 bits to reverse each byte.
+;; Each mask selects the lower group of every pair. Shift that group
+;; up and the upper group down, masking before the left shift and
+;; after the right shift to prevent bits from crossing byte boundaries.
+(decl pulley_swap_bit_groups (VReg i8 u128) VReg)
+(rule (pulley_swap_bit_groups x shift bits)
+  (let ((mask VReg (pulley_vconst128 bits))
+        (n XReg (pulley_xconst8 shift))
+        (lo VReg (pulley_vshli64x2 (pulley_vband128 x mask) n))
+        (hi VReg (pulley_vband128 (pulley_vshri64x2_u x n) mask)))
+    (pulley_vbor128 lo hi)))
+
+(decl pulley_reverse_bits_in_bytes (VReg) VReg)
+(rule (pulley_reverse_bits_in_bytes x)
+  (let ((x VReg (pulley_swap_bit_groups x 1 0x5555_5555_5555_5555_5555_5555_5555_5555))
+        (x VReg (pulley_swap_bit_groups x 2 0x3333_3333_3333_3333_3333_3333_3333_3333)))
+    (pulley_swap_bit_groups x 4 0x0f0f_0f0f_0f0f_0f0f_0f0f_0f0f_0f0f_0f0f)))
+
+(rule (lower (bitrev $I8X16 x)) (pulley_reverse_bits_in_bytes x))
+
+;; For wider lanes also reverse their byte order. Shuffle indices are
+;; encoded from the least significant byte of the immediate upward.
+(decl pure partial pulley_reverse_bytes_mask (Type) u128)
+(rule (pulley_reverse_bytes_mask $I16X8) 0x0e0f_0c0d_0a0b_0809_0607_0405_0203_0001)
+(rule (pulley_reverse_bytes_mask $I32X4) 0x0c0d_0e0f_0809_0a0b_0405_0607_0001_0203)
+(rule (pulley_reverse_bytes_mask $I64X2) 0x0809_0a0b_0c0d_0e0f_0001_0203_0405_0607)
+
+(rule -1 (lower (bitrev (ty_vec128_int ty) x))
+  (if-let mask (pulley_reverse_bytes_mask ty))
+  (let ((bits VReg (pulley_reverse_bits_in_bytes x)))
+    (pulley_vshuffle bits bits mask)))
 
 ;;;; Rules for `rotl` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

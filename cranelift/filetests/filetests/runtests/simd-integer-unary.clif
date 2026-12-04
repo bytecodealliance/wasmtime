@@ -1,0 +1,207 @@
+test compile
+test interpret
+test run
+set opt_level=none
+set enable_multi_ret_implicit_sret
+target x86_64
+target x86_64 has_ssse3
+target aarch64
+target s390x
+target riscv64 has_v
+target riscv64 has_v has_zvbb
+target pulley32
+target pulley32be
+target pulley64
+target pulley64be
+
+function %ineg_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = ineg v0
+    return v1
+}
+; run: %ineg_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [0 1 -128 -127 -1 2 127 -64 -3 -85 4 -127 -126 -5 -51 -100]
+
+function %iabs_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = iabs v0
+    return v1
+}
+; run: %iabs_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [0 1 -128 127 1 2 127 64 3 85 4 127 126 5 51 100]
+
+function %clz_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [8 0 0 1 7 0 0 1 6 1 0 1 1 5 2 1]
+
+function %cls_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = cls v0
+    return v1
+}
+; run: %cls_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [7 7 0 0 6 6 0 0 5 0 5 0 0 4 1 0]
+
+function %popcnt_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [0 8 1 7 1 7 2 1 2 4 6 7 6 2 4 3]
+
+function %bitrev_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = bitrev v0
+    return v1
+}
+; run: %bitrev_i8x16([0 -1 -128 127 1 -2 -127 64 3 85 -4 127 126 5 51 100]) == [0 -1 1 -2 -128 127 -127 2 -64 -86 63 -2 126 -96 -52 38]
+
+function %ineg_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = ineg v0
+    return v1
+}
+; run: %ineg_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [0 1 -32768 -32767 -1 2 32767 -16384]
+
+function %iabs_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = iabs v0
+    return v1
+}
+; run: %iabs_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [0 1 -32768 32767 1 2 32767 16384]
+
+function %clz_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [16 0 0 1 15 0 0 1]
+
+function %cls_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = cls v0
+    return v1
+}
+; run: %cls_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [15 15 0 0 14 14 0 0]
+
+function %popcnt_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [0 16 1 15 1 15 2 1]
+
+function %bitrev_i16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = bitrev v0
+    return v1
+}
+; run: %bitrev_i16x8([0 -1 -32768 32767 1 -2 -32767 16384]) == [0 -1 1 -2 -32768 32767 -32767 2]
+
+function %ineg_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = ineg v0
+    return v1
+}
+; run: %ineg_i32x4([0 -1 -2147483648 2147483647]) == [0 1 -2147483648 -2147483647]
+; run: %ineg_i32x4([1 -2 -2147483647 1073741824]) == [-1 2 2147483647 -1073741824]
+
+function %iabs_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = iabs v0
+    return v1
+}
+; run: %iabs_i32x4([0 -1 -2147483648 2147483647]) == [0 1 -2147483648 2147483647]
+; run: %iabs_i32x4([1 -2 -2147483647 1073741824]) == [1 2 2147483647 1073741824]
+
+function %clz_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i32x4([0 -1 -2147483648 2147483647]) == [32 0 0 1]
+; run: %clz_i32x4([1 -2 -2147483647 1073741824]) == [31 0 0 1]
+
+function %cls_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = cls v0
+    return v1
+}
+; run: %cls_i32x4([0 -1 -2147483648 2147483647]) == [31 31 0 0]
+; run: %cls_i32x4([1 -2 -2147483647 1073741824]) == [30 30 0 0]
+
+function %popcnt_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i32x4([0 -1 -2147483648 2147483647]) == [0 32 1 31]
+; run: %popcnt_i32x4([1 -2 -2147483647 1073741824]) == [1 31 2 1]
+
+function %bitrev_i32x4(i32x4) -> i32x4 {
+block0(v0: i32x4):
+    v1 = bitrev v0
+    return v1
+}
+; run: %bitrev_i32x4([0 -1 -2147483648 2147483647]) == [0 -1 1 -2]
+; run: %bitrev_i32x4([1 -2 -2147483647 1073741824]) == [-2147483648 2147483647 -2147483647 2]
+
+function %ineg_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = ineg v0
+    return v1
+}
+; run: %ineg_i64x2([0 -1]) == [0 1]
+; run: %ineg_i64x2([-9223372036854775808 9223372036854775807]) == [-9223372036854775808 -9223372036854775807]
+; run: %ineg_i64x2([1 -2]) == [-1 2]
+; run: %ineg_i64x2([-9223372036854775807 4611686018427387904]) == [9223372036854775807 -4611686018427387904]
+
+function %iabs_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = iabs v0
+    return v1
+}
+; run: %iabs_i64x2([0 -1]) == [0 1]
+; run: %iabs_i64x2([-9223372036854775808 9223372036854775807]) == [-9223372036854775808 9223372036854775807]
+; run: %iabs_i64x2([1 -2]) == [1 2]
+; run: %iabs_i64x2([-9223372036854775807 4611686018427387904]) == [9223372036854775807 4611686018427387904]
+
+function %clz_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i64x2([0 -1]) == [64 0]
+; run: %clz_i64x2([-9223372036854775808 9223372036854775807]) == [0 1]
+; run: %clz_i64x2([1 -2]) == [63 0]
+; run: %clz_i64x2([-9223372036854775807 4611686018427387904]) == [0 1]
+
+function %cls_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = cls v0
+    return v1
+}
+; run: %cls_i64x2([0 -1]) == [63 63]
+; run: %cls_i64x2([-9223372036854775808 9223372036854775807]) == [0 0]
+; run: %cls_i64x2([1 -2]) == [62 62]
+; run: %cls_i64x2([-9223372036854775807 4611686018427387904]) == [0 0]
+
+function %popcnt_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i64x2([0 -1]) == [0 64]
+; run: %popcnt_i64x2([-9223372036854775808 9223372036854775807]) == [1 63]
+; run: %popcnt_i64x2([1 -2]) == [1 63]
+; run: %popcnt_i64x2([-9223372036854775807 4611686018427387904]) == [2 1]
+
+function %bitrev_i64x2(i64x2) -> i64x2 {
+block0(v0: i64x2):
+    v1 = bitrev v0
+    return v1
+}
+; run: %bitrev_i64x2([0 -1]) == [0 -1]
+; run: %bitrev_i64x2([-9223372036854775808 9223372036854775807]) == [1 -2]
+; run: %bitrev_i64x2([1 -2]) == [-9223372036854775808 9223372036854775807]
+; run: %bitrev_i64x2([-9223372036854775807 4611686018427387904]) == [-9223372036854775807 2]
