@@ -243,6 +243,13 @@ pub struct Module {
     /// Does this module need a GC heap to run?
     pub needs_gc_heap: bool,
 
+    /// Is this a core module within a component that the component does not
+    /// export?
+    ///
+    /// Used to disallow instantiations of said components so optimizations can
+    /// freely leverage this fact.
+    pub component_internal: bool,
+
     /// Number of functions that "escape" from this module may need to have a
     /// `VMFuncRef` constructed for them.
     ///
@@ -345,6 +352,7 @@ impl Module {
             num_imported_globals: Default::default(),
             num_imported_tags: Default::default(),
             needs_gc_heap: Default::default(),
+            component_internal: Default::default(),
             num_escaped_funcs: Default::default(),
             functions: Default::default(),
             tables: Default::default(),
@@ -693,6 +701,7 @@ impl TypeTrace for Module {
             num_imported_tags: _,
             num_escaped_funcs: _,
             needs_gc_heap: _,
+            component_internal: _,
             functions,
             tables,
             memories: _,
@@ -745,6 +754,7 @@ impl TypeTrace for Module {
             num_imported_tags: _,
             num_escaped_funcs: _,
             needs_gc_heap: _,
+            component_internal: _,
             functions,
             tables,
             memories: _,

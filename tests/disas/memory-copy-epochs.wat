@@ -37,32 +37,37 @@
 ;; @001e                               v10 = call fn0(v0)
 ;; @001e                               jump block2(v10)
 ;;
-;;                                 block2(v41: i64):
+;;                                 block2(v49: i64):
 ;; @0025                               v14 = load.i64 notrap aligned region6 v0+64
 ;; @0025                               v15 = uextend.i64 v2
 ;; @0025                               v16 = uextend.i64 v4
 ;; @0025                               v19 = iadd v15, v16
 ;; @0025                               v20 = icmp ugt v19, v14
 ;; @0025                               trapnz v20, heap_oob
-;; @0025                               v27 = uextend.i64 v3
-;; @0025                               v31 = iadd v27, v16
-;; @0025                               v32 = icmp ugt v31, v14
-;; @0025                               trapnz v32, heap_oob
+;; @0025                               v29 = uextend.i64 v3
+;; @0025                               v33 = iadd v29, v16
+;; @0025                               v34 = icmp ugt v33, v14
+;; @0025                               trapnz v34, heap_oob
+;;                                     v55 = iconst.i64 0
 ;; @0025                               v21 = load.i64 notrap aligned readonly can_move region5 v0+56
 ;; @0025                               v25 = iadd v21, v15
-;; @0025                               v37 = iadd v21, v27
-;; @0025                               call fn1(v0, v25, v37, v16)
-;; @0025                               v40 = load.i64 notrap aligned region3 v5
-;; @0025                               v42 = icmp uge v40, v41
-;; @0025                               brif v42, block5, block4
+;; @0025                               v27 = select_spectre_guard v20, v55, v25  ; v55 = 0
+;; @0025                               v39 = iadd v21, v29
+;; @0025                               v41 = select_spectre_guard v34, v55, v39  ; v55 = 0
+;; @0025                               v44 = select_spectre_guard v20, v55, v16  ; v55 = 0
+;; @0025                               v46 = select_spectre_guard v34, v55, v44  ; v55 = 0
+;; @0025                               call fn1(v0, v27, v41, v46)
+;; @0025                               v48 = load.i64 notrap aligned region3 v5
+;; @0025                               v50 = icmp uge v48, v49
+;; @0025                               brif v50, block5, block4
 ;;
 ;;                                 block5 cold:
-;; @0025                               v44 = load.i64 notrap aligned region4 v7+8
-;; @0025                               v45 = icmp.i64 uge v40, v44
-;; @0025                               brif v45, block6, block4
+;; @0025                               v52 = load.i64 notrap aligned region4 v7+8
+;; @0025                               v53 = icmp.i64 uge v48, v52
+;; @0025                               brif v53, block6, block4
 ;;
 ;;                                 block6 cold:
-;; @0025                               v46 = call fn0(v0)
+;; @0025                               v54 = call fn0(v0)
 ;; @0025                               jump block4
 ;;
 ;;                                 block4:

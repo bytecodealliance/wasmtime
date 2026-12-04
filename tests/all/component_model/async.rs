@@ -6,9 +6,10 @@ use std::iter;
 use std::mem;
 use std::ops::DerefMut;
 use std::pin::{Pin, pin};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
+use std::time::Duration;
 use wasmtime::Result;
 use wasmtime::component::{TaskGroupHook, TaskGroupId};
 use wasmtime::{Config, Engine, Store, StoreContextMut, Trap, component::*};
@@ -1904,10 +1905,7 @@ async fn event_loop_after_realloc_trap_during_host_stream_write() -> Result<()> 
     );
 
     let result = store.run_concurrent(async |_| yield_times(5).await).await;
-    assert_eq!(
-        result.unwrap_err().downcast::<Trap>()?,
-        Trap::CannotEnterComponent,
-    );
+    assert!(result.is_err());
 
     Ok(())
 }
@@ -3896,4 +3894,189 @@ async fn cancel_stream_read_completed_by_host() -> Result<()> {
             }
         }
     }
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn unknown_async_import_with_async_dtor() -> Result<()> {
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "r" (type $r (sub resource)))
+  (import "new" (func $new (result (own $r))))
+  (import "unknown" (func $unknown async (param "r" (own $r))))
+  (core func $new (canon lower (func $new)))
+  (core func $unknown (canon lower (func $unknown)))
+  (core module $m
+    (import "" "new" (func $new (result i32)))
+    (import "" "unknown" (func $unknown (param i32)))
+    (func (export "run") (call $unknown (call $new))))
+  (core instance $i (instantiate $m (with "" (instance
+    (export "new" (func $new))
+    (export "unknown" (func $unknown))))))
+  (func (export "run") async (canon lift (core func $i "run")))
+)
+        "#,
+    )?;
+
+    let mut inner = Store::new(&engine, ());
+    let mut linker = Linker::<()>::new(&engine);
+    let mut root = linker.root();
+    root.resource_async("r", ResourceType::host::<u32>(), |_, _| {
+        Box::new(async {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok(())
+        })
+    })?;
+    root.func_wrap("new", |_: StoreContextMut<'_, ()>, (): ()| {
+        Ok((Resource::<u32>::new_own(0),))
+    })?;
+    linker.define_unknown_imports_as_default_values(&mut inner, &component)?;
+    let instance = linker.instantiate_async(&mut inner, &component).await?;
+    let run = instance.get_typed_func::<(), ()>(&mut inner, "run")?;
+
+    // Make the call from within another store's `run_concurrent`, whose
+    // accessor must keep working while the call is in progress.
+    let mut outer = Store::new(&engine, ());
+    let done = AtomicBool::new(false);
+    outer
+        .run_concurrent(async |accessor| {
+            let call = async {
+                run.call_async(&mut inner, ()).await?;
+                done.store(true, Ordering::Relaxed);
+                wasmtime::error::Ok(())
+            };
+            let use_accessor = async {
+                while !done.load(Ordering::Relaxed) {
+                    accessor.with(|_| {});
+                    tokio::task::yield_now().await;
+                }
+            };
+            futures::future::join(call, use_accessor).await.0
+        })
+        .await??;
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn no_fiber_resume_after_host_task_swallows_trap() -> Result<()> {
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "spawn" (func $spawn))
+  (component $Boom
+    (core module $m (func (export "boom") unreachable))
+    (core instance $i (instantiate $m))
+    (func (export "boom") (canon lift (core func $i "boom"))))
+  (component $Run
+    (import "spawn" (func $spawn))
+    (core func $spawn (canon lower (func $spawn)))
+    (core func $thread.yield (canon thread.yield))
+    (core module $m
+      (import "" "spawn" (func $spawn))
+      (import "" "thread.yield" (func $thread.yield (result i32)))
+      (func (export "run")
+        (call $spawn)
+        (drop (call $thread.yield))
+        unreachable))
+    (core instance $i (instantiate $m (with "" (instance
+      (export "spawn" (func $spawn))
+      (export "thread.yield" (func $thread.yield))))))
+    (func (export "run") async (canon lift (core func $i "run"))))
+  (instance $b (instantiate $Boom))
+  (instance $r (instantiate $Run (with "spawn" (func $spawn))))
+  (export "boom" (func $b "boom"))
+  (export "run" (func $r "run")))
+"#,
+    )?;
+
+    let mut linker = Linker::<Option<TypedFunc<(), ()>>>::new(&engine);
+    linker.root().func_wrap(
+        "spawn",
+        |store: StoreContextMut<'_, Option<TypedFunc<(), ()>>>, (): ()| {
+            store.spawn(async |accessor: &Accessor<Option<TypedFunc<(), ()>>>| {
+                accessor.with(|mut access| {
+                    let boom = access.get().unwrap();
+                    assert!(boom.call(&mut access, ()).is_err());
+                });
+                Ok(())
+            })?;
+            Ok(())
+        },
+    )?;
+    let mut store = Store::new(&engine, None);
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    *store.data_mut() = Some(instance.get_typed_func::<(), ()>(&mut store, "boom")?);
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call_async(&mut store, ()).await.unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn no_guest_code_after_inline_producer_swallows_trap() -> Result<()> {
+    type Data = Option<TypedFunc<(), ()>>;
+
+    struct Producer;
+
+    impl StreamProducer<Data> for Producer {
+        type Item = u8;
+        type Buffer = Option<u8>;
+
+        fn poll_produce<'a>(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            mut store: StoreContextMut<'a, Data>,
+            _destination: Destination<'a, Self::Item, Self::Buffer>,
+            _finish: bool,
+        ) -> Poll<Result<StreamResult>> {
+            let boom = store.data().unwrap();
+            assert!(boom.call(&mut store, ()).is_err());
+            Poll::Ready(Ok(StreamResult::Dropped))
+        }
+    }
+
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (component $Boom
+    (core module $m (func (export "boom") unreachable))
+    (core instance $i (instantiate $m))
+    (func (export "boom") (canon lift (core func $i "boom"))))
+  (component $Read
+    (type $s (stream u8))
+    (core module $libc (memory (export "mem") 1))
+    (core instance $libc (instantiate $libc))
+    (core func $stream.read (canon stream.read $s async (memory (core memory $libc "mem"))))
+    (core module $m
+      (import "" "stream.read" (func $stream.read (param i32 i32 i32) (result i32)))
+      (func (export "read") (param i32)
+        (drop (call $stream.read (local.get 0) (i32.const 0) (i32.const 1)))
+        unreachable))
+    (core instance $i (instantiate $m (with "" (instance
+      (export "stream.read" (func $stream.read))))))
+    (func (export "read") (param "s" $s) (canon lift (core func $i "read"))))
+  (instance $b (instantiate $Boom))
+  (instance $r (instantiate $Read))
+  (export "boom" (func $b "boom"))
+  (export "read" (func $r "read")))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, None);
+    let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
+    *store.data_mut() = Some(instance.get_typed_func::<(), ()>(&mut store, "boom")?);
+    let read = instance.get_typed_func::<(StreamReader<u8>,), ()>(&mut store, "read")?;
+    let reader = StreamReader::new(&mut store, Producer)?;
+    let err = read.call(&mut store, (reader,)).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
 }

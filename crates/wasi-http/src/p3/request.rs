@@ -1,5 +1,5 @@
 use crate::p3::bindings::http::types::ErrorCode;
-use crate::p3::body::{Body, BodyExt as _, GuestBody};
+use crate::p3::body::{Body, BodyExt as _, BodyKind, BodyWithPrefix, GuestBody};
 use crate::p3::{HttpError, HttpResult};
 use crate::{
     Error, FieldMap, RequestOptions, WasiHttpCtxView, WasiHttpHooks, WasiHttpView,
@@ -67,7 +67,7 @@ impl Request {
                 headers: headers.into(),
                 options,
                 body: Body::Host {
-                    body: body.map_err(Into::into).boxed_unsync(),
+                    body: BodyWithPrefix::new(body.map_err(Into::into).boxed_unsync()),
                     result_tx: tx,
                 },
             },
@@ -181,7 +181,7 @@ impl Request {
                 result_tx,
                 fut,
                 content_length,
-                ErrorCode::HttpRequestBodySize,
+                BodyKind::Request,
                 getter.clone(),
             )
             .map_err(HttpError::trap)?

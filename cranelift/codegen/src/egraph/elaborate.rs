@@ -93,6 +93,8 @@ pub(crate) struct Elaborator<'a> {
     /// Chaos-mode control-plane so we can test that we still get
     /// correct results when our heuristics make bad decisions.
     ctrl_plane: &'a mut ControlPlane,
+    /// Whether loop-invariant code motion is enabled.
+    enable_licm: bool,
 }
 
 /// Sentinel for `Elaborator::loop_stack_index`: this loop is not currently on
@@ -180,6 +182,7 @@ impl<'a> Elaborator<'a> {
         remat_values: &'a FxHashSet<Value>,
         stats: &'a mut Stats,
         ctrl_plane: &'a mut ControlPlane,
+        enable_licm: bool,
     ) -> Self {
         let num_values = func.dfg.num_values();
         let mut value_to_best_value =
@@ -202,6 +205,7 @@ impl<'a> Elaborator<'a> {
             remat_copies: FxHashMap::default(),
             stats,
             ctrl_plane,
+            enable_licm,
         }
     }
 
@@ -247,7 +251,12 @@ impl<'a> Elaborator<'a> {
             );
         }
 
-        self.active_loop_depth = self.find_active_loop_depth(block);
+        // Never hoist when LICM is disabled.
+        self.active_loop_depth = if self.enable_licm {
+            self.find_active_loop_depth(block)
+        } else {
+            0
+        };
 
         trace!(
             "block {}: loop stack is {:?}, active depth {}",

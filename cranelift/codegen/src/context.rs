@@ -382,6 +382,7 @@ impl Context {
             &mut alias_analysis,
             ctrl_plane,
             &mut self.cfg,
+            fisa.flags.enable_licm(),
         );
         pass.run();
         log::debug!("egraph stats: {:?}", pass.stats);
