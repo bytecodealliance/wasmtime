@@ -245,3 +245,72 @@ fn reenter_on_higher_stack_gets_fresh_limit(config: &mut Config) -> Result<()> {
     low.install(|| main.call(&mut store, ()))?;
     Ok(())
 }
+
+#[tokio::test]
+async fn realloc_reentry_on_same_fiber_keeps_limit() -> Result<()> {
+    use wasmtime::component::{Component, Linker};
+
+    let mut config = Config::new();
+    config.async_support(true);
+    // Note that 2x the `max_wasm_stack` exceeds the `async_stack_size` in
+    // these tests, intentionally. This is specifically testing that on one
+    // fiber `max_wasm_stack` is a one-time budget.
+    config.async_stack_size(2048 << 10);
+    config.max_wasm_stack(1536 << 10);
+    let engine = Engine::new(&config)?;
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "host" (instance $host
+    (export "return-hi" (func (result string)))))
+
+  (core module $libc
+    (memory (export "mem") 1)
+    (func $deep (result i32) (call $deep))
+    (func (export "realloc") (param i32 i32 i32 i32) (result i32)
+      (call $deep))
+  )
+  (core instance $libc (instantiate $libc))
+
+  (core func $get
+    (canon lower (func $host "return-hi")
+      (memory $libc "mem")
+      (realloc (func $libc "realloc"))))
+
+  (core module $main
+    (import "" "get" (func $get (param i32)))
+    (func $rec (param i32)
+      (if (local.get 0)
+        (then
+          (call $rec (i32.sub (local.get 0) (i32.const 1)))
+          return))
+      (call $get (i32.const 0)))
+    (func (export "run") (param i32)
+      (call $rec (local.get 0))))
+  (core instance $main (instantiate $main
+    (with "" (instance (export "get" (func $get))))))
+
+  (func (export "run") (param "n" u32)
+    (canon lift (core func $main "run")))
+)
+        "#,
+    )?;
+    let mut linker = Linker::<()>::new(&engine);
+    linker
+        .instance("host")?
+        .func_wrap("return-hi", |_, ()| Ok(("hi".to_string(),)))?;
+    let mut store = Store::new(&engine, ());
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    let run = instance.get_typed_func::<(u32,), ()>(&mut store, "run")?;
+
+    // ~60% of the `max_wasm_stack` budget, then unbounded recursion in
+    // `realloc`.
+    let err = run.call_async(&mut store, (60000,)).await.unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<Trap>(),
+        Some(&Trap::StackOverflow),
+        "{err:?}"
+    );
+    Ok(())
+}
