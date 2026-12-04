@@ -1454,6 +1454,14 @@ mod p3_http_forward_body {
         Ok(())
     }
 
+    #[test_log::test(tokio::test(flavor = "multi_thread"))]
+    async fn rewrap() -> Result<()> {
+        let body = forward("rewrap").await?;
+        assert_host_trailers(&body);
+        assert_eq!(body.to_bytes(), "hello world");
+        Ok(())
+    }
+
     #[ignore = "Enable when https://github.com/bytecodealliance/wasmtime/issues/15026 has been fixed."]
     #[test_log::test(tokio::test(flavor = "multi_thread"))]
     async fn trailers_error() -> Result<()> {
