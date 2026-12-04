@@ -1,0 +1,12 @@
+test run
+test compile
+set opt_level=none
+target x86_64
+target x86_64 skylake
+
+function %imul_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = imul v0, v1
+    return v2
+}
+; run: %imul_i8x16([3 17 -128 127 -1 5 0 -2 1 -1 -3 11 62 103 35 -6], [7 -9 11 -4 -1 -128 127 64 -128 127 -4 11 -6 19 -48 13]) == [21 103 -128 4 1 -128 0 -128 -128 -127 12 121 -116 -91 112 -78]
