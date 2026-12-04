@@ -181,3 +181,92 @@ fn infinite_wasm_stack_does_not_panic() -> Result<()> {
     func.call(&mut store, ())?;
     Ok(())
 }
+
+// A synchronous host function may re-enter wasm on a different stack. This test
+// ensures that if the new stack is above the old one, the `max_wasm_stack`
+// limit is still enforced.
+#[wasmtime_test]
+fn reenter_on_higher_stack_gets_fresh_limit(config: &mut Config) -> Result<()> {
+    const MAX_WASM_STACK: usize = 128 << 10;
+    // Much larger than `MAX_WASM_STACK` so that if we reenter on the higher
+    // stack, but use the old limit, the bounded recursion below completes.
+    const THREAD_STACK: usize = 16 << 20;
+
+    config.max_wasm_stack(MAX_WASM_STACK);
+    let engine = Engine::new(config)?;
+    let module = Module::new(
+        &engine,
+        r#"
+            (module
+                (import "" "reenter" (func $reenter))
+                (global $depth (export "depth") (mut i32) (i32.const 0))
+                (func $recurse (export "recurse") (param i32)
+                    (global.set $depth (i32.add (global.get $depth) (i32.const 1)))
+                    (if (local.get 0)
+                        (then (call $recurse (i32.sub (local.get 0) (i32.const 1))))))
+                (func (export "main") call $reenter))
+        "#,
+    )?;
+
+    // Create two threads and determine which has the higher stack.
+    let pool = || {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .stack_size(THREAD_STACK)
+            .build()
+    };
+    let (a, b) = (pool()?, pool()?);
+    let stack_addr = || {
+        let x = 0u8;
+        std::hint::black_box(&x) as *const u8 as usize
+    };
+    let (low, high) = if a.install(stack_addr) < b.install(stack_addr) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let high = std::sync::Arc::new(high);
+
+    // implement `reenter` to call `recurse` on the higher stack.
+    let mut linker = Linker::new(&engine);
+    let high2 = high.clone();
+    linker.func_wrap("", "reenter", move |mut caller: Caller<'_, u32>| {
+        let recurse = caller
+            .get_export("recurse")
+            .unwrap()
+            .into_func()
+            .unwrap()
+            .typed::<u32, ()>(&caller)
+            .unwrap();
+        let n = *caller.data();
+
+        // Re-enter on the higher stack: this must hit the stack limit.
+        let err = high2.install(|| recurse.call(&mut caller, n)).unwrap_err();
+        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+
+        // And back on this stack the original limit must still be in place.
+        let err = recurse.call(&mut caller, n).unwrap_err();
+        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+        Ok(())
+    })?;
+
+    let mut store = Store::new(&engine, 0u32);
+    let instance = linker.instantiate(&mut store, &module)?;
+    let recurse = instance.get_typed_func::<u32, ()>(&mut store, "recurse")?;
+    let main = instance.get_typed_func::<(), ()>(&mut store, "main")?;
+    let depth = instance.get_global(&mut store, "depth").unwrap();
+
+    // Measure how deep wasm can recurse with `MAX_WASM_STACK` on a fresh
+    // entry to the higher stack.
+    let err = high
+        .install(|| recurse.call(&mut store, u32::MAX))
+        .unwrap_err();
+    assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+    let max_depth = depth.get(&mut store).unwrap_i32() as u32;
+
+    // Recurse a bit further than that, which should overflow with the correct
+    // limit but easily fit within `THREAD_STACK` with a stale limit.
+    *store.data_mut() = max_depth + max_depth / 4;
+    low.install(|| main.call(&mut store, ()))?;
+    Ok(())
+}

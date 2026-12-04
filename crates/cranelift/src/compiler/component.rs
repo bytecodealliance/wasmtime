@@ -1318,6 +1318,20 @@ impl<'a> TrampolineCompiler<'a> {
         }
 
         if let Some(old_may_block) = old_may_block {
+            // The trampoline that we're compiling already did this on entry,
+            // but by being here in `exit_sync_call_inline` it means that a wasm
+            // destructor was previously invoked. In that situation the wasm
+            // might have made its own host call which clobbered the saved
+            // fp/pc. Restore the fp/pc here to what it should be before calling
+            // back into the host.
+            let vm_store_context = self.load_vm_store_context();
+            super::save_last_wasm_exit_fp_and_pc(
+                &mut self.builder,
+                self.isa.pointer_type(),
+                &mut self.alias_regions,
+                vm_store_context,
+            );
+
             // Call `exit_sync_call`
             //
             // FIXME: Apply the optimizations described in #12311.

@@ -550,8 +550,30 @@ impl<'a, 'data> Translator<'a, 'data> {
             component.finish(self.types.types_mut_for_inlining(), self.result.types_ref())?;
 
         self.analyze_function_imports(&translation);
+        self.mark_component_internal_modules(&translation);
 
         Ok((translation, self.static_modules))
+    }
+
+    /// Mark every module that this component does not export as
+    /// `Module::component_internal`.
+    ///
+    /// `analyze_same_vmctx_imports` and `analyze_imports` specialize such
+    /// modules to the instantiations that the component itself performs, on
+    /// the basis that nothing else can instantiate them. Exports are not the
+    /// only way for a module to reach the host, though: backtraces and core
+    /// dumps, for example, hand out the module of every frame. Recording which
+    /// modules were compiled under that assumption lets the runtime uphold it
+    /// by refusing to instantiate them on the host's behalf.
+    fn mark_component_internal_modules(&mut self, translation: &ComponentTranslation) {
+        for module in self.static_modules.values_mut() {
+            module.module.component_internal = true;
+        }
+        for item in translation.component.export_items.values() {
+            if let Export::ModuleStatic { index, .. } = item {
+                self.static_modules[*index].module.component_internal = false;
+            }
+        }
     }
 
     fn analyze_function_imports(&mut self, translation: &ComponentTranslation) {

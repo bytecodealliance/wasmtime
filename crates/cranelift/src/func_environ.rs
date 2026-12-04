@@ -3731,12 +3731,16 @@ impl FuncEnvironment<'_> {
         let idx_type = entity.index_type(self);
 
         // Bounds check `dst+len` and convert it to a raw heap address.
-        let raw_dst_addr = self.translate_entity_bounds_check(builder, entity, dst, len)?;
+        let EntityBoundsCheck {
+            addr: raw_dst_addr,
+            spectre_oob,
+        } = self.translate_entity_bounds_check(builder, entity, dst, len)?;
 
         // Fit the `len` value to `pointer_type`. Note that at this point it's
         // guaranteed inbounds so there's no loss in precision.
         let len_ptr =
             self.unchecked_cast_wasm_addr_to_native_addr(&mut builder.cursor(), len, idx_type);
+        let len_ptr = Self::spectre_guard_len(builder, len_ptr, &[spectre_oob]);
 
         match entity {
             CheckedEntity::Memory(_) => self.raw_bulk_memory_operation(
@@ -4083,13 +4087,21 @@ impl FuncEnvironment<'_> {
 
         // Perform a bounds check for the src/dst entities and compute the raw
         // heap addresses at the same time.
-        let dst_raw_addr = self.translate_entity_bounds_check(builder, dst_entity, dst, dst_len)?;
-        let src_raw_addr = self.translate_entity_bounds_check(builder, src_entity, src, src_len)?;
+        let EntityBoundsCheck {
+            addr: dst_raw_addr,
+            spectre_oob: dst_spectre_oob,
+        } = self.translate_entity_bounds_check(builder, dst_entity, dst, dst_len)?;
+        let EntityBoundsCheck {
+            addr: src_raw_addr,
+            spectre_oob: src_spectre_oob,
+        } = self.translate_entity_bounds_check(builder, src_entity, src, src_len)?;
 
         // Fit the `len` value to `pointer_type`. Note that at this point it's
         // guaranteed inbounds so there's no loss in precision.
         let len_ptr =
             self.unchecked_cast_wasm_addr_to_native_addr(&mut builder.cursor(), len, len_idx_ty);
+        let len_ptr =
+            Self::spectre_guard_len(builder, len_ptr, &[dst_spectre_oob, src_spectre_oob]);
 
         // A constant wasm length lets a small copy be expanded inline. Capture it
         // straight from wasm here (a count of entity elements; for memories an
@@ -4142,17 +4154,43 @@ impl FuncEnvironment<'_> {
         }
     }
 
+    /// Speculation-hardens a bulk operation's length, `len`, by replacing it
+    /// with zero if any of the `spectre_oob` conditions, as returned by
+    /// `translate_entity_bounds_check`, is set.
+    ///
+    /// The bounds checks themselves are conditional branches, so on a
+    /// mispredicted branch a bulk operation may otherwise be executed with an
+    /// out-of-bounds length. While the addresses passed to the operation are
+    /// guarded themselves (see `translate_entity_bounds_check`), a null
+    /// address with an arbitrary length still describes an arbitrary range of
+    /// memory, for example for a backwards `memmove` which starts at the end.
+    fn spectre_guard_len(
+        builder: &mut FunctionBuilder<'_>,
+        mut len: ir::Value,
+        spectre_oob: &[Option<ir::Value>],
+    ) -> ir::Value {
+        for oob in spectre_oob.iter().copied().flatten() {
+            let ty = builder.func.dfg.value_type(len);
+            let zero = builder.ins().iconst(ty, 0);
+            len = builder.ins().select_spectre_guard(oob, zero, len);
+        }
+        len
+    }
+
     /// Performs a bounds check and raises a trap if `idx+len` is out-of-bounds
     /// for `len`.
     ///
-    /// Returns the raw host-native address of `idx+len`.
+    /// Returns the raw host-native address of `idx`, along with the
+    /// out-of-bounds condition to use for speculation hardening of anything
+    /// else derived from `idx` and `len`, if spectre mitigations are enabled
+    /// for `entity`. See `EntityBoundsCheck` for more information.
     fn translate_entity_bounds_check(
         &mut self,
         builder: &mut FunctionBuilder<'_>,
         entity: impl Into<CheckedEntity>,
         idx: ir::Value,
         len: ir::Value,
-    ) -> WasmResult<ir::Value> {
+    ) -> WasmResult<EntityBoundsCheck> {
         let entity = entity.into();
         let pointer_type = self.pointer_type();
         let idx_type = entity.index_type(self);
@@ -4230,10 +4268,34 @@ impl FuncEnvironment<'_> {
         // This is the actual bounds check that verifies that this operation is
         // in-bounds. Once control flow gets past here we know that nothing can
         // overflow and everything is in-bounds.
-        let inbounds = builder
+        let oob = builder
             .ins()
             .icmp(IntCC::UnsignedGreaterThan, end64, entity_size64);
-        self.trapnz(builder, inbounds, trap_code);
+        self.trapnz(builder, oob, trap_code);
+
+        // The traps above are conditional branches which, if mispredicted, let
+        // the operation speculatively proceed with out-of-bounds operands.
+        // Like accesses to single elements of linear memories and tables (see
+        // `bounds_checks.rs` and `TableData::prepare_table_addr`), guard
+        // against that by computing the out-of-bounds condition as a value
+        // and using it below to force the returned address to null. Callers
+        // use the same condition to guard the length of the operation.
+        //
+        // For 64-bit indices the `idx + len` addition above may have
+        // speculatively wrapped around past its overflow trap, in which case
+        // `end64` may look in-bounds. That's detected by the wrapped sum being
+        // less than one of its operands.
+        let spectre_oob = if entity.spectre_mitigations_enabled(self) {
+            Some(match idx_type {
+                IndexType::I32 => oob,
+                IndexType::I64 => {
+                    let overflow = builder.ins().icmp(IntCC::UnsignedLessThan, end64, idx);
+                    builder.ins().bor(oob, overflow)
+                }
+            })
+        } else {
+            None
+        };
 
         // Compute the actual raw heap address to return
         let base = match entity {
@@ -4302,7 +4364,12 @@ impl FuncEnvironment<'_> {
                 builder.ins().imul_imm_s(idx, i64::from(elem_size))
             }
         };
-        Ok(builder.ins().iadd(base, byte_offset))
+        let mut addr = builder.ins().iadd(base, byte_offset);
+        if let Some(oob) = spectre_oob {
+            let null = builder.ins().iconst(pointer_type, 0);
+            addr = builder.ins().select_spectre_guard(oob, null, addr);
+        }
+        Ok(EntityBoundsCheck { addr, spectre_oob })
     }
 
     fn load_runtime_data_length(
@@ -6305,6 +6372,28 @@ enum CheckedEntity {
     },
 }
 
+/// The result of `FuncEnvironment::translate_entity_bounds_check`.
+#[derive(Copy, Clone)]
+struct EntityBoundsCheck {
+    /// The raw host-native address of the first element of the checked range.
+    ///
+    /// If Spectre mitigations are enabled for the entity then this is
+    /// null during speculative execution past a mispredicted, failing
+    /// bounds check.
+    addr: ir::Value,
+
+    /// If Spectre mitigations are enabled for the entity, then a
+    /// value which is nonzero if and only if the checked range is out
+    /// of bounds.
+    ///
+    /// Architecturally this is always zero, since the bounds check
+    /// traps otherwise. It is intended for use with
+    /// `select_spectre_guard` to harden other values derived from the
+    /// checked range, such as the length of a bulk operation, against
+    /// speculative execution.
+    spectre_oob: Option<ir::Value>,
+}
+
 impl From<MemoryIndex> for CheckedEntity {
     fn from(memory_index: MemoryIndex) -> Self {
         CheckedEntity::Memory(memory_index)
@@ -6373,6 +6462,20 @@ impl CheckedEntity {
             | CheckedEntity::RuntimeData(_) => ir::TrapCode::HEAP_OUT_OF_BOUNDS,
             CheckedEntity::Table { .. } | CheckedEntity::Elem(_) => TRAP_TABLE_OUT_OF_BOUNDS,
             CheckedEntity::Array { .. } => TRAP_ARRAY_OUT_OF_BOUNDS,
+        }
+    }
+
+    /// Returns whether bounds checks of bulk operations on this entity should
+    /// be hardened against speculative execution.
+    fn spectre_mitigations_enabled(&self, env: &FuncEnvironment<'_>) -> bool {
+        match self {
+            CheckedEntity::Memory(_)
+            | CheckedEntity::Data { .. }
+            | CheckedEntity::RuntimeData(_)
+            | CheckedEntity::Array { .. } => env.heap_access_spectre_mitigation(),
+            CheckedEntity::Table { .. } | CheckedEntity::Elem(_) => {
+                env.isa.flags().enable_table_access_spectre_mitigation()
+            }
         }
     }
 

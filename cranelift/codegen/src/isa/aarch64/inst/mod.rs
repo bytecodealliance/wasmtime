@@ -3014,7 +3014,16 @@ impl MachInstLabelUse for LabelUse {
             _ => false,
         };
         let insn_word = if is_add {
-            insn_word.wrapping_add(pc_rel_inserted)
+            // The range checks above only consider the label distance, not
+            // the addend already in the buffer, so check that the final value
+            // actually fits rather than silently wrapping.
+            let value = i64::from(insn_word as i32) + i64::from(pc_rel_inserted as i32);
+            i32::try_from(value).unwrap_or_else(|_| {
+                panic!(
+                    "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                     label_offset={label_offset:#x} addend={insn_word:#x}"
+                )
+            }) as u32
         } else {
             (insn_word & !mask) | pc_rel_inserted
         };

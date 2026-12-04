@@ -4018,3 +4018,65 @@ fn unaligned_gc_heap_reservation(config: &mut Config) -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn downcast_owned_rooted_does_not_outlive_root() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let struct_ty = StructType::new(
+        store.engine(),
+        [FieldType::new(Mutability::Const, ValType::I32.into())],
+    )?;
+    let struct_pre = StructRefPre::new(&mut store, struct_ty);
+    let array_ty = ArrayType::new(
+        store.engine(),
+        FieldType::new(Mutability::Const, ValType::I32.into()),
+    );
+    let array_pre = ArrayRefPre::new(&mut store, array_ty);
+
+    let mut scope = RootScope::new(&mut store);
+
+    let s = StructRef::new(&mut scope, &struct_pre, &[Val::I32(42)])?;
+    let a = ArrayRef::new(&mut scope, &array_pre, &Val::I32(36), 1)?;
+    let any_s: OwnedRooted<AnyRef> = s.to_owned_rooted(&mut scope)?.into();
+    let any_a: OwnedRooted<AnyRef> = a.to_owned_rooted(&mut scope)?.into();
+    let eq_s: OwnedRooted<EqRef> = s.to_owned_rooted(&mut scope)?.into();
+    let eq_a: OwnedRooted<EqRef> = a.to_owned_rooted(&mut scope)?.into();
+
+    // Downcasting an `OwnedRooted` directly would produce a `Rooted` that is
+    // not actually a root (it would alias the OwnedRooted root's slot), so it
+    // must fail rather than hand out a reference that can outlive that root.
+    assert!(any_s.as_struct(&scope).is_err());
+    assert!(any_s.unwrap_struct(&scope).is_err());
+    assert!(eq_s.as_struct(&scope).is_err());
+    assert!(eq_s.unwrap_struct(&scope).is_err());
+    assert!(any_a.as_array(&scope).is_err());
+    assert!(any_a.unwrap_array(&scope).is_err());
+    assert!(eq_a.as_array(&scope).is_err());
+    assert!(eq_a.unwrap_array(&scope).is_err());
+
+    // Going through `to_rooted` first creates a real root, which works.
+    let rooted_s = any_s.to_rooted(&mut scope).unwrap_struct(&scope)?;
+    let rooted_a = eq_a.to_rooted(&mut scope).unwrap_array(&scope)?;
+    let rooted_e = any_s.to_rooted(&mut scope).unwrap_eqref(&mut scope)?;
+
+    // Drop the OwnedRooted roots, collect, and create new OwnedRooted roots
+    // that would reuse their slots.
+    drop((any_s, any_a, eq_s, eq_a));
+    scope.as_context_mut().gc(None)?;
+    let mut fillers = vec![];
+    for i in 0..16 {
+        let i31 = AnyRef::from_i31(&mut scope, I31::wrapping_u32(i));
+        fillers.push(i31.to_owned_rooted(&mut scope)?);
+    }
+
+    assert_eq!(rooted_s.field(&mut scope, 0)?.unwrap_i32(), 42);
+    assert_eq!(rooted_a.get(&mut scope, 0)?.unwrap_i32(), 36);
+    assert!(rooted_e.is_struct(&scope)?);
+    rooted_s.to_owned_rooted(&mut scope)?;
+    rooted_a.to_owned_rooted(&mut scope)?;
+    rooted_e.to_owned_rooted(&mut scope)?;
+
+    drop(fillers);
+    Ok(())
+}

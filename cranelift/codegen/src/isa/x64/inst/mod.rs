@@ -1636,7 +1636,12 @@ impl MachInstLabelUse for LabelUse {
 
     fn max_neg_range(self) -> CodeOffset {
         match self {
-            LabelUse::JmpRel32 | LabelUse::PCRel32 => 0x8000_0000,
+            // `JmpRel32` subtracts 4 from the label distance when patching
+            // (the displacement is relative to the end of the 4-byte field),
+            // so the most negative distance that still fits in an `i32` is
+            // 4 bytes smaller than for `PCRel32`.
+            LabelUse::JmpRel32 => 0x8000_0000 - 4,
+            LabelUse::PCRel32 => 0x8000_0000,
         }
     }
 
@@ -1647,22 +1652,26 @@ impl MachInstLabelUse for LabelUse {
     }
 
     fn patch(self, buffer: &mut [u8], use_offset: CodeOffset, label_offset: CodeOffset) {
-        let pc_rel = (label_offset as i64) - (use_offset as i64);
-        debug_assert!(pc_rel <= self.max_pos_range() as i64);
-        debug_assert!(pc_rel >= -(self.max_neg_range() as i64));
-        let pc_rel = pc_rel as u32;
-        match self {
-            LabelUse::JmpRel32 => {
-                let addend = u32::from_le_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
-                let value = pc_rel.wrapping_add(addend).wrapping_sub(4);
-                buffer.copy_from_slice(&value.to_le_bytes()[..]);
-            }
-            LabelUse::PCRel32 => {
-                let addend = u32::from_le_bytes([buffer[0], buffer[1], buffer[2], buffer[3]]);
-                let value = pc_rel.wrapping_add(addend);
-                buffer.copy_from_slice(&value.to_le_bytes()[..]);
-            }
-        }
+        let pc_rel = i64::from(label_offset) - i64::from(use_offset);
+        debug_assert!(pc_rel <= i64::from(self.max_pos_range()));
+        debug_assert!(pc_rel >= -i64::from(self.max_neg_range()));
+        let addend = i64::from(i32::from_le_bytes([
+            buffer[0], buffer[1], buffer[2], buffer[3],
+        ]));
+        let value = match self {
+            LabelUse::JmpRel32 => pc_rel + addend - 4,
+            LabelUse::PCRel32 => pc_rel + addend,
+        };
+        // The range checks above only consider the label distance, not the
+        // addend already present in the buffer, so check that the final
+        // value actually fits rather than silently wrapping.
+        let value = i32::try_from(value).unwrap_or_else(|_| {
+            panic!(
+                "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                 label_offset={label_offset:#x} addend={addend:#x}"
+            )
+        });
+        buffer.copy_from_slice(&value.to_le_bytes()[..]);
     }
 
     fn supports_veneer(self) -> bool {
