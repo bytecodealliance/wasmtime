@@ -378,9 +378,23 @@ impl<T: 'static> Linker<T> {
     /// type depends on the instance it is flowing into.
     ///
     /// Not every result has a default: a `future`, `stream`, or
-    /// `error-context`, or a guest-defined resource, has none. Such an import
-    /// is still defined, but traps when called rather than preventing
-    /// instantiation, so a component which never calls it can still be run.
+    /// `error-context` has none for example. Resources only have a default when
+    /// the resource definition is stubbed out via this function as well.
+    /// Imports using unsupported types are still defined, but trap when called
+    /// rather than preventing instantiation, so a component which never calls
+    /// it can still be run.
+    ///
+    /// Note that this is currently built on the [`Val`] API in Wasmtime which
+    /// is known to be quite inefficient. This is not recommended for
+    /// high-performance embeddings but is instead primarily intended as a
+    /// debugging tool. Values built and returning in this API can be quite
+    /// large given an arbitrary component, so embedders which want to have
+    /// strict memory requirements should not use this API.
+    ///
+    /// Note that any API defined this way which receives an `own<T>` will leak
+    /// the `own<T>`. The value will get destroyed when the `Store` itself is
+    /// dropped, but this means that this is not suitable for APIs which are
+    /// called frequently as the store will otherwise just fill up on resources.
     ///
     /// # Errors
     ///
@@ -505,7 +519,7 @@ impl<T: 'static> Linker<T> {
                     }
                 }
                 TypeDef::Resource(_) => {
-                    let ty = crate::component::ResourceType::host::<()>();
+                    let ty = crate::component::ResourceType::host::<UnknownImportResource>();
                     linker.resource(item_name, ty, |_, _| Ok(()))?;
                 }
                 TypeDef::Component(_) | TypeDef::Module(_) => {
@@ -536,6 +550,9 @@ impl<T: 'static> Linker<T> {
         Ok(())
     }
 }
+
+/// The host type of resources stubbed out by `Linker::define_unknown_imports`.
+pub(crate) struct UnknownImportResource;
 
 /// Which flavor of stub `Linker::define_unknown_imports` installs.
 #[derive(Copy, Clone)]
@@ -569,11 +586,19 @@ fn drop_params(mut store: impl AsContextMut, params: &[Val]) -> Result<()> {
 /// Drop every handle within `val`.
 fn drop_val<T>(mut store: StoreContextMut<'_, T>, val: &Val) -> Result<()> {
     match val {
-        // Drop through the internal entry point rather than the public
-        // `resource_drop`: this runs while servicing a guest call on a fiber,
-        // where `resource_drop`'s `validate_sync_call` check would reject the
-        // drop with "cannot do blocking `call` from an async context".
-        Val::Resource(resource) => resource.resource_drop_in_guest_call(&mut store)?,
+        // Borrows must be released before the call returns, so always drop all
+        // borrows here.
+        //
+        // For `own<T>`, however, that's intentionally leaked. Invoking a
+        // destructor can recursively execute wasm or host code which requires
+        // juggling async which requires duplicate `drop_val` which ... just
+        // kind of isn't worth it for the use case of this API with
+        // `define_unknown_imports_as_default_values`.
+        Val::Resource(resource) => {
+            if !resource.owned() {
+                resource.drop_borrow(&mut store)?;
+            }
+        }
 
         // Without `component-model-async` these are uninhabited, so there is
         // nothing to close.

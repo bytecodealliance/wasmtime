@@ -233,7 +233,10 @@ async fn do_func_call_async(
 ) {
     let mut params = mem::take(&mut store.as_context_mut().data_mut().wasm_val_storage);
     let (wt_params, wt_results) = translate_args(&mut params, args, results.len());
-    let result = func.call_async(&mut store, wt_params, wt_results).await;
+    let result = match func.call_async(&mut store, wt_params, wt_results).await {
+        Ok(()) => Val::ensure_all_rooted(&mut store, wt_results),
+        Err(err) => Err(err),
+    };
 
     match result {
         Ok(()) => {

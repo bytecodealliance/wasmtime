@@ -228,6 +228,15 @@ pub unsafe trait VMStore: 'static {
     /// Invoke a debug handler, if present, at a debug event.
     #[cfg(feature = "debug")]
     fn block_on_debug_handler(&mut self, event: crate::DebugEvent) -> crate::Result<()>;
+
+    /// Returns whether a debug handler is registered on this store.
+    ///
+    /// Callers should check this before constructing a `DebugEvent` whose
+    /// construction is nontrivial (e.g. allocates), so that the common case
+    /// of no debug handler pays no cost and introduces no new failure modes
+    /// (such as OOM).
+    #[cfg(feature = "debug")]
+    fn has_debug_handler(&self) -> bool;
 }
 
 impl Deref for dyn VMStore + '_ {

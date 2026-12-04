@@ -100,6 +100,8 @@ pub struct ReturnCallInfo<T> {
     pub key: Option<APIKey>,
     /// Whether pointer-auth return addresses are signed even without frame setup.
     pub sign_return_address_all: bool,
+    /// The calling convention of both the caller and the callee.
+    pub call_conv: CallConv,
 }
 
 fn count_zero_half_words(mut value: u64, num_half_words: u8) -> usize {
@@ -988,7 +990,12 @@ fn aarch64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             // This shouldn't be a fixed register constraint, but it's not clear how to pick a
             // register that won't be clobbered by the callee-save restore code emitted with a
             // return_call_indirect.
-            collector.reg_fixed_use(&mut info.dest, xreg(1));
+            //
+            // `x9` is neither an argument register nor callee-saved in any calling
+            // convention that supports `return_call`s. The `debug_assert`s in
+            // `gen_return_call_ind_info` check both assumptions.
+            let dest_reg = xreg(9);
+            collector.reg_fixed_use(&mut info.dest, dest_reg);
             for CallArgPair { vreg, preg } in &mut info.uses {
                 collector.reg_fixed_use(vreg, *preg);
             }
@@ -3359,7 +3366,16 @@ impl MachInstLabelUse for LabelUse {
             _ => false,
         };
         let insn_word = if is_add {
-            insn_word.wrapping_add(pc_rel_inserted)
+            // The range checks above only consider the label distance, not
+            // the addend already in the buffer, so check that the final value
+            // actually fits rather than silently wrapping.
+            let value = i64::from(insn_word as i32) + i64::from(pc_rel_inserted as i32);
+            i32::try_from(value).unwrap_or_else(|_| {
+                panic!(
+                    "{self:?} displacement out of range: use_offset={use_offset:#x} \
+                     label_offset={label_offset:#x} addend={insn_word:#x}"
+                )
+            }) as u32
         } else {
             (insn_word & !mask) | pc_rel_inserted
         };

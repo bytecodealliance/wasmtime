@@ -1,7 +1,8 @@
 #![cfg(arc_try_new)]
 
 use wasmtime::{
-    Config, Engine, Func, FuncType, Instance, Linker, Module, Result, Store, Val, ValType,
+    Config, Engine, Func, FuncType, Instance, Linker, Module, OutOfMemory, Result, Store,
+    ThrownException, Trap, Val, ValType,
 };
 use wasmtime_fuzzing::oom::OomTest;
 
@@ -170,6 +171,96 @@ fn func_ty() -> Result<()> {
         let ty = func.ty(&store);
         assert_eq!(ty.params().len(), 1);
         assert_eq!(ty.results().len(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn func_call_exception_escapes_to_host() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(false);
+    config.wasm_exceptions(true);
+    // Wasm backtrace capture is not yet OOM-safe.
+    config.wasm_backtrace_max_frames(None);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(
+        &engine,
+        r#"
+            (module
+                (tag $e (param i32))
+                (func (export "throw") (throw $e (i32.const 42)))
+            )
+        "#,
+    )?;
+    let linker = Linker::<()>::new(&engine);
+    let instance_pre = linker.instantiate_pre(&module)?;
+
+    OomTest::new()
+        // Propagating an OOM out of a GC-allocation libcall boxes the trap
+        // reason (fallibly).
+        .allow_alloc_after_oom(true)
+        .test_with_reuse(
+            // Instantiation allocates the store's GC heap, which is not yet
+            // OOM-safe, so do it outside of the OOM-injection phase.
+            || {
+                let mut store = Store::try_new(&engine, ())?;
+                let instance = instance_pre.instantiate(&mut store)?;
+                let throw = instance.get_typed_func::<(), ()>(&mut store, "throw")?;
+                Ok((store, throw))
+            },
+            |(store, throw)| {
+                let err = throw.call(&mut *store, ()).unwrap_err();
+                if err.is::<OutOfMemory>() {
+                    return Err(err);
+                }
+                assert!(err.is::<ThrownException>(), "unexpected error: {err:?}");
+                Ok(())
+            },
+            // Note: `Store::take_pending_exception` roots the exception, which
+            // is not yet OOM-safe, so it is only called here, outside of the
+            // OOM-injection phase.
+            |(mut store, throw)| {
+                // Clear any pending exception from the OOM phase, then check
+                // that the store is still usable.
+                let _ = store.take_pending_exception();
+                let err = throw.call(&mut store, ()).unwrap_err();
+                assert!(err.is::<ThrownException>(), "unexpected error: {err:?}");
+                let exn = store.take_pending_exception().unwrap();
+                assert_eq!(exn.field(&mut store, 0)?.unwrap_i32(), 42);
+                Ok(())
+            },
+        )
+}
+
+#[test]
+fn func_call_trap_with_name_section() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(false);
+    config.wasm_backtrace_max_frames(None);
+    let engine = Engine::new(&config)?;
+    let module = Module::new(
+        &engine,
+        r#"
+            (module $m
+                (func $boom (export "boom") unreachable)
+            )
+        "#,
+    )?;
+    let linker = Linker::<()>::new(&engine);
+    let instance_pre = linker.instantiate_pre(&module)?;
+
+    OomTest::new().test(|| {
+        let mut store = Store::try_new(&engine, ())?;
+        let instance = instance_pre.instantiate(&mut store)?;
+        let boom = instance.get_typed_func::<(), ()>(&mut store, "boom")?;
+        let err = boom.call(&mut store, ()).unwrap_err();
+        if err.is::<OutOfMemory>() {
+            return Err(err);
+        }
+        assert_eq!(
+            err.downcast_ref::<Trap>(),
+            Some(&Trap::UnreachableCodeReached)
+        );
         Ok(())
     })
 }

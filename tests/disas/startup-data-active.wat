@@ -65,7 +65,10 @@
 ;;     v14 = icmp ugt v10, v8
 ;;     trapnz v14, heap_oob
 ;;     v15 = load.i64 notrap aligned readonly can_move region3 v0+56
-;;     call fn0(v0, v15, v2, v10)
+;;     v51 = iconst.i64 0
+;;     v52 = select_spectre_guard v14, v51, v15  ; v51 = 0
+;;     v53 = select_spectre_guard v14, v51, v10  ; v51 = 0
+;;     call fn0(v0, v52, v2, v53)
 ;;     jump block2
 ;;
 ;; block2:

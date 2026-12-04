@@ -106,7 +106,7 @@ fn handle_open_result(
             let enforce_nofollow = options.follow == FollowSymlinks::No
                 && (options.ext.custom_flags & FILE_FLAG_OPEN_REPARSE_POINT) == 0;
 
-            if enforce_dir || enforce_nofollow {
+            if enforce_dir || enforce_nofollow || manually_trunc {
                 let metadata = f.metadata().map_err(OpenUncheckedError::Other)?;
 
                 if enforce_dir {
@@ -146,16 +146,12 @@ fn handle_open_result(
                         ));
                     }
                 }
-            }
 
-            // Windows truncates symlinks into normal files, so truncation
-            // may be disabled above; do it manually if needed. Note that this
-            // is expected to always succeed for normal files, but this will
-            // fail if a directory was opened as directories don't support
-            // truncation.
-            if manually_trunc {
-                if let Err(e) = f.set_len(0) {
-                    return Err(OpenUncheckedError::Other(e));
+                if manually_trunc {
+                    if metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                        return Err(OpenUncheckedError::Other(errors::is_directory()));
+                    }
+                    f.set_len(0).map_err(OpenUncheckedError::Other)?;
                 }
             }
             Ok(f)

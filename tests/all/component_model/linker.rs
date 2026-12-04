@@ -1,3 +1,4 @@
+use crate::ErrorExt;
 use wasmtime::Result;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker, ResourceType, Val};
@@ -253,9 +254,6 @@ fn linker_fails_to_define_unknown_core_module_imports_as_traps() -> Result<()> {
     Ok(())
 }
 
-/// A default `own` handle takes the resource type of the instance it flows
-/// into, which is only possible for a host-defined type: a guest owns the
-/// representation of its own resources, so one cannot be synthesized.
 #[test]
 #[cfg_attr(miri, ignore)]
 fn linker_default_value_resource_types() -> Result<()> {
@@ -279,26 +277,26 @@ fn linker_default_value_resource_types() -> Result<()> {
     let component = Component::new(&engine, COMPONENT)?;
     let mut store = Store::new(&engine, ());
 
-    // A host-defined resource: the handle comes back with the linker's type,
-    // not one of the stub's choosing.
-    let host_ty = ResourceType::host::<u32>();
-    let mut linker = Linker::<()>::new(&engine);
-    linker
-        .instance("types")?
-        .resource("r", host_ty, |_, _| Ok(()))?;
-    linker.define_unknown_imports_as_default_values(&mut store, &component)?;
+    // Calls `run` with `r` defined as `ty`, or left unknown if `None`.
+    let run = |store: &mut Store<()>, ty: Option<ResourceType>| -> Result<Val> {
+        let mut linker = Linker::<()>::new(&engine);
+        if let Some(ty) = ty {
+            linker.instance("types")?.resource("r", ty, |_, _| Ok(()))?;
+        }
+        linker.define_unknown_imports_as_default_values(&mut *store, &component)?;
+        let instance = linker.instantiate(&mut *store, &component)?;
+        let run = instance.get_func(&mut *store, "run").unwrap();
+        let mut results = [Val::Bool(false)];
+        run.call(&mut *store, &[], &mut results)?;
+        Ok(results[0].clone())
+    };
 
-    let instance = linker.instantiate(&mut store, &component)?;
-    let run = instance.get_func(&mut store, "run").unwrap();
-    let mut results = [Val::Bool(false)];
-    run.call(&mut store, &[], &mut results)?;
-    let Val::Resource(resource) = results[0] else {
+    // An unknown resource gets a handle.
+    let Val::Resource(_) = run(&mut store, None)? else {
         panic!("expected a resource");
     };
-    assert_eq!(resource.ty(), host_ty);
 
-    // A guest-defined resource, taken from a live instance of a component
-    // which defines one. Instantiating still works; only the call fails.
+    // Other resource types fail, however.
     let producer = Component::new(
         &engine,
         r#"(component
@@ -311,20 +309,13 @@ fn linker_default_value_resource_types() -> Result<()> {
     let producer = Linker::<()>::new(&engine).instantiate(&mut store, &producer)?;
     let guest_ty = producer.get_resource(&mut store, "r").unwrap();
 
-    let mut linker = Linker::<()>::new(&engine);
-    linker
-        .instance("types")?
-        .resource("r", guest_ty, |_, _| Ok(()))?;
-    linker.define_unknown_imports_as_default_values(&mut store, &component)?;
-
-    let instance = linker.instantiate(&mut store, &component)?;
-    let run = instance.get_func(&mut store, "run").unwrap();
-    let err = run.call(&mut store, &[], &mut results).unwrap_err();
-    let err = format!("{err:?}");
-    assert!(
-        err.contains("cannot synthesize a resource of a non-host-defined type"),
-        "unexpected error: {err}"
-    );
+    for (store, ty) in [
+        (&mut Store::new(&engine, ()), ResourceType::host::<u32>()),
+        (&mut store, guest_ty),
+    ] {
+        let err = run(store, Some(ty)).unwrap_err();
+        err.assert_contains("cannot synthesize a resource which is not itself an unknown import");
+    }
 
     Ok(())
 }

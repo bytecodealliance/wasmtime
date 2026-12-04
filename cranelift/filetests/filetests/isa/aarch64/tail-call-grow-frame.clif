@@ -26,10 +26,10 @@ block0(v0: i64):
 ;   mov fp, sp
 ;   unwind DefineNewFrame { offset_upward_to_caller_sp: 16, offset_downward_to_clobbers: 32 }
 ;   sub sp, sp, #32
-;   unwind StackAlloc { size: 32 }
 ;   ldr x16, [sp, #32]
 ;   stp x16, lr, [sp]
 ;   mov fp, sp
+;   unwind FrameRecordMoved { size: 32 }
 ;   stp x21, x22, [sp, #-16]!
 ;   unwind SaveReg { clobber_offset: 16, reg: p21i }
 ;   unwind SaveReg { clobber_offset: 24, reg: p22i }
@@ -57,13 +57,13 @@ block0(v0: i64):
 ;   str x19, [sp, #64]
 ;   mov x2, x22
 ;   str x2, [sp, #72]
-;   load_ext_name_far x1, TestCase(%g)+0
+;   load_ext_name_far x9, TestCase(%g)+0
 ;   mov x6, x20
 ;   mov x5, x0
 ;   mov x4, x2
 ;   mov x3, x19
 ;   mov x2, x11
-;   return_call_ind x1 new_stack_arg_size:32 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
+;   return_call_ind x9 new_stack_arg_size:32 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -105,7 +105,7 @@ block0(v0: i64):
 ;   stur x19, [sp, #0x40]
 ;   mov x2, x22
 ;   stur x2, [sp, #0x48]
-;   ldr x1, #0x9c
+;   ldr x9, #0x9c
 ;   b #0xa4
 ;   udf #0 ; reloc_external Abs8 %g 0
 ;   udf #0
@@ -117,5 +117,5 @@ block0(v0: i64):
 ;   ldp x19, x20, [sp], #0x10
 ;   ldp x21, x22, [sp], #0x10
 ;   ldp x29, x30, [sp], #0x10
-;   br x1
+;   br x9
 

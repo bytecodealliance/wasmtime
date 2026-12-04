@@ -2274,7 +2274,20 @@
 
 (rule -1 (lower (fcmp _ cond x @ (value_type in_ty) y))
       (if (ty_vector_float in_ty))
-      (vec_cmp x y in_ty (fp_cond_code cond)))
+      (vec_fcmp x y in_ty cond))
+
+;; Vector float comparison for any `FloatCC`. `one` is `a < b || a > b` and
+;; `ueq` is its inversion.
+(attr vec_fcmp (tag vector))
+(decl vec_fcmp (Reg Reg Type FloatCC) Reg)
+(rule 0 (vec_fcmp x y ty cond)
+      (vec_cmp x y ty (fp_cond_code cond)))
+(rule 1 (vec_fcmp x y ty (FloatCC.OrderedNotEqual))
+      (orr_vec (vec_cmp x y ty (Cond.Mi)) (vec_cmp x y ty (Cond.Gt)) (vector_size ty)))
+(rule 1 (vec_fcmp x y ty (FloatCC.UnorderedOrEqual))
+      (vec_misc (VecMisc2.Not)
+                (orr_vec (vec_cmp x y ty (Cond.Mi)) (vec_cmp x y ty (Cond.Gt)) (vector_size ty))
+                (vector_size ty)))
 
 ;;;; Rules for `icmp` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

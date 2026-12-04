@@ -9,20 +9,17 @@ use windows_sys::Win32::Storage::FileSystem::{
 /// indicating that the `trunc` flag was requested but could not be set,
 /// so the file should be truncated manually after opening.
 pub(in super::super) fn prepare_open_options_for_open(opts: &mut OpenOptions) -> bool {
-    let mut trunc = opts.truncate;
-    let mut manually_trunc = false;
+    // Defer truncation when we need to check for a directory or avoid
+    // overwriting a symlink while opening it without following it.
+    let manually_trunc = opts.truncate
+        && opts.write
+        && !opts.create_new
+        && !opts.append
+        && (opts.maybe_dir || opts.follow == FollowSymlinks::No);
 
     let mut custom_flags = match opts.follow {
         FollowSymlinks::Yes => opts.ext.custom_flags,
-        FollowSymlinks::No => {
-            if trunc && !opts.create_new && !opts.append && opts.write {
-                // On Windows, truncating overwrites a symlink with a
-                // non-symlink.
-                manually_trunc = true;
-                trunc = false;
-            }
-            opts.ext.custom_flags | FILE_FLAG_OPEN_REPARSE_POINT
-        }
+        FollowSymlinks::No => opts.ext.custom_flags | FILE_FLAG_OPEN_REPARSE_POINT,
     };
     let mut share_mode = opts.ext.share_mode;
     if opts.maybe_dir {
@@ -40,7 +37,7 @@ pub(in super::super) fn prepare_open_options_for_open(opts: &mut OpenOptions) ->
         custom_flags |= FILE_FLAG_WRITE_THROUGH;
     }
 
-    opts.truncate(trunc)
+    opts.truncate(opts.truncate && !manually_trunc)
         .share_mode(share_mode)
         .custom_flags(custom_flags);
 

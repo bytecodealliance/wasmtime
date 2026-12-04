@@ -1017,7 +1017,7 @@ impl<T: GcRef> Rooted<T> {
     /// invariant is memory safe but will result in general incorrectness such
     /// as panics and wrong results.
     pub(crate) fn from_gc_root_index(inner: GcRootIndex) -> Rooted<T> {
-        debug_assert!(inner.index.is_lifo());
+        assert!(inner.index.is_lifo());
         Rooted {
             inner,
             _phantom: marker::PhantomData,

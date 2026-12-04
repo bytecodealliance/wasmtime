@@ -505,6 +505,9 @@ impl Config {
     /// if the value is `Some` and will otherwise restore the default `Some`
     /// value.
     ///
+    /// ***Note:*** Wasm backtraces are not yet OOM-safe; see
+    /// [`Config::wasm_backtrace_max_frames`] for details.
+    ///
     /// [`WasmBacktrace`]: crate::WasmBacktrace
     #[deprecated = "use `wasm_backtrace_max_frames` instead"]
     pub fn wasm_backtrace(&mut self, enable: bool) -> &mut Self {
@@ -580,6 +583,13 @@ impl Config {
     /// applied to errors coming out of wasm.
     ///
     /// The default value is 20.
+    ///
+    /// ***Note:*** Capturing and symbolizing Wasm backtraces is not yet
+    /// OOM-safe: when backtraces are enabled, an allocation failure while
+    /// building a backtrace (for example, when a module with a name section
+    /// traps) may abort the process rather than return an
+    /// [`OutOfMemory`](crate::OutOfMemory) error. Set this option to `None` if
+    /// you rely on Wasmtime's OOM handling for Wasm execution.
     ///
     /// [`WasmBacktrace`]: crate::WasmBacktrace
     pub fn wasm_backtrace_max_frames(&mut self, limit: Option<NonZeroUsize>) -> &mut Self {
@@ -1326,11 +1336,7 @@ impl Config {
     /// Configures whether the WebAssembly memory64 [proposal] will
     /// be enabled for compilation.
     ///
-    /// Note that this the upstream specification is not finalized and Wasmtime
-    /// may also have bugs for this feature since it hasn't been exercised
-    /// much.
-    ///
-    /// This is `false` by default.
+    /// This is `true` by default.
     ///
     /// [proposal]: https://github.com/webassembly/memory64
     pub fn wasm_memory64(&mut self, enable: bool) -> &mut Self {

@@ -20,6 +20,7 @@
 //! borrow-tracking infrastructure to ensure that the borrow is deleted before
 //! the own is removed or otherwise taken out.
 
+use super::host::FIRST_RESERVED_GENERATION;
 use crate::prelude::*;
 use crate::runtime::component::RuntimeInstance;
 use crate::runtime::vm::VMTypedResource;
@@ -192,8 +193,19 @@ impl<'a> HostResourceTables<'a> {
         // Bump the current generation of this is a removal to ensure any
         // future item placed in this slot can't be pointed to by the `idx`
         // provided above.
+        //
+        // Note that the generation number just wraps around should we get so
+        // high, and the last few generation numbers are reserved for tags due
+        // to encoding elsewhere. If a wrap happens then that may raise the risk
+        // of ABA-style issues but that's just defense-in-depth anyway so it's
+        // generally fine to let that through.
         if is_removal {
-            self.host_resource_data.cur_generation += 1;
+            let next = self.host_resource_data.cur_generation + 1;
+            self.host_resource_data.cur_generation = if next == FIRST_RESERVED_GENERATION {
+                0
+            } else {
+                next
+            };
         }
 
         Ok((idx.index(), actual))

@@ -93,10 +93,25 @@ impl CallConv {
         }
     }
 
-    /// Does this calling convention support tail calls?
-    pub fn supports_tail_calls(&self) -> bool {
+    /// Does this calling convention support tail calls to functions with an arbitrary signature?
+    pub fn supports_arbitrary_tail_calls(&self) -> bool {
         match self {
             CallConv::Tail => true,
+            _ => false,
+        }
+    }
+
+    /// Does this calling convention support tail calls to functions whose
+    /// signature is identical to the caller's?
+    ///
+    /// Tail-call signatures must omit struct arguments (`sarg`).
+    pub fn supports_matching_tail_calls(&self) -> bool {
+        match self {
+            CallConv::Tail
+            | CallConv::SystemV
+            | CallConv::Fast
+            | CallConv::WindowsFastcall
+            | CallConv::AppleAarch64 => true,
             _ => false,
         }
     }

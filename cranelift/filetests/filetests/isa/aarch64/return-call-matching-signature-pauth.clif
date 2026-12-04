@@ -1,0 +1,107 @@
+test compile precise-output
+set preserve_frame_pointers
+target aarch64 has_pauth sign_return_address use_bti
+
+;; Calling conventions other than `tail` can `return_call` to a function with an
+;; identical signature: the incoming argument area is rewritten in place.
+
+function %direct(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v {
+    fn0 = colocated %direct(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64):
+    return_call fn0(v1, v2, v3, v4, v5, v6, v7, v8, v0, v9)
+}
+
+; VCode:
+;   paciasp
+;   stp fp, lr, [sp, #-16]!
+;   mov fp, sp
+; block0:
+;   mov x8, x7
+;   ldr x7, [sp, #16]
+;   ldr x11, [sp, #24]
+;   str x0, [sp, #16]
+;   str x11, [sp, #24]
+;   mov x0, x1
+;   mov x1, x2
+;   mov x2, x3
+;   mov x3, x4
+;   mov x4, x5
+;   mov x5, x6
+;   mov x6, x8
+;   return_call TestCase(%direct) new_stack_arg_size:16 x0=x0 x1=x1 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   paciasp
+;   stp x29, x30, [sp, #-0x10]!
+;   mov x29, sp
+; block1: ; offset 0xc
+;   mov x8, x7
+;   ldur x7, [sp, #0x10]
+;   ldur x11, [sp, #0x18]
+;   stur x0, [sp, #0x10]
+;   stur x11, [sp, #0x18]
+;   mov x0, x1
+;   mov x1, x2
+;   mov x2, x3
+;   mov x3, x4
+;   mov x4, x5
+;   mov x5, x6
+;   mov x6, x8
+;   ldp x29, x30, [sp], #0x10
+;   autiasp
+;   b #0x44 ; reloc_external Call %direct 0
+
+function %indirect(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v {
+    sig0 = (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64):
+    v10 = load.i64 v9
+    return_call_indirect sig0, v10(v1, v2, v3, v4, v5, v6, v7, v8, v0, v9)
+}
+
+; VCode:
+;   paciasp
+;   stp fp, lr, [sp, #-16]!
+;   mov fp, sp
+; block0:
+;   mov x8, x7
+;   ldr x7, [sp, #16]
+;   ldr x11, [sp, #24]
+;   ldr x9, [x11]
+;   str x0, [sp, #16]
+;   str x11, [sp, #24]
+;   mov x0, x1
+;   mov x1, x2
+;   mov x2, x3
+;   mov x3, x4
+;   mov x4, x5
+;   mov x5, x6
+;   mov x6, x8
+;   return_call_ind x9 new_stack_arg_size:16 x0=x0 x1=x1 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   paciasp
+;   stp x29, x30, [sp, #-0x10]!
+;   mov x29, sp
+; block1: ; offset 0xc
+;   mov x8, x7
+;   ldur x7, [sp, #0x10]
+;   ldur x11, [sp, #0x18]
+;   ldr x9, [x11] ; trap: heap_oob
+;   stur x0, [sp, #0x10]
+;   stur x11, [sp, #0x18]
+;   mov x0, x1
+;   mov x1, x2
+;   mov x2, x3
+;   mov x3, x4
+;   mov x4, x5
+;   mov x5, x6
+;   mov x6, x8
+;   ldp x29, x30, [sp], #0x10
+;   autiasp
+;   mov x16, x9
+;   br x16
+

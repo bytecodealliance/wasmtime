@@ -1,28 +1,17 @@
 use crate::FieldMap;
 use crate::p3::bindings::http::client::{Host, HostWithStore};
 use crate::p3::bindings::http::types::{Request, Response};
-use crate::p3::body::{Body, BodyExt as _};
+use crate::p3::body::{Body, BodyExt as _, BodyWithPrefix};
 use crate::p3::{HttpError, HttpResult};
 use crate::{Error, WasiHttp, WasiHttpCtxView};
 use core::task::{Context, Poll, Waker};
 use http_body_util::BodyExt as _;
 use std::sync::Arc;
 use tokio::sync::oneshot;
-use tokio::task::{self, JoinHandle};
 use tracing::debug;
 use wasmtime::AsContextMut as _;
 use wasmtime::component::{Accessor, HasData, Resource};
 use wasmtime::error::Context as _;
-
-/// A wrapper around [`JoinHandle`], which will [`JoinHandle::abort`] the task
-/// when dropped
-struct AbortOnDropJoinHandle(JoinHandle<()>);
-
-impl Drop for AbortOnDropJoinHandle {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
 
 const DROPPED_FUTURE_ERROR: &str =
     "Future indicating transmission result dropped without being resolved.";
@@ -133,12 +122,12 @@ where
         Poll::Pending => {
             // I/O driver still needs to be polled, spawn a task
             let (done_tx, done_rx) = oneshot::channel::<()>();
-            let io = Arc::new(AbortOnDropJoinHandle(task::spawn(async move {
+            let io = Arc::new(wasmtime_wasi::runtime::spawn(async move {
                 let _done_tx = done_tx;
                 let res = io.await;
                 debug!(?res, "`send_request` I/O future finished");
                 _ = io_result_tx.send(res);
-            })));
+            }));
             // The store holds a reference to the task until it finishes, so
             // that dropping the store cancels any I/O not referenced by
             // anything outside the store, e.g. a response body handed to the
@@ -163,7 +152,7 @@ where
             headers: FieldMap::new_immutable(view.hooks, headers),
             extensions,
             body: Body::Host {
-                body,
+                body: BodyWithPrefix::new(body),
                 result_tx: res_result_tx,
             },
         };

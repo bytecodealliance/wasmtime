@@ -2,7 +2,8 @@
 #![cfg(feature = "gc")]
 use crate::{
     AnyRef, ArrayRef, ArrayType, AsContext, AsContextMut, GcRefImpl, GcRootIndex, HeapType, I31,
-    OwnedRooted, RefType, Rooted, StructRef, StructType, ValRaw, ValType, WasmTy, bail_bug,
+    OwnedRooted, RefType, Rooted, StructRef, StructType, Unrooted, ValRaw, ValType, WasmTy,
+    bail_bug,
     prelude::*,
     runtime::vm::VMGcRef,
     store::{AutoAssertNoGc, StoreOpaque},
@@ -369,6 +370,11 @@ impl EqRef {
     ///
     /// If this `eqref` is not a `structref`, then `None` is returned.
     ///
+    /// The result is an [`Unrooted`] reference, which is valid only until the
+    /// store's GC heap next changes. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] to keep the referenced object alive
+    /// beyond that.
+    ///
     /// # Errors
     ///
     /// Return an error if this reference has been unrooted.
@@ -376,13 +382,13 @@ impl EqRef {
     /// # Panics
     ///
     /// Panics if this reference is associated with a different store.
-    pub fn as_struct(&self, store: impl AsContext) -> Result<Option<Rooted<StructRef>>> {
+    pub fn as_struct(&self, store: impl AsContext) -> Result<Option<Unrooted<StructRef>>> {
         self._as_struct(store.as_context().0)
     }
 
-    pub(crate) fn _as_struct(&self, store: &StoreOpaque) -> Result<Option<Rooted<StructRef>>> {
+    pub(crate) fn _as_struct(&self, store: &StoreOpaque) -> Result<Option<Unrooted<StructRef>>> {
         if self._is_struct(store)? {
-            Ok(Some(Rooted::from_gc_root_index(self.inner)))
+            Ok(Some(Unrooted::new(store, self.inner.try_gc_ref(store)?)))
         } else {
             Ok(None)
         }
@@ -390,6 +396,11 @@ impl EqRef {
 
     /// Downcast this `eqref` to a `structref`, panicking if this `eqref` is
     /// not a `structref`.
+    ///
+    /// The result is an [`Unrooted`] reference, which is valid only until the
+    /// store's GC heap next changes. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] to keep the referenced object alive
+    /// beyond that.
     ///
     /// # Errors
     ///
@@ -399,11 +410,11 @@ impl EqRef {
     ///
     /// Panics if this reference is associated with a different store, or if
     /// this `eqref` is not a `struct`.
-    pub fn unwrap_struct(&self, store: impl AsContext) -> Result<Rooted<StructRef>> {
+    pub fn unwrap_struct(&self, store: impl AsContext) -> Result<Unrooted<StructRef>> {
         self._unwrap_struct(store.as_context().0)
     }
 
-    pub(crate) fn _unwrap_struct(&self, store: &StoreOpaque) -> Result<Rooted<StructRef>> {
+    pub(crate) fn _unwrap_struct(&self, store: &StoreOpaque) -> Result<Unrooted<StructRef>> {
         Ok(self
             ._as_struct(store)?
             .expect("EqRef::unwrap_struct on non-structref"))
@@ -437,6 +448,11 @@ impl EqRef {
     ///
     /// If this `eqref` is not an `arrayref`, then `None` is returned.
     ///
+    /// The result is an [`Unrooted`] reference, which is valid only until the
+    /// store's GC heap next changes. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] to keep the referenced object alive
+    /// beyond that.
+    ///
     /// # Errors
     ///
     /// Return an error if this reference has been unrooted.
@@ -444,13 +460,13 @@ impl EqRef {
     /// # Panics
     ///
     /// Panics if this reference is associated with a different store.
-    pub fn as_array(&self, store: impl AsContext) -> Result<Option<Rooted<ArrayRef>>> {
+    pub fn as_array(&self, store: impl AsContext) -> Result<Option<Unrooted<ArrayRef>>> {
         self._as_array(store.as_context().0)
     }
 
-    pub(crate) fn _as_array(&self, store: &StoreOpaque) -> Result<Option<Rooted<ArrayRef>>> {
+    pub(crate) fn _as_array(&self, store: &StoreOpaque) -> Result<Option<Unrooted<ArrayRef>>> {
         if self._is_array(store)? {
-            Ok(Some(Rooted::from_gc_root_index(self.inner)))
+            Ok(Some(Unrooted::new(store, self.inner.try_gc_ref(store)?)))
         } else {
             Ok(None)
         }
@@ -458,6 +474,11 @@ impl EqRef {
 
     /// Downcast this `eqref` to an `arrayref`, panicking if this `eqref` is
     /// not an `arrayref`.
+    ///
+    /// The result is an [`Unrooted`] reference, which is valid only until the
+    /// store's GC heap next changes. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] to keep the referenced object alive
+    /// beyond that.
     ///
     /// # Errors
     ///
@@ -467,11 +488,11 @@ impl EqRef {
     ///
     /// Panics if this reference is associated with a different store, or if
     /// this `eqref` is not an `array`.
-    pub fn unwrap_array(&self, store: impl AsContext) -> Result<Rooted<ArrayRef>> {
+    pub fn unwrap_array(&self, store: impl AsContext) -> Result<Unrooted<ArrayRef>> {
         self._unwrap_array(store.as_context().0)
     }
 
-    pub(crate) fn _unwrap_array(&self, store: &StoreOpaque) -> Result<Rooted<ArrayRef>> {
+    pub(crate) fn _unwrap_array(&self, store: &StoreOpaque) -> Result<Unrooted<ArrayRef>> {
         Ok(self
             ._as_array(store)?
             .expect("EqRef::unwrap_array on non-arrayref"))

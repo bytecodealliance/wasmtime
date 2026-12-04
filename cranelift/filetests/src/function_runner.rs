@@ -804,32 +804,17 @@ extern "C" fn __cranelift_x86_pshufb(a: __m128i, b: __m128i) -> __m128i {
         let b = U { reg: b }.mem;
 
         let select = |arr: &[u8; 16], byte: u8| {
-            if byte & 0x80 != 0 {
-                0x00
-            } else {
-                arr[(byte & 0xf) as usize]
-            }
+            // Safety: arr is known to have a size of 16,
+            //         and (byte & 0xf) = (byte % 16) < 16
+            core::hint::select_unpredictable(
+                byte & 0x80 != 0,
+                0x00,
+                *arr.get_unchecked((byte & 0xf) as usize),
+            )
         };
 
         U {
-            mem: [
-                select(&a, b[0]),
-                select(&a, b[1]),
-                select(&a, b[2]),
-                select(&a, b[3]),
-                select(&a, b[4]),
-                select(&a, b[5]),
-                select(&a, b[6]),
-                select(&a, b[7]),
-                select(&a, b[8]),
-                select(&a, b[9]),
-                select(&a, b[10]),
-                select(&a, b[11]),
-                select(&a, b[12]),
-                select(&a, b[13]),
-                select(&a, b[14]),
-                select(&a, b[15]),
-            ],
+            mem: core::array::from_fn(move |i| select(&a, b[i])),
         }
         .reg
     }

@@ -2,8 +2,9 @@
 
 #[cfg(feature = "component-model-async")]
 use crate::component::ComponentType;
+use crate::component::linker::UnknownImportResource;
 use crate::component::matching::InstanceType;
-use crate::component::{ResourceAny, Val};
+use crate::component::{Resource, ResourceAny, Val};
 use crate::{AsContextMut, Engine, ExternType, FuncType, StoreContextMut, prelude::*};
 use alloc::sync::Arc;
 use core::fmt;
@@ -646,7 +647,7 @@ where
             if T::IS_RUST_UNIT_TYPE {
                 Ok(())
             } else {
-                crate::bail!("future payload types differ")
+                crate::bail!("future or stream payload types differ")
             }
         }
     }
@@ -984,16 +985,16 @@ impl Type {
     /// numerics, the empty `string`/`list`, `none` for `option`, `ok` for
     /// `result`, no flags set, and the first case of a `variant` or `enum`.
     ///
-    /// An `own` or `borrow` of a host-defined resource defaults to a fresh
-    /// handle in `store`, with an arbitrary representation and no destructor.
-    /// Nothing can be done with such a handle beyond passing it back to the
-    /// component that the resource was defined for.
+    /// An `own` or `borrow` of a resource which is itself an unknown import
+    /// that a [`Linker`](crate::component::Linker) stubbed out defaults to a
+    /// fresh handle in `store`, with an arbitrary representation and no
+    /// destructor. Nothing can be done with such a handle beyond passing it
+    /// back to the component that the resource was defined for.
     ///
     /// # Errors
     ///
-    /// Returns an error for an `own` or `borrow` of a guest-defined resource,
-    /// whose representation belongs to the guest and so cannot be conjured by
-    /// the host.
+    /// Returns an error for an `own` or `borrow` of any other resource, whose
+    /// representation belongs to whatever defines it.
     ///
     /// Returns an error for `future`, `stream`, and `error-context`, as there
     /// is currently no way to synthesize these without statically knowing
@@ -1083,11 +1084,14 @@ impl Type {
                 Val::FixedLengthList(vals.into())
             }
 
-            // The `rep` is arbitrary and never dereferenced: there is no
-            // destructor, and the handle is opaque to everything but the
-            // component that defines the resource.
+            // Only stubbed-out unknown resources have a default, as their
+            // `rep` is never looked at.
             Type::Own(ty) | Type::Borrow(ty) => {
-                Val::Resource(ResourceAny::new_own_dynamic(*ty, 0, &mut store)?)
+                if !ty.is_host::<UnknownImportResource>() {
+                    bail!("cannot synthesize a resource which is not itself an unknown import");
+                }
+                let resource = Resource::<UnknownImportResource>::new_own(0);
+                Val::Resource(ResourceAny::try_from_resource(resource, &mut store)?)
             }
 
             Type::Future(_) | Type::Stream(_) | Type::ErrorContext => {

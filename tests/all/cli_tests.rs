@@ -2456,7 +2456,8 @@ start a print 1234
             cmd.arg("-Scli");
         })?;
         test_rfc_9112_sec_3_2(&server).await?;
-        server.finish()?;
+        let (_, stderr) = server.finish()?;
+        assert!(!stderr.contains("worker failed"), "{stderr}");
         Ok(())
     }
 
@@ -2468,7 +2469,8 @@ start a print 1234
             cmd.arg("-Sp3,cli");
         })?;
         test_rfc_9112_sec_3_2(&server).await?;
-        server.finish()?;
+        let (_, stderr) = server.finish()?;
+        assert!(!stderr.contains("worker failed"), "{stderr}");
         Ok(())
     }
 
