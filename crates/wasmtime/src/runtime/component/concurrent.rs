@@ -1846,7 +1846,16 @@ impl StoreOpaque {
         match self.current_thread()? {
             CurrentThread::Host(id) => Ok(Some(id)),
             CurrentThread::DeferredHost(_) | CurrentThread::None => Ok(None),
-            _ => bail_bug!("current thread is not a host thread"),
+            CurrentThread::Guest(_) => {
+                // If a trap happened then `?` short-circuits cleanup in most of
+                // this file, so it's expected that the current thread state may
+                // be a bit off in which case that's not a `bail_bug!`
+                if self.component_trapped() {
+                    bail!(Trap::CannotEnterComponent)
+                } else {
+                    bail_bug!("current thread is not a host thread")
+                }
+            }
         }
     }
 
@@ -1921,7 +1930,6 @@ impl StoreOpaque {
         } else {
             Caller::Host {
                 tx: None,
-                host_future_present: false,
                 caller: self.materialize_host_task_id()?,
             }
         };
@@ -2002,7 +2010,10 @@ impl StoreOpaque {
             self.switch_or_trap_if_may_not_suspend(instance)?;
         }
 
-        self.cleanup_thread(thread, instance, CleanupTask::Yes)?;
+        self.cleanup_thread(thread, instance)?;
+
+        self.concurrent_state_mut()?
+            .decrement_task_ref_count(thread.task)?;
 
         let state = self.concurrent_state_mut()?;
         let Some(item) = state.saved_next_switch_items.pop() else {
@@ -2067,7 +2078,7 @@ impl StoreOpaque {
                     "delete host task with caller {original_task:?} and materialized as {materialized_task:?}"
                 );
                 if let Some(task) = materialized_task {
-                    Waitable::Host(task).delete_from(self)?;
+                    self.concurrent_state_mut()?.delete_host_task(task)?;
                 }
             }
             None => {
@@ -2398,11 +2409,10 @@ impl StoreOpaque {
         };
 
         let old_next_switch_item = if save_and_restore_next_switch_item {
-            let item = state.next_switch_item.take();
             // Note that we store it in the table here rather than directly in a
             // local variable to ensure the fiber is disposed of properly if we
             // end up trapping or panicking.
-            Some(state.push(item)?)
+            Some(state.save_next_switch_item()?)
         } else {
             None
         };
@@ -2432,8 +2442,8 @@ impl StoreOpaque {
         }
 
         if let Some(item) = old_next_switch_item {
-            let state = self.concurrent_state_mut()?;
-            state.next_switch_item = state.delete(item)?;
+            self.concurrent_state_mut()?
+                .restore_next_switch_item(item)?;
         }
 
         Ok(())
@@ -2488,7 +2498,6 @@ impl StoreOpaque {
         &mut self,
         guest_thread: QualifiedThreadId,
         runtime_instance: RuntimeInstance,
-        cleanup_task: CleanupTask,
     ) -> Result<()> {
         let state = self.concurrent_state_mut()?;
         // If we never suspended, we never had a chance to deliver a subtask
@@ -2508,13 +2517,12 @@ impl StoreOpaque {
         for waitable in mem::take(&mut state.get_mut(sync_call_set)?.ready) {
             if let Some(Event::Subtask {
                 status: Status::Returned | Status::ReturnCancelled,
-            }) = waitable.common(self.concurrent_state_mut()?)?.event
+            }) = waitable.common(state)?.event
             {
-                waitable.delete_from(self)?;
+                waitable.delete_from(state)?;
             }
         }
 
-        let state = self.concurrent_state_mut()?;
         state.delete(guest_thread.thread)?;
         state.delete(sync_call_set)?;
         let task = state.get_mut(guest_thread.task)?;
@@ -2523,7 +2531,6 @@ impl StoreOpaque {
         if task.threads.is_empty() && !task.returned_or_cancelled() {
             bail!(Trap::NoAsyncResult);
         }
-        let ready_to_delete = task.ready_to_delete();
 
         if !task.decremented_interesting_task_count && task.exited && task.returned_or_cancelled() {
             task.decremented_interesting_task_count = true;
@@ -2537,14 +2544,7 @@ impl StoreOpaque {
             }
         }
 
-        match cleanup_task {
-            CleanupTask::Yes => {
-                if ready_to_delete {
-                    Waitable::Guest(guest_thread.task).delete_from(self)?;
-                }
-            }
-            CleanupTask::No => {}
-        }
+        state.decrement_task_ref_count(guest_thread.task)?;
 
         Ok(())
     }
@@ -2556,7 +2556,7 @@ impl StoreOpaque {
     /// actually run any wasm code yet. This requires cleaning up metadata such
     /// as thread information attached to the task.
     ///
-    /// This is used for task cancellation via `subtask.cancel`, the intrinsic.    
+    /// This is used for task cancellation via `subtask.cancel`, the intrinsic.
     fn cancel_guest_subtask_without_lowered_parameters(
         &mut self,
         caller_instance: RuntimeInstance,
@@ -2583,7 +2583,6 @@ impl StoreOpaque {
                 thread,
             },
             caller_instance,
-            CleanupTask::No,
         )?;
 
         // Not yet started; cancel and remove from pending
@@ -2691,11 +2690,6 @@ impl StoreOpaque {
     }
 }
 
-enum CleanupTask {
-    Yes,
-    No,
-}
-
 impl Instance {
     /// Get the next pending event for the specified task and (optional)
     /// waitable set, along with the waitable handle if applicable.
@@ -2796,7 +2790,7 @@ impl Instance {
                 // exiting this thread:
                 store.switch_or_trap_if_may_not_suspend(runtime_instance)?;
 
-                store.cleanup_thread(guest_thread, runtime_instance, CleanupTask::Yes)?;
+                store.cleanup_thread(guest_thread, runtime_instance)?;
             }
             callback_code::YIELD => {
                 // Set `GuestTask::wake_on_cancel` to allow `subtask.cancel` to
@@ -3127,7 +3121,7 @@ impl Instance {
                 }
 
                 // This is a callback-less call, so the implicit thread has now completed
-                store.cleanup_thread(guest_thread, callee_instance, CleanupTask::Yes)?;
+                store.cleanup_thread(guest_thread, callee_instance)?;
                 Ok(())
             })
         };
@@ -3568,15 +3562,16 @@ impl Instance {
             // if any, has been stashed in `GuestTask::sync_result`.
             let state = store.0.concurrent_state_mut()?;
             let task = state.get_mut(guest_thread.task)?;
-            if let Some(result) = task.sync_result.take()? {
-                if let Some(result) = result {
-                    storage[0] = MaybeUninit::new(result);
-                }
-
-                if task.exited && task.ready_to_delete() {
-                    Waitable::Guest(guest_thread.task).delete_from(store.0)?;
-                }
+            if let Some(Some(result)) = task.sync_result.take()? {
+                storage[0] = MaybeUninit::new(result);
             }
+        }
+
+        if status == Status::Returned {
+            store
+                .0
+                .concurrent_state_mut()?
+                .decrement_task_ref_count(guest_thread.task)?;
         }
 
         Ok(())
@@ -3939,7 +3934,7 @@ impl Instance {
         let (rep, is_host) = state.handle_table().subtask_remove(counter, task_id)?;
 
         let concurrent_state = store.concurrent_state_mut()?;
-        let (waitable, delete) = if is_host {
+        let waitable = if is_host {
             let id = TableId::<HostTask>::new(rep);
             let task = concurrent_state.get_mut(id)?;
             match &task.state {
@@ -3952,17 +3947,14 @@ impl Instance {
                 }
             }
 
-            (Waitable::Host(id), true)
+            Waitable::Host(id)
         } else {
             let id = TableId::<GuestTask>::new(rep);
             let task = concurrent_state.get_mut(id)?;
             if task.lift_result.is_some() {
                 bail!(Trap::SubtaskDropNotResolved);
             }
-            (
-                Waitable::Guest(id),
-                concurrent_state.get_mut(id)?.ready_to_delete(),
-            )
+            Waitable::Guest(id)
         };
 
         waitable.common(concurrent_state)?.handle = None;
@@ -3973,9 +3965,7 @@ impl Instance {
             bail!(Trap::SubtaskDropNotResolved);
         }
 
-        if delete {
-            waitable.delete_from(store)?;
-        }
+        waitable.delete_from(concurrent_state)?;
 
         log::trace!("subtask_drop {waitable:?} (handle {task_id})");
         Ok(())
@@ -4099,9 +4089,7 @@ impl Instance {
                     .0
                     .switch_or_trap_if_may_not_suspend(runtime_instance)?;
 
-                store
-                    .0
-                    .cleanup_thread(guest_thread, runtime_instance, CleanupTask::Yes)?;
+                store.0.cleanup_thread(guest_thread, runtime_instance)?;
 
                 log::trace!("explicit thread {guest_thread:?} completed");
                 if let Some(t) = old_thread.guest() {
@@ -4530,21 +4518,18 @@ impl Instance {
 
             // Save and later restore `next_switch_item` during a sync cancel so
             // we don't try to switch to it while blocking.
-            let old_next_switch_item = {
-                let state = store.concurrent_state_mut()?;
-                let item = state.next_switch_item.take();
-                // Note that we store it in the table here rather than directly
-                // in a local variable to ensure the fiber is disposed of
-                // properly if we end up trapping or panicking.
-                state.push(item)?
-            };
+            // Note that we store it in the table here rather than directly
+            // in a local variable to ensure the fiber is disposed of
+            // properly if we end up trapping or panicking.
+            let old_next_switch_item = store.concurrent_state_mut()?.save_next_switch_item()?;
 
             // Wait for this waitable to get signaled with its terminal
             // status. Once that's done fall through to the shared code.
             store.wait_for_event(self.runtime_instance(caller_instance), waitable)?;
 
-            let state = store.concurrent_state_mut()?;
-            state.next_switch_item = state.delete(old_next_switch_item)?;
+            store
+                .concurrent_state_mut()?
+                .restore_next_switch_item(old_next_switch_item)?;
 
             // .. fall through to determine what event's in store for us.
         }
@@ -5104,9 +5089,6 @@ enum Caller {
     Host {
         /// If present, may be used to deliver the result.
         tx: Option<oneshot::Sender<LiftedResult>>,
-        /// If true, there's a host future that must be dropped before the task
-        /// can be deleted.
-        host_future_present: bool,
         /// The host task which called into the guest, or `None` for a call from
         /// the top-level host. The task may belong to an entirely unrelated
         /// top-level component instance than the one the host called into.
@@ -5266,6 +5248,7 @@ impl GuestThread {
             dyn FnOnce(&mut dyn VMStore, QualifiedThreadId) -> Result<()> + Send + Sync,
         >,
     ) -> Result<Self> {
+        state.increment_task_ref_count(parent_task)?;
         let sync_call_set = state.push(WaitableSet {
             is_sync_call_set: true,
             ..WaitableSet::default()
@@ -5304,13 +5287,6 @@ impl SyncResult {
             }
         })
     }
-}
-
-#[derive(Debug)]
-enum HostFutureState {
-    NotApplicable,
-    Live,
-    Dropped,
 }
 
 /// Represents a pending guest task.
@@ -5358,19 +5334,22 @@ pub(crate) struct GuestTask {
     exited: bool,
     /// Threads belonging to this task
     threads: HashSet<TableId<GuestThread>>,
-    /// The state of the host future that represents an async task, which must
-    /// be dropped before we can delete the task.
-    host_future_state: HostFutureState,
     /// Indicates whether this task was created for a call to an async-typed
     /// export.
     async_typed: bool,
     /// Indicates whether this task was created for a call to an async-lifted
     /// export.
     async_lifted: bool,
-
+    /// Whether `ConcurrentState::interesting_tasks` has been decremented for
+    /// this task yet.
     decremented_interesting_task_count: bool,
-
+    /// The `TaskGroup` to which this task belongs.
     group: TaskGroupId,
+    /// The number of outstanding references to this task.
+    ///
+    /// When this goes to zero, the task will be removed from
+    /// `ConcurrentState::table`.
+    ref_count: usize,
 }
 
 impl GuestTask {
@@ -5384,29 +5363,6 @@ impl GuestTask {
         self.lift_result.is_none()
     }
 
-    fn ready_to_delete(&self) -> bool {
-        let threads_completed = self.threads.is_empty();
-        let has_sync_result = matches!(self.sync_result, SyncResult::Produced(_));
-        let pending_completion_event = matches!(
-            self.common.event,
-            Some(Event::Subtask {
-                status: Status::Returned | Status::ReturnCancelled
-            })
-        );
-        let ready = threads_completed
-            && !has_sync_result
-            && !pending_completion_event
-            && !matches!(self.host_future_state, HostFutureState::Live);
-        log::trace!(
-            "ready to delete? {ready} (threads_completed: {}, has_sync_result: {}, pending_completion_event: {}, host_future_state: {:?})",
-            threads_completed,
-            has_sync_result,
-            pending_completion_event,
-            self.host_future_state
-        );
-        ready
-    }
-
     fn new(
         state: &mut ConcurrentState,
         lower_params: RawLower,
@@ -5417,20 +5373,6 @@ impl GuestTask {
         async_typed: bool,
         async_lifted: bool,
     ) -> Result<QualifiedThreadId> {
-        let host_future_state = match &caller {
-            Caller::Guest { .. } => HostFutureState::NotApplicable,
-            Caller::Host {
-                host_future_present,
-                ..
-            } => {
-                if *host_future_present {
-                    HostFutureState::Live
-                } else {
-                    HostFutureState::NotApplicable
-                }
-            }
-        };
-
         let group = match caller {
             Caller::Guest { thread } => {
                 let group = state.get_mut(thread.task)?.group;
@@ -5455,11 +5397,13 @@ impl GuestTask {
             event: None,
             exited: false,
             threads: HashSet::new(),
-            host_future_state,
             async_typed,
             async_lifted,
             decremented_interesting_task_count: false,
             group,
+            // One for the caller and one for the implicit guest thread we're
+            // about to create:
+            ref_count: 2,
         })?;
         let new_thread = GuestThread::new_implicit(state, task)?;
         let thread = state.push(new_thread)?;
@@ -5641,37 +5585,14 @@ impl Waitable {
         Ok(())
     }
 
-    /// Remove this waitable from the store's rep table.
-    fn delete_from(&self, store: &mut StoreOpaque) -> Result<()> {
+    /// Remove this waitable from the store's rep table (or decrement the ref
+    /// count if it's a guest task).
+    fn delete_from(&self, state: &mut ConcurrentState) -> Result<()> {
         match self {
-            Self::Host(task) => {
-                log::trace!("delete host task {task:?}");
-                let state = store.concurrent_state_mut()?;
-                let task = state.delete(*task)?;
-
-                state.decrement_group_ref_count(task.group)?;
-            }
-            Self::Guest(task) => {
-                log::trace!("delete guest task {task:?}");
-                let state = store.concurrent_state_mut()?;
-                let task = state.delete(*task)?;
-
-                state.decrement_group_ref_count(task.group)?;
-
-                // When a guest task is created it increments the
-                // `ConcurrentState::interesting_tasks` counter, and that needs
-                // to be paired with a decrement. There are a few situations in
-                // which the decrement needs to happen which don't all funnel
-                // through here, so in lieu of that at least try to catch issues
-                // where we forgot to do a decrement.
-                debug_assert!(task.decremented_interesting_task_count);
-            }
-            Self::Transmit(task) => {
-                store.concurrent_state_mut()?.delete(*task)?;
-            }
+            Self::Host(task) => state.delete_host_task(*task),
+            Self::Guest(task) => state.decrement_task_ref_count(*task),
+            Self::Transmit(task) => Ok(state.delete(*task).map(drop)?),
         }
-
-        Ok(())
     }
 }
 
@@ -5797,6 +5718,10 @@ enum Priority {
 
 /// Represents the Component Model Async state of a store.
 pub struct ConcurrentState {
+    /// Whether a component instance in this store has trapped, poisoning the
+    /// store.
+    trapped: bool,
+
     /// The currently running thread, if any.
     ///
     /// Note that we lazily materialize threads on-demand and this field is not
@@ -5902,6 +5827,7 @@ pub struct ConcurrentState {
 impl Default for ConcurrentState {
     fn default() -> Self {
         Self {
+            trapped: false,
             unforced_current_thread: CurrentThread::None,
             deferred_host_call_context: None,
             table: AlwaysMut::new(ResourceTable::new()),
@@ -6041,6 +5967,7 @@ impl ConcurrentState {
 
             // These fields do not contain GC references.
             worker_item: _,
+            trapped: _,
             unforced_current_thread: _,
             deferred_host_call_context: _,
             suspend_reason: _,
@@ -6162,11 +6089,34 @@ impl ConcurrentState {
         log::trace!("set switch item: {item:?}");
 
         if self.switch_item.is_some() {
+            self.push_high_priority(item);
             bail_bug!("switch item already set");
         }
 
         self.switch_item = Some(item);
 
+        Ok(())
+    }
+
+    /// Moves `next_switch_item` into a new table slot, returning the slot.
+    ///
+    /// The slot is reserved before the item is taken: `push` drops its
+    /// argument when the table is full, and dropping a fiber which is still
+    /// in progress panics.
+    fn save_next_switch_item(&mut self) -> Result<TableId<Option<WorkItem>>> {
+        let saved = self.push(None::<WorkItem>)?;
+        *self.get_mut(saved)? = self.next_switch_item.take();
+        Ok(saved)
+    }
+
+    /// Moves an item saved by `save_next_switch_item` back into
+    /// `next_switch_item`, without overwriting (and so dropping) an item
+    /// which is already there.
+    fn restore_next_switch_item(&mut self, saved: TableId<Option<WorkItem>>) -> Result<()> {
+        if self.next_switch_item.is_some() {
+            bail_bug!("next switch item already set when restoring");
+        }
+        self.next_switch_item = self.delete(saved)?;
         Ok(())
     }
 
@@ -6324,12 +6274,28 @@ impl ConcurrentState {
         Ok(CurrentThread::Host(task))
     }
 
+    #[inline]
+    pub(crate) fn trapped(&self) -> bool {
+        self.trapped
+    }
+
+    #[inline]
+    pub(crate) fn set_trapped(&mut self) {
+        self.trapped = true;
+    }
+
     fn materialize_current_host_task_id(&mut self) -> Result<Option<TableId<HostTask>>> {
         match self.materialize_host_task()? {
             CurrentThread::Host(id) => Ok(Some(id)),
             CurrentThread::None => Ok(None),
             CurrentThread::Guest(_) => {
-                bail_bug!("tried to materialize a host task id from a guest thread")
+                // See `current_materialized_host_task` for why the error
+                // differs here.
+                if self.trapped {
+                    bail!(Trap::CannotEnterComponent)
+                } else {
+                    bail_bug!("tried to materialize a host task id from a guest thread")
+                }
             }
             CurrentThread::DeferredHost(_) => {
                 bail_bug!(
@@ -6344,6 +6310,43 @@ impl ConcurrentState {
             CurrentThread::Host(id) => Ok(Scope::HostId(id.rep())),
             _ => bail_bug!("current scope is not a deferred host scope"),
         }
+    }
+
+    fn increment_task_ref_count(&mut self, task: TableId<GuestTask>) -> Result<()> {
+        let count = &mut self.get_mut(task)?.ref_count;
+        *count += 1;
+        log::trace!("increment {task:?} to {count}");
+        Ok(())
+    }
+
+    fn decrement_task_ref_count(&mut self, task: TableId<GuestTask>) -> Result<()> {
+        let count = &mut self.get_mut(task)?.ref_count;
+        if *count == 0 {
+            bail_bug!("can't decrement task ref count that's already zero");
+        }
+        *count -= 1;
+        log::trace!("decrement {task:?} to {count}");
+        if *count == 0 {
+            let task = self.delete(task)?;
+
+            self.decrement_group_ref_count(task.group)?;
+
+            // When a guest task is created it increments the
+            // `ConcurrentState::interesting_tasks` counter, and that needs
+            // to be paired with a decrement. There are a few situations in
+            // which the decrement needs to happen which don't all funnel
+            // through here, so in lieu of that at least try to catch issues
+            // where we forgot to do a decrement.
+            debug_assert!(task.decremented_interesting_task_count);
+        }
+        Ok(())
+    }
+
+    fn delete_host_task(&mut self, task: TableId<HostTask>) -> Result<()> {
+        log::trace!("delete host task {task:?}");
+        let task = self.delete(task)?;
+
+        self.decrement_group_ref_count(task.group)
     }
 }
 
@@ -6420,11 +6423,20 @@ pub(crate) struct PreparedCall<R> {
 }
 
 impl<R> PreparedCall<R> {
-    /// Get a copy of the `TaskId` for this `PreparedCall`.
-    pub(crate) fn task_id(&self) -> TaskId {
-        TaskId {
+    /// Acquire a reference to the `TaskId` for this `PreparedCall`.
+    ///
+    /// Note that this increments the reference count for the task, and
+    /// `TaskId::host_future_dropped` decrements it.  Hence,
+    /// `TaskId::host_future_dropped` _must_ be called before the `TaskId` is
+    /// dropped to avoid leaking the task.
+    pub(crate) fn acquire_task_id(&self, store: &mut StoreOpaque) -> Result<TaskId> {
+        store
+            .concurrent_state_mut()?
+            .increment_task_ref_count(self.thread.task)?;
+
+        Ok(TaskId {
             task: self.thread.task,
-        }
+        })
     }
 }
 
@@ -6442,9 +6454,8 @@ impl TaskId {
     /// it's ever started. This can't fail, since the task can't be deleted
     /// while its host future is live.
     ///
-    /// Otherwise, there may be running threads, or ones that are suspended and
-    /// can be resumed by other tasks for this component, so we mark the future
-    /// as dropped and delete the task when all threads are done.
+    /// In either case, this releases the task reference acquired by
+    /// `PreparedCall::acquire_task_id`.
     pub(crate) fn host_future_dropped(&self, store: &mut StoreOpaque) -> Result<()> {
         let task = store.concurrent_state_mut()?.get_mut(self.task)?;
         if !task.already_lowered_parameters() {
@@ -6456,16 +6467,12 @@ impl TaskId {
                 store.set_trapped();
                 bail!("the host future for this call was dropped before it started")
             }));
-        } else {
-            task.host_future_state = HostFutureState::Dropped;
-            if task.ready_to_delete() {
-                // TODO: we're temporarily ignoring any error here to avoid a
-                // panic-on-unwrap in `call_async_concurrent`.  Instead, we
-                // should determine a safe way to defer the decrement (and any
-                // error it might produce) outside of a `drop` call.
-                _ = Waitable::Guest(self.task).delete_from(store)
-            }
         }
+
+        store
+            .concurrent_state_mut()?
+            .decrement_task_ref_count(self.task)?;
+
         Ok(())
     }
 }
@@ -6479,7 +6486,6 @@ pub(crate) fn prepare_call<T, R>(
     mut store: StoreContextMut<T>,
     handle: Func,
     param_count: usize,
-    host_future_present: bool,
     lower_params: impl FnOnce(StoreContextMut<T>, &mut [MaybeUninit<ValRaw>]) -> Result<()>
     + Send
     + Sync
@@ -6489,10 +6495,6 @@ pub(crate) fn prepare_call<T, R>(
     + Sync
     + 'static,
 ) -> Result<PreparedCall<R>> {
-    if !store.0.may_enter() {
-        bail!(Trap::CannotEnterComponent);
-    }
-
     let (options, _flags, ty, raw_options) = handle.abi_info(store.0);
 
     let instance = handle.instance().id().get(store.0);
@@ -6530,7 +6532,6 @@ pub(crate) fn prepare_call<T, R>(
         },
         Caller::Host {
             tx: Some(tx),
-            host_future_present,
             caller,
         },
         callback.map(|callback| {
@@ -6561,12 +6562,23 @@ pub(crate) struct StagedCall<R> {
     store: StoreId,
     rx: oneshot::Receiver<LiftedResult>,
     _marker: PhantomData<fn() -> R>,
+    /// The task group to which the underlying task belongs.
+    ///
+    /// Note that this must be treated as opaque and not used to look up the
+    /// corresponding `TaskGroup` since we decrement the task refcount in
+    /// `StagedCall::new` which may cause the group to be disposed.  This field
+    /// is only present to enable `[Typed]FuncCallConcurrent::group`, allowing
+    /// the embedder to correlate the task group with `TaskGroupHook` events.
     group: TaskGroupId,
 }
 
 impl<R> StagedCall<R> {
     /// Queue a call previously prepared using `prepare_call` to be run as part of
     /// the associated `ComponentInstance`'s event loop.
+    ///
+    /// Note that this has the side-effect of disposing the specified
+    /// `PrepareCall` and decrementing the task reference count since
+    /// `StagedCall` has no further need to access the task directly.
     ///
     /// The returned future will resolve to the result once it is available, but
     /// must only be polled via the instance's event loop. See
@@ -6585,11 +6597,15 @@ impl<R> StagedCall<R> {
 
         stage_call0(store.as_context_mut(), handle, thread, param_count)?;
 
+        let state = store.0.concurrent_state_mut()?;
+        let group = state.get_mut(thread.task)?.group;
+        state.decrement_task_ref_count(thread.task)?;
+
         Ok(StagedCall {
             store: store.0.id(),
             rx,
             _marker: PhantomData,
-            group: store.0.concurrent_state_mut()?.get_mut(thread.task)?.group,
+            group,
         })
     }
 }

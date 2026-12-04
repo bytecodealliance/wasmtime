@@ -49,13 +49,15 @@ block0:
 ; VCode:
 ;   push_frame
 ; block0:
-;   xmov_lr x0
+;   xmov_fp x0
+;   x0 = xload32 x0+4 // flags = notrap aligned
 ;   pop_frame
 ;   ret
 ;
 ; Disassembled:
 ; push_frame
-; xmov_lr x0
+; xmov_fp x0
+; xload32le_o32 x0, x0, 4
 ; pop_frame
 ; ret
 
