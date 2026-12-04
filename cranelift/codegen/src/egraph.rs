@@ -1019,6 +1019,7 @@ impl<'a> EgraphPass<'a> {
             &self.remat_values,
             &mut self.stats,
             self.ctrl_plane,
+            self.flags.enable_licm(),
         );
         elaborator.elaborate();
 

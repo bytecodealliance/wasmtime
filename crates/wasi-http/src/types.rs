@@ -36,6 +36,22 @@ use {
 /// consumption.
 const DEFAULT_FIELD_SIZE_LIMIT: usize = 2 << 30;
 
+/// The maximum number of distinct field names allowed in a [`FieldMap`] or
+/// `fields` resource created by a guest, independent of the configured byte
+/// size limit.
+///
+/// The `http::HeaderMap` inside a fields resource is later handed off as the
+/// headers of a request or response to code such as `hyper`, which adds fields
+/// of its own (e.g. `transfer-encoding`, `content-length`) with methods that
+/// panic if the map cannot grow. The internal implementation details of
+/// `http::HeaderMap` as of Nov 2026 make it possible for a map with as few as
+/// 6554 entries to refuse to grow. If or when internals of `http::HeaderMap` or
+/// `hyper` change, this limit might be raised or eliminated.
+///
+/// Limiting guests to 4096 names leaves plenty of headroom below that for
+/// fields added by the host and embedder after the guest is done.
+pub(crate) const MAX_FIELD_NAMES: usize = 4096;
+
 /// Capture the state necessary for use in the wasi-http API implementation.
 #[derive(Debug)]
 pub struct WasiHttpCtx {
@@ -57,6 +73,9 @@ impl WasiHttpCtx {
     /// be larger than the literal representation of headers on the wire to
     /// account for in-memory Rust-side data structures representing the header
     /// names/values/etc.
+    ///
+    /// Independently of this limit, fields resources are limited to 4096
+    /// distinct field names.
     pub fn set_field_size_limit(&mut self, limit: usize) {
         self.field_size_limit = limit;
     }
@@ -701,6 +720,10 @@ pub enum HostFields {
 
 /// An owned version of `HostFields`. A wrapper on http `HeaderMap` that
 /// keeps a running tally of memory consumed by header names and values.
+///
+/// Additions to the map are also limited to 4096 distinct field names,
+/// regardless of the size limit, to leave room for fields the host adds later
+/// on.
 #[derive(Debug, Clone)]
 pub struct FieldMap {
     map: HeaderMap,
@@ -784,6 +807,9 @@ impl FieldMap {
         let key_size = header_name_size(key);
         let val_size = header_value_size(&value);
         let new_size = if !self.map.contains_key(key) {
+            if self.map.keys_len() >= MAX_FIELD_NAMES {
+                bail!("too many fields: limit of {MAX_FIELD_NAMES} field names exceeded");
+            }
             self.size + key_size + val_size
         } else {
             self.size + val_size

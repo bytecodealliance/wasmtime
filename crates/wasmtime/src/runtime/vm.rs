@@ -62,6 +62,7 @@ mod memory;
 mod mmap_vec;
 mod provenance;
 mod send_sync_ptr;
+mod spectre_guard;
 mod stack_switching;
 mod store_box;
 mod sys;

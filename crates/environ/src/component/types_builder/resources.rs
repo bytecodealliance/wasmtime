@@ -82,12 +82,11 @@ use wasmparser::types::TypesRef;
 /// This is contained in a `ComponentTypesBuilder` but is modified quite a bit
 /// manually via the `inline` phase of component instantiation.
 ///
-/// This type crucially implements the `Clone` trait which is used to "snapshot"
-/// the current state of resource translation. The purpose of `Clone` here is to
-/// record translation information just before a subcomponent is instantiated to
-/// restore it after the subcomponent's instantiation has completed. This is
-/// done to handle instantiations of the same component multiple times
-/// correctly.
+/// The state of resource translation is dynamically managed during inlining:
+/// just before a subcomponent is instantiated the current state is replaced
+/// with `default()` and saved to be restored after the subcomponent's
+/// instantiation has completed. This is done to handle instantiations of the
+/// same component multiple times correctly.
 ///
 /// Wasmparser produces one set of type information for a component, and not a
 /// unique set of type information about its internals for each instantiation.
@@ -107,7 +106,7 @@ use wasmparser::types::TypesRef;
 /// when throwing away state built-up from within a component that's also
 /// reasonable because the information should never be used after a component is
 /// left anyway.
-#[derive(Default, Clone)]
+#[derive(Default)]
 pub struct ResourcesBuilder {
     /// A cache of previously visited `ResourceId` items and which table they
     /// correspond to. This is lazily populated as resources are visited and is

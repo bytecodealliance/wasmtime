@@ -7,7 +7,7 @@ use crate::{
     types::{
         FieldMap, FieldSizeLimitError, HostFields, HostFutureIncomingResponse, HostIncomingRequest,
         HostIncomingResponse, HostOutgoingRequest, HostOutgoingResponse, HostResponseOutparam,
-        remove_forbidden_headers,
+        MAX_FIELD_NAMES, remove_forbidden_headers,
     },
 };
 use anyhow::{Context, anyhow, bail};
@@ -151,7 +151,11 @@ where
                 return Ok(Err(types::HeaderError::InvalidSyntax));
             }
 
-            fields.append(header, value);
+            if !fields.contains_key(&header) && fields.keys_len() >= MAX_FIELD_NAMES {
+                bail!("too many fields: limit of {MAX_FIELD_NAMES} field names exceeded");
+            }
+
+            fields.try_append(header, value)?;
         }
 
         let size = FieldMap::content_size(&fields);

@@ -6,6 +6,7 @@ use crate::prelude::*;
 use crate::runtime::vm::const_expr::{ConstEvalContext, ConstExprEvaluator};
 use crate::runtime::vm::export::Export;
 use crate::runtime::vm::memory::{Memory, RuntimeMemoryCreator};
+use crate::runtime::vm::spectre_guard;
 use crate::runtime::vm::table::{Table, TableElement, TableElementType};
 use crate::runtime::vm::vmcontext::{
     VMBuiltinFunctionsArray, VMContext, VMFuncRef, VMFunctionImport, VMGlobalDefinition,
@@ -1143,15 +1144,22 @@ impl Instance {
         let src_mem = self.get_memory(src_index);
         let dst_mem = self.get_memory(dst_index);
 
-        let src = self.validate_inbounds(src_mem.current_length(), src, len)?;
-        let dst = self.validate_inbounds(dst_mem.current_length(), dst, len)?;
+        let src_len = src_mem.current_length();
+        let dst_len = dst_mem.current_length();
+        let src = self.validate_inbounds(src_len, src, len)?;
+        let dst = self.validate_inbounds(dst_len, dst, len)?;
         let len = usize::try_from(len).unwrap();
 
         // Bounds and casts are checked above, by this point we know that
         // everything is safe.
         unsafe {
-            let dst = dst_mem.base.as_ptr().add(dst);
-            let src = src_mem.base.as_ptr().add(src);
+            let dst_ptr = dst_mem.base.as_ptr().add(dst);
+            let src_ptr = src_mem.base.as_ptr().add(src);
+
+            // Guard against speculative execution past a mispredicted bounds
+            // check above; see `spectre_guard::guard_range`.
+            let (dst, len) = spectre_guard::guard_range(dst_ptr, dst, len, dst_len);
+            let (src, len) = spectre_guard::guard_range(src_ptr, src, len, src_len);
             // FIXME audit whether this is safe in the presence of shared memory
             // (https://github.com/bytecodealliance/wasmtime/issues/4203).
             ptr::copy(src, dst, len);
@@ -1187,13 +1195,18 @@ impl Instance {
     ) -> Result<(), Trap> {
         let memory_index = self.env_module().memory_index(memory_index);
         let memory = self.get_memory(memory_index);
-        let dst = self.validate_inbounds(memory.current_length(), dst, len)?;
+        let mem_len = memory.current_length();
+        let dst = self.validate_inbounds(mem_len, dst, len)?;
         let len = usize::try_from(len).unwrap();
 
         // Bounds and casts are checked above, by this point we know that
         // everything is safe.
         unsafe {
-            let dst = memory.base.as_ptr().add(dst);
+            let dst_ptr = memory.base.as_ptr().add(dst);
+
+            // Guard against speculative execution past a mispredicted bounds
+            // check above; see `spectre_guard::guard_range`.
+            let (dst, len) = spectre_guard::guard_range(dst_ptr, dst, len, mem_len);
             // FIXME audit whether this is safe in the presence of shared memory
             // (https://github.com/bytecodealliance/wasmtime/issues/4203).
             ptr::write_bytes(dst, val, len);
@@ -1249,13 +1262,20 @@ impl Instance {
 
         let memory = self.get_memory(memory_index);
         let data = self.wasm_data(range);
-        let dst = self.validate_inbounds(memory.current_length(), dst, len.into())?;
+        let mem_len = memory.current_length();
+        let dst = self.validate_inbounds(mem_len, dst, len.into())?;
         let src = self.validate_inbounds(data.len(), src.into(), len.into())?;
         let len = len as usize;
 
         unsafe {
-            let src_start = data.as_ptr().add(src);
-            let dst_start = memory.base.as_ptr().add(dst);
+            let src_ptr = data.as_ptr().add(src).cast_mut();
+            let dst_ptr = memory.base.as_ptr().add(dst);
+
+            // Guard against speculative execution past a mispredicted bounds
+            // check above; see `spectre_guard::guard_range`.
+            let (dst_start, len) = spectre_guard::guard_range(dst_ptr, dst, len, mem_len);
+            let (src_start, len) = spectre_guard::guard_range(src_ptr, src, len, data.len());
+            let src_start = src_start.cast_const();
             // FIXME audit whether this is safe in the presence of shared memory
             // (https://github.com/bytecodealliance/wasmtime/issues/4203).
             ptr::copy_nonoverlapping(src_start, dst_start, len);
