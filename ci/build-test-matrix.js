@@ -24,7 +24,7 @@ const CRATE_WEIGHTS = {
   "component-async-tests": 70,
   "wasmtime-wasi": 70,
   "wasmtime-wasi-http": 60,
-  "wasmtime": 25,
+  "wasmtime": 45,
   "wasmtime-fuzzing": 20,
   "wasmtime-wizer": 20,
   "cranelift-tools": 10,
