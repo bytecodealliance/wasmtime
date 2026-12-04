@@ -2670,7 +2670,10 @@
             (bit_counts_high Xmm (x64_pshufb lookup high_nibbles)))
         (x64_paddb bit_counts_low bit_counts_high)))
 
-;; A modified version of the popcnt method from Hacker's Delight.
+;; The SSE2 fallback groups the bits of each byte into two nibbles.
+;; Subtracting the three masked shifts from the original value leaves
+;; each nibble's population count in that nibble. Add the two counts
+;; and keep the low nibble of each byte.
 (rule (vec_popcnt_bytes src)
       (let ((mask1 XmmMem128 (emit_xmm_mem_128_le_const 0x77777777777777777777777777777777))
             (src Xmm src)
@@ -2683,8 +2686,11 @@
             (src Xmm (x64_paddb src (x64_psrlw src (xmi_imm 4)))))
         (x64_pand src (emit_xmm_mem_128_le_const 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f))))
 
-;; Each byte count fits in a nibble. Sum adjacent byte counts inside each
-;; lane; no partial sum carries across a byte boundary.
+;; Start with a popcount in every byte. Shifting the counts by 8 bits
+;; and adding sums adjacent bytes, and repeating with 16 and 32 bits
+;; doubles the group size at each step. Keep only the low byte of each
+;; lane, which contains that lane's total. Even the largest total is
+;; only 64, so no partial sum can carry into its neighbor.
 (decl vec_popcnt (Type Xmm) Xmm)
 (rule (vec_popcnt $I8X16 x) (vec_popcnt_bytes x))
 (rule (vec_popcnt $I16X8 x)
@@ -2706,7 +2712,12 @@
 (rule (lower (popcnt $I32X4 x)) (vec_popcnt $I32X4 x))
 (rule (lower (popcnt $I64X2 x)) (vec_popcnt $I64X2 x))
 
-;; Fill the bits below the highest set bit, then count the unset bits.
+;; For CLZ, OR each lane with itself shifted right by 1, 2, 4, ... bits.
+;; Each step doubles the reach of the highest set bit, filling every
+;; bit below it with ones. After inversion the original leading zeros
+;; are the only ones, and the lane popcount gives their count. In the
+;; byte case PSRLW shifts 16-bit words, so mask off any bits shifted in
+;; from the neighboring byte before each OR.
 (decl vec_fill_down (Type Xmm u32) Xmm)
 (rule (vec_fill_down $I16X8 x n) (x64_por x (x64_psrlw x (xmi_imm n))))
 (rule (vec_fill_down $I32X4 x n) (x64_por x (x64_psrld x (xmi_imm n))))
@@ -2736,8 +2747,10 @@
         (vec_popcnt ty (x64_pxor (vec_fill_down ty filled 32) (vector_all_ones)))))
 (rule 3 (lower (clz (ty_vec128_int ty) x)) (vec_clz ty x))
 
-;; XOR with a lane-wise left shift marks where adjacent bits differ. Setting
-;; the low bit limits CLZ to lane width minus one for zero and all-ones lanes.
+;; Doubling shifts each lane left by one. XOR marks the upper bit of
+;; each adjacent pair that differs. The zeros above the first mark count
+;; the redundant sign bits. Set the low bit so CLZ returns width minus
+;; one for a lane of all zeros or all ones.
 (decl vec_mark_sign_changes (Type Xmm) Xmm)
 (rule (vec_mark_sign_changes $I8X16 x)
       (x64_por (x64_pxor x (x64_paddb x x))
@@ -2753,6 +2766,11 @@
                (emit_xmm_mem_128_le_const 0x00000000_00000001_00000000_00000001)))
 (rule 3 (lower (cls (ty_vec128_int ty) x)) (vec_clz ty (vec_mark_sign_changes ty x)))
 
+;; Reverse bits inside each byte by swapping adjacent groups of 1, 2,
+;; then 4 bits. In each step the mask selects the lower group of each
+;; pair. Shift it up, shift the upper group down into the same mask,
+;; and combine the results. The masks also contain the word shifts
+;; within each byte. Wider lanes then reverse the order of their bytes.
 (decl vec_reverse_bits_step (Xmm u32 u128) Xmm)
 (rule (vec_reverse_bits_step x n bits)
       (let ((mask XmmMem128 (emit_xmm_mem_128_le_const bits))

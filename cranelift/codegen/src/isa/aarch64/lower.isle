@@ -2017,9 +2017,6 @@
 
 ;;;; Rules for `bitrev` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Reversing an 8-bit value with a 32-bit bitrev instruction will place
-;; the reversed result in the highest 8 bits, so we need to shift them down into
-;; place.
 ;; RBIT reverses bits within bytes. Wider lanes also reverse their byte order.
 (decl rbit_vec_bytes (Reg) Reg)
 (rule (rbit_vec_bytes x) (vec_misc (VecMisc2.Rbit) x (VectorSize.Size8x16)))
@@ -2028,30 +2025,9 @@
 (rule (lower (bitrev $I32X4 x)) (rev32 (rbit_vec_bytes x) (VectorSize.Size8x16)))
 (rule (lower (bitrev $I64X2 x)) (rev64 (rbit_vec_bytes x) (VectorSize.Size8x16)))
 
-(rule (lower (clz $I8X16 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size8x16)))
-(rule (lower (clz $I16X8 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size16x8)))
-(rule (lower (clz $I32X4 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
-(rule (lower (cls $I8X16 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size8x16)))
-(rule (lower (cls $I16X8 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size16x8)))
-(rule (lower (cls $I32X4 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size32x4)))
-
-(decl clz64x2 (Reg) Reg)
-(rule (clz64x2 x)
-      (let ((size VectorSize (VectorSize.Size64x2))
-            (counts Reg (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
-            (high Reg (ushr_vec_imm counts 32 size))
-            (low Reg (ushr_vec_imm (ushl_vec_imm counts 32 size) 32 size))
-            ;; The low half contributes only if the high half was all zero.
-            (mask Reg (vec_misc (VecMisc2.Cmeq0) (ushr_vec_imm x 32 size) size)))
-        (add_vec high (and_vec mask low size) size)))
-(rule (lower (clz $I64X2 x)) (clz64x2 x))
-(rule (lower (cls $I64X2 x))
-      (let ((size VectorSize (VectorSize.Size64x2))
-            (x Reg x)
-            (sign Reg (sshr_vec_imm x 63 size))
-            (count Reg (clz64x2 (eor_vec x sign size))))
-        (sub_vec count (splat_const 1 size) size)))
-
+;; Reversing an 8-bit value with a 32-bit bitrev instruction will place
+;; the reversed result in the highest 8 bits, so we need to shift them down into
+;; place.
 (rule (lower (bitrev $I8 x))
       (lsr_imm $I32 (rbit $I32 x) (imm_shift_from_u8 24)))
 
@@ -2071,6 +2047,24 @@
       (rbit ty x))
 
 ;;;; Rules for `clz` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (clz $I8X16 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size8x16)))
+(rule (lower (clz $I16X8 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size16x8)))
+(rule (lower (clz $I32X4 x)) (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
+
+;; NEON CLZ counts at most 32 bits per lane. A 64-bit lane starts with the
+;; count from its upper word. If that word is zero, its count is 32, and we
+;; add the lower word's count. For an all-zero lane the two counts sum to 64.
+(decl clz64x2 (Reg) Reg)
+(rule (clz64x2 x)
+      (let ((size VectorSize (VectorSize.Size64x2))
+            (counts Reg (vec_misc (VecMisc2.Clz) x (VectorSize.Size32x4)))
+            (high Reg (ushr_vec_imm counts 32 size))
+            (low Reg (ushr_vec_imm (ushl_vec_imm counts 32 size) 32 size))
+            (mask Reg (vec_misc (VecMisc2.Cmeq0) (ushr_vec_imm x 32 size) size)))
+        (add_vec high (and_vec mask low size) size)))
+(rule (lower (clz $I64X2 x)) (clz64x2 x))
+
 (attr rule clz_8 (veri priority))
 (rule clz_8 (lower (clz $I8 x))
       (sub_imm $I32 (a64_clz $I32 (put_in_reg_zext32 x)) (u8_into_imm12 24)))
@@ -2120,6 +2114,21 @@
       (a64_clz ty (rbit ty x)))
 
 ;;;; Rules for `cls` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (cls $I8X16 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size8x16)))
+(rule (lower (cls $I16X8 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size16x8)))
+(rule (lower (cls $I32X4 x)) (vec_misc (VecMisc2.Cls) x (VectorSize.Size32x4)))
+
+;; An arithmetic shift by 63 broadcasts the sign. XOR leaves nonnegative lanes
+;; as they are and complements negative lanes, mapping their leading sign
+;; bits to zeros. Subtract one from CLZ to exclude the sign bit itself.
+(rule (lower (cls $I64X2 x))
+      (let ((size VectorSize (VectorSize.Size64x2))
+            (x Reg x)
+            (sign Reg (sshr_vec_imm x 63 size))
+            (count Reg (clz64x2 (eor_vec x sign size))))
+        (sub_vec count (splat_const 1 size) size)))
+
 (attr rule cls_8 (veri priority))
 (rule cls_8 (lower (cls $I8 x))
       (sub_imm $I32 (a64_cls $I32 (put_in_reg_sext32 x)) (u8_into_imm12 24)))
@@ -2231,13 +2240,16 @@
 (attr rule popcnt_8x16 (tag vector))
 (rule popcnt_8x16 (lower (popcnt $I8X16 x))
       (vec_cnt x (VectorSize.Size8x16)))
+
+;; CNT produces one count per byte. UADDLP adds adjacent counts while
+;; widening them, so each stage doubles the number of input bits represented
+;; by a result lane: 8 to 16, then 32, then 64.
 (rule (lower (popcnt $I16X8 x))
       (uaddlp8 (vec_cnt x (VectorSize.Size8x16))))
 (rule (lower (popcnt $I32X4 x))
       (uaddlp16 (uaddlp8 (vec_cnt x (VectorSize.Size8x16)))))
 (rule (lower (popcnt $I64X2 x))
-      (vec_rr_pair_long (VecRRPairLongOp.Uaddlp32)
-                         (uaddlp16 (uaddlp8 (vec_cnt x (VectorSize.Size8x16))))))
+      (uaddlp32 (uaddlp16 (uaddlp8 (vec_cnt x (VectorSize.Size8x16))))))
 
 
 ;;;; Rules for `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
