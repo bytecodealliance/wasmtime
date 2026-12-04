@@ -1,0 +1,248 @@
+test compile precise-output
+set opt_level=none
+set preserve_frame_pointers=false
+target x86_64
+
+function %uadd_i8_result_only(i8, i8, i8) -> i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   adcb %sil, %al
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   adcb %sil, %al
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %uadd_i8_with_carry(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = uadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   adcb %sil, %al
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   adcb %sil, %al
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %sadd_i32_with_overflow(i32, i32, i8) -> i32, i8 {
+block0(v0: i32, v1: i32, v2: i8):
+    v3, v4 = sadd_overflow_cin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   adcl %esi, %eax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   adcl %esi, %eax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %usub_i8_with_borrow(i8, i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbb %sil, %al
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbb %sil, %al
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %usub_i64_result_only(i64, i64, i8) -> i64 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %usub_i64_with_borrow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = usub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   setb %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %ssub_i16_with_overflow(i16, i16, i8) -> i16, i8 {
+block0(v0: i16, v1: i16, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbw %si, %ax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbw %si, %ax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %ssub_i64_with_overflow(i64, i64, i8) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i8):
+    v3, v4 = ssub_overflow_bin v0, v1, v2
+    return v3, v4
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   negb %dl
+;   movq %rdi, %rax
+;   sbbq %rsi, %rax
+;   seto %dl
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq

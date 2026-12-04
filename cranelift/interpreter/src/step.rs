@@ -714,7 +714,8 @@ where
 
             if DataValueExt::into_bool(arg(2))? {
                 let (sum2, carry2) = sum.sadd_overflow(DataValueExt::int(1, ctrl_ty)?)?;
-                carry |= carry2;
+                // The second step can undo signed overflow from the first.
+                carry ^= carry2;
                 sum = sum2;
             }
 
@@ -743,7 +744,8 @@ where
 
             if DataValueExt::into_bool(arg(2))? {
                 let (sub2, carry2) = sub.ssub_overflow(DataValueExt::int(1, ctrl_ty)?)?;
-                carry |= carry2;
+                // The second step can undo signed overflow from the first.
+                carry ^= carry2;
                 sub = sub2;
             }
 

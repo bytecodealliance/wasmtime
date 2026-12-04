@@ -185,6 +185,35 @@
                    (result MultiReg (with_flags_chained lo_inst hi_inst of_inst)))
                   (multi_reg_to_pair_and_single result)))))
 
+;;;; Add with carry-in and subtract with borrow-in ;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; NEG sets CF iff the entire input byte is nonzero, as required by CLIF.
+(decl carry_in_flags (Value) ProducesFlags)
+(rule (carry_in_flags input)
+      (asm_produce_flags_side_effect (x64_neg_raw $I8 input)))
+
+(decl lower_carry_op (bool Value AssemblerOutputs CC) InstOutput)
+(rule (lower_carry_op false input arith _)
+      (output_pair (with_flags (carry_in_flags input) (asm_consumes_flags_returns_gpr arith))
+                   (value_regs_invalid)))
+(rule (lower_carry_op true input arith cc)
+      (carry_op_results (with_flags_chained (carry_in_flags input)
+                                            (asm_chain_flags arith)
+                                            (x64_setcc cc))))
+
+(decl carry_op_results (MultiReg) InstOutput)
+(rule (carry_op_results (MultiReg.Two result flag))
+      (output_pair result flag))
+
+(rule (lower i @ (uadd_overflow_cin (fits_in_64 ty) x y c))
+      (lower_carry_op (second_result_used i) c (x64_adc_raw ty x y) (CC.B)))
+(rule (lower i @ (sadd_overflow_cin (fits_in_64 ty) x y c))
+      (lower_carry_op (second_result_used i) c (x64_adc_raw ty x y) (CC.O)))
+(rule (lower i @ (usub_overflow_bin (fits_in_64 ty) x y b))
+      (lower_carry_op (second_result_used i) b (x64_sbb_raw ty x y) (CC.B)))
+(rule (lower i @ (ssub_overflow_bin (fits_in_64 ty) x y b))
+      (lower_carry_op (second_result_used i) b (x64_sbb_raw ty x y) (CC.O)))
+
 ;;;; Rules for `uadd_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; The flags output of a `uadd_overflow` that is not demanded as a materialized
