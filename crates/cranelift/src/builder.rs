@@ -123,6 +123,16 @@ impl CompilerBuilder for Builder {
             bail!("MMU interruption is supported only on x86_64 and aarch64 Linux, not `{triple}`");
         }
 
+        // LICM in Cranelift is speculative: it may hoist pure computation out
+        // of a loop block that is never actually executed, into the loop's
+        // preheader. When fuel is enabled, the fuel for that computation is
+        // charged only in the (untaken) block, so hoisting it would allow a
+        // potentially unbounded amount of unmetered work per loop entry.
+        // Disable LICM in that case.
+        if tunables.consume_fuel {
+            self.inner.set("enable_licm", "false")?;
+        }
+
         self.tunables = Some(tunables);
         Ok(())
     }
