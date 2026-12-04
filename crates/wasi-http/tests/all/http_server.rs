@@ -5,7 +5,7 @@ use std::future::Future;
 use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 use tracing::{debug, trace, warn};
 use wasmtime::{Result, error::Context as _};
@@ -27,29 +27,6 @@ async fn test(
     };
     let body = req.into_body();
     resp.body(body)
-}
-
-async fn serve_http1(stream: impl AsyncRead + AsyncWrite + Unpin) -> Result<()> {
-    let io = TokioIo::new(stream);
-    let mut builder = hyper::server::conn::http1::Builder::new();
-    let http = builder.keep_alive(false).pipeline_flush(true);
-
-    debug!("preparing to bind connection to service");
-    let conn = http.serve_connection(io, service_fn(test)).await;
-    trace!("connection result {:?}", conn);
-    conn?;
-    Ok(())
-}
-
-fn test_server_tls_config() -> Result<rustls::ServerConfig> {
-    use rustls::pki_types::pem::PemObject as _;
-    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-
-    let cert = CertificateDer::from_pem_slice(include_bytes!("tls/server.pem"))?;
-    let key = PrivateKeyDer::from_pem_slice(include_bytes!("tls/server.key"))?;
-    Ok(rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(vec![cert], key)?)
 }
 
 pub struct Server {
@@ -107,17 +84,16 @@ impl Server {
 
     pub fn http1(conns: usize) -> Result<Self> {
         debug!("initializing http1 server");
-        Self::new(conns, serve_http1)
-    }
+        Self::new(conns, |stream| async move {
+            let io = TokioIo::new(stream);
+            let mut builder = hyper::server::conn::http1::Builder::new();
+            let http = builder.keep_alive(false).pipeline_flush(true);
 
-    /// Test-only: an HTTP/1.1 server behind TLS, presenting a certificate for
-    /// `127.0.0.1` signed by the private CA in `tls/ca.pem`.
-    pub fn https1(conns: usize) -> Result<Self> {
-        debug!("initializing https1 server");
-        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(test_server_tls_config()?));
-        Self::new(conns, move |stream| {
-            let acceptor = acceptor.clone();
-            async move { serve_http1(acceptor.accept(stream).await?).await }
+            debug!("preparing to bind connection to service");
+            let conn = http.serve_connection(io, service_fn(test)).await;
+            trace!("connection result {:?}", conn);
+            conn?;
+            Ok(())
         })
     }
 
