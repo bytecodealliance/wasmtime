@@ -320,7 +320,24 @@ where
         // Next prepare the closure `f` as something that'll be invoked to
         // generate the return value of this function. This is the
         // conditionally, below, passed to `catch_unwind`.
-        let f = move || match f(store) {
+        let f = move || match f(&mut *store) {
+            // This location is used as a narrow-waist to forbid returning from
+            // the host to wasm in the event of a component trapping. In such a
+            // situation we cannot execute any more wasm within a store, and
+            // this catches situations such as the host recursively executing
+            // wasm, it traps, the host handles the error, and then returns
+            // success here. In that situation the store still can't execute due
+            // to the trap locking it down, so something needs to prevent the
+            // host from returning back into wasm.
+            //
+            // The check here is done to act as a central location that all
+            // returns back to wasm funnel through. This avoids the need to
+            // check elsewhere throughout the codebase, for example.
+            #[cfg(feature = "component-model")]
+            Ok(_) if store.component_trapped() => {
+                let trap = TrapReason::from(crate::Trap::CannotEnterComponent);
+                (T::SENTINEL, Some(UnwindReason::from(trap)))
+            }
             Ok(ret) => {
                 let abi = ret.into_abi();
                 debug_assert!(abi != T::SENTINEL);

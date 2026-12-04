@@ -407,6 +407,17 @@ fn reenter_during_host() -> Result<()> {
 
 #[test]
 fn reenter_during_host_and_trap() -> Result<()> {
+    reenter_during_host_and_trap_with(super::config())
+}
+
+#[test]
+fn reenter_during_host_and_trap_not_concurrent() -> Result<()> {
+    let mut config = super::config();
+    config.concurrency_support(false);
+    reenter_during_host_and_trap_with(config)
+}
+
+fn reenter_during_host_and_trap_with(config: Config) -> Result<()> {
     let component = r#"
 (component
   (import "thunk" (func $thunk))
@@ -434,7 +445,7 @@ fn reenter_during_host_and_trap() -> Result<()> {
 )
     "#;
 
-    let engine = super::engine();
+    let engine = Engine::new(&config)?;
     let component = Component::new(&engine, component)?;
 
     // The host handles the reentrant call's trap and returns normally, but
@@ -1338,5 +1349,48 @@ fn host_throw_is_trap() -> Result<()> {
             "{err:?}",
         );
     }
+    Ok(())
+}
+
+#[test]
+fn instantiate_during_host_and_trap() -> Result<()> {
+    let engine = super::engine();
+    let trapping = Component::new(
+        &engine,
+        r#"
+(component
+  (core module $m (func $start unreachable) (start $start))
+  (core instance (instantiate $m)))
+"#,
+    )?;
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "thunk" (func $thunk))
+  (core func $thunk (canon lower (func $thunk)))
+  (core module $m
+    (import "" "thunk" (func $thunk))
+    (func (export "run") (call $thunk) unreachable))
+  (core instance $m (instantiate $m
+    (with "" (instance (export "thunk" (func $thunk))))))
+  (func (export "run") (canon lift (core func $m "run"))))
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, ());
+    let mut linker = Linker::new(&engine);
+    linker.root().func_wrap(
+        "thunk",
+        move |mut store: StoreContextMut<'_, ()>, (): ()| -> Result<()> {
+            let linker = Linker::new(store.engine());
+            assert!(linker.instantiate(&mut store, &trapping).is_err());
+            Ok(())
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
     Ok(())
 }
