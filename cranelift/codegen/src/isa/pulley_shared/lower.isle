@@ -500,10 +500,10 @@
   (pulley_xrem32_u (zext32 a) (zext32 b)))
 (rule 1 (lower (urem $I64 a b)) (pulley_xrem64_u a b))
 
-;;;; Rules for `avg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Rules for `uavg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (avg_round $I8X16 a b)) (pulley_vavground8x16 a b))
-(rule (lower (avg_round $I16X8 a b)) (pulley_vavground16x8 a b))
+(rule (lower (uavg_round $I8X16 a b)) (pulley_vavground8x16 a b))
+(rule (lower (uavg_round $I16X8 a b)) (pulley_vavground16x8 a b))
 
 ;;;; Rules for `ishl` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -1977,3 +1977,69 @@
 (rule (lower (sequence_point))
       (side_effect
        (pulley_sequence_point)))
+
+;;;; Integer averages and absolute differences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (avg_bin (AvgBinOp.And) (ty_vec128 ty) x y)
+      (pulley_vband128 x y))
+
+(rule (avg_bin (AvgBinOp.AndNot) (ty_vec128 ty) x y)
+      (pulley_vband128 x (pulley_vbnot128 y)))
+
+(rule (avg_bin (AvgBinOp.Or) (ty_vec128 ty) x y)
+      (pulley_vbor128 x y))
+
+(rule (avg_bin (AvgBinOp.Xor) (ty_vec128 ty) x y)
+      (pulley_vbxor128 x y))
+
+(rule (avg_bin (AvgBinOp.Add) (ty_vec128 ty) x y)
+      (pulley_avg_add ty x y))
+
+(rule (avg_bin (AvgBinOp.Sub) (ty_vec128 ty) x y)
+      (pulley_avg_sub ty x y))
+
+(decl pulley_avg_add (Type VReg VReg) VReg)
+
+(decl pulley_avg_sub (Type VReg VReg) VReg)
+
+(rule (pulley_avg_add $I8X16 x y) (pulley_vaddi8x16 x y))
+
+(rule (pulley_avg_sub $I8X16 x y) (pulley_vsubi8x16 x y))
+
+(rule (savg_half $I8X16 x) (pulley_vshri8x16_s x (pulley_xconst8 1)))
+
+(rule (uavg_half $I8X16 x) (pulley_vshri8x16_u x (pulley_xconst8 1)))
+
+(rule (pulley_avg_add $I16X8 x y) (pulley_vaddi16x8 x y))
+
+(rule (pulley_avg_sub $I16X8 x y) (pulley_vsubi16x8 x y))
+
+(rule (savg_half $I16X8 x) (pulley_vshri16x8_s x (pulley_xconst8 1)))
+
+(rule (uavg_half $I16X8 x) (pulley_vshri16x8_u x (pulley_xconst8 1)))
+
+(rule (pulley_avg_add $I32X4 x y) (pulley_vaddi32x4 x y))
+
+(rule (pulley_avg_sub $I32X4 x y) (pulley_vsubi32x4 x y))
+
+(rule (savg_half $I32X4 x) (pulley_vshri32x4_s x (pulley_xconst8 1)))
+
+(rule (uavg_half $I32X4 x) (pulley_vshri32x4_u x (pulley_xconst8 1)))
+
+(rule (pulley_avg_add $I64X2 x y) (pulley_vaddi64x2 x y))
+
+(rule (pulley_avg_sub $I64X2 x y) (pulley_vsubi64x2 x y))
+
+(rule (savg_half $I64X2 x) (pulley_vshri64x2_s x (pulley_xconst8 1)))
+
+(rule (uavg_half $I64X2 x) (pulley_vshri64x2_u x (pulley_xconst8 1)))
+
+(rule (sabs_diff_reg (ty_vec128 ty) x y)
+      (pulley_abs_diff ty x y (lower_vcmp ty (IntCC.SignedLessThan) x y)))
+
+(rule (uabs_diff_reg (ty_vec128 ty) x y)
+      (pulley_abs_diff ty x y (lower_vcmp ty (IntCC.UnsignedLessThan) x y)))
+
+(decl pulley_abs_diff (Type VReg VReg VReg) VReg)
+(rule (pulley_abs_diff ty x y lt)
+      (pulley_vbitselect128 lt (pulley_avg_sub ty y x) (pulley_avg_sub ty x y)))

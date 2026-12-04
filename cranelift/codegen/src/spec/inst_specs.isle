@@ -1580,3 +1580,13 @@
 (attr sdiv (tag solver_z3))
 (attr urem (tag solver_z3))
 (attr srem (tag solver_z3))
+
+;; The lowering verifier does not yet model 128-bit vector registers.
+(attr sabs_diff (tag TODO))
+(attr uabs_diff (tag TODO))
+(attr savg_floor (tag TODO))
+(attr uavg_floor (tag TODO))
+(attr savg_diff_floor (tag TODO))
+(attr uavg_diff_floor (tag TODO))
+(attr savg_round (tag TODO))
+(attr uavg_round (tag TODO))

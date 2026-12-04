@@ -4353,7 +4353,7 @@
 (rule (vec_smin ty x y) (vec_rrr ty (vecop_smin ty) x y))
 
 
-;; Helpers for generating `avg_round` instructions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Helpers for generating `uavg_round` instructions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl vecop_uavg (Type) VecBinaryOp)
 (rule (vecop_uavg $I8X16) (VecBinaryOp.UAvg8x16))

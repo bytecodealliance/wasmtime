@@ -458,9 +458,30 @@
             (sbc_hi ConsumesFlags (sbc_paired $I64 eor_hi asr_reg)))
        (with_flags subs_lo sbc_hi)))
 
-;;;; Rules for `avg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+(rule (lower (sabs_diff (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Sabd) x y (vector_size ty)))
 
-(rule (lower (avg_round $I64X2 x y))
+(rule (lower (uabs_diff (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Uabd) x y (vector_size ty)))
+
+(rule (lower (savg_floor (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Shadd) x y (vector_size ty)))
+
+(rule (lower (uavg_floor (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Uhadd) x y (vector_size ty)))
+
+(rule (lower (savg_diff_floor (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Shsub) x y (vector_size ty)))
+
+(rule (lower (uavg_diff_floor (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Uhsub) x y (vector_size ty)))
+
+(rule (lower (savg_round (lane_fits_in_32 ty) x y))
+      (vec_rrr (VecALUOp.Srhadd) x y (vector_size ty)))
+
+;;;; Rules for `uavg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (uavg_round $I64X2 x y))
       (let ((one Reg (splat_const 1 (VectorSize.Size64x2)))
             (c Reg (orr_vec x y (VectorSize.Size64x2)))
             (c Reg (and_vec c one (VectorSize.Size64x2)))
@@ -469,7 +490,7 @@
             (sum Reg (add_vec x y (VectorSize.Size64x2))))
        (add_vec c sum (VectorSize.Size64x2))))
 
-(rule -1 (lower (avg_round (lane_fits_in_32 ty) x y))
+(rule -1 (lower (uavg_round (lane_fits_in_32 ty) x y))
       (vec_rrr (VecALUOp.Urhadd) x y (vector_size ty)))
 
 ;;;; Rules for `sqmul_round_sat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -3474,6 +3495,16 @@
 (attr load_ext_name (tag TODO))
 (attr get_exception_handler_address (tag TODO))
 
+;; These shared SIMD helpers can also be expanded as roots by VeriISLE.
+(attr lower_avg_floor (tag TODO))
+(attr lower_avg_diff_floor (tag TODO))
+(attr lower_avg_round (tag TODO))
+(attr avg_bin (tag TODO))
+(attr savg_half (tag TODO))
+(attr uavg_half (tag TODO))
+(attr sabs_diff_reg (tag TODO))
+(attr uabs_diff_reg (tag TODO))
+
 ;; Multiplication, division, and remainder are slow for bitvector reasoning
 (attr rule imul_base_case (tag slow))
 (attr rule iadd_imul_right (tag slow))
@@ -3499,3 +3530,41 @@
 (attr rule sdiv_safe_divisor_fits_in_32 (tag solver_z3))
 (attr rule sdiv_safe_divisor_i64 (tag solver_z3))
 (attr fsub (tag solver_z3))
+
+;;;; Integer averages and absolute differences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (avg_bin (AvgBinOp.And) (ty_vec128 ty) x y)
+      (and_vec x y (vector_size ty)))
+
+(rule (avg_bin (AvgBinOp.AndNot) (ty_vec128 ty) x y)
+      (bic_vec x y (vector_size ty)))
+
+(rule (avg_bin (AvgBinOp.Or) (ty_vec128 ty) x y)
+      (orr_vec x y (vector_size ty)))
+
+(rule (avg_bin (AvgBinOp.Xor) (ty_vec128 ty) x y)
+      (eor_vec x y (vector_size ty)))
+
+(rule (avg_bin (AvgBinOp.Add) (ty_vec128 ty) x y)
+      (add_vec x y (vector_size ty)))
+
+(rule (avg_bin (AvgBinOp.Sub) (ty_vec128 ty) x y)
+      (sub_vec x y (vector_size ty)))
+
+(rule (savg_half (ty_vec128 ty) x)
+      (sshr_vec_imm x 1 (vector_size ty)))
+
+(rule (uavg_half (ty_vec128 ty) x)
+      (ushr_vec_imm x 1 (vector_size ty)))
+
+(rule (sabs_diff_reg $I64X2 x y)
+      (abs_diff64 (VecALUOp.Cmgt) x y))
+
+(rule (uabs_diff_reg $I64X2 x y)
+      (abs_diff64 (VecALUOp.Cmhi) x y))
+
+(decl abs_diff64 (VecALUOp Value Value) Reg)
+(rule (abs_diff64 cmp x y)
+      (let ((sz VectorSize (VectorSize.Size64x2))
+            (mask Reg (vec_rrr cmp y x sz)))
+        (bsl $I64X2 mask (sub_vec y x sz) (sub_vec x y sz))))
