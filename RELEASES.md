@@ -1,3 +1,65 @@
+## 51.0.1
+
+Released 2026-12-04.
+
+### Fixed
+
+* Component self-instantiation with resources may lead to runtime panics
+  [GHSA-6gh3-x826-qmwh](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-6gh3-x826-qmwh)
+
+* Cranelift: various jump offsets could overflow at extreme ends of ranges
+  [GHSA-wpp4-fx5c-2pjv](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-wpp4-fx5c-2pjv)
+
+* Cranelift spillslot offsets wrap for very large function frames
+  [GHSA-grwg-pjfq-cww7](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-grwg-pjfq-cww7)
+
+* Invalid roots returned from struct/array downcasts on
+  `OwnedRooted`/`ManuallyRooted`
+  [GHSA-5465-gf7f-ghgp](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-5465-gf7f-ghgp)
+
+* Stale exit FP in resource.drop lets guest segfault host via call hooks
+  [GHSA-ww46-ggg6-p7m4](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-ww46-ggg6-p7m4)
+
+* Memory corruption when a non-exported module from a component is instantiated
+  [GHSA-m52w-cccm-qw7c](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-m52w-cccm-qw7c)
+
+* Fuel amplification: Cranelift LICM can cause execution time superlinear in
+  fuel use
+  [GHSA-pv4f-cfmc-gph7](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-pv4f-cfmc-gph7)
+
+* Dangling TLS store pointer when unknown async import stub drops a resource
+  [GHSA-52vg-7v39-w5jm](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-52vg-7v39-w5jm)
+
+* wasi-http p2: body writes past Content-Length fail but are still sent
+  [GHSA-w2v8-7333-jx5p](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-w2v8-7333-jx5p)
+
+* Guest can panic host after a host resource destructor swallows a trap
+  [GHSA-68w3-gjjh-vrrc](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-68w3-gjjh-vrrc)
+
+* wasmtime-wasi-http: Guest setting many header names can result in host panic
+  in hyper
+  [GHSA-gwgc-gc57-mv5f](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-gwgc-gc57-mv5f)
+
+* Lists of zero-sized types consume no hostcall fuel; guest can stall host
+  [GHSA-fc7q-w4mv-833p](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-fc7q-w4mv-833p)
+
+* Wasm bulk memory operations (`memory.copy`, `memory.fill`) lack Spectre guards
+  [GHSA-2w65-gj86-pqc2](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-2w65-gj86-pqc2)
+
+* wasi-http p3: guest can overflow host stack via nested BodyWithPrefix
+  [GHSA-jhrw-5vg6-wjrr](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-jhrw-5vg6-wjrr)
+
+* Call hook error in table.grow: null in non-nullable table segfaults host
+  [GHSA-3w86-2w25-m799](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-3w86-2w25-m799)
+
+* wasi-http p3: guest body shorter than content-length can end without error
+  [GHSA-hp5q-cm98-8mcj](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-hp5q-cm98-8mcj)
+
+* Stale stack limit on cross-thread re-entry allows guest to overflow stack
+  [GHSA-6f38-8qp3-g7gf](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-6f38-8qp3-g7gf)
+
+--------------------------------------------------------------------------------
+
 ## 51.0.0
 
 Released 2026-11-20.
