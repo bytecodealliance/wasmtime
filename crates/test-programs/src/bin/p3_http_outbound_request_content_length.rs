@@ -115,8 +115,10 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
                 async { client::send(request).await },
                 async { transmit.await },
                 async {
-                    let remaining = contents_tx.write_all(b"more than 11 bytes".to_vec()).await;
-                    assert_eq!(String::from_utf8_lossy(&remaining), "more than 11 bytes");
+                    // The host may accept the write before it finds that the
+                    // contents are too long, so the error is reported on
+                    // `transmit` rather than here
+                    _ = contents_tx.write_all(b"more than 11 bytes".to_vec()).await;
                     _ = trailers_tx.write(Ok(None)).await;
                 },
             );
@@ -161,13 +163,10 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
                 "unexpected handle result: {handle:#?}"
             );
             // With no contents stream the body ends before reaching the
-            // declared length, so the host aborts the request body write.
+            // declared length, which the host reports like a short stream.
             let err = transmit.expect_err("request transmission should have failed");
             assert!(
-                matches!(
-                    err,
-                    ErrorCode::HttpProtocolError | ErrorCode::HttpRequestBodySize(Some(0))
-                ),
+                matches!(err, ErrorCode::HttpRequestBodySize(Some(0))),
                 "unexpected error: {err:#?}"
             );
         }
