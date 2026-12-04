@@ -4219,7 +4219,7 @@ fn emit_return_call_common_sequence<T>(
     info: &ReturnCallInfo<T>,
 ) {
     for inst in AArch64MachineDeps::gen_clobber_restore(
-        CallConv::Tail,
+        info.call_conv,
         &emit_info.flags,
         state.frame_layout(),
     ) {

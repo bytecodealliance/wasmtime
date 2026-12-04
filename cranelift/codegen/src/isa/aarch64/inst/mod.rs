@@ -100,6 +100,8 @@ pub struct ReturnCallInfo<T> {
     pub key: Option<APIKey>,
     /// Whether pointer-auth return addresses are signed even without frame setup.
     pub sign_return_address_all: bool,
+    /// The calling convention of both the caller and the callee.
+    pub call_conv: CallConv,
 }
 
 fn count_zero_half_words(mut value: u64, num_half_words: u8) -> usize {
@@ -988,7 +990,12 @@ fn aarch64_get_operands(inst: &mut Inst, collector: &mut impl OperandVisitor) {
             // This shouldn't be a fixed register constraint, but it's not clear how to pick a
             // register that won't be clobbered by the callee-save restore code emitted with a
             // return_call_indirect.
-            collector.reg_fixed_use(&mut info.dest, xreg(1));
+            //
+            // `x9` is neither an argument register nor callee-saved in any calling
+            // convention that supports `return_call`s. The `debug_assert`s in
+            // `gen_return_call_ind_info` check both assumptions.
+            let dest_reg = xreg(9);
+            collector.reg_fixed_use(&mut info.dest, dest_reg);
             for CallArgPair { vreg, preg } in &mut info.uses {
                 collector.reg_fixed_use(vreg, *preg);
             }

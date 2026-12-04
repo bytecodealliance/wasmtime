@@ -96,14 +96,14 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   load_ext_name_far x1, TestCase(%g)+0
-;   return_call_ind x1 new_stack_arg_size:0 x2=x2
+;   load_ext_name_far x9, TestCase(%g)+0
+;   return_call_ind x9 new_stack_arg_size:0 x2=x2
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   ldr x1, #8
+;   ldr x9, #8
 ;   b #0x10
 ;   udf #0 ; reloc_external Abs8 %g 0
 ;   udf #0
-;   br x1
+;   br x9
 

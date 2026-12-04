@@ -926,6 +926,10 @@ impl SigSet {
             .expect("must call `make_abi_sig_from_ir_signature` before `get_abi_sig_for_signature`")
     }
 
+    #[allow(
+        clippy::wrong_self_convention,
+        reason = "not a constructor of `SigSet`"
+    )]
     pub fn from_func_sig<M: ABIMachineSpec>(
         &mut self,
         sig: &ir::Signature,
@@ -1920,12 +1924,26 @@ impl<M: ABIMachineSpec> Callee<M> {
         let word_rc = M::word_reg_class();
         let word_bits = M::word_bits() as usize;
 
-        if is_tail_call {
+        if cfg!(debug_assertions) && is_tail_call {
             debug_assert_eq!(
-                self.call_conv,
-                isa::CallConv::Tail,
-                "Can only do `return_call`s from within a `tail` calling convention function"
+                self.call_conv, call_conv,
+                "`return_call`s must keep the calling convention of the caller"
             );
+
+            debug_assert!(
+                call_conv.supports_matching_tail_calls(),
+                "`return_call`s are not supported in the {call_conv} calling convention"
+            );
+
+            if !call_conv.supports_arbitrary_tail_calls() {
+                // Outside the `tail` calling convention the incoming argument
+                // area is never resized, so the callee must need exactly the
+                // stack space the caller was given.
+                debug_assert!(
+                    stack_arg_space == sigs[self.sig].sized_stack_arg_space,
+                    "`return_call`s outside the `tail` calling convention require identical signatures"
+                );
+            }
         }
 
         // Helper to process a single argument slot (register or stack slot).
