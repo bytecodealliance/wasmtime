@@ -402,6 +402,7 @@ pub unsafe trait HostResultHasUnwindSentinel {
     /// internally as necessary. This means, for example, invoking hooks around
     /// async yield points to ensure that the host sees a `CallingHost` before
     /// the yield and eventually sees `ReturningFromHost` after the yield.
+    #[allow(dead_code, reason = "don't want to propagate call-hook cfg")]
     const CALL_HOOKS: bool = true;
 
     /// Converts this value into the ABI representation. Should never returned
