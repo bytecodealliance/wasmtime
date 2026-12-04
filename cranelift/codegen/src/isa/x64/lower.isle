@@ -1373,14 +1373,33 @@
             (hi Xmm (x64_pmulhw x2 y2)))
         (x64_punpckhwd lo hi)))
 
+;; Returns `true` if `val` is a 32-bit lane `splat` (`i32x4` or `f32x4`),
+;; looking through no-op XMM-to-XMM `bitcast`s (such as the `i32x4 -> i8x16 ->
+;; i32x4` roundtrips emitted for Wasm `v128` locals).
+(decl pure rec is_32x4_splat (Value) bool)
+(rule 0 (is_32x4_splat _) false)
+(rule 1 (is_32x4_splat (splat (multi_lane 32 4) _)) true)
+(rule 1 (is_32x4_splat (bitcast (is_xmm_type _) _ inner @ (value_type (is_xmm_type _))))
+        (is_32x4_splat inner))
+
+;; Helper to prepare an `i32x4` operand for `pmuldq`/`pmuludq` (which multiply
+;; lanes 0 and 2). When the operand is a 32-bit `splat`, all four 32-bit lanes
+;; are identical so the `pshufd` is redundant.
+(decl x64_pshufd_i32x4 (Value u8) Xmm)
+(rule 0 (x64_pshufd_i32x4 val imm)
+        (x64_pshufd val imm))
+(rule 1 (x64_pshufd_i32x4 val _imm)
+        (if-let true (is_32x4_splat val))
+        (put_in_xmm val))
+
 ;; Special case for `i64x2.extmul_high_i32x4_s`.
 (rule 1 (lower (imul (multi_lane 64 2) (swiden_high _ (and (value_type (multi_lane 32 4))
                                                x))
                              (swiden_high _ (and (value_type (multi_lane 32 4))
                                                y))))
       (if-let true (has_sse41))
-      (let ((x2 Xmm (x64_pshufd x 0xFA))
-            (y2 Xmm (x64_pshufd y 0xFA)))
+      (let ((x2 Xmm (x64_pshufd_i32x4 x 0xFA))
+            (y2 Xmm (x64_pshufd_i32x4 y 0xFA)))
         (x64_pmuldq x2 y2)))
 
 ;; Special case for `i32x4.extmul_low_i16x8_s`.
@@ -1400,8 +1419,8 @@
                              (swiden_low _ (and (value_type (multi_lane 32 4))
                                               y))))
       (if-let true (has_sse41))
-      (let ((x2 Xmm (x64_pshufd x 0x50))
-            (y2 Xmm (x64_pshufd y 0x50)))
+      (let ((x2 Xmm (x64_pshufd_i32x4 x 0x50))
+            (y2 Xmm (x64_pshufd_i32x4 y 0x50)))
         (x64_pmuldq x2 y2)))
 
 ;; Special case for `i32x4.extmul_high_i16x8_u`.
@@ -1420,8 +1439,8 @@
                                                x))
                              (uwiden_high _ (and (value_type (multi_lane 32 4))
                                                y))))
-      (let ((x2 Xmm (x64_pshufd x 0xFA))
-            (y2 Xmm (x64_pshufd y 0xFA)))
+      (let ((x2 Xmm (x64_pshufd_i32x4 x 0xFA))
+            (y2 Xmm (x64_pshufd_i32x4 y 0xFA)))
         (x64_pmuludq x2 y2)))
 
 ;; Special case for `i32x4.extmul_low_i16x8_u`.
@@ -1440,8 +1459,8 @@
                                               x))
                              (uwiden_low _ (and (value_type (multi_lane 32 4))
                                               y))))
-      (let ((x2 Xmm (x64_pshufd x 0x50))
-            (y2 Xmm (x64_pshufd y 0x50)))
+      (let ((x2 Xmm (x64_pshufd_i32x4 x 0x50))
+            (y2 Xmm (x64_pshufd_i32x4 y 0x50)))
         (x64_pmuludq x2 y2)))
 
 ;;;; Rules for `iabs` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
