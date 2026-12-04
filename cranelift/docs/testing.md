@@ -246,6 +246,12 @@ Currently a `target` is required but is only used to indicate whether the host
 platform can run the test and currently only the architecture is filtered. The
 host platform's native target will be used to actually compile the test.
 
+When a file combines `test run` and `test compile`, an omitted calling
+convention uses the requested target's default for compilation. Native
+execution uses the host ABI, and Pulley execution uses the Pulley target's
+ABI. Explicit calling conventions on functions and imported signatures take
+precedence in all cases.
+
 Example:
 
 ```
