@@ -1,0 +1,19 @@
+test compile
+test run
+target x86_64-pc-windows-msvc
+
+;; Cross-compilation uses the requested target's first integer argument register.
+function %implicit(i64) -> i64 {
+block0(v0: i64):
+    return v0
+}
+; check: movq %rcx, %rax
+; run: %implicit(42) == 42
+
+;; Explicit calling conventions take precedence over the target default.
+function %explicit(i64) -> i64 system_v {
+block0(v0: i64):
+    return v0
+}
+; check: movq %rdi, %rax
+; run: %explicit(42) == 42
