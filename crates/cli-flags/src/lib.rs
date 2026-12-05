@@ -570,7 +570,7 @@ wasmtime_option_group! {
         pub cli_exit_with_code: Option<bool>,
         /// Deprecated alias for `cli`
         pub common: Option<bool>,
-        /// Enable support for WASI neural network imports (experimental)
+        /// Deprecated and unused
         pub nn: Option<bool>,
         /// Enable support for WASI threading imports (experimental). Implies preview2=false.
         pub threads: Option<bool>,
@@ -596,14 +596,7 @@ wasmtime_option_group! {
         /// Implement WASI Preview1 using new Preview2 implementation (true, default) or legacy
         /// implementation (false)
         pub preview2: Option<bool>,
-        /// Pre-load machine learning graphs (i.e., models) for use by wasi-nn.
-        ///
-        /// Each use of the flag will preload a ML model from the host directory
-        /// using the given model encoding. The model will be mapped to the
-        /// directory name: e.g., `--wasi-nn-graph openvino:/foo/bar` will preload
-        /// an OpenVINO model named `bar`. Note that which model encodings are
-        /// available is dependent on the backends implemented in the
-        /// `wasmtime_wasi_nn` crate.
+        /// Deprecated and unused
         #[serde(skip)]
         pub nn_graph: Vec<WasiNnGraph>,
         /// Flag for WASI preview2 to inherit the host's network within the

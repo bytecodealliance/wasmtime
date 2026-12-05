@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ['std'] }
-wasi-nn = "0.6.0"
 wit-bindgen = { workspace = true, features = ['default', 'async-spawn', 'inter-task-wakeup'] }
 libc = { workspace = true }
 futures = { workspace = true, default-features = false, features = ['std', 'async-await'] }
