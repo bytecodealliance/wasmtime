@@ -80,14 +80,8 @@ impl Mmap {
         })
     }
 
-    pub fn from_file(file: &File) -> Result<Self> {
+    pub fn from_file(file: &File, len: usize) -> Result<Self> {
         unsafe {
-            let len = file
-                .metadata()
-                .context("failed to get file metadata")?
-                .len();
-            let len = usize::try_from(len).map_err(|_| format_err!("file too large to map"))?;
-
             // Create a file mapping that allows PAGE_EXECUTE_WRITECOPY.
             // This enables up-to these permissions but we won't leave all
             // of these permissions active at all times. Execution is
@@ -106,7 +100,7 @@ impl Mmap {
                 return Err(io::Error::last_os_error()).context("failed to create file mapping");
             }
 
-            // Create a view for the entire file using all our requisite
+            // Create a view of the requested length using all our requisite
             // permissions so that we can change the virtual permissions
             // later on.
             let ptr = MapViewOfFile(

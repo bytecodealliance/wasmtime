@@ -52,8 +52,8 @@ use wasmtime_environ::{
 ///   `StoreCode`.
 /// - `StoreCode` owns either another `Arc` to the same `CodeMemory`
 ///   as `EngineCode`, or if guest debugging is enabled and causes us
-///   to clone private copies of code for patching per store, owns its
-///   own private `CodeMemory` at a different address.
+///   to clone private copies of code for patching per store, owns a
+///   private mapping of the code in addition to the shared metadata.
 /// - Instances hold a `RegisteredModuleId` to be able to look up their modules.
 #[derive(Default)]
 pub struct ModuleRegistry {
@@ -194,8 +194,7 @@ impl ModuleRegistry {
             .range(..=EngineCodePC::from_raw(pc))
             .next_back()?;
         let code = self.loaded_code.get(*store_start)?;
-        // The store's copy (if private) is a deep clone of the engine's
-        // image, so the text sections have identical lengths.
+        // The store's copy (if private) is the same length as the engine's text.
         let offset = pc.wrapping_sub(engine_start.raw());
         if offset < code.code.text().len() {
             Some((code, offset))
@@ -216,15 +215,10 @@ impl ModuleRegistry {
     /// (exception tables, stack maps, etc.) for an arbitrary frame on the
     /// stack must handle both.
     ///
-    /// Upon success returns the store's [`CodeMemory`] as well as the
-    /// relative pc from the start of the text section of whichever copy
-    /// `pc` was found in. Both copies have identical contents and metadata
-    /// (the private copy is a deep clone of the whole image), so all
-    /// location-independent metadata in the returned `CodeMemory` applies
-    /// regardless of which copy `pc` is in. However, the returned
-    /// `CodeMemory`'s addresses are *not* necessarily those of the copy
-    /// containing `pc`: to compute another absolute address in the same
-    /// copy as `pc`, use `pc - offset + other_offset`.
+    /// Returns the original [`CodeMemory`] for the location-independent
+    /// metadata, and the offset from the start of the text containing `pc`.
+    /// To compute another address in that same copy, use
+    /// `pc - offset + other_offset`.
     pub fn code_memory_by_pc(&self, pc: usize) -> Option<(&CodeMemory, usize)> {
         let (code, offset) = self
             .loaded_code_by_pc(pc)

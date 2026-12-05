@@ -8,9 +8,10 @@ use crate::store::WasmState;
 use crate::sync::RwLock;
 use crate::vm::{Activation, Backtrace};
 use crate::{
-    AnyRef, AsContext, AsContextMut, CodeMemory, ExnRef, Extern, ExternRef, Func, Instance, Module,
+    AnyRef, AsContext, AsContextMut, ExnRef, Extern, ExternRef, Func, Instance, Module,
     OwnedRooted, StoreContext, StoreContextMut, Unrooted, Val,
     code::StoreCodePC,
+    code_memory::CodeMapping,
     module::ModuleRegistry,
     store::StoreOpaque,
     vm::{CompiledModuleId, VMContext},
@@ -1215,7 +1216,7 @@ impl Breakpoints {
         // component do). That is fine: the `BreakpointState` leaves
         // code published until its edits are committed.
         if self.single_step {
-            let mem = code.code_memory_mut().unwrap();
+            let mem = code.private_code_mut().unwrap();
             mem.unpublish()?;
             BreakpointState::apply_single_step(mem, module, true, |_key| false);
             mem.publish()?;
@@ -1257,18 +1258,21 @@ impl<'a> BreakpointState<'a> {
         Ok(store_code_pc)
     }
 
-    /// Get the `CodeMemory` for the code at `store_code_base`.
-    fn code_memory(registry: &mut ModuleRegistry, store_code_base: StoreCodePC) -> &mut CodeMemory {
+    /// Get the private mapping for the code at `store_code_base`.
+    fn private_code(
+        registry: &mut ModuleRegistry,
+        store_code_base: StoreCodePC,
+    ) -> &mut CodeMapping {
         registry
             .store_code_mut(store_code_base)
             .expect("code with pending patches must be registered")
-            .code_memory_mut()
+            .private_code_mut()
             .expect("Must have unique ownership of StoreCode in guest-debug mode")
     }
 
     fn patch<'b>(
         patches: impl Iterator<Item = FrameTableBreakpointData<'b>> + 'b,
-        mem: &mut CodeMemory,
+        mem: &mut CodeMapping,
         enable: bool,
     ) {
         let mem = mem.text_mut();
@@ -1369,7 +1373,7 @@ impl<'a> BreakpointState<'a> {
     }
 
     fn apply_single_step<F: Fn(&BreakpointKey) -> bool>(
-        mem: &mut CodeMemory,
+        mem: &mut CodeMapping,
         module: &Module,
         enabled: bool,
         key_enabled: F,
@@ -1502,11 +1506,11 @@ impl<'a> BreakpointState<'a> {
         // Make all code to patch writable first, so that if that fails,
         // we can back out without having changed anything.
         for (i, (store_code_base, _, _)) in regions.iter().enumerate() {
-            if let Err(e) = Self::code_memory(registry, *store_code_base).unpublish() {
+            if let Err(e) = Self::private_code(registry, *store_code_base).unpublish() {
                 // The code that failed remains executable; re-publish
                 // the rest.
                 for (store_code_base, _, _) in &regions[..i] {
-                    if let Err(e) = Self::code_memory(registry, *store_code_base).publish() {
+                    if let Err(e) = Self::private_code(registry, *store_code_base).publish() {
                         abort_on_republish_error(e);
                     }
                 }
@@ -1519,7 +1523,7 @@ impl<'a> BreakpointState<'a> {
         let enabled =
             |key: &BreakpointKey| edited.single_step || edited.breakpoints.contains_key(key);
         for (store_code_base, modules, sites) in &regions {
-            let mem = Self::code_memory(registry, *store_code_base);
+            let mem = Self::private_code(registry, *store_code_base);
             for module in modules {
                 Self::apply_single_step(mem, module, false, enabled);
             }
