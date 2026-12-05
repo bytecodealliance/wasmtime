@@ -1,4 +1,5 @@
 use super::invoke_wasm_and_catch_traps;
+use crate::bail_bug;
 use crate::prelude::*;
 use crate::runtime::vm::{UncaughtException, VMFuncRef};
 use crate::store::{AutoAssertNoGc, StoreOpaque};
@@ -230,7 +231,7 @@ where
         // ascription is correct for `Results` and matches the actual function.
         // Additionally given the correct type ascription all of the `results`
         // accessed here should be validly initialized.
-        unsafe { Ok(Results::load(&mut store, &storage.results)) }
+        unsafe { Results::load(&mut store, &storage.results) }
     }
 
     /// Purely a debug-mode assertion, not actually used in release builds.
@@ -398,7 +399,9 @@ pub unsafe trait WasmTy: Send {
     // This function is unsafe as it's up to the caller to ensure that `ptr` is
     // valid for this given type.
     #[doc(hidden)]
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self;
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self>
+    where
+        Self: Sized;
 }
 
 macro_rules! integers {
@@ -422,8 +425,8 @@ macro_rules! integers {
                 Ok(())
             }
             #[inline]
-            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
-                ptr.$get_primitive()
+            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
+                Ok(ptr.$get_primitive())
             }
         }
     )*)
@@ -457,8 +460,8 @@ macro_rules! floats {
                 Ok(())
             }
             #[inline]
-            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
-                $float::from_bits(ptr.$get_float())
+            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
+                Ok($float::from_bits(ptr.$get_float()))
             }
         }
     )*)
@@ -496,8 +499,8 @@ unsafe impl WasmTy for NoFunc {
     }
 
     #[inline]
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Self {
-        unreachable!("NoFunc is uninhabited")
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Result<Self> {
+        bail_bug!("NoFunc is uninhabited")
     }
 }
 
@@ -534,8 +537,8 @@ unsafe impl WasmTy for Option<NoFunc> {
     }
 
     #[inline]
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Self {
-        None
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Result<Self> {
+        Ok(None)
     }
 }
 
@@ -570,12 +573,14 @@ unsafe impl WasmTy for Func {
     }
 
     #[inline]
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
-        let p = NonNull::new(ptr.get_funcref()).unwrap().cast();
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
+        let Some(p) = NonNull::new(ptr.get_funcref()) else {
+            bail_bug!("a non-nullable function reference is null");
+        };
 
         // SAFETY: it's an unsafe contract of `load` that it's only provided
         // valid wasm values owned by `store`.
-        unsafe { Func::from_vm_func_ref(store.id(), p) }
+        unsafe { Ok(Func::from_vm_func_ref(store.id(), p.cast())) }
     }
 }
 
@@ -625,12 +630,14 @@ unsafe impl WasmTy for Option<Func> {
     }
 
     #[inline]
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
-        let ptr = NonNull::new(ptr.get_funcref())?.cast();
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
+        let Some(ptr) = NonNull::new(ptr.get_funcref()) else {
+            return Ok(None);
+        };
 
         // SAFETY: it's an unsafe contract of `load` that it's only provided
         // valid wasm values owned by `store`.
-        unsafe { Some(Func::from_vm_func_ref(store.id(), ptr)) }
+        unsafe { Ok(Some(Func::from_vm_func_ref(store.id(), ptr.cast()))) }
     }
 }
 
@@ -776,15 +783,17 @@ for_each_function_signature!(impl_wasm_params);
 /// results for wasm functions.
 pub unsafe trait WasmResults: WasmParams {
     #[doc(hidden)]
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Self;
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Result<Self>
+    where
+        Self: Sized;
 }
 
 // Forwards from a bare type `T` to the 1-tuple type `(T,)`
 unsafe impl<T: WasmTy> WasmResults for T {
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Self {
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Result<Self> {
         // SAFETY: the one-element tuple and single-type impls behave the same
         // way.
-        unsafe { <(T,) as WasmResults>::load(store, abi).0 }
+        unsafe { Ok(<(T,) as WasmResults>::load(store, abi)?.0) }
     }
 }
 
@@ -792,14 +801,14 @@ macro_rules! impl_wasm_results {
     ($n:tt $($t:ident)*) => {
         #[allow(non_snake_case, reason = "macro-generated code")]
         unsafe impl<$($t: WasmTy,)*> WasmResults for ($($t,)*) {
-            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Self {
+            unsafe fn load(_store: &mut AutoAssertNoGc<'_>, abi: &Self::ValRawStorage) -> Result<Self> {
                 let [$($t,)*] = abi;
 
-                (
+                Ok((
                     // SAFETY: this is forwarding the unsafe contract of the outer
                     // function to the inner functions here.
-                    $(unsafe { $t::load(_store, $t) },)*
-                )
+                    $(unsafe { $t::load(_store, $t)? },)*
+                ))
             }
         }
     };
