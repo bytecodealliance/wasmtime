@@ -230,6 +230,7 @@ fn spec_test_config(test: &Path) -> TestConfig {
                 || test_name.contains("instance")
                 || test_name.contains("imports")
                 || test_name.contains("cast")
+                || test_name.contains("linking")
             {
                 ret.exceptions = Some(true);
             }
