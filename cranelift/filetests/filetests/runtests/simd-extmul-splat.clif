@@ -1,0 +1,119 @@
+test interpret
+test run
+target aarch64
+target s390x
+target x86_64
+target x86_64 sse41
+target x86_64 has_avx has_avx2
+set enable_multi_ret_implicit_sret
+target riscv64 has_v
+target pulley32
+target pulley64
+
+function %extmul_low_s_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = swiden_low v0
+    v4 = swiden_low v2
+    v5 = imul v3, v4
+    return v5
+}
+; run: %extmul_low_s_splat_rhs([2 -3 5 -7], 11) == [22 -33]
+; run: %extmul_low_s_splat_rhs([0x7fffffff -0x80000000 1 2], -2) == [-0xfffffffe 0x100000000]
+
+function %extmul_high_s_splat_lhs(i32, i32x4) -> i64x2 {
+block0(v0: i32, v1: i32x4):
+    v2 = splat.i32x4 v0
+    v3 = swiden_high v2
+    v4 = swiden_high v1
+    v5 = imul v3, v4
+    return v5
+}
+; run: %extmul_high_s_splat_lhs(-13, [2 -3 5 -7]) == [-65 91]
+; run: %extmul_high_s_splat_lhs(-0x80000000, [1 2 0x7fffffff -0x80000000]) == [-0x3fffffff80000000 0x4000000000000000]
+
+function %extmul_low_u_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = uwiden_low v0
+    v4 = uwiden_low v2
+    v5 = imul v3, v4
+    return v5
+}
+; run: %extmul_low_u_splat_rhs([2 0xffffffff 5 7], 0xffffffff) == [0x1fffffffe 0xfffffffe00000001]
+
+function %extmul_high_u_splat_both(i32, i32) -> i64x2 {
+block0(v0: i32, v1: i32):
+    v2 = splat.i32x4 v0
+    v3 = splat.i32x4 v1
+    v4 = uwiden_high v2
+    v5 = uwiden_high v3
+    v6 = imul v4, v5
+    return v6
+}
+; run: %extmul_high_u_splat_both(0xffffffff, 0x80000000) == [0x7fffffff80000000 0x7fffffff80000000]
+
+function %extmul_low_and_high_u_shared_splat(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = uwiden_low v0
+    v4 = uwiden_low v2
+    v5 = imul v3, v4
+    v6 = uwiden_high v0
+    v7 = uwiden_high v2
+    v8 = imul v6, v7
+    v9 = iadd v5, v8
+    return v9
+}
+; run: %extmul_low_and_high_u_shared_splat([1 2 3 4], 10) == [40 60]
+; run: %extmul_low_and_high_u_shared_splat([0xffffffff 1 1 0xffffffff], 0x10000) == [0x1000000000000 0x1000000000000]
+
+;; Wasm `v128` locals are `i8x16`, so the splat reaches the extmul through a
+;; bitcast roundtrip.
+function %extmul_low_and_high_u_bitcast_splat(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = bitcast.i8x16 little v2
+    v4 = bitcast.i32x4 little v3
+    v5 = uwiden_low v0
+    v6 = uwiden_low v4
+    v7 = imul v5, v6
+    v8 = uwiden_high v0
+    v9 = uwiden_high v4
+    v10 = imul v8, v9
+    v11 = iadd v7, v10
+    return v11
+}
+; run: %extmul_low_and_high_u_bitcast_splat([1 2 3 4], 10) == [40 60]
+; run: %extmul_low_and_high_u_bitcast_splat([0xffffffff 2 3 0xffffffff], 0xffffffff) == [0xfffffffe 0xffffffffffffffff]
+
+function %extmul_low_and_high_u_f32x4_splat(i32x4, f32) -> i64x2 {
+block0(v0: i32x4, v1: f32):
+    v2 = splat.f32x4 v1
+    v3 = bitcast.i32x4 little v2
+    v4 = uwiden_low v0
+    v5 = uwiden_low v3
+    v6 = imul v4, v5
+    v7 = uwiden_high v0
+    v8 = uwiden_high v3
+    v9 = imul v7, v8
+    v10 = iadd v6, v9
+    return v10
+}
+; run: %extmul_low_and_high_u_f32x4_splat([2 3 5 7], 0x1.0p0) == [0x1bc800000 0x27b000000]
+
+;; An `i64x2` splat does not have equal 32-bit lanes, so the shuffle must stay.
+function %extmul_low_and_high_u_i64x2_splat(i32x4, i64) -> i64x2 {
+block0(v0: i32x4, v1: i64):
+    v2 = splat.i64x2 v1
+    v3 = bitcast.i32x4 little v2
+    v4 = uwiden_low v0
+    v5 = uwiden_low v3
+    v6 = imul v4, v5
+    v7 = uwiden_high v0
+    v8 = uwiden_high v3
+    v9 = imul v7, v8
+    v10 = iadd v6, v9
+    return v10
+}
+; run: %extmul_low_and_high_u_i64x2_splat([10 20 30 40], 0x0000000200000003) == [120 120]
