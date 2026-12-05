@@ -4,9 +4,6 @@
 #
 # - test-programs: just programs used in tests.
 #
-# - wasmtime-wasi-nn: mutually-exclusive features that aren't available for all
-#   targets, needs its own CI job.
-#
 # - wasmtime-wasi-tls: the openssl dependency does not play nice with
 #   cross compilation. This crate is tested in a separate CI job.
 #
@@ -19,7 +16,6 @@ import sys
 
 args = ['cargo', 'test', '--workspace', '--all-features']
 args.append('--exclude=test-programs')
-args.append('--exclude=wasmtime-wasi-nn')
 args.append('--exclude=wasmtime-wasi-tls')
 args.append('--exclude=calculator')
 args.append('--exclude=cranelift-isle-veri')

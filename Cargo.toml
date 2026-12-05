@@ -65,7 +65,6 @@ wasmtime-environ = { workspace = true }
 wasmtime-explorer = { workspace = true, optional = true }
 wasmtime-wast = { workspace = true, optional = true }
 wasmtime-wasi = { workspace = true, default-features = true, optional = true }
-wasmtime-wasi-nn = { workspace = true, optional = true }
 wasmtime-wasi-config = { workspace = true, optional = true }
 wasmtime-wasi-tls = { workspace = true, optional = true }
 wasmtime-wasi-keyvalue = { workspace = true, optional = true }
@@ -293,7 +292,6 @@ wasmtime-environ = { path = "crates/environ", version = "=53.0.0-dev" }
 wasmtime-wasi = { path = "crates/wasi", version = "53.0.0-dev", default-features = false }
 wasmtime-wasi-io = { path = "crates/wasi-io", version = "53.0.0-dev", default-features = false }
 wasmtime-wasi-http = { path = "crates/wasi-http", version = "53.0.0-dev", default-features = false }
-wasmtime-wasi-nn = { path = "crates/wasi-nn", version = "53.0.0-dev" }
 wasmtime-wasi-config = { path = "crates/wasi-config", version = "53.0.0-dev" }
 wasmtime-wasi-keyvalue = { path = "crates/wasi-keyvalue", version = "53.0.0-dev" }
 wasmtime-wasi-tls = { path = "crates/wasi-tls", version = "53.0.0-dev" }
@@ -508,7 +506,6 @@ default = [
   "wizer",
 
   # On-by-default WASI features
-  "wasi-nn",
   "wasi-http",
   "wasi-config",
   "wasi-keyvalue",
@@ -581,7 +578,6 @@ disable-logging = ["log/max_level_off", "dep:tracing", "tracing/max_level_off"]
 #
 # These features are all included in the `default` set above and this is
 # the internal mapping for what they enable in Wasmtime itself.
-wasi-nn = ["dep:wasmtime-wasi-nn"]
 wasi-tls = ["dep:wasmtime-wasi-tls"]
 wasi-http = ["component-model", "dep:wasmtime-wasi-http", "dep:tokio", "dep:hyper", "wasmtime-wasi-http/default-send-request"]
 wasi-config = ["dep:wasmtime-wasi-config"]
@@ -814,4 +810,4 @@ RELA = "RELA"
 fpr = "fpr"
 
 [workspace.metadata.typos.files]
-extend-exclude = [ "docs/js/mermaid*.js", "crates/wasi-nn/**/*.txt", "*.isle" ]
+extend-exclude = [ "docs/js/mermaid*.js", "*.isle" ]
