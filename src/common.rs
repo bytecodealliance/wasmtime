@@ -302,7 +302,16 @@ impl RunCommon {
                         }
                     }
                     Some(wasmtime::CodeHint::Module) | None => {
-                        RunTarget::Core(code.compile_module()?)
+                        // Compile normally so guest debugging can still use the compilation cache.
+                        let module = code.compile_module()?;
+                        #[cfg(all(target_os = "linux", feature = "debug"))]
+                        if engine.get_guest_debug() {
+                            match load_debug_module_from_memfd(&module) {
+                                Ok(mapped) => return Ok(RunTarget::Core(mapped)),
+                                Err(e) => log::debug!("guest debug memfd unavailable: {e:#}"),
+                            }
+                        }
+                        RunTarget::Core(module)
                     }
                 }
             }
@@ -531,6 +540,39 @@ impl RunCommon {
         store.limiter(move |t| limits(t));
         Ok(())
     }
+}
+
+// A file-backed image lets the store map the whole module copy-on-write.
+// Setting a breakpoint then copies only the page it modifies.
+#[cfg(all(
+    target_os = "linux",
+    feature = "debug",
+    any(feature = "cranelift", feature = "winch")
+))]
+fn load_debug_module_from_memfd(module: &Module) -> Result<Module> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    use std::io::Write;
+
+    let fd = memfd_create(
+        c"wasmtime-guest-debug",
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )?;
+    let mut file = File::from(fd);
+    let bytes = module.serialize()?;
+    file.write_all(&bytes)?;
+    fcntl_add_seals(
+        &file,
+        SealFlags::WRITE | SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL,
+    )?;
+    // Check the final contents after sealing and before loading native code.
+    if wasmtime::_internal::MmapVec::from_file(file.try_clone()?)?[..] != bytes[..] {
+        bail!("sealed guest debug image differs from the compiled module");
+    }
+    drop(bytes);
+
+    // SAFETY: the sealed file matches the module serialized by this engine
+    // and its contents and length can no longer change.
+    unsafe { Module::deserialize_open_file(module.engine(), file) }
 }
 
 #[derive(Clone, PartialEq)]
