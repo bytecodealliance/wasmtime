@@ -1478,6 +1478,37 @@ impl CommonOptions {
         Ok(())
     }
 
+    /// Returns the [`StoreLimits`] described by the `-W` options.
+    ///
+    /// Note that [`CommonOptions::config`] or [`CommonOptions::apply_config`]
+    /// should be called before this to ensure options are processed internally
+    /// correctly.
+    #[cfg(feature = "runtime")]
+    pub fn store_limits(&self) -> wasmtime::StoreLimits {
+        debug_assert!(self.configured, "`config` or `apply_config` not called");
+        let mut limits = wasmtime::StoreLimitsBuilder::new();
+        if let Some(max) = self.wasm.max_memory_size {
+            limits = limits.memory_size(max);
+        }
+        if let Some(max) = self.wasm.max_table_elements {
+            limits = limits.table_elements(max);
+        }
+        if let Some(max) = self.wasm.max_instances {
+            limits = limits.instances(max);
+        }
+        if let Some(max) = self.wasm.max_tables {
+            limits = limits.tables(max);
+        }
+        if let Some(max) = self.wasm.max_memories {
+            limits = limits.memories(max);
+        }
+        if let Some(enable) = self.wasm.trap_on_grow_failure {
+            limits = limits.trap_on_grow_failure(enable);
+        }
+
+        limits.build()
+    }
+
     /// Applies the per-`Store` options in `self` to `store`.
     ///
     /// Note that [`CommonOptions::config`] or [`CommonOptions::apply_config`]

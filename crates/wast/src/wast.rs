@@ -14,29 +14,60 @@ use wasmtime::{error::Context as _, *};
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
 
+/// Per-store state used by [`WastContext`].
+///
+/// Each store created by a [`WastContext`] carries the resource limits that
+/// are enforced for wast tests. Call [`WastStore::set_limits`] from the
+/// configuration callback passed to [`WastContext::new`] to apply the same
+/// limits as the other Wasmtime commands.
+pub struct WastStore {
+    limits: StoreLimits,
+}
+
+impl Default for WastStore {
+    fn default() -> Self {
+        Self {
+            limits: StoreLimits::default(),
+        }
+    }
+}
+
+impl WastStore {
+    /// Sets the resource limits enforced by this store.
+    pub fn set_limits(&mut self, limits: StoreLimits) {
+        self.limits = limits;
+    }
+
+    /// Returns a mutable reference to the resource limits enforced by this
+    /// store.
+    fn limits_mut(&mut self) -> &mut StoreLimits {
+        &mut self.limits
+    }
+}
+
 /// The wast test script language allows modules to be defined and actions
 /// to be performed on them.
 pub struct WastContext {
     /// Wast files have a concept of a "current" module, which is the most
     /// recently defined.
     current: Option<InstanceKind>,
-    core_linker: Linker<()>,
+    core_linker: Linker<WastStore>,
     modules: HashMap<Option<String>, ModuleKind>,
     #[cfg(feature = "component-model")]
-    component_linker: component::Linker<()>,
+    component_linker: component::Linker<WastStore>,
 
     /// The store used for core wasm tests/primitives.
     ///
     /// Note that components each get their own store so this is not used for
     /// component-model testing.
-    pub(crate) core_store: Store<()>,
+    pub(crate) core_store: Store<WastStore>,
     pub(crate) async_runtime: Option<tokio::runtime::Runtime>,
     generate_dwarf: bool,
     precompile_save: Option<PathBuf>,
     precompile_load: Option<PathBuf>,
 
     modules_by_filename: Arc<HashMap<String, Vec<u8>>>,
-    configure_store: Arc<dyn Fn(&mut Store<()>) + Send + Sync>,
+    configure_store: Arc<dyn Fn(&mut Store<WastStore>) + Send + Sync>,
     ignore_error_messages: bool,
 }
 
@@ -78,13 +109,13 @@ enum ModuleKind {
 enum InstanceKind {
     Core(Instance),
     #[cfg(feature = "component-model")]
-    Component(Store<()>, component::Instance),
+    Component(Store<WastStore>, component::Instance),
 }
 
 enum Export<'a> {
     Core(Extern),
     #[cfg(feature = "component-model")]
-    Component(&'a mut Store<()>, component::Func),
+    Component(&'a mut Store<WastStore>, component::Func),
 
     /// Impossible-to-construct variant to consider `'a` used when the
     /// `component-model` feature is disabled.
@@ -101,6 +132,13 @@ pub enum Async {
     No,
 }
 
+fn new_store(engine: &Engine, configure: &dyn Fn(&mut Store<WastStore>)) -> Store<WastStore> {
+    let mut store = Store::new(engine, WastStore::default());
+    configure(&mut store);
+    store.limiter(|store| store.limits_mut());
+    store
+}
+
 impl WastContext {
     /// Construct a new instance of `WastContext`.
     ///
@@ -108,11 +146,12 @@ impl WastContext {
     /// and should be appropriately configured by the caller. The `async_`
     /// configuration indicates whether functions are invoked either async or
     /// sync, and then the `configure` callback is used whenever a store is
-    /// created to further configure its settings.
+    /// created to further configure its settings. The callback can apply
+    /// resource limits with [`WastStore::set_limits`].
     pub fn new(
         engine: &Engine,
         async_: Async,
-        configure: impl Fn(&mut Store<()>) + Send + Sync + 'static,
+        configure: impl Fn(&mut Store<WastStore>) + Send + Sync + 'static,
     ) -> Self {
         // Spec tests will redefine the same module/name sometimes, so we need
         // to allow shadowing in the linker which picks the most recent
@@ -128,11 +167,7 @@ impl WastContext {
                 linker.allow_shadowing(true);
                 linker
             },
-            core_store: {
-                let mut store = Store::new(engine, ());
-                configure(&mut store);
-                store
-            },
+            core_store: new_store(engine, &configure),
             modules: Default::default(),
             async_runtime: if async_ == Async::Yes {
                 Some(
@@ -223,9 +258,8 @@ impl WastContext {
     fn instantiate_component(
         &mut self,
         component: &component::Component,
-    ) -> Result<Outcome<(component::Component, Store<()>, component::Instance)>> {
-        let mut store = Store::new(self.engine(), ());
-        (self.configure_store)(&mut store);
+    ) -> Result<Outcome<(component::Component, Store<WastStore>, component::Instance)>> {
+        let mut store = new_store(self.engine(), &*self.configure_store);
         let instance = match &self.async_runtime {
             Some(rt) => rt.block_on(
                 self.component_linker
@@ -841,11 +875,7 @@ impl WastContext {
                     core_linker,
                     #[cfg(feature = "component-model")]
                     component_linker: component::Linker::new(self.engine()),
-                    core_store: {
-                        let mut store = Store::new(self.engine(), ());
-                        (self.configure_store)(&mut store);
-                        store
-                    },
+                    core_store: new_store(self.engine(), &*self.configure_store),
                     modules: self.modules.clone(),
                     async_runtime: self.async_runtime.as_ref().map(|_| {
                         tokio::runtime::Builder::new_current_thread()

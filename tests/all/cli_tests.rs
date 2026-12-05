@@ -195,6 +195,19 @@ fn wast_reports_unexpected_trap() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "wast")]
+#[test]
+fn wast_respects_store_limits() -> Result<()> {
+    let script = "tests/all/cli_tests/wast_store_limits.wast";
+    run_wasmtime(&[
+        "wast",
+        "-W",
+        "max-memory-size=65536,max-table-elements=20",
+        script,
+    ])?;
+    Ok(())
+}
+
 // Run a simple WASI hello world, snapshot0 edition.
 #[test]
 fn hello_wasi_snapshot0() -> Result<()> {

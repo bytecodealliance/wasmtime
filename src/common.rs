@@ -5,8 +5,7 @@ use std::net::TcpListener;
 use std::num::NonZeroUsize;
 use std::{fs::File, path::Path, time::Duration};
 use wasmtime::{
-    Engine, Module, Precompiled, Result, Store, StoreLimits, StoreLimitsBuilder, bail,
-    error::Context as _, format_err,
+    Engine, Module, Precompiled, Result, Store, StoreLimits, bail, error::Context as _, format_err,
 };
 use wasmtime_cli_flags::{CommonOptions, opt::WasmtimeOptionValue};
 use wasmtime_wasi::WasiCtxBuilder;
@@ -153,30 +152,6 @@ impl std::fmt::Display for RunCommon {
 }
 
 impl RunCommon {
-    pub fn store_limits(&self) -> StoreLimits {
-        let mut limits = StoreLimitsBuilder::new();
-        if let Some(max) = self.common.wasm.max_memory_size {
-            limits = limits.memory_size(max);
-        }
-        if let Some(max) = self.common.wasm.max_table_elements {
-            limits = limits.table_elements(max);
-        }
-        if let Some(max) = self.common.wasm.max_instances {
-            limits = limits.instances(max);
-        }
-        if let Some(max) = self.common.wasm.max_tables {
-            limits = limits.tables(max);
-        }
-        if let Some(max) = self.common.wasm.max_memories {
-            limits = limits.memories(max);
-        }
-        if let Some(enable) = self.common.wasm.trap_on_grow_failure {
-            limits = limits.trap_on_grow_failure(enable);
-        }
-
-        limits.build()
-    }
-
     pub fn ensure_allow_precompiled(&self) -> Result<()> {
         if self.allow_precompiled {
             Ok(())
@@ -527,7 +502,7 @@ impl RunCommon {
         }
         self.common.configure_store(store)?;
 
-        *limits(store.data_mut()) = self.store_limits();
+        *limits(store.data_mut()) = self.common.store_limits();
         store.limiter(move |t| limits(t));
         Ok(())
     }
