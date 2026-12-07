@@ -117,9 +117,10 @@ pub extern "C" fn wasmtime_context_take_exception(
     mut store: WasmtimeStoreContextMut<'_>,
     out: &mut MaybeUninit<wasmtime_exnref_t>,
 ) -> bool {
-    match store.take_pending_exception() {
+    let mut scope = RootScope::new(&mut store);
+    match scope.as_context_mut().take_pending_exception() {
         Some(rooted) => {
-            let owned = rooted.to_owned_rooted(&mut store).unwrap();
+            let owned = rooted.to_owned_rooted(&mut scope).unwrap();
             out.write(owned.into());
             true
         }

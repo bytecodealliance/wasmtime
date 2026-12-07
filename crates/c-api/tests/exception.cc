@@ -229,6 +229,34 @@ TEST(Exception, WasmThrowHostCatch) {
   EXPECT_EQ(f0.i32(), 77);
 }
 
+TEST(Exception, TakenExceptionIsCollected) {
+  auto engine = make_engine();
+  Store store(engine);
+  auto cx = store.context();
+
+  Module module =
+      Module::compile(engine, "(module"
+                              "  (tag $t (param externref))"
+                              "  (func (export \"throw\") (param externref)"
+                              "    (throw $t (local.get 0))"
+                              "  )"
+                              ")")
+          .unwrap();
+  auto instance = Instance::create(cx, module, {}).unwrap();
+  auto throw_fn = std::get<Func>(*instance.get(cx, "throw"));
+
+  auto payload = std::make_shared<int>(0);
+  std::weak_ptr<int> weak = payload;
+  {
+    ExternRef r(cx, std::move(payload));
+    ASSERT_FALSE(throw_fn.call(cx, {r}));
+    auto exn = cx.take_exception();
+    ASSERT_TRUE(exn.has_value());
+  }
+  store.gc().unwrap();
+  EXPECT_TRUE(weak.expired());
+}
+
 TEST(ExnRef, NullAndMethods) {
   Config config;
   config.wasm_gc(true);
