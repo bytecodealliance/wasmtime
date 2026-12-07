@@ -117,6 +117,7 @@ pub use v128::V128;
 pub use values::*;
 #[cfg(feature = "pooling-allocator")]
 pub use vm::{PoolConcurrencyLimitError, PoolingAllocatorMetrics};
+pub use wasmtime_environ::{ComponentResourcesRequired, ResourcesRequired};
 
 #[cfg(feature = "profiling")]
 mod profiling;
