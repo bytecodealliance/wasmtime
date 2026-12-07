@@ -131,6 +131,8 @@ pub use self::async_::CallHookHandler;
 
 #[cfg(feature = "gc")]
 mod gc;
+#[cfg(feature = "gc")]
+pub(crate) use gc::GcAlloc;
 #[cfg(not(feature = "gc"))]
 mod gc_disabled;
 
@@ -2063,13 +2065,6 @@ impl StoreOpaque {
         self.gc_store
             .as_mut()
             .expect("attempted to access the store's GC heap before it has been allocated")
-    }
-
-    /// Returns a mutable reference to the GC store if it has been allocated.
-    #[inline]
-    #[cfg(any(feature = "gc-drc", feature = "gc-copying"))]
-    pub(crate) fn try_gc_store_mut(&mut self) -> Option<&mut GcStore> {
-        self.gc_store.as_mut()
     }
 
     /// Helper function execute a `init_gc_ref` when placing `gc_ref` in `dest`.

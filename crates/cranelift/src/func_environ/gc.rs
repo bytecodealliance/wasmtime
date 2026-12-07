@@ -17,6 +17,7 @@ use cranelift_codegen::{
 use cranelift_entity::packed_option::ReservedValue;
 use cranelift_frontend::FunctionBuilder;
 use smallvec::{SmallVec, smallvec};
+use std::mem;
 use wasmtime_environ::{
     Collector, GcArrayLayout, GcLayout, GcStructLayout, GcTypeLayouts, I31_DISCRIMINANT,
     ModuleInternedTypeIndex, PtrSize, TagIndex, TypeIndex, VMGcKind, WasmCompositeInnerType,
@@ -160,6 +161,16 @@ pub trait GcCompiler {
         flags: ir::MemFlagsData,
         initialized: Initialized,
     ) -> WasmResult<()>;
+
+    /// Used after `FuncEnvironment::block_gc` blocks a GC translation but then
+    /// goes out of scope so it's now allowed again.
+    fn translate_deferred_maybe_gc(
+        &self,
+        func_env: &mut FuncEnvironment<'_>,
+        builder: &mut FunctionBuilder<'_>,
+    ) {
+        let _ = (func_env, builder);
+    }
 }
 
 mod copying;
@@ -1974,4 +1985,75 @@ pub fn translate_array_new_entity(
 
     env.post_translate_bulk_op(builder, fuel)?;
     Ok(array)
+}
+
+impl<'a> FuncEnvironment<'a> {
+    /// Small helper function to, for a lexically scoped region of code, block
+    /// all attempts to GC.
+    ///
+    /// This only actually blocks GC if `enabled` is `true`, otherwise it is a
+    /// no-op. Further use of `FuncEnvironment` and the `FunctionBuilder`
+    /// provided can be done through the returned `BlockedGc` guard.
+    pub fn block_gc<'env, 'builder, 'b>(
+        &'env mut self,
+        builder: &'builder mut FunctionBuilder<'b>,
+        enabled: bool,
+    ) -> BlockedGc<'env, 'builder, 'a, 'b> {
+        if enabled {
+            self.gc_forbidden += 1;
+        }
+        BlockedGc {
+            env: self,
+            builder,
+            enabled,
+        }
+    }
+
+    /// Returns whether a GC is allowed at the current time, which may be
+    /// blocked by the `block_gc` above.
+    ///
+    /// If `true` is returned compilers are free to generate calls to a GC,
+    /// otherwise they should avoid it and the `translate_deferred_maybe_gc`
+    /// hook will be used later to translate the request.
+    ///
+    /// Note that this isn't used for all GC collector at this time, so its use
+    /// depends on the enabled collector in question.
+    fn allowed_to_gc(&mut self) -> bool {
+        if self.gc_forbidden == 0 {
+            true
+        } else {
+            self.gc_deferred = true;
+            false
+        }
+    }
+}
+
+/// Helper struct returned from [`FuncEnvironment::block_gc`].
+pub struct BlockedGc<'env, 'builder, 'a, 'b> {
+    pub env: &'env mut FuncEnvironment<'a>,
+    pub builder: &'builder mut FunctionBuilder<'b>,
+    enabled: bool,
+}
+
+impl Drop for BlockedGc<'_, '_, '_, '_> {
+    fn drop(&mut self) {
+        // If this is not enabled, nothing to do.
+        if !self.enabled {
+            return;
+        }
+
+        // Decrement the `gc_forbidden` counter, and only continue if it's hit
+        // zero.
+        self.env.gc_forbidden -= 1;
+        if self.env.gc_forbidden != 0 {
+            return;
+        }
+
+        // If a GC was actually deferred, then translate that here.
+        if mem::take(&mut self.env.gc_deferred) {
+            gc_compiler(self.env)
+                .unwrap()
+                .translate_deferred_maybe_gc(self.env, self.builder);
+        }
+    }
 }

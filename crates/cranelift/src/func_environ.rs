@@ -263,6 +263,11 @@ pub struct FuncEnvironment<'module_environment> {
     /// Present only when this module is being compiled as part of a component.
     pub(crate) component_regions:
         Option<AliasRegions<wasmtime_environ::component::VMComponentOffsets<u8>>>,
+
+    /// If > 0, then GC cannot happen in this block of code. If this blocks
+    /// a GC then `gc_deferred` should be set.
+    gc_forbidden: u32,
+    gc_deferred: bool,
 }
 
 impl<'module_environment> FuncEnvironment<'module_environment> {
@@ -338,6 +343,8 @@ impl<'module_environment> FuncEnvironment<'module_environment> {
             func_body_offset,
 
             alias_regions: AliasRegions::new(offsets),
+            gc_forbidden: 0,
+            gc_deferred: false,
         }
     }
 
@@ -5156,10 +5163,23 @@ impl FuncEnvironment<'_> {
             );
         }
 
+        // When copying into a freshly-allocated GC object nothing may collect
+        // garbage (or yield, or unwind) until the object is fully initialized,
+        // as otherwise the collector would see the object's uninitialized
+        // contents. Collecting garbage is therefore forbidden in the GC
+        // compiler used for read barriers in the loop below until after the
+        // loop.
+        //
+        // Today this is only `array.new_elem` with an element segment of GC
+        // references.
+        let guard = self.block_gc(builder, dst_entity.forbids_gc_in_op());
+        let this = &mut *guard.env;
+        let builder = &mut *guard.builder;
+
         // For other copies, this is a per-element loop. Use the helper to
         // setup the general structure, and then the per-element closures is
         // used to dispatch `other` further.
-        self.translate_per_element_copy(
+        this.translate_per_element_copy(
             builder,
             dst_entity,
             src_entity,
@@ -5167,7 +5187,7 @@ impl FuncEnvironment<'_> {
             src_elem_addr,
             copy_len,
             src_index,
-            &|this, builder, dst, src, src_index| {
+            &mut |this, builder, dst, src, src_index| {
                 let write_ty = dst_entity.storage_type(this);
                 let val = match src_entity {
                     // FIXME: ideally this wouldn't redo the bounds check but
@@ -5250,9 +5270,7 @@ impl FuncEnvironment<'_> {
                 }
                 Ok(())
             },
-        )?;
-
-        Ok(())
+        )
     }
 
     /// If `value` is an `iconst`, return its immediate as a `u64`.
@@ -7296,6 +7314,25 @@ impl CheckedEntity {
             // Tables that are lazily initialized can't be memset because the
             // initialized bit needs to be set when storing values.
             CheckedEntity::Table { .. } => false,
+        }
+    }
+
+    /// Returns whether this entity forbids a GC to happen while some sort of
+    /// bulk operation is handled.
+    ///
+    /// The main property to test for here is uninitialized values. GC can't see
+    /// partially-initialized values, so GC is forbidden when the destination of
+    /// an operation is uninitialized.
+    fn forbids_gc_in_op(&self) -> bool {
+        match *self {
+            CheckedEntity::Memory(_)
+            | CheckedEntity::Data { .. }
+            | CheckedEntity::RuntimeData(_)
+            | CheckedEntity::Elem(_) => false,
+
+            CheckedEntity::Table { initialized, .. } | CheckedEntity::Array { initialized, .. } => {
+                initialized == Initialized::No
+            }
         }
     }
 }

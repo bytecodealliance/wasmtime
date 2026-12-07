@@ -978,3 +978,203 @@ fn table_grow_not_interrupted_by_hook() -> Result<(), Error> {
 
     Ok(())
 }
+
+fn gc_engine(collector: Collector) -> Result<Engine> {
+    let mut config = Config::new();
+    config.collector(collector);
+    Engine::new(&config)
+}
+
+#[test]
+fn gc_alloc_not_interrupted_by_hook() -> Result<(), Error> {
+    let engine = gc_engine(Collector::DeferredReferenceCounting)?;
+    let module = Module::new(
+        &engine,
+        r#"
+            (module
+                (type $ints (struct (field i32 i32 i32 i32)))
+                (type $refs (struct (field anyref anyref anyref anyref)))
+
+                (func (export "alloc-ints")
+                    (drop (struct.new $ints
+                        (i32.const 0x12) (i32.const 0x12)
+                        (i32.const 0x12) (i32.const 0x12))))
+
+                (func (export "alloc-refs")
+                    (drop (struct.new_default $refs)))
+            )
+        "#,
+    )?;
+    let mut store = Store::new(&engine, State::default());
+    store.call_hook(sync_call_hook);
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let alloc_ints = instance.get_typed_func::<(), ()>(&mut store, "alloc-ints")?;
+    let alloc_refs = instance.get_typed_func::<(), ()>(&mut store, "alloc-refs")?;
+
+    // Leave behind a freed object whose fields are not valid GC references.
+    alloc_ints.call(&mut store, ())?;
+    store.gc(None)?;
+
+    // No matter what call hooks shouldn't be able to cause problems here.
+    //
+    // Note that historically call hooks were blindly applied to libcalls
+    // meaning we could fail a successful allocation but the GC object wouldn't
+    // be initialized. That is no longer the case, but it shouldn't resurface...
+    store.data_mut().trap_next_return_host = true;
+    let _ = alloc_refs.call(&mut store, ());
+    store.data_mut().trap_next_return_host = false;
+
+    store.gc(None)?;
+
+    Ok(())
+}
+
+#[test]
+fn gc_intern_func_ref_not_failed_by_hook() -> Result<(), Error> {
+    for collector in [
+        Collector::DeferredReferenceCounting,
+        Collector::Copying,
+        Collector::Null,
+    ] {
+        let engine = gc_engine(collector)?;
+        let module = Module::new(
+            &engine,
+            r#"
+                (module
+                    (type $f (func (result i32)))
+                    (type $s (struct (field (ref $f))))
+                    (global $g (mut (ref null $s)) (ref.null $s))
+                    (elem declare func $one)
+                    (func $one (type $f) (i32.const 1))
+
+                    (func (export "alloc")
+                        (global.set $g (struct.new $s (ref.func $one))))
+
+                    (func (export "call") (result i32)
+                        (call_ref $f (struct.get $s 0 (global.get $g))))
+                )
+            "#,
+        )?;
+        let mut store = Store::new(&engine, State::default());
+        store.call_hook(sync_call_hook);
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let alloc = instance.get_typed_func::<(), ()>(&mut store, "alloc")?;
+        let call = instance.get_typed_func::<(), i32>(&mut store, "call")?;
+
+        // The first allocation is what creates the GC heap.
+        alloc.call(&mut store, ())?;
+
+        // No matter what call hooks shouldn't be able to cause problems here.
+        //
+        // Note that historically call hooks were blindly applied to libcalls
+        // meaning we could fail halfway through struct initialization. that's
+        // no longer the case but this shouldn't resurface...
+        store.data_mut().trap_next_call_host = true;
+        let _ = alloc.call(&mut store, ());
+        store.data_mut().trap_next_call_host = false;
+
+        assert_eq!(call.call(&mut store, ())?, 1);
+    }
+
+    Ok(())
+}
+
+fn array_new_elem_module(engine: &Engine) -> Result<Module> {
+    let items = (0..1200)
+        .map(|_| "(item (struct.new $s))")
+        .collect::<Vec<_>>()
+        .join(" ");
+    let wat = format!(
+        r#"
+            (module
+                (type $s (struct))
+                (type $ints (array (mut i32)))
+                (type $refs (array (mut anyref)))
+                (elem $e anyref {items})
+
+                (func (export "garbage")
+                    (drop (array.new $ints (i32.const 0x7ffffff0) (i32.const 1200))))
+
+                (func (export "new-elem")
+                    (drop (array.new_elem $refs $e (i32.const 0) (i32.const 1200))))
+            )
+        "#
+    );
+    Module::new(engine, &wat)
+}
+
+#[test]
+fn array_new_elem_not_interrupted_by_hook() -> Result<(), Error> {
+    let engine = gc_engine(Collector::DeferredReferenceCounting)?;
+    let module = array_new_elem_module(&engine)?;
+    let mut store = Store::new(&engine, State::default());
+    store.call_hook(sync_call_hook);
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let garbage = instance.get_typed_func::<(), ()>(&mut store, "garbage")?;
+    let new_elem = instance.get_typed_func::<(), ()>(&mut store, "new-elem")?;
+
+    garbage.call(&mut store, ())?;
+    store.gc(None)?;
+
+    // There's a few major events here when calling `array.new_elem` with a huge
+    // element segment. The first is that the GC allocation of the entire array
+    // needs to be made. The second is that while initializing the array all
+    // elements from the element segment are read and then stored into the
+    // array. This needs to complete as one mostly-atomic operation without
+    // leaving corrupt state behind by accident.
+    //
+    // Historically wasmtime's codegen and call hooks caused problems here, and
+    // they shouldn't in the future...
+    store.data_mut().trap_next_return_host = true;
+    assert!(new_elem.call(&mut store, ()).is_err());
+    store.data_mut().trap_next_return_host = false;
+
+    store.gc(None)?;
+
+    Ok(())
+}
+
+// Same as `array_new_elem_not_interrupted_by_hook`, but `array.new_elem` is
+// abandoned by dropping the `call_async` future while an async call hook is
+// pending around the forced collection.
+#[tokio::test]
+async fn array_new_elem_not_interrupted_by_cancellation() -> Result<(), Error> {
+    struct Handler;
+
+    #[async_trait::async_trait]
+    impl CallHookHandler<bool> for Handler {
+        async fn handle_call_event(
+            &self,
+            ctx: StoreHookState<'_, bool>,
+            ch: CallHook,
+        ) -> Result<()> {
+            if *ctx.data() && matches!(ch, CallHook::ReturningFromHost) {
+                std::future::pending::<()>().await;
+            }
+            Ok(())
+        }
+    }
+
+    let engine = gc_engine(Collector::DeferredReferenceCounting)?;
+    let module = array_new_elem_module(&engine)?;
+    let mut store = Store::new(&engine, false);
+    store.call_hook_async(Handler);
+    let instance = Instance::new_async(&mut store, &module, &[]).await?;
+    let garbage = instance.get_typed_func::<(), ()>(&mut store, "garbage")?;
+    let new_elem = instance.get_typed_func::<(), ()>(&mut store, "new-elem")?;
+
+    garbage.call_async(&mut store, ()).await?;
+    store.gc_async(None).await?;
+
+    *store.data_mut() = true;
+    {
+        let mut future = Box::pin(new_elem.call_async(&mut store, ()));
+        let poll = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
+        assert!(poll.is_pending());
+    }
+    *store.data_mut() = false;
+
+    store.gc_async(None).await?;
+
+    Ok(())
+}

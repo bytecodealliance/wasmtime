@@ -341,14 +341,13 @@ unsafe impl HostResultHasUnwindSentinel for Option<AllocationSize> {
     }
 }
 
-/// Return value of `table_grow`, configured to be pretty much just an
-/// `Option<AllocationSize>` except that built-in call hooks are disabled and
-/// they're manually managed below.
-struct TableGrowResult(Option<AllocationSize>);
+/// Return value of libcalls which behaves the same as `T` except that built-in
+/// call hooks are disabled and they're manually managed in the libcall.
+struct WithoutCallHooks<T>(T);
 
-unsafe impl HostResultHasUnwindSentinel for TableGrowResult {
-    type Abi = <Option<AllocationSize> as HostResultHasUnwindSentinel>::Abi;
-    const SENTINEL: Self::Abi = <Option<AllocationSize> as HostResultHasUnwindSentinel>::SENTINEL;
+unsafe impl<T: HostResultHasUnwindSentinel> HostResultHasUnwindSentinel for WithoutCallHooks<T> {
+    type Abi = T::Abi;
+    const SENTINEL: Self::Abi = T::SENTINEL;
     const CALL_HOOKS: bool = false;
 
     fn into_abi(self) -> Self::Abi {
@@ -362,7 +361,7 @@ unsafe fn table_grow(
     instance: InstanceId,
     defined_table_index: u32,
     delta: u64,
-) -> Result<TableGrowResult> {
+) -> Result<WithoutCallHooks<Option<AllocationSize>>> {
     let defined_table_index = DefinedTableIndex::from_u32(defined_table_index);
     let object = Growable::Table(instance, defined_table_index);
     let growth = match store.rr_growth_begin(object, delta)? {
@@ -370,7 +369,7 @@ unsafe fn table_grow(
         // recorded.
         Some(growth) if growth.replays_failure() => {
             store.rr_growth_failed(growth)?;
-            return Ok(TableGrowResult(None));
+            return Ok(WithoutCallHooks(None));
         }
         growth => growth,
     };
@@ -429,7 +428,7 @@ unsafe fn table_grow(
     // NB: from this point onwards this function must return successfully and
     // cannot fail. Call hooks being explicitly disabled as part of
     // `TableGrowResult` is part of that.
-    Ok(TableGrowResult(result.map(AllocationSize)))
+    Ok(WithoutCallHooks(result.map(AllocationSize)))
 }
 
 fn passive_elem_segment_len(
@@ -602,10 +601,12 @@ fn gc_alloc_raw(
     shared_type_index: u32,
     size: u32,
     align: u32,
-) -> Result<core::num::NonZeroU32> {
+) -> Result<WithoutCallHooks<core::num::NonZeroU32>> {
+    use crate::store::GcAlloc;
     use crate::vm::VMGcHeader;
     use core::alloc::Layout;
     use wasmtime_environ::{VMGcKind, VMSharedTypeIndex};
+    fn assert_send<T: Send>(_: &T) {}
 
     // NB: unlike most `VMGcKind`s, this one is a constant baked into compiled
     // code by our own code generator, not a value out of the GC heap.
@@ -626,41 +627,55 @@ fn gc_alloc_raw(
         err.context(e)
     })?;
 
-    // Fast path: when the GC store already exists, try to allocate directly to
-    // skip the async/fiber machinery.
-    let opaque = &mut **store;
-    if let Some(gc_store) = opaque.try_gc_store_mut() {
-        if let Ok(gc_ref) = gc_store.alloc_raw(header, layout)? {
-            let raw = gc_store.expose_gc_ref_to_wasm(gc_ref)?;
-            return Ok(raw);
+    // Call hooks are not invoked around this whole libcall (see
+    // `WithoutCallHooks`) because the new object is uninitialized, yet visible
+    // to the collector, until compiled code initializes it after this returns.
+    // Instead they're invoked around only making room for the allocation,
+    // which may collect garbage, grow the GC heap, run embedder code and
+    // yield. Note that the first allocation attempt here doesn't use any
+    // async/fiber machinery.
+    let mut alloc = GcAlloc::new((), |store, ()| {
+        let gc_store = store.unwrap_gc_store_mut();
+        match gc_store.alloc_raw(header, layout)? {
+            Ok(gc_ref) => gc_store.expose_gc_ref_to_wasm(gc_ref),
+            Err(bytes_needed) => Err(crate::GcHeapOutOfMemory::new((), bytes_needed).into()),
         }
-    }
-
-    let (mut limiter, store) = store.resource_limiter_and_store_opaque();
-    block_on!(store, async |store, asyncness| {
-        let gc_ref = store
-            .retry_after_gc_async(limiter.as_mut(), (), asyncness, |store, ()| {
-                store
-                    .unwrap_gc_store_mut()
-                    .alloc_raw(header, layout)?
-                    .map_err(|bytes_needed| crate::GcHeapOutOfMemory::new((), bytes_needed).into())
-            })
-            .await?;
-
-        store.unwrap_gc_store_mut().expose_gc_ref_to_wasm(gc_ref)
-    })?
+    });
+    let raw = loop {
+        if let Some(raw) = alloc.try_alloc(store)? {
+            break raw;
+        }
+        // SAFETY: all local variables are `Send` and this function as a
+        // libcall is prepared to be suspended here (see the `block_on!` macro
+        // and usage in this file too).
+        assert_send(&alloc);
+        unsafe {
+            with_call_hooks(store, |store| {
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+                block_on!(store, async |store, asyncness| {
+                    alloc.make_room(store, limiter.as_mut(), asyncness).await
+                })?
+            })?;
+        }
+    };
+    Ok(WithoutCallHooks(raw))
 }
 
 // Intern a `funcref` into the GC heap, returning its `FuncRefTableId`.
 //
-// This libcall may not GC.
+// This libcall may not GC as this is called when objects may only be partially
+// initialized. Similarly call hooks are disabled here to forbid
+// errors/cancellation here that may leave the partially initialized object on
+// the heap. Note that no call hook handling happens here at all because this
+// doesn't reenter arbitrary host code, so there's no need for them to be
+// invoked at all.
 #[cfg(feature = "gc")]
 #[inline]
 unsafe fn intern_func_ref_for_gc_heap(
     store: &mut dyn VMStore,
     _instance: InstanceId,
     func_ref: *mut u8,
-) -> Result<u32> {
+) -> Result<WithoutCallHooks<u32>> {
     use crate::runtime::vm::vmcontext::VMFuncRef;
     use crate::{store::AutoAssertNoGc, vm::SendSyncPtr};
     use core::ptr::NonNull;
@@ -676,7 +691,7 @@ unsafe fn intern_func_ref_for_gc_heap(
             .func_ref_table
             .intern(func_ref)
     };
-    Ok(func_ref_id.into_raw())
+    Ok(WithoutCallHooks(func_ref_id.into_raw()))
 }
 
 // Get the raw `VMFuncRef` pointer associated with a `FuncRefTableId` from an
@@ -724,20 +739,21 @@ fn get_interned_func_ref(
 
 // Intern a continuation reference into the GC heap's side table.
 //
-// This libcall may not GC.
+// This libcall may not GC and has similar restrictions as
+// `intern_func_ref_for_gc_heap`.
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
 unsafe fn intern_contref_for_gc_heap(
     store: &mut dyn VMStore,
     _instance: InstanceId,
     contref: *mut u8,
     revision: *mut u8,
-) -> Result<u32> {
+) -> Result<WithoutCallHooks<u32>> {
     use crate::store::AutoAssertNoGc;
 
     let mut store = AutoAssertNoGc::new(&mut **store);
     let contobj = unsafe { crate::vm::VMContObj::from_raw_parts(contref, revision.addr()) };
     let id = unsafe { store.require_gc_store_mut()?.cont_ref_table.intern(contobj) };
-    Ok(id)
+    Ok(WithoutCallHooks(id))
 }
 
 // Resolve a continuation reference ID loaded from the GC heap and
