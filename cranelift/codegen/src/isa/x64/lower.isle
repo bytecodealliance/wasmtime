@@ -5325,8 +5325,13 @@
 
 ;; Rules for `iconcat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (iconcat _ lo @ (value_type $I64) hi))
+(rule (lower (iconcat $I128 lo hi))
       (value_regs lo hi))
+
+(rule -1 (lower (iconcat (fits_in_64 ty) lo @ (value_type half) hi))
+      (let ((lo Gpr (extend_to_gpr lo ty (ExtendKind.Zero)))
+            (hi Gpr (x64_shl ty hi (Imm8Gpr.Imm8 (ty_bits half)))))
+        (x64_or ty lo hi)))
 
 ;; Rules for `isplit` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -5335,6 +5340,12 @@
             (lo Reg (value_regs_get regs 0))
             (hi Reg (value_regs_get regs 1)))
         (output_pair lo hi)))
+
+(rule -1 (lower (isplit _ x @ (value_type (fits_in_64 ty))))
+      (if-let half (ty_half_width ty))
+      (let ((lo Gpr x)
+            (hi Gpr (x64_shr ty lo (Imm8Gpr.Imm8 (ty_bits half)))))
+        (output_pair (value_reg lo) (value_reg hi))))
 
 ;; Rules for `tls_value` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

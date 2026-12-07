@@ -1,0 +1,61 @@
+test interpret
+test run
+test compile
+target aarch64
+target s390x
+target x86_64
+target riscv64
+target pulley32
+target pulley32be
+target pulley64
+target pulley64be
+
+function %split_i16(i64) -> i8, i8 {
+block0(v0: i64):
+    v1 = ireduce.i16 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+; run: %split_i16(0xFFFFFFFE_000081FE) == [0xFE, 0x81]
+
+function %split_i32(i64) -> i16, i16 {
+block0(v0: i64):
+    v1 = ireduce.i32 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+; run: %split_i32(0xFFFFFFFE_8123FEDC) == [0xFEDC, 0x8123]
+
+function %split_i64(i64) -> i32, i32 {
+block0(v0: i64):
+    v1, v2 = isplit v0
+    return v1, v2
+}
+; run: %split_i64(0x81234567_FEDCBA98) == [0xFEDCBA98, 0x81234567]
+
+function %concat_i8(i64, i64) -> i16 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i8 v0
+    v3 = ireduce.i8 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+; run: %concat_i8(0xFFFFFFFF_FFFFFFFE, 0x01234567_89ABCD81) == 0x81FE
+
+function %concat_i16(i64, i64) -> i32 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i16 v0
+    v3 = ireduce.i16 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+; run: %concat_i16(0xFFFFFFFF_FFFFFEDC, 0x01234567_89AB8123) == 0x8123FEDC
+
+function %concat_i32(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i32 v0
+    v3 = ireduce.i32 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+; run: %concat_i32(0xFFFFFFFF_FEDCBA98, 0x01234567_81234567) == 0x81234567_FEDCBA98

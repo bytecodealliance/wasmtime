@@ -860,14 +860,6 @@ static OPCODE_SIGNATURES: LazyLock<Vec<OpcodeSignature>> = LazyLock::new(|| {
                 (Opcode::X86Cvtt2dq),
                 (Opcode::Umulhi, &[I128, I128], &[I128]),
                 (Opcode::Smulhi, &[I128, I128], &[I128]),
-                // https://github.com/bytecodealliance/wasmtime/issues/6073
-                (Opcode::Iconcat, &[I32, I32], &[I64]),
-                (Opcode::Iconcat, &[I16, I16], &[I32]),
-                (Opcode::Iconcat, &[I8, I8], &[I16]),
-                // https://github.com/bytecodealliance/wasmtime/issues/6073
-                (Opcode::Isplit, &[I64], &[I32, I32]),
-                (Opcode::Isplit, &[I32], &[I16, I16]),
-                (Opcode::Isplit, &[I16], &[I8, I8]),
                 (Opcode::Fmin, &[F32X4, F32X4], &[F32X4]),
                 (Opcode::Fmin, &[F64X2, F64X2], &[F64X2]),
                 (Opcode::Fmax, &[F32X4, F32X4], &[F32X4]),
