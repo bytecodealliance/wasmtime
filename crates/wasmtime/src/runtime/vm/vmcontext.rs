@@ -7,7 +7,7 @@ pub use self::vm_host_func_context::VMArrayCallHostFuncContext;
 use crate::prelude::*;
 use crate::runtime::vm::{InterpreterRef, VMGcRef, VmPtr, VmSafe, f32x4, f64x2, i8x16};
 use crate::store::StoreOpaque;
-use crate::vm::stack_switching::{VMContinuationStack, VMStackChain, VMStackState};
+use crate::vm::stack_switching::{VMContinuationStack, VMStackState};
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::fmt;
@@ -1063,7 +1063,7 @@ impl Default for VMStoreContext {
             last_wasm_entry_fp: UnsafeCell::new(0),
             last_wasm_entry_sp: UnsafeCell::new(0),
             last_wasm_entry_trap_handler: UnsafeCell::new(0),
-            stack_chain: UnsafeCell::new(VMStackChain::Absent),
+            stack_chain: UnsafeCell::new(None),
             async_guard_range: ptr::null_mut()..ptr::null_mut(),
             store_data: VmPtr::dangling(),
             component_context: UnsafeCell::new([0; NUM_COMPONENT_CONTEXT_SLOTS]),

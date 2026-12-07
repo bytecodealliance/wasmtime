@@ -315,7 +315,6 @@ macro_rules! for_each_function_signature {
 }
 
 mod typed;
-use crate::runtime::vm::VMStackChain;
 pub use typed::*;
 
 impl Func {
@@ -1482,8 +1481,7 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
     }
 
     // The `enter_wasm` call below will reset the store context's
-    // `stack_chain` to a new `InitialStack`, pointing to the
-    // stack-allocated `initial_stack_csi`.
+    // `stack_chain` to point to the stack-local entry information.
     let mut initial_stack_csi = VMCommonStackInformation::running_default();
     // Stores some state of the runtime just before entering Wasm. Will be
     // restored upon exiting Wasm. Note that the `CallThreadState` that is
@@ -1523,7 +1521,7 @@ pub(crate) struct EntryStoreContext {
     pub last_wasm_entry_fp: usize,
     pub last_wasm_entry_sp: usize,
     pub last_wasm_entry_trap_handler: usize,
-    pub stack_chain: VMStackChain,
+    pub stack_chain: Option<VmPtr<VMCommonStackInformation>>,
 
     /// We need a pointer to the runtime limits, so we can update them from
     /// `drop`/`exit_wasm`.
@@ -1630,11 +1628,11 @@ impl EntryStoreContext {
             Self::new(
                 store.0.vm_store_context(),
                 stack_limit,
-                VMStackChain::InitialStack(initial_stack_information),
+                Some(initial_stack_information),
             )
         };
-        // SAFETY: the store's `VMStoreContext` is valid, and the store is
-        // exclusively borrowed, so nothing else is accessing it.
+        // SAFETY: The `VMStoreContext` is valid, and the owning store
+        // is exclusively borrowed.
         unsafe { state.swap() };
         state
     }
@@ -1659,7 +1657,7 @@ impl EntryStoreContext {
     pub(crate) unsafe fn new(
         vm_store_context: &VMStoreContext,
         stack_limit: Option<usize>,
-        stack_chain: VMStackChain,
+        stack_chain: Option<VmPtr<VMCommonStackInformation>>,
     ) -> Self {
         Self {
             stack_limit,

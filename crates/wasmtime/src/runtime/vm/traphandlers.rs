@@ -683,7 +683,7 @@ pub(crate) fn pending_unwind_failure() -> Option<Result<crate::runtime::rr::Fail
 mod call_thread_state {
     use super::*;
     use crate::EntryStoreContext;
-    use crate::runtime::vm::{Unwind, VMStackChain};
+    use crate::runtime::vm::{Unwind, VMCommonStackInformation, VmPtr};
 
     /// Temporary state stored on the stack which is registered in the `tls`
     /// module below for calls into wasm.
@@ -788,9 +788,9 @@ mod call_thread_state {
             unsafe { (&*self.old_state).last_wasm_entry_fp }
         }
 
-        /// Get the saved `VMStackChain` for the previous `CallThreadState`.
-        pub unsafe fn old_stack_chain(&self) -> VMStackChain {
-            unsafe { (&*self.old_state).stack_chain.clone() }
+        /// Get the saved stack link for the previous `CallThreadState`.
+        pub unsafe fn old_stack_chain(&self) -> Option<VmPtr<VMCommonStackInformation>> {
+            unsafe { (*self.old_state).stack_chain }
         }
 
         /// Get the previous `CallThreadState`.

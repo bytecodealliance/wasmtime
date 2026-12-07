@@ -30,10 +30,8 @@ fn emit_stack_switch<'a>(
     store_context_ptr: ir::Value,
     load_context_ptr: ir::Value,
     payload: ir::Value,
-    asan_stack_information: impl FnOnce(
-        &mut crate::func_environ::FuncEnvironment<'a>,
-        &mut FunctionBuilder,
-    ) -> (ir::Value, ir::Value),
+    source_csi: ir::Value,
+    target_csi: ir::Value,
 ) -> ir::Value {
     if !env.compiler.tunables().asan_stack_switching {
         return builder
@@ -41,10 +39,6 @@ fn emit_stack_switch<'a>(
             .stack_switch(store_context_ptr, load_context_ptr, payload);
     }
 
-    // ASan-aware stack switching.
-    // The `asan_target_csi` is provided as a function to lazily load
-    // the necessary ASan bookkeeping.
-    let (source_csi, target_csi) = asan_stack_information(env, builder);
     let pointer_type = env.pointer_type();
     let slot = env.get_or_create_asan_fake_stack_slot(builder);
     let fake_stack_save = builder.ins().stack_addr(pointer_type, slot, 0);
@@ -151,13 +145,6 @@ pub(crate) mod stack_switching_helpers {
     // Actually a vector of *mut VMTagDefinition
     pub type VMHandlerList = VMHostArrayRef<*mut u8>;
 
-    /// Compile-time representation of wasmtime_environ::VMStackChain,
-    /// consisting of two `ir::Value`s.
-    pub struct VMStackChain {
-        discriminant: ir::Value,
-        payload: ir::Value,
-    }
-
     pub struct VMCommonStackInformation {
         pub address: ir::Value,
     }
@@ -195,57 +182,14 @@ pub(crate) mod stack_switching_helpers {
             VMPayloads::new(env, address)
         }
 
-        pub fn common_stack_information<'a>(
+        pub fn common_stack_information(
             &self,
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
+            env: &crate::func_environ::FuncEnvironment<'_>,
         ) -> VMCommonStackInformation {
-            let offset: i64 = env
-                .offsets
-                .ptr
-                .vm_cont_ref()
-                .common_stack_information()
-                .into();
-            let address = builder.ins().iadd_imm_s(self.address, offset);
-            VMCommonStackInformation { address }
-        }
-
-        /// Stores the parent of this continuation, which may either be another
-        /// continuation or the initial stack. It is therefore represented as a
-        /// `VMStackChain` element.
-        pub fn set_parent_stack_chain<'a>(
-            &mut self,
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-            new_stack_chain: &VMStackChain,
-        ) {
-            let offset = env.offsets.ptr.vm_cont_ref().parent_chain().into();
-            let region = env
-                .alias_regions
-                .vm_cont_ref_parent_chain_region(builder.func);
-            new_stack_chain.store(env, builder, self.address, offset, Some(region))
-        }
-
-        /// Loads the parent of this continuation, which may either be another
-        /// continuation or the initial stack. It is therefore represented as a
-        /// `VMStackChain` element.
-        pub fn get_parent_stack_chain<'a>(
-            &self,
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-        ) -> VMStackChain {
-            let offset = env.offsets.ptr.vm_cont_ref().parent_chain().into();
-            let region = env
-                .alias_regions
-                .vm_cont_ref_parent_chain_region(builder.func);
-            VMStackChain::load(
-                env,
-                builder,
-                self.address,
-                offset,
-                env.pointer_type(),
-                Some(region),
-            )
+            debug_assert_eq!(env.offsets.ptr.vm_cont_ref().common_stack_information(), 0);
+            VMCommonStackInformation {
+                address: self.address,
+            }
         }
 
         pub fn set_last_ancestor<'a>(
@@ -712,153 +656,30 @@ pub(crate) mod stack_switching_helpers {
         }
     }
 
-    impl VMStackChain {
-        /// Creates a `Self` corresponding to `VMStackChain::Continuation(contref)`.
-        pub fn from_continuation<'a>(
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-            contref: ir::Value,
-        ) -> VMStackChain {
-            debug_assert_eq!(
-                env.offsets.ptr.size_of_vmstack_chain(),
-                2 * env.offsets.ptr.size()
-            );
-            let discriminant = wasmtime_environ::STACK_CHAIN_CONTINUATION_DISCRIMINANT;
-            let discriminant = builder
-                .ins()
-                .iconst(env.pointer_type(), i64::try_from(discriminant).unwrap());
-            VMStackChain {
-                discriminant,
-                payload: contref,
-            }
-        }
-
-        /// Creates a `Self` corresponding to `VMStackChain::Absent`.
-        pub fn absent<'a>(
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-        ) -> VMStackChain {
-            debug_assert_eq!(
-                env.offsets.ptr.size_of_vmstack_chain(),
-                2 * env.offsets.ptr.size()
-            );
-            let discriminant = wasmtime_environ::STACK_CHAIN_ABSENT_DISCRIMINANT;
-            let discriminant = builder
-                .ins()
-                .iconst(env.pointer_type(), i64::try_from(discriminant).unwrap());
-            let zero_filler = builder.ins().iconst(env.pointer_type(), 0i64);
-            VMStackChain {
-                discriminant,
-                payload: zero_filler,
-            }
-        }
-
-        pub fn is_initial_stack<'a>(
+    impl VMCommonStackInformation {
+        pub fn set_parent(
             &self,
-            _env: &mut crate::func_environ::FuncEnvironment<'a>,
+            env: &mut crate::func_environ::FuncEnvironment<'_>,
+            builder: &mut FunctionBuilder,
+            parent: ir::Value,
+        ) {
+            env.alias_regions
+                .vm_common_stack_information()
+                .parent()
+                .store(&mut builder.cursor(), self.address, parent);
+        }
+
+        pub fn get_parent(
+            &self,
+            env: &mut crate::func_environ::FuncEnvironment<'_>,
             builder: &mut FunctionBuilder,
         ) -> ir::Value {
-            builder.ins().icmp_imm_s(
-                IntCC::Equal,
-                self.discriminant,
-                i64::try_from(wasmtime_environ::STACK_CHAIN_INITIAL_STACK_DISCRIMINANT).unwrap(),
-            )
+            env.alias_regions
+                .vm_common_stack_information()
+                .parent()
+                .load(&mut builder.cursor(), self.address)
         }
 
-        /// Return the two raw `ir::Value`s that represent this VMStackChain.
-        pub fn to_raw_parts(&self) -> [ir::Value; 2] {
-            [self.discriminant, self.payload]
-        }
-
-        /// Construct a `Self` from two raw `ir::Value`s.
-        pub fn from_raw_parts(raw_data: [ir::Value; 2]) -> VMStackChain {
-            VMStackChain {
-                discriminant: raw_data[0],
-                payload: raw_data[1],
-            }
-        }
-
-        /// Load a `VMStackChain` object from the given address.
-        ///
-        /// The `region` is the alias region for the two-pointer field being
-        /// loaded (e.g. the `VMStoreContext::stack_chain` region, or the
-        /// `VMContRef` region for a continuation's parent chain).
-        pub fn load<'a>(
-            _env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-            pointer: ir::Value,
-            initial_offset: i32,
-            pointer_type: ir::Type,
-            region: Option<ir::AliasRegion>,
-        ) -> VMStackChain {
-            let memflags = ir::MemFlagsData::trusted().with_alias_region(region);
-            let mut offset = initial_offset;
-            let mut data = vec![];
-            for _ in 0..2 {
-                data.push(builder.ins().load(pointer_type, memflags, pointer, offset));
-                offset += i32::try_from(pointer_type.bytes()).unwrap();
-            }
-            let data = <[ir::Value; 2]>::try_from(data).unwrap();
-            Self::from_raw_parts(data)
-        }
-
-        /// Store this `VMStackChain` object at the given address.
-        ///
-        /// The `region` is the alias region for the two-pointer field being
-        /// stored (e.g. the `VMStoreContext::stack_chain` region, or the
-        /// `VMContRef` region for a continuation's parent chain).
-        pub fn store<'a>(
-            &self,
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            builder: &mut FunctionBuilder,
-            target_pointer: ir::Value,
-            initial_offset: i32,
-            region: Option<ir::AliasRegion>,
-        ) {
-            let memflags = ir::MemFlagsData::trusted().with_alias_region(region);
-            let mut offset = initial_offset;
-            let data = self.to_raw_parts();
-
-            for value in data {
-                debug_assert_eq!(builder.func.dfg.value_type(value), env.pointer_type());
-                builder.ins().store(memflags, value, target_pointer, offset);
-                offset += i32::try_from(env.pointer_type().bytes()).unwrap();
-            }
-        }
-
-        /// Use this only if you've already checked that `self` corresponds to a `VMStackChain::Continuation`.
-        pub fn unchecked_get_continuation(&self) -> ir::Value {
-            self.payload
-        }
-
-        /// Must only be called if `self` represents a `InitialStack` or
-        /// `Continuation` variant. Returns a pointer to the associated
-        /// `CommonStackInformation` object.
-        pub fn get_common_stack_information<'a>(
-            &self,
-            env: &mut crate::func_environ::FuncEnvironment<'a>,
-            _builder: &mut FunctionBuilder,
-        ) -> VMCommonStackInformation {
-            // `self` corresponds to a VMStackChain::InitialStack or
-            // VMStackChain::Continuation.
-            // In both cases, the payload is a pointer.
-            let address = self.payload;
-
-            // `obj` is now a pointer to the beginning of either
-            // 1. A `VMContRef` struct (in the case of a
-            // VMStackChain::Continuation)
-            // 2. A CommonStackInformation struct (in the case of
-            // VMStackChain::InitialStack)
-            //
-            // Since a `VMContRef` starts with an (inlined) CommonStackInformation
-            // object at offset 0, we actually have in both cases that `ptr` is
-            // now the address of the beginning of a VMStackLimits object.
-            debug_assert_eq!(env.offsets.ptr.vm_cont_ref().common_stack_information(), 0);
-            VMCommonStackInformation { address }
-        }
-    }
-
-    impl VMCommonStackInformation {
         fn get_stack_limits_ptr<'a>(
             &self,
             env: &mut crate::func_environ::FuncEnvironment<'a>,
@@ -1163,7 +984,6 @@ pub(crate) mod stack_switching_helpers {
     }
 }
 
-use helpers::VMStackChain;
 use stack_switching_helpers as helpers;
 
 fn types_need_gc_ref_markers(types: &[WasmValType]) -> bool {
@@ -1194,7 +1014,7 @@ pub(crate) fn vmcontref_store_payloads<'a>(
         }
 
         let co = helpers::VMContRef::new(contref);
-        let csi = co.common_stack_information(env, builder);
+        let csi = co.common_stack_information(env);
         let was_invoked = csi.was_invoked(env, builder);
         builder
             .ins()
@@ -1288,80 +1108,45 @@ pub(crate) fn tag_address<'a>(
     }
 }
 
-/// Returns the stack chain saved in the given `VMContext`. Note that the
-/// head of the list is the actively running stack (initial stack or
-/// continuation).
-pub fn vmctx_load_stack_chain<'a>(
-    env: &mut crate::func_environ::FuncEnvironment<'a>,
+/// Loads the stack information pointer for the current stack.
+fn vmctx_load_stack_chain(
+    env: &mut crate::func_environ::FuncEnvironment<'_>,
     builder: &mut FunctionBuilder,
     vmctx: ir::Value,
-) -> VMStackChain {
-    let stack_chain_offset = env.offsets.ptr.vm_store_context().stack_chain().into();
-
-    // First we need to get the `VMStoreContext`.
+) -> ir::Value {
     let vm_store_context = env
         .alias_regions
         .vmctx()
         .store_context()
         .load(&mut builder.cursor(), vmctx);
-
-    let stack_chain_region = env
-        .alias_regions
-        .vmstore_context_stack_chain_region(builder.func);
-    VMStackChain::load(
-        env,
-        builder,
-        vm_store_context,
-        stack_chain_offset,
-        env.pointer_type(),
-        Some(stack_chain_region),
-    )
+    env.alias_regions
+        .vm_store_context()
+        .stack_chain()
+        .load(&mut builder.cursor(), vm_store_context)
 }
 
-/// Stores the given stack chain saved in the `VMContext`, overwriting the
-/// existing one.
-pub fn vmctx_store_stack_chain<'a>(
-    env: &mut crate::func_environ::FuncEnvironment<'a>,
+/// Installs a stack information pointer as the head of the store's chain.
+fn vmctx_store_stack_chain(
+    env: &mut crate::func_environ::FuncEnvironment<'_>,
     builder: &mut FunctionBuilder,
     vmctx: ir::Value,
-    stack_chain: &VMStackChain,
+    stack_chain: ir::Value,
 ) {
-    let stack_chain_offset = env.offsets.ptr.vm_store_context().stack_chain().into();
-
-    // First we need to get the `VMStoreContext`.
     let vm_store_context = env
         .alias_regions
         .vmctx()
         .store_context()
         .load(&mut builder.cursor(), vmctx);
-
-    let stack_chain_region = env
-        .alias_regions
-        .vmstore_context_stack_chain_region(builder.func);
-    stack_chain.store(
-        env,
-        builder,
+    env.alias_regions.vm_store_context().stack_chain().store(
+        &mut builder.cursor(),
         vm_store_context,
-        stack_chain_offset,
-        Some(stack_chain_region),
-    )
-}
-
-/// Similar to `vmctx_store_stack_chain`, but instead of storing an arbitrary
-/// `VMStackChain`, stores VMStackChain::Continuation(contref)`.
-pub fn vmctx_set_active_continuation<'a>(
-    env: &mut crate::func_environ::FuncEnvironment<'a>,
-    builder: &mut FunctionBuilder,
-    vmctx: ir::Value,
-    contref: ir::Value,
-) {
-    let chain = VMStackChain::from_continuation(env, builder, contref);
-    vmctx_store_stack_chain(env, builder, vmctx, &chain)
+        stack_chain,
+    );
 }
 
 /// This function generates code that searches for a handler for `tag_address`,
 /// which must be a `*mut VMTagDefinition`. The search walks up the chain of
-/// continuations beginning at `start`.
+/// active stacks beginning at `start`. The entry stack has no parent.
 ///
 /// The flag `search_suspend_handlers` determines whether we search for a
 /// suspend or switch handler. Concretely, this influences which part of each
@@ -1370,8 +1155,7 @@ pub fn vmctx_set_active_continuation<'a>(
 /// We trap if no handler was found.
 ///
 /// The returned values are:
-/// 1. The stack (continuation or initial stack, represented as a VMStackChain) in
-///    whose handler list we found the tag (i.e., the stack that performed the
+/// 1. The stack information of the stack whose handler list contains the tag (i.e., the stack that performed the
 ///    resume instruction that installed handler for the tag).
 /// 2. The continuation whose parent is the stack mentioned in 1.
 /// 3. The index of the handler in the handler list.
@@ -1379,11 +1163,8 @@ pub fn vmctx_set_active_continuation<'a>(
 /// In pseudo-code, the generated code's behavior can be expressed as
 /// follows:
 ///
-/// chain_link = start
-/// while !chain_link.is_initial_stack() {
-///   contref = chain_link.get_contref()
-///   parent_link = contref.parent
-///   parent_csi = parent_link.get_common_stack_information();
+/// current = start
+/// while let Some(parent_csi) = current.parent {
 ///   handlers = parent_csi.handlers;
 ///   (begin_range, end_range) = if search_suspend_handlers {
 ///     (0, parent_csi.first_switch_handler_index)
@@ -1392,62 +1173,43 @@ pub fn vmctx_set_active_continuation<'a>(
 ///   };
 ///   for index in begin_range..end_range {
 ///     if handlers[index] == tag_address {
-///       goto on_match(contref, index)
+///       goto on_match(parent_csi, current, index)
 ///     }
 ///   }
-///   chain_link = parent_link
+///   current = parent_csi
 /// }
 /// trap(unhandled_tag)
 ///
-/// on_match(conref : VMContRef, handler_index : u32)
-/// ... execution continues here here ...
+/// on_match(parent_csi, child_contref, handler_index)
 ///
 fn search_handler<'a>(
     env: &mut crate::func_environ::FuncEnvironment<'a>,
     builder: &mut FunctionBuilder,
-    start: &helpers::VMStackChain,
+    start: ir::Value,
     tag_address: ir::Value,
     search_suspend_handlers: bool,
-) -> (VMStackChain, ir::Value, ir::Value) {
+) -> (helpers::VMCommonStackInformation, ir::Value, ir::Value) {
     let handle_link = builder.create_block();
     let begin_search_handler_list = builder.create_block();
     let try_index = builder.create_block();
     let compare_tags = builder.create_block();
     let on_match = builder.create_block();
     let on_no_match = builder.create_block();
-    let block_args = start.to_raw_parts().map(|v| BlockArg::Value(v));
+    builder.ins().jump(handle_link, &[BlockArg::Value(start)]);
 
-    // Terminate previous block:
-    builder.ins().jump(handle_link, &block_args);
+    builder.append_block_param(handle_link, env.pointer_type());
+    builder.switch_to_block(handle_link);
+    let current = builder.block_params(handle_link)[0];
+    let current_csi = helpers::VMCommonStackInformation { address: current };
+    let parent = current_csi.get_parent(env, builder);
+    builder
+        .ins()
+        .brif(parent, begin_search_handler_list, &[], on_no_match, &[]);
 
-    // Block handle_link
-    let chain_link = {
-        builder.append_block_param(handle_link, env.pointer_type());
-        builder.append_block_param(handle_link, env.pointer_type());
-        builder.switch_to_block(handle_link);
-
-        let raw_parts = builder.block_params(handle_link);
-        let chain_link = helpers::VMStackChain::from_raw_parts([raw_parts[0], raw_parts[1]]);
-        let is_initial_stack = chain_link.is_initial_stack(env, builder);
-        builder.ins().brif(
-            is_initial_stack,
-            on_no_match,
-            &[],
-            begin_search_handler_list,
-            &[],
-        );
-        chain_link
-    };
-
-    // Block begin_search_handler_list
-    let (contref, parent_link, handler_list_data_ptr, end_range) = {
+    // A node with a parent in an active chain is a continuation.
+    let parent_csi = helpers::VMCommonStackInformation { address: parent };
+    let (handler_list_data_ptr, end_range) = {
         builder.switch_to_block(begin_search_handler_list);
-        let contref = chain_link.unchecked_get_continuation();
-        let contref = helpers::VMContRef::new(contref);
-
-        let parent_link = contref.get_parent_stack_chain(env, builder);
-        let parent_csi = parent_link.get_common_stack_information(env, builder);
-
         let handlers = parent_csi.get_handler_list(env, builder);
         let handler_list_data_ptr = handlers.get_data(env, builder);
 
@@ -1466,7 +1228,7 @@ fn search_handler<'a>(
             .ins()
             .jump(try_index, &[BlockArg::Value(begin_range)]);
 
-        (contref, parent_link, handler_list_data_ptr, end_range)
+        (handler_list_data_ptr, end_range)
     };
 
     // Block try_index
@@ -1478,10 +1240,13 @@ fn search_handler<'a>(
         let in_bounds = builder
             .ins()
             .icmp(IntCC::UnsignedLessThan, index, end_range);
-        let block_args = parent_link.to_raw_parts().map(|v| BlockArg::Value(v));
-        builder
-            .ins()
-            .brif(in_bounds, compare_tags, &[], handle_link, &block_args);
+        builder.ins().brif(
+            in_bounds,
+            compare_tags,
+            &[],
+            handle_link,
+            &[BlockArg::Value(parent)],
+        );
         index
     };
 
@@ -1532,7 +1297,7 @@ fn search_handler<'a>(
     // final block: on_match
     builder.switch_to_block(on_match);
 
-    (parent_link, contref.address, index)
+    (parent_csi, current, index)
 }
 
 pub(crate) fn translate_cont_bind<'a>(
@@ -1736,8 +1501,8 @@ fn translate_resume_impl<'a>(
     // just put all of its contents into the current block.
     builder.ins().jump(resume_block, &[]);
 
-    // Resume block: actually resume the continuation chain ending at `resume_contref`.
-    let (resume_result, vm_runtime_limits_ptr, original_stack_chain, new_stack_chain) = {
+    // Resume the continuation chain headed by `resume_contref`.
+    let (resume_result, vm_runtime_limits_ptr, parent_csi, yielding_contref) = {
         builder.switch_to_block(resume_block);
         builder.seal_block(resume_block);
 
@@ -1783,7 +1548,7 @@ fn translate_resume_impl<'a>(
                     }
                     ResumePayload::Values(_) => unreachable!(),
                 };
-                let csi = vmcontref.common_stack_information(env, builder);
+                let csi = vmcontref.common_stack_information(env);
                 let was_invoked = csi.was_invoked(env, builder);
                 let _next_revision = vmcontref.incr_revision(env, builder, revision);
 
@@ -1816,18 +1581,20 @@ fn translate_resume_impl<'a>(
 
         // Splice together stack chains:
         // Connect the end of the chain starting at `resume_contref` to the currently active chain.
-        let mut last_ancestor = helpers::VMContRef::new(vmcontref.get_last_ancestor(env, builder));
+        let last_ancestor = helpers::VMContRef::new(vmcontref.get_last_ancestor(env, builder));
 
         // Make the currently running continuation (if any) the parent of the one we are about to resume.
         let original_stack_chain = vmctx_load_stack_chain(env, builder, vmctx);
-        last_ancestor.set_parent_stack_chain(env, builder, &original_stack_chain);
+        last_ancestor
+            .common_stack_information(env)
+            .set_parent(env, builder, original_stack_chain);
 
         // Just for consistency: `vmcontref` is about to get state Running, so let's zero out its last_ancestor field.
         let zero = builder.ins().iconst(env.pointer_type(), 0);
         vmcontref.set_last_ancestor(env, builder, zero);
 
         // We mark `resume_contref` as the currently running one
-        vmctx_set_active_continuation(env, builder, vmctx, resume_contref);
+        vmctx_store_stack_chain(env, builder, vmctx, resume_contref);
 
         // The code below manipulates the per-stack runtime state as follows:
         //
@@ -1837,22 +1604,18 @@ fn translate_resume_impl<'a>(
         //
         // 2. Copy the corresponding fields from the resumed
         // continuation into `VMStoreContext`.
-        //
-        // See the comment on `wasmtime_environ::VMStackChain` for a
-        // description of the invariants that we maintain for the various stack
-        // limits.
 
         // `resume_contref` is now active, and its parent is suspended.
         let resume_contref = helpers::VMContRef::new(resume_contref);
-        let resume_csi = resume_contref.common_stack_information(env, builder);
-        let parent_csi = original_stack_chain.get_common_stack_information(env, builder);
+        let resume_csi = resume_contref.common_stack_information(env);
+        let parent_csi = helpers::VMCommonStackInformation {
+            address: original_stack_chain,
+        };
         resume_csi.set_state_running(env, builder);
         parent_csi.set_state_parent(env, builder);
 
         // We update the `VMStackLimits` of the parent of the continuation to be resumed
         // as well as the `VMRuntimeLimits`.
-        // See the comment on `wasmtime_environ::VMStackChain` for a description
-        // of the invariants that we maintain for the various stack limits.
         let vm_runtime_limits_ptr = env
             .alias_regions
             .vmctx()
@@ -1923,22 +1686,17 @@ fn translate_resume_impl<'a>(
             control_context_ptr,
             control_context_ptr,
             resume_payload,
-            |env, builder| {
-                (
-                    parent_csi.address,
-                    last_ancestor.common_stack_information(env, builder).address,
-                )
-            },
+            parent_csi.address,
+            last_ancestor.common_stack_information(env).address,
         );
 
-        // At this point we know nothing about the continuation that just
-        // suspended or returned. In particular, it does not have to be what we
-        // called `resume_contref` earlier on. We must reload the information
-        // about the now active continuation from the VMContext.
-        let new_stack_chain = vmctx_load_stack_chain(env, builder, vmctx);
+        // The store still identifies the continuation that switched back, which
+        // may differ from `resume_contref`. If it suspended, its parent chain
+        // has already been detached.
+        let yielding_contref = vmctx_load_stack_chain(env, builder, vmctx);
 
         // Now the parent contref (or initial stack) is active again
-        vmctx_store_stack_chain(env, builder, vmctx, &original_stack_chain);
+        vmctx_store_stack_chain(env, builder, vmctx, original_stack_chain);
         parent_csi.set_state_running(env, builder);
 
         // Just for consistency: Clear the handler list.
@@ -1963,12 +1721,7 @@ fn translate_resume_impl<'a>(
             .ins()
             .brif(is_trap, trap_block, &[], suspend_block, &[]);
 
-        (
-            result,
-            vm_runtime_limits_ptr,
-            original_stack_chain,
-            new_stack_chain,
-        )
+        (result, vm_runtime_limits_ptr, parent_csi, yielding_contref)
     };
 
     // A Wasm trap terminates the child continuation. The user code
@@ -1982,12 +1735,10 @@ fn translate_resume_impl<'a>(
         builder.seal_block(trap_block);
         builder.set_cold_block(trap_block);
 
-        let trapped_continuation = new_stack_chain.unchecked_get_continuation();
-        let trapped_continuation = helpers::VMContRef::new(trapped_continuation);
-        let trapped_csi = trapped_continuation.common_stack_information(env, builder);
+        let trapped_continuation = helpers::VMContRef::new(yielding_contref);
+        let trapped_csi = trapped_continuation.common_stack_information(env);
         trapped_csi.set_state_trapped(env, builder);
 
-        let parent_csi = original_stack_chain.get_common_stack_information(env, builder);
         parent_csi.write_limits_to_vmcontext(env, builder, vm_runtime_limits_ptr);
 
         let args = trapped_continuation.args(env, builder);
@@ -2005,9 +1756,8 @@ fn translate_resume_impl<'a>(
         builder.seal_block(suspend_block);
         env.on_catch_block_entry(builder);
 
-        let suspended_continuation = new_stack_chain.unchecked_get_continuation();
-        let mut suspended_continuation = helpers::VMContRef::new(suspended_continuation);
-        let suspended_csi = suspended_continuation.common_stack_information(env, builder);
+        let mut suspended_continuation = helpers::VMContRef::new(yielding_contref);
+        let suspended_csi = suspended_continuation.common_stack_information(env);
 
         // Note that at the suspend site, we already
         // 1. Set the state of suspended_continuation to Suspended
@@ -2019,7 +1769,6 @@ fn translate_resume_impl<'a>(
 
         // Afterwards (!), restore parts of the VMRuntimeLimits from the
         // parent of the suspended continuation (which is now active).
-        let parent_csi = original_stack_chain.get_common_stack_information(env, builder);
         parent_csi.write_limits_to_vmcontext(env, builder, vm_runtime_limits_ptr);
 
         // Extract the handler index
@@ -2116,15 +1865,13 @@ fn translate_resume_impl<'a>(
         builder.seal_block(return_block);
 
         // If we got a return signal, a continuation must have been running.
-        let returned_contref = new_stack_chain.unchecked_get_continuation();
-        let returned_contref = helpers::VMContRef::new(returned_contref);
+        let returned_contref = helpers::VMContRef::new(yielding_contref);
 
         // Restore parts of the VMRuntimeLimits from the parent of the
         // returned continuation (which is now active).
-        let parent_csi = original_stack_chain.get_common_stack_information(env, builder);
         parent_csi.write_limits_to_vmcontext(env, builder, vm_runtime_limits_ptr);
 
-        let returned_csi = returned_contref.common_stack_information(env, builder);
+        let returned_csi = returned_contref.common_stack_information(env);
         returned_csi.set_state_returned(env, builder);
 
         // Load the values returned by the continuation.
@@ -2189,15 +1936,14 @@ pub(crate) fn translate_suspend<'a>(
     let vmctx = env.vmctx_val(&mut builder.cursor());
     let active_stack_chain = vmctx_load_stack_chain(env, builder, vmctx);
 
-    let (handler_stack_chain, end_of_chain_contref, handler_index) =
-        search_handler(env, builder, &active_stack_chain, tag_addr, true);
+    let (handler_stack, end_of_chain_contref, handler_index) =
+        search_handler(env, builder, active_stack_chain, tag_addr, true);
 
     // If we get here, the search_handler logic succeeded (i.e., did not trap).
     // Thus, there is at least one parent, so we are not on the initial stack.
     // Can therefore extract continuation directly.
-    let active_contref = active_stack_chain.unchecked_get_continuation();
-    let active_contref = helpers::VMContRef::new(active_contref);
-    let mut end_of_chain_contref = helpers::VMContRef::new(end_of_chain_contref);
+    let active_contref = helpers::VMContRef::new(active_stack_chain);
+    let end_of_chain_contref = helpers::VMContRef::new(end_of_chain_contref);
 
     active_contref.set_last_ancestor(env, builder, end_of_chain_contref.address);
 
@@ -2227,10 +1973,12 @@ pub(crate) fn translate_suspend<'a>(
     }
 
     // Set current continuation to suspended and break up handler chain.
-    let active_contref_csi = active_contref.common_stack_information(env, builder);
+    let active_contref_csi = active_contref.common_stack_information(env);
     active_contref_csi.set_state_suspended(env, builder);
-    let absent_chain_link = VMStackChain::absent(env, builder);
-    end_of_chain_contref.set_parent_stack_chain(env, builder, &absent_chain_link);
+    let null = builder.ins().iconst(env.pointer_type(), 0);
+    end_of_chain_contref
+        .common_stack_information(env)
+        .set_parent(env, builder, null);
 
     let suspend_payload = ControlEffect::encode_suspend(builder, handler_index).to_u64();
 
@@ -2248,16 +1996,8 @@ pub(crate) fn translate_suspend<'a>(
         control_context_ptr,
         control_context_ptr,
         suspend_payload,
-        |env, builder| {
-            (
-                end_of_chain_contref
-                    .common_stack_information(env, builder)
-                    .address,
-                handler_stack_chain
-                    .get_common_stack_information(env, builder)
-                    .address,
-            )
-        },
+        end_of_chain_contref.common_stack_information(env).address,
+        handler_stack.address,
     );
 
     // A normal resume supplies the tag's return values. `resume_throw_ref`
@@ -2314,26 +2054,25 @@ pub(crate) fn translate_switch<'a>(
     // continuation reference executing `switch` (subsequently called
     // `switcher_contref`) to the immediate child (called
     // `switcher_contref_last_ancestor`) of the stack with the corresponding
-    // handler (saved in `handler_stack_chain`).
+    // handler (saved in `handler_stack`).
     let return_values_need_gc_ref_markers = types_need_gc_ref_markers(return_types);
     let (
         switcher_contref,
         switcher_contobj,
         switcher_contref_last_ancestor,
-        handler_stack_chain,
+        handler_stack,
         vm_runtime_limits_ptr,
     ) = {
         let tag_addr = tag_address(env, builder, tag_index);
         let active_stack_chain = vmctx_load_stack_chain(env, builder, vmctx);
-        let (handler_stack_chain, last_ancestor, _handler_index) =
-            search_handler(env, builder, &active_stack_chain, tag_addr, false);
-        let mut last_ancestor = helpers::VMContRef::new(last_ancestor);
+        let (handler_stack, last_ancestor, _handler_index) =
+            search_handler(env, builder, active_stack_chain, tag_addr, false);
+        let last_ancestor = helpers::VMContRef::new(last_ancestor);
 
         // If we get here, the search_handler logic succeeded (i.e., did not trap).
         // Thus, there is at least one parent, so we are not on the initial stack.
         // Can therefore extract continuation directly.
-        let switcher_contref = active_stack_chain.unchecked_get_continuation();
-        let mut switcher_contref = helpers::VMContRef::new(switcher_contref);
+        let mut switcher_contref = helpers::VMContRef::new(active_stack_chain);
 
         switcher_contref.set_last_ancestor(env, builder, last_ancestor.address);
 
@@ -2355,13 +2094,15 @@ pub(crate) fn translate_switch<'a>(
             existing_storage,
         ));
 
-        let switcher_contref_csi = switcher_contref.common_stack_information(env, builder);
+        let switcher_contref_csi = switcher_contref.common_stack_information(env);
         switcher_contref_csi.set_state_suspended(env, builder);
         // We break off `switcher_contref` from the chain of active
         // continuations, by separating the link between `last_ancestor` and its
         // parent stack.
-        let absent = VMStackChain::absent(env, builder);
-        last_ancestor.set_parent_stack_chain(env, builder, &absent);
+        let null = builder.ins().iconst(env.pointer_type(), 0);
+        last_ancestor
+            .common_stack_information(env)
+            .set_parent(env, builder, null);
 
         // Load current runtime limits from `VMContext` and store in the
         // switcher continuation.
@@ -2384,7 +2125,7 @@ pub(crate) fn translate_switch<'a>(
             switcher_contref,
             new_contobj,
             last_ancestor,
-            handler_stack_chain,
+            handler_stack,
             vm_runtime_limits_ptr,
         )
     };
@@ -2406,21 +2147,23 @@ pub(crate) fn translate_switch<'a>(
             switchee_contref.address,
         );
 
-        let switchee_contref_csi = switchee_contref.common_stack_information(env, builder);
+        let switchee_contref_csi = switchee_contref.common_stack_information(env);
         switchee_contref_csi.set_state_running(env, builder);
 
         let switchee_contref_last_ancestor = switchee_contref.get_last_ancestor(env, builder);
-        let mut switchee_contref_last_ancestor =
+        let switchee_contref_last_ancestor =
             helpers::VMContRef::new(switchee_contref_last_ancestor);
 
-        switchee_contref_last_ancestor.set_parent_stack_chain(env, builder, &handler_stack_chain);
+        switchee_contref_last_ancestor
+            .common_stack_information(env)
+            .set_parent(env, builder, handler_stack.address);
 
         (switchee_contref_csi, switchee_contref_last_ancestor)
     };
 
     // Update VMContext/Store: Update active continuation and `VMRuntimeLimits`.
     {
-        vmctx_set_active_continuation(env, builder, vmctx, switchee_contref.address);
+        vmctx_store_stack_chain(env, builder, vmctx, switchee_contref.address);
 
         switchee_contref_csi.write_limits_to_vmcontext(env, builder, vm_runtime_limits_ptr);
     }
@@ -2530,16 +2273,12 @@ pub(crate) fn translate_switch<'a>(
             switcher_last_ancestor_cc,
             tmp_control_context,
             switch_payload,
-            |env, builder| {
-                (
-                    switcher_contref_last_ancestor
-                        .common_stack_information(env, builder)
-                        .address,
-                    switchee_contref_last_ancestor
-                        .common_stack_information(env, builder)
-                        .address,
-                )
-            },
+            switcher_contref_last_ancestor
+                .common_stack_information(env)
+                .address,
+            switchee_contref_last_ancestor
+                .common_stack_information(env)
+                .address,
         )
     };
 

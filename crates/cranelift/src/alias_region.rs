@@ -675,6 +675,7 @@ macro_rules! define_vm_type_alias_region_helpers {
     (@field_ty $pt:expr, UnsafeCell < $inner:tt >) => {
         define_vm_type_alias_region_helpers!(@field_ty $pt, $inner)
     };
+    (@field_ty $pt:expr, UnsafeCell < Option < VmPtr < $g:ty >>>) => { $pt };
 
     // Classify a field type to its Cranelift `ir::Type`, given `$pt` (the
     // target pointer type as an `ir::Type`).
@@ -1680,19 +1681,6 @@ where
         self.vmstore_context_gc_heap_current_length_load(cursor.func)
             .emit(cursor, vmstore_ctx)
     }
-
-    /// Get the alias region for the `VMStoreContext::stack_chain` field.
-    ///
-    /// The `VMStackChain` is two pointers wide and is emitted by the stack
-    /// switching `VMStackChain` load/store helpers, which take a region
-    /// argument; this provides that region.
-    pub fn vmstore_context_stack_chain_region(
-        &mut self,
-        func: &mut ir::Function,
-    ) -> ir::AliasRegion {
-        let offset = self.offsets.get_ptr_size().vm_store_context().stack_chain();
-        self.vmstore_context_region(func, offset.into())
-    }
 }
 
 /// Component-specific methods.
@@ -1821,30 +1809,13 @@ impl<Offsets> AliasRegions<Offsets>
 where
     Offsets: GetPtrSize,
 {
-    /// Get the alias region for the `VMContRef::parent_chain` field.
-    ///
-    /// Like `VMStoreContext::stack_chain`, this field is a two-pointer-wide
-    /// `VMStackChain`, which is not yet defined by `for_each_vm_type!` and so
-    /// has no alias region of its own. Its bytes are therefore mapped to the
-    /// containing `VMContRef`'s regions, keyed by the field's offset within it.
-    pub fn vm_cont_ref_parent_chain_region(&mut self, func: &mut ir::Function) -> ir::AliasRegion {
-        let offset = self.offsets.get_ptr_size().vm_cont_ref().parent_chain();
-        self.region(
-            func,
-            AliasRegionKey::Vm {
-                ty: VmType::VMContRef,
-                offset: offset.into(),
-            },
-        )
-    }
-
     /// Get the alias region for the top-of-stack pointer at the start of the
     /// `VMContRef::stack` field.
     ///
     /// `VMContinuationStack` is a platform-specific struct private to the
     /// runtime, is not one of the types defined by `for_each_vm_type!`, and so
-    /// has no alias region of its own; as with `parent_chain` above, its bytes
-    /// are mapped to the containing `VMContRef`'s regions.
+    /// has no alias region of its own. Its bytes are mapped to the containing
+    /// `VMContRef`'s regions.
     pub fn vm_cont_ref_top_of_stack_region(&mut self, func: &mut ir::Function) -> ir::AliasRegion {
         let offset = self.offsets.get_ptr_size().vm_cont_ref().stack();
         self.region(
