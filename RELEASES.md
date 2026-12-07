@@ -1,3 +1,16 @@
+## 48.0.12
+
+Unreleased.
+
+### Fixed
+
+* The WASIp2 `wasi:http/types.http-error-code` function once again returns the
+  error code of a failed body stream read, such as `connection-read-timeout`,
+  instead of `none`.
+  [#14667](https://github.com/bytecodealliance/wasmtime/pull/14667)
+
+--------------------------------------------------------------------------------
+
 ## 48.0.11
 
 Released 2026-12-04.
