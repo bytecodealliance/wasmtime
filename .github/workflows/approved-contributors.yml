@@ -29,7 +29,7 @@ jobs:
           private-key: ${{ secrets.APPROVED_CONTRIBUTORS_APP_KEY }}
           owner: bytecodealliance
           repositories: contributor-permissions
-      - uses: bytecodealliance/approved-contributors@v0.2
+      - uses: bytecodealliance/approved-contributors@v0.3
         with:
           permissions-repo: bytecodealliance/contributor-permissions
           allowlist-path: wasmtime-wasmtools-witbindgen-allowlist.txt
