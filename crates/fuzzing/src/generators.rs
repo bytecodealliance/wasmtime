@@ -40,6 +40,4 @@ pub use pooling_config::PoolingAllocationConfig;
 pub use single_inst_module::SingleInstModule;
 pub use stacks::Stacks;
 pub use value::{DiffValue, DiffValueType};
-// This is used by the oracle for cooperative threading validation.
-pub(crate) use coop_threading::Op;
 pub use wast_test::WastTest;

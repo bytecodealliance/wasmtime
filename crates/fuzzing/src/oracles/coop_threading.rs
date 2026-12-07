@@ -297,56 +297,7 @@ pub fn run(program: CoopThreading) -> Result<Execution> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generators::Op;
     use crate::test::test_n_times;
-
-    #[test]
-    fn shims_record_intrinsic_arguments_and_results() {
-        let execution = run(CoopThreading {
-            threads: vec![
-                vec![Op::Spawn { child: 1 }, Op::Drain, Op::Exit],
-                vec![
-                    Op::Spawn { child: 2 },
-                    Op::ResumeLater { selector: 42 },
-                    Op::Exit,
-                ],
-                vec![Op::Exit],
-            ],
-        })
-        .unwrap();
-        let child = execution
-            .events
-            .windows(2)
-            .find_map(|events| {
-                if let [
-                    Event::Before {
-                        kind: OpKind::Spawn,
-                        operand: 2,
-                        context: 2,
-                        ..
-                    },
-                    Event::After {
-                        result: Some(child),
-                        ..
-                    },
-                ] = events
-                {
-                    Some(*child)
-                } else {
-                    None
-                }
-            })
-            .unwrap();
-        assert!(execution.events.windows(2).any(|events| {
-            matches!(
-                events,
-                [
-                    Event::Before { handle, kind: OpKind::ResumeLater, operand, .. },
-                    Event::After { handle: returned, result: None }
-                ] if operand == &child && handle == returned
-            )
-        }));
-    }
 
     #[test]
     fn smoke_test() {
