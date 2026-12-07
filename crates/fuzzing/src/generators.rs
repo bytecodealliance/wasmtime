@@ -10,7 +10,7 @@
 
 pub mod api;
 mod async_config;
-pub(crate) mod coop_threading;
+mod coop_threading;
 mod codegen_settings;
 mod config;
 pub mod exception_ops;
@@ -40,4 +40,6 @@ pub use single_inst_module::SingleInstModule;
 pub use stacks::Stacks;
 pub use value::{DiffValue, DiffValueType};
 pub use coop_threading::{CoopThreading, OpKind};
+// This is used by the oracle for cooperative threading validation.
+pub(crate) use coop_threading::Op;
 pub use wast_test::WastTest;

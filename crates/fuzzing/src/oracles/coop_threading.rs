@@ -295,7 +295,7 @@ pub fn run(program: CoopThreading) -> Result<Execution> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generators::coop_threading::Op;
+    use crate::generators::Op;
     use crate::test::test_n_times;
 
     #[test]
