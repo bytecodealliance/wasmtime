@@ -247,14 +247,14 @@ impl CoopThreading {
     /// based on the selector.
     ///
     /// For example, for the following thread N:
-    /// ```
+    /// ```text
     /// Op::Yield,
     /// Op::ResumeLater 42,
     /// Op::Exit,
     /// ```
     ///
     /// The emitted code would be:
-    /// ```
+    /// ```wat
     /// (func $thread.1 (param $context i32)
     ///     (local $target i32)
     ///     (call $start (i32.const 1) (local.get $context))
