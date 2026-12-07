@@ -27,6 +27,7 @@ target-lexicon = { workspace = true }
 tempfile = "3.3.0"
 wasmparser = { workspace = true }
 wasmprinter = { workspace = true }
+wat = { workspace = true }
 wasmtime-wast = { workspace = true, features = ['component-model'] }
 wasmtime = { workspace = true, features = ['default', 'winch', 'gc-copying'] }
 wasmtime-core = { workspace = true, features = ['backtrace', 'serde'] }
@@ -70,7 +71,6 @@ v8 = { workspace = true, optional = true }
 v8 = { workspace = true, optional = true }
 
 [dev-dependencies]
-wat = { workspace = true }
 rand = { workspace = true }
 wasmtime-environ = { workspace = true }
 cranelift-bforest = { workspace = true }

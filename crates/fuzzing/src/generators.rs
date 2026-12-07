@@ -10,6 +10,7 @@
 
 pub mod api;
 mod async_config;
+pub(crate) mod coop_threading;
 mod codegen_settings;
 mod config;
 pub mod exception_ops;
@@ -38,4 +39,5 @@ pub use pooling_config::PoolingAllocationConfig;
 pub use single_inst_module::SingleInstModule;
 pub use stacks::Stacks;
 pub use value::{DiffValue, DiffValueType};
+pub use coop_threading::{CoopThreading, OpKind};
 pub use wast_test::WastTest;
