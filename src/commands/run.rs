@@ -723,7 +723,20 @@ impl RunCommand {
         let finish_epoch_handler =
             self.setup_epoch_handler(store, main_target, profiled_modules)?;
 
-        let result = match linker {
+        let result = self.run_main_target(store, linker, main_target).await;
+
+        finish_epoch_handler(store);
+
+        result
+    }
+
+    async fn run_main_target(
+        &self,
+        store: &mut Store<Host>,
+        linker: &mut CliLinker,
+        main_target: &RunTarget,
+    ) -> Result<CliInstance> {
+        match linker {
             CliLinker::Core(linker) => {
                 let module = main_target.unwrap_core();
                 let instance = linker
@@ -773,10 +786,7 @@ impl RunCommand {
                     .map(CliInstance::Component)
                     .map_err(|e| self.handle_core_dump(&mut *store, e))
             }
-        };
-        finish_epoch_handler(store);
-
-        result
+        }
     }
 
     #[cfg(feature = "component-model")]
