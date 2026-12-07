@@ -1478,7 +1478,7 @@ impl CommonOptions {
         Ok(())
     }
 
-    /// Returns the [`StoreLimits`] described by the `-W` options.
+    /// Returns the [`wasmtime::StoreLimits`] described by the `-W` options.
     ///
     /// Note that [`CommonOptions::config`] or [`CommonOptions::apply_config`]
     /// should be called before this to ensure options are processed internally
