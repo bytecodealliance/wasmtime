@@ -7280,7 +7280,7 @@ end = "2027-01-24"
 criteria = "safe-to-deploy"
 user-id = 359 # Sean McArthur (seanmonstar)
 start = "2019-04-05"
-end = "2026-10-10"
+end = "2027-12-07"
 
 [[trusted.http-body]]
 criteria = "safe-to-deploy"
