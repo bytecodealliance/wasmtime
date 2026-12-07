@@ -697,6 +697,7 @@ macro_rules! define_extended_decoder {
             )*
         }
 
+        #[inline(always)]
         fn decode_one_extended<V>(
             visitor: &mut V,
         ) -> Result<V::Return, <V::BytecodeStream as BytecodeStream>::Error>
