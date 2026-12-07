@@ -3,7 +3,7 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
-    '.github/workflows/approved-contributors-dry-run.yml':
+    '.github/workflows/approved-contributors-test.yml':
         - 'actions/create-github-app-token@v3.4.0'
         - 'bytecodealliance/approved-contributors@v0.4-alpha1'
     '.github/workflows/approved-contributors.yml':
