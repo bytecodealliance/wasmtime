@@ -79,7 +79,7 @@ impl ResourcesRequired {
 
 impl crate::Module {
     /// Returns a summary of the resources required to instantiate this
-    /// [`Module`].
+    /// [`Module`][crate::Module].
     pub fn resources_required(&self) -> ResourcesRequired {
         let num_memories = u32::try_from(self.num_defined_memories()).unwrap();
         let max_initial_memory_size = self
