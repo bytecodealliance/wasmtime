@@ -73,7 +73,6 @@ const CRATES_TO_PUBLISH: &[&str] = &[
     "wasmtime-wasi-io",
     "wasmtime-wasi",
     "wasmtime-wasi-http",
-    "wasmtime-wasi-nn",
     "wasmtime-wasi-config",
     "wasmtime-wasi-keyvalue",
     "wasmtime-wasi-threads",
@@ -101,7 +100,6 @@ const PUBLIC_CRATES: &[&str] = &[
     "wasmtime-wasi",
     "wasmtime-wasi-tls",
     "wasmtime-wasi-http",
-    "wasmtime-wasi-nn",
     "wasmtime-wasi-config",
     "wasmtime-wasi-keyvalue",
     "wasmtime-wasi-threads",
@@ -711,9 +709,6 @@ fn verify(crates: &[Crate]) {
             .arg("--manifest-path")
             .arg(&krate.manifest)
             .env("CARGO_TARGET_DIR", "./target");
-        if krate.name.contains("wasi-nn") {
-            cmd.arg("--no-verify");
-        }
         run_cmd(&mut cmd);
         run_cmd(
             Command::new("tar")

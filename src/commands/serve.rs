@@ -45,8 +45,6 @@ use crate::commands::run::RunCommand;
 use wasmtime_wasi_config::{WasiConfig, WasiConfigVariables};
 #[cfg(feature = "wasi-keyvalue")]
 use wasmtime_wasi_keyvalue::{WasiKeyValue, WasiKeyValueCtx, WasiKeyValueCtxBuilder};
-#[cfg(feature = "wasi-nn")]
-use wasmtime_wasi_nn::wit::WasiNnCtx;
 
 const DEFAULT_WASIP3_MAX_INSTANCE_REUSE_COUNT: usize = 128;
 const DEFAULT_WASIP2_MAX_INSTANCE_REUSE_COUNT: usize = 1;
@@ -59,9 +57,6 @@ struct Host {
     hooks: HttpHooks,
 
     limits: StoreLimits,
-
-    #[cfg(feature = "wasi-nn")]
-    nn: Option<WasiNnCtx>,
 
     #[cfg(feature = "wasi-config")]
     wasi_config: Option<WasiConfigVariables>,
@@ -247,10 +242,14 @@ impl ServeCommand {
         // we don't accidentally delay them to the first request.
 
         if self.run.common.wasi.nn == Some(true) {
-            #[cfg(not(feature = "wasi-nn"))]
-            {
-                bail!("Cannot enable wasi-nn when the binary is not compiled with this feature.");
-            }
+            bail!(
+                "\
+Support for wasmtime-wasi-nn has been removed from this CLI and \
+maintained in a separate https://github.com/bytecodealliance/wasmtime-wasi-nn \
+repository and for more information see \
+https://github.com/bytecodealliance/wasmtime/issues/14937\
+"
+            );
         }
 
         if self.run.common.wasi.threads == Some(true) {
@@ -458,8 +457,6 @@ impl ServeCommand {
 
             limits: StoreLimits::default(),
 
-            #[cfg(feature = "wasi-nn")]
-            nn: None,
             #[cfg(feature = "wasi-config")]
             wasi_config: None,
             #[cfg(feature = "wasi-keyvalue")]
@@ -468,22 +465,6 @@ impl ServeCommand {
             guest_profiler: None,
             write_profile: None,
         };
-
-        if self.run.common.wasi.nn == Some(true) {
-            #[cfg(feature = "wasi-nn")]
-            {
-                let graphs = self
-                    .run
-                    .common
-                    .wasi
-                    .nn_graph
-                    .iter()
-                    .map(|g| (g.format.clone(), g.dir.clone()))
-                    .collect::<Vec<_>>();
-                let (backends, registry) = wasmtime_wasi_nn::preload(&graphs)?;
-                host.nn.replace(WasiNnCtx::new(backends, registry));
-            }
-        }
 
         if self.run.common.wasi.config == Some(true) {
             #[cfg(feature = "wasi-config")]
@@ -549,20 +530,6 @@ impl ServeCommand {
                 wasmtime_wasi::p3::clocks::add_to_linker(linker)?;
                 wasmtime_wasi::p3::random::add_to_linker(linker)?;
                 wasmtime_wasi::p3::cli::add_to_linker(linker)?;
-            }
-        }
-
-        if self.run.common.wasi.nn == Some(true) {
-            #[cfg(not(feature = "wasi-nn"))]
-            {
-                bail!("support for wasi-nn was disabled at compile time");
-            }
-            #[cfg(feature = "wasi-nn")]
-            {
-                wasmtime_wasi_nn::wit::add_to_linker(linker, |h: &mut Host| {
-                    let ctx = h.nn.as_mut().unwrap();
-                    wasmtime_wasi_nn::wit::WasiNnView::new(&mut h.table, ctx)
-                })?;
             }
         }
 

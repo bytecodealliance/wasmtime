@@ -5,7 +5,7 @@ programs for other crates in the Wasmtime workspace.
 
 Each file in `./src/bin/` is built into a distinct test binary. By convention,
 the prefix before the first underscore in each binary is the name of the test
-suite: `api`, `cli`, `http`, `nn`, `piped`, `preview1`, and `preview2`.
+suite: `api`, `cli`, `http`, `piped`, `preview1`, and `preview2`.
 
 ## Test suites
 
@@ -44,13 +44,6 @@ These test programs are executed in `/crates/wasi-http/tests/all/sync.rs`
 and `/crates/wasi-http/tests/all/async_.rs`, which test the synchronous and
 async rust interfaces of the `wasmtime` and `wasmtime-wasi-http` crates,
 respectively.
-
-### nn
-
-This test suite is used for exercising the `wasmtime-wasi-nn` crate. It only
-tests the witx ABI of the wasi-nn proposal.
-
-These test programs are executed in `crates/wasi-nn/tests/all.rs`.
 
 ### piped
 
@@ -142,10 +135,6 @@ in `./src/bin`, in shouty snake case (all caps and underscores), and then the
 suffix `_COMPONENT` is added to the identifier to distinguish it from the
 module.
 
-Wasm Components are not built for the `nn` test suite. All other components
-are created, using the `wasi-preview1-component-adapter` to translate Wasi 0.1
-module imports to Wasi 0.2 component imports.
-
 Each test suite is given an iterator macro in `test-programs-artifacts` named
 `foreach_<suitename>`.
 
@@ -163,7 +152,7 @@ By convention, the expectation is that each mod that invokes
 
 ```
 #[test]
-fn <testname>() { 
+fn <testname>() {
     // do something which executes <TESTNAME> or
     // <TESTNAME>_COMPONENT here.
 }

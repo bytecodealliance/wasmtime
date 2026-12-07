@@ -43,7 +43,6 @@ wasmtime-cli-flags = { workspace = true, default-features = true, features = [
     "threads",
 ] }
 wasmtime-wasi = { workspace = true, features = ['p1', 'p2'] }
-wasmtime-wasi-nn = { workspace = true, optional = true }
 clap = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -57,7 +56,3 @@ windows-sys = { workspace = true, features = [
 
 [dev-dependencies]
 wat = { workspace = true }
-
-[features]
-default = ["wasi-nn"]
-wasi-nn = ["wasmtime-wasi-nn"]
