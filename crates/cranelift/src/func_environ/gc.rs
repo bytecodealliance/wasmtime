@@ -887,6 +887,16 @@ fn translate_throwing_builtin(
     builtin: ir::FuncRef,
     args: &[ir::Value],
 ) -> WasmResult<()> {
+    // With no handlers in this function, a plain `call` suffices, as for
+    // ordinary calls: `try_call`'s ABI clobbers every register, which would
+    // make the whole function save every callee-saved register.
+    if func_env.stacks.handlers.is_empty() {
+        let inst = builder.ins().call(builtin, args);
+        func_env.attach_builtin_call_debug_tags(builder.func, inst);
+        func_env.trap(builder, crate::TRAP_UNREACHABLE);
+        return Ok(());
+    }
+
     let sig = builder.func.dfg.ext_funcs[builtin].signature;
     let vmctx = func_env.vmctx_val(&mut builder.cursor());
 

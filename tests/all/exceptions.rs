@@ -386,6 +386,44 @@ fn thrown_exception_without_throwing(config: &mut Config) -> Result<()> {
 
 #[wasmtime_test(wasm_features(exceptions))]
 #[cfg_attr(miri, ignore)]
+fn throw_without_handler_caught_by_caller(config: &mut Config) -> Result<()> {
+    // `$thrower` has no handler of its own, with and without being inlined
+    // into the caller's `try_table`.
+    for inlining in [Inlining::No, Inlining::Yes] {
+        config.compiler_inlining(inlining);
+        let engine = Engine::new(config)?;
+        let mut store = Store::new(&engine, ());
+
+        let module = Module::new(
+            &engine,
+            r#"
+            (module
+              (tag $e (param i32))
+
+              (func $thrower (param i32) (result i32)
+                (if (i32.gt_s (local.get 0) (i32.const 10))
+                  (then (throw $e (local.get 0))))
+                (i32.add (local.get 0) (i32.const 1)))
+
+              (func (export "run") (param i32) (result i32)
+                (i32.sub (i32.const 0)
+                  (block $h (result i32)
+                    (try_table (result i32) (catch $e $h)
+                      (return (i32.mul (call $thrower (local.get 0)) (i32.const 100))))))))
+            "#,
+        )?;
+
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let run = instance.get_typed_func::<i32, i32>(&mut store, "run")?;
+        assert_eq!(run.call(&mut store, 5)?, 600);
+        assert_eq!(run.call(&mut store, 42)?, -42);
+    }
+
+    Ok(())
+}
+
+#[wasmtime_test(wasm_features(exceptions))]
+#[cfg_attr(miri, ignore)]
 fn wasm_exceptions_have_backtraces(config: &mut Config) -> Result<()> {
     let engine = Engine::new(config)?;
     let mut store = Store::new(&engine, ());

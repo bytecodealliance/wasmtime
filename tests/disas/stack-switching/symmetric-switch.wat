@@ -285,21 +285,19 @@
 ;; @003e                               store notrap aligned region15 v152, v148+4  ; v152 = 0
 ;; @003e                               v153 = iconst.i64 0
 ;; @003e                               store notrap aligned region11 v153, v148+8  ; v153 = 0
-;; @003e                               try_call fn3(v0, v150), sig3, block13, [ context v0 ]
-;;
-;;                                 block13:
+;; @003e                               v154 = call fn3(v0, v150)
 ;; @003e                               trap user12
 ;;
 ;;                                 block12:
-;; @003e                               v154 = iconst.i64 168
-;; @003e                               v155 = iadd.i64 v32, v154  ; v154 = 168
-;; @003e                               v156 = load.i64 notrap aligned region11 v155+8
-;; @003e                               v157 = iconst.i32 0
-;; @003e                               store notrap aligned region11 v157, v155  ; v157 = 0
+;; @003e                               v155 = iconst.i64 168
+;; @003e                               v156 = iadd.i64 v32, v155  ; v155 = 168
+;; @003e                               v157 = load.i64 notrap aligned region11 v156+8
 ;; @003e                               v158 = iconst.i32 0
-;; @003e                               store notrap aligned region15 v158, v155+4  ; v158 = 0
-;; @003e                               v159 = iconst.i64 0
-;; @003e                               store notrap aligned region11 v159, v155+8  ; v159 = 0
+;; @003e                               store notrap aligned region11 v158, v156  ; v158 = 0
+;; @003e                               v159 = iconst.i32 0
+;; @003e                               store notrap aligned region15 v159, v156+4  ; v159 = 0
+;; @003e                               v160 = iconst.i64 0
+;; @003e                               store notrap aligned region11 v160, v156+8  ; v160 = 0
 ;; @0041                               jump block1
 ;;
 ;;                                 block1:
@@ -515,9 +513,7 @@
 ;; @004b                               store notrap aligned region19 v99, v97+4  ; v99 = 0
 ;; @004b                               v100 = iconst.i64 0
 ;; @004b                               store notrap aligned region20 v100, v97+8  ; v100 = 0
-;; @004b                               try_call fn3(v0), sig3, block8, [ context v0 ]
-;;
-;;                                 block8:
+;; @004b                               call fn3(v0)
 ;; @004b                               trap user12
 ;;
 ;;                                 block4:
@@ -551,11 +547,11 @@
 ;; @004b                               v121 = bor v120, v116
 ;; @004b                               jump block7
 ;;
-;;                                 block9 cold:
+;;                                 block8 cold:
 ;; @004b                               trap user12
 ;;
 ;;                                 block7:
-;; @004b                               br_table v114, block9, []
+;; @004b                               br_table v114, block8, []
 ;;
 ;;                                 block3:
 ;; @004b                               v122 = iconst.i64 0
