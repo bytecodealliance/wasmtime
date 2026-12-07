@@ -2718,14 +2718,22 @@ impl Config {
 
         // Next configure some features further based on compile-time features
         // of the wasmtime crate itself. For example if "gc" is disabled then
-        // `GC_TYPES` are disabled (a wasmparser pseudo-feature) as well as
-        // exceptions, but reference-types is still available (e.g. new
-        // encodings/types/etc).
+        // `GC_TYPES` are disabled (a wasmparser pseudo-feature), but
+        // reference-types is still available (e.g. new encodings/types/etc).
         if !cfg!(feature = "gc") {
-            features.remove(WasmFeatures::GC_TYPES | WasmFeatures::EXCEPTIONS);
+            features.remove(WasmFeatures::GC_TYPES);
         }
         if !cfg!(feature = "threads") {
             features.remove(WasmFeatures::THREADS);
+        }
+
+        // If gc types are disabled then the default for exceptions is the same
+        // since exception-handling generally intrinsically requires GC even if
+        // `exnref` is never mentioned.
+        if !features.contains(WasmFeatures::GC_TYPES)
+            || self.disabled_features.contains(WasmFeatures::GC_TYPES)
+        {
+            features.remove(WasmFeatures::EXCEPTIONS);
         }
 
         // These features aren't included in the base sets above, so explicitly
@@ -2822,8 +2830,8 @@ impl Config {
             bail!("support for GC was disabled at compile time")
         }
 
-        if !cfg!(feature = "gc") && features.contains(WasmFeatures::EXCEPTIONS) {
-            bail!("exceptions support requires garbage collection (GC) to be enabled in the build");
+        if !features.gc_types() && features.contains(WasmFeatures::EXCEPTIONS) {
+            bail!("exceptions support requires garbage collection (GC) support to be enabled");
         }
 
         if !cfg!(feature = "threads") && features.threads() {
