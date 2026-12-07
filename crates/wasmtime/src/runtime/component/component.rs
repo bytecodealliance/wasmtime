@@ -21,8 +21,10 @@ use wasmtime_environ::component::{
     NameMapNoIntern, OptionsIndex, StaticModuleIndex, TrampolineIndex, TypeComponentIndex,
     TypeFuncIndex, UnsafeIntrinsic, VMComponentOffsets,
 };
-use wasmtime_environ::{Abi, CompiledFunctionsTable, FuncKey, TypeTrace, WasmChecksum};
-use wasmtime_environ::{FunctionLoc, HostPtr, ObjectKind, ResourcesRequired};
+use wasmtime_environ::{
+    Abi, CompiledFunctionsTable, ComponentResourcesRequired, FuncKey, TypeTrace, WasmChecksum,
+};
+use wasmtime_environ::{FunctionLoc, HostPtr, ObjectKind};
 
 /// A compiled WebAssembly Component.
 ///
@@ -706,14 +708,12 @@ impl Component {
     /// assert_eq!(resources.max_initial_table_size, None);
     /// # Ok(()) }
     /// ```
-    pub fn resources_required(&self) -> ResourcesRequired {
+    pub fn resources_required(&self) -> ComponentResourcesRequired {
         // We skip calculating the aggregate size of core wasm modules.
         let skip = |_module: &wasmtime_environ::Module| 0_usize;
         let get_module = |index| self.static_module(index).env_module().as_ref();
 
-        self.env_component()
-            .resources_required(&get_module, &skip)
-            .module_resources
+        self.env_component().resources_required(&get_module, &skip)
     }
 
     /// Returns the range, in the host's address space, that this module's
