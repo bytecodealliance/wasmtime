@@ -101,7 +101,7 @@ unsafe impl WasmTy for V128 {
     }
 
     #[inline]
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
-        V128::from(ptr.get_v128())
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
+        Ok(V128::from(ptr.get_v128()))
     }
 }

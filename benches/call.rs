@@ -202,7 +202,7 @@ fn bench_host_to_wasm<Params, Results>(
             untyped.call_unchecked(&mut *store, &mut space[..]).unwrap();
             for (i, expected) in results.iter().enumerate() {
                 let ty = expected.ty(&store).unwrap();
-                let actual = Val::from_raw(&mut *store, space[i], ty);
+                let actual = Val::from_raw(&mut *store, space[i], ty).unwrap();
                 assert_vals_eq(expected, &actual);
             }
         })
@@ -345,11 +345,13 @@ fn wasm_to_host(c: &mut Criterion) {
             let ty = FuncType::new(&engine, [ValType::I32, ValType::I64], [ValType::F32]);
             unchecked
                 .func_new_unchecked("", "nop-params-and-results", ty, |mut caller, space| {
-                    match Val::from_raw(&mut caller, space[0].assume_init(), ValType::I32) {
+                    match Val::from_raw(&mut caller, space[0].assume_init(), ValType::I32).unwrap()
+                    {
                         Val::I32(0) => {}
                         _ => unreachable!(),
                     }
-                    match Val::from_raw(&mut caller, space[1].assume_init(), ValType::I64) {
+                    match Val::from_raw(&mut caller, space[1].assume_init(), ValType::I64).unwrap()
+                    {
                         Val::I64(0) => {}
                         _ => unreachable!(),
                     }
@@ -1016,7 +1018,7 @@ mod component_async {
                         (func (export "run") (param $iters i64) (result i32)
                             loop $l
                                 (drop (call $nop))
-                                (local.tee $iters (i64.add (local.get $iters) (i64.const -1))) 
+                                (local.tee $iters (i64.add (local.get $iters) (i64.const -1)))
                                 i64.const 0
                                 i64.ne
                                 br_if $l
