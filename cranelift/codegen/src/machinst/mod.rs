@@ -1031,6 +1031,16 @@ pub trait TextSectionBuilder {
     /// relocation will be resolved in the final bytes returned by `finish`.
     fn resolve_reloc(&mut self, offset: u64, reloc: Reloc, addend: Addend, target: usize) -> bool;
 
+    /// Emits any pending veneers at the current end of the text section.
+    ///
+    /// Veneers for calls which can't reach their target are otherwise placed
+    /// lazily, either when a later `append` gets near a call's deadline or in
+    /// `finish`. A caller that wants nothing but the data it appends to end up
+    /// at the end of the text section, for example data placed after all the
+    /// functions, should call this first so that veneers for the preceding
+    /// functions land before that data rather than after it.
+    fn emit_pending_veneers(&mut self, ctrl_plane: &mut ControlPlane);
+
     /// A debug-only option which is used to for
     fn force_veneers(&mut self);
 

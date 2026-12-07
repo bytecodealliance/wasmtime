@@ -2577,6 +2577,11 @@ impl<I: VCodeInst> TextSectionBuilder for MachTextSectionBuilder<I> {
         }
     }
 
+    fn emit_pending_veneers(&mut self, ctrl_plane: &mut ControlPlane) {
+        self.buf
+            .emit_island_maybe_forced(self.force_veneers, 0, ctrl_plane);
+    }
+
     fn force_veneers(&mut self) {
         self.force_veneers = ForceVeneers::Yes;
     }

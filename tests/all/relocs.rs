@@ -121,3 +121,40 @@ fn test_many_call_module(mut store: Store<()>) -> Result<()> {
     }
     Ok(())
 }
+
+/// With `separate_constant_pool` the constants of all functions are placed
+/// after the last function, and veneers still pending at that point must be
+/// emitted before them. The padding between functions puts the call from the
+/// last function to the first out of range of an AArch64 `bl`. The module is
+/// only compiled, not run.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn separate_constant_pool_with_veneer() -> Result<()> {
+    let mut config = Config::new();
+    config.target("aarch64-unknown-linux-gnu")?;
+    unsafe {
+        config.cranelift_flag_enable("separate_constant_pool");
+        config.cranelift_flag_set(
+            "wasmtime_linkopt_padding_between_functions",
+            &(30 * MB).to_string(),
+        );
+    }
+    let engine = Engine::new(&config)?;
+    engine.precompile_module(
+        br#"
+            (module
+                (func $f0 (result i32) (i32.const 42))
+                ;; A function with a `v128` constant, so there is a constant to place.
+                (func (param v128) (result v128)
+                    (i8x16.add
+                        (local.get 0)
+                        (v128.const i64x2 0x0123456789abcdef 0xfedcba9876543210)))
+                (func (result i32) (i32.const 2))
+                (func (result i32) (i32.const 3))
+                (func (result i32) (i32.const 4))
+                (func (result i32) (call $f0))
+            )
+        "#,
+    )?;
+    Ok(())
+}

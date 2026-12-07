@@ -278,6 +278,11 @@ impl<'a> ModuleTextBuilder<'a> {
         // `.text` and is page-aligned.
         let mut constants_range = None;
         if !self.constants.is_empty() {
+            // Veneers for out-of-range calls are normally placed lazily, with
+            // any remaining ones emitted at the very end by `finish` below.
+            // That would put them after the constants, so emit them here, at
+            // the end of the code.
+            self.text.emit_pending_veneers(&mut self.ctrl_plane);
             let start = self.text.append(
                 false,
                 &[],
