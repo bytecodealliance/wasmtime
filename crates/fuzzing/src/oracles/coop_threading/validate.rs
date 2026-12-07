@@ -116,7 +116,7 @@ impl Replay {
                 "expected an immediate switch to {required}"
             );
         }
-        // If there is a currently running thread, 
+        // If there is a currently running thread,
         // it must yield or finish before another thread can enter.
         if let Some(running) = self.running {
             ensure!(
@@ -124,7 +124,7 @@ impl Replay {
                 "thread {running} did not yield or finish"
             );
         }
-        
+
         self.next = None;
         self.running = Some(thread);
         self.threads[thread].state = ThreadState::Running;
@@ -257,7 +257,7 @@ impl Replay {
             matches!(slot.state, ThreadState::Running | ThreadState::Ready),
             "thread returned without being resumed"
         );
-        
+
         self.enter(thread)?;
         match call.kind {
             OpKind::Spawn => {

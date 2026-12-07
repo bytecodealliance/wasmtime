@@ -177,7 +177,9 @@ impl Host {
             OpKind::Suspend | OpKind::SuspendThenResume | OpKind::SuspendThenPromote => {
                 ThreadStatus::Suspended
             }
-            OpKind::Yield | OpKind::YieldThenResume | OpKind::YieldThenPromote => ThreadStatus::Ready,
+            OpKind::Yield | OpKind::YieldThenResume | OpKind::YieldThenPromote => {
+                ThreadStatus::Ready
+            }
             OpKind::Spawn | OpKind::ResumeLater | OpKind::Index => ThreadStatus::Running,
         };
         let slot = self.thread_mut(thread)?;
