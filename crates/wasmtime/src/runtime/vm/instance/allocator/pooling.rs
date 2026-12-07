@@ -386,10 +386,13 @@ impl PoolingInstanceAllocator {
     fn validate_component_instance_size(
         &self,
         offsets: &VMComponentOffsets<HostPtr>,
-        core_instances_aggregate_size: usize,
+        core_instances_aggregate_size: u32,
     ) -> Result<()> {
-        let vmcomponentctx_size = usize::try_from(offsets.size_of_vmctx()).unwrap();
-        let total_instance_size = core_instances_aggregate_size.saturating_add(vmcomponentctx_size);
+        let vmcomponentctx_size = offsets.size_of_vmctx();
+        let total_instance_size: usize = core_instances_aggregate_size
+            .saturating_add(vmcomponentctx_size)
+            .try_into()
+            .unwrap();
         if total_instance_size <= self.config.limits.component_instance_size {
             return Ok(());
         }
@@ -532,10 +535,7 @@ unsafe impl InstanceAllocator for PoolingInstanceAllocator {
                 },
             core_instances_aggregate_size,
             num_core_instances,
-        } = component.resources_required(get_module, &|module: &Module| {
-            let offsets = VMOffsets::new(HostPtr, &module);
-            Instance::alloc_layout(&offsets).size()
-        });
+        } = component.resources_required(get_module);
 
         if num_core_instances
             > usize::try_from(self.config.limits.max_core_instances_per_component).unwrap()

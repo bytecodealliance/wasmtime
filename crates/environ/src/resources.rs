@@ -13,7 +13,7 @@ pub struct ComponentResourcesRequired {
     /// The number of core wasm instances required.
     pub num_core_instances: usize,
     /// The aggregate size (in bytes) of this component's core wasm instances.
-    pub core_instances_aggregate_size: usize,
+    pub core_instances_aggregate_size: u32,
     /// The resources required by this component's modules.
     pub module_resources: ResourcesRequired,
 }
@@ -38,6 +38,8 @@ pub struct ResourcesRequired {
     pub num_tables: u32,
     /// The maximum initial size required by any table.
     pub max_initial_table_size: Option<u64>,
+    /// The size of the module's VMContext allocation.
+    pub size_of_vmctx: u32,
 }
 
 impl ComponentResourcesRequired {
@@ -59,6 +61,7 @@ impl ResourcesRequired {
             max_initial_memory_size: None,
             num_tables: 0,
             max_initial_table_size: None,
+            size_of_vmctx: 0,
         }
     }
 
@@ -92,11 +95,16 @@ impl crate::Module {
             .skip(self.num_imported_tables)
             .map(|table| table.limits.min)
             .max();
+
+        let offsets = crate::VMOffsets::new(crate::HostPtr, &self);
+        let size_of_vmctx = offsets.size_of_vmctx();
+
         ResourcesRequired {
             num_memories,
             max_initial_memory_size,
             num_tables,
             max_initial_table_size,
+            size_of_vmctx,
         }
     }
 }
@@ -105,10 +113,9 @@ impl crate::Module {
 impl crate::component::Component {
     /// Returns a summary of the resources required to instantiate this
     /// [`Component`][crate::component::Component].
-    pub fn resources_required<'a, 'b>(
+    pub fn resources_required<'a>(
         &self,
         get_module: &'a dyn Fn(crate::StaticModuleIndex) -> &'a crate::Module,
-        get_size: &'b dyn Fn(&crate::Module) -> usize,
     ) -> ComponentResourcesRequired {
         use crate::component::{GlobalInitializer::*, InstantiateModule};
         let mut resources = ComponentResourcesRequired::zero();
@@ -117,9 +124,10 @@ impl crate::component::Component {
                 InstantiateModule(inst, _) => match inst {
                     InstantiateModule::Static(index, _) => {
                         let module = get_module(*index);
+                        let module_resources = module.resources_required();
                         resources.num_core_instances += 1;
-                        resources.core_instances_aggregate_size += get_size(module);
-                        resources.module_resources.add(&module.resources_required());
+                        resources.core_instances_aggregate_size += module_resources.size_of_vmctx;
+                        resources.module_resources.add(&module_resources);
                     }
                     InstantiateModule::Import(_, _) => {
                         // We can't statically determine the resources required

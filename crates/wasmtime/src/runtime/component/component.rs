@@ -709,11 +709,9 @@ impl Component {
     /// # Ok(()) }
     /// ```
     pub fn resources_required(&self) -> ComponentResourcesRequired {
-        // We skip calculating the aggregate size of core wasm modules.
-        let skip = |_module: &wasmtime_environ::Module| 0_usize;
         let get_module = |index| self.static_module(index).env_module().as_ref();
 
-        self.env_component().resources_required(&get_module, &skip)
+        self.env_component().resources_required(&get_module)
     }
 
     /// Returns the range, in the host's address space, that this module's
