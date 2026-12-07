@@ -196,6 +196,10 @@ impl MmapFiberStack {
                 rustix::mm::ProtFlags::empty(),
                 rustix::mm::MapFlags::PRIVATE,
             )?;
+            let stack = MmapFiberStack {
+                mapping_base: mmap.cast(),
+                mapping_len: mmap_len,
+            };
 
             rustix::mm::mprotect(
                 mmap.byte_add(page_size),
@@ -203,10 +207,7 @@ impl MmapFiberStack {
                 rustix::mm::MprotectFlags::READ | rustix::mm::MprotectFlags::WRITE,
             )?;
 
-            Ok(MmapFiberStack {
-                mapping_base: mmap.cast(),
-                mapping_len: mmap_len,
-            })
+            Ok(stack)
         }
     }
 }
