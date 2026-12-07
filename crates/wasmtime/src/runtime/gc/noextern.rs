@@ -1,3 +1,4 @@
+use crate::bail_bug;
 use crate::{
     HeapType, Ref, RefType, Result, Val, ValRaw, ValType, WasmTy,
     store::{AutoAssertNoGc, StoreOpaque},
@@ -115,8 +116,8 @@ unsafe impl WasmTy for NoExtern {
         match self._inner {}
     }
 
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Self {
-        unreachable!("NoExtern is uninhabited")
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, _ptr: &ValRaw) -> Result<Self> {
+        bail_bug!("NoExtern is uninhabited")
     }
 }
 
@@ -148,8 +149,8 @@ unsafe impl WasmTy for Option<NoExtern> {
     }
 
     #[inline]
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         debug_assert_eq!(ptr.get_externref(), 0);
-        None
+        Ok(None)
     }
 }
