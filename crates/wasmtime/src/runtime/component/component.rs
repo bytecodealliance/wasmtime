@@ -700,12 +700,12 @@ impl Component {
     ///
     /// // Instantiating the component will require allocating two memories per
     /// // core instance, and there are three instances, so six total memories.
-    /// assert_eq!(resources.num_memories, 6);
-    /// assert_eq!(resources.max_initial_memory_size, Some(6));
+    /// assert_eq!(resources.module_resources.num_memories, 6);
+    /// assert_eq!(resources.module_resources.max_initial_memory_size, Some(6));
     ///
     /// // The component doesn't need any tables.
-    /// assert_eq!(resources.num_tables, 0);
-    /// assert_eq!(resources.max_initial_table_size, None);
+    /// assert_eq!(resources.module_resources.num_tables, 0);
+    /// assert_eq!(resources.module_resources.max_initial_table_size, None);
     /// # Ok(()) }
     /// ```
     pub fn resources_required(&self) -> ComponentResourcesRequired {
