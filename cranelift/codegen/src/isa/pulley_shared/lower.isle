@@ -1419,6 +1419,12 @@
 (rule 0 (lower (uextend (fits_in_32 _) val))
   (zext32 val))
 
+;; Scalar comparisons set the low 32 bits to 0 or 1, so skip the extend.
+(rule 2 (lower (uextend (fits_in_32 _) (icmp _ cc a b @ (value_type (ty_int ty)))))
+  (lower_icmp ty cc a b))
+(rule 2 (lower (uextend (fits_in_32 _) (fcmp _ cc a b @ (value_type (ty_scalar_float ty)))))
+  (lower_fcmp ty cc a b))
+
 (rule 1 (lower (uextend $I64 val))
   (zext64 val))
 
