@@ -57,6 +57,8 @@
 (rule (lower (iconcat (vr128_ty ty) x y))
       (mov_to_vec128 ty y x))
 
+(rule -1 (lower (iconcat (fits_in_64 ty) lo @ (value_type half) hi))
+      (or_reg ty (put_in_reg_zext64 lo) (lshl_imm ty hi (ty_bits half))))
 
 ;;;; Rules for `isplit` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -66,6 +68,11 @@
             (x_lo Reg (vec_extract_lane $I64X2 x_reg 1 (zero_reg))))
         (output_pair x_lo x_hi)))
 
+(rule -1 (lower (isplit _ x @ (value_type (fits_in_64 ty))))
+      (if-let half (ty_half_width ty))
+      (let ((lo Reg x)
+            (hi Reg (lshr_imm (ty_ext32 ty) lo (ty_bits half))))
+        (output_pair lo hi)))
 
 ;;;; Rules for `iadd` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

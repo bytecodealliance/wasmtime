@@ -1,0 +1,113 @@
+test compile precise-output
+target pulley32
+target pulley32 big_endian
+
+function %split_i16(i64) -> i8, i8 {
+block0(v0: i64):
+    v1 = ireduce.i16 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   xshr32_u_u6 x1, x0, 8
+;   ret
+;
+; Disassembled:
+; xshr32_u_u6 x1, x0, 8
+; ret
+
+function %split_i32(i64) -> i16, i16 {
+block0(v0: i64):
+    v1 = ireduce.i32 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   xshr32_u_u6 x1, x0, 16
+;   ret
+;
+; Disassembled:
+; xshr32_u_u6 x1, x0, 16
+; ret
+
+function %split_i64(i64) -> i32, i32 {
+block0(v0: i64):
+    v1, v2 = isplit v0
+    return v1, v2
+}
+
+; VCode:
+; block0:
+;   xshr64_u_u6 x1, x0, 32
+;   ret
+;
+; Disassembled:
+; xshr64_u_u6 x1, x0, 32
+; ret
+
+function %concat_i8(i64, i64) -> i16 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i8 v0
+    v3 = ireduce.i8 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   zext8 x3, x0
+;   xshl32_u6 x5, x1, 8
+;   xbor32 x0, x3, x5
+;   ret
+;
+; Disassembled:
+; zext8 x3, x0
+; xshl32_u6 x5, x1, 8
+; xbor32 x0, x3, x5
+; ret
+
+function %concat_i16(i64, i64) -> i32 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i16 v0
+    v3 = ireduce.i16 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   zext16 x3, x0
+;   xshl32_u6 x5, x1, 16
+;   xbor32 x0, x3, x5
+;   ret
+;
+; Disassembled:
+; zext16 x3, x0
+; xshl32_u6 x5, x1, 16
+; xbor32 x0, x3, x5
+; ret
+
+function %concat_i32(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i32 v0
+    v3 = ireduce.i32 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   zext32 x3, x0
+;   xshl64_u6 x5, x1, 32
+;   xbor64 x0, x3, x5
+;   ret
+;
+; Disassembled:
+; zext32 x3, x0
+; xshl64_u6 x5, x1, 32
+; xbor64 x0, x3, x5
+; ret

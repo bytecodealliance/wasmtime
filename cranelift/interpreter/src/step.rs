@@ -1201,10 +1201,13 @@ where
             }
             assign(vectorizelanes(x, out_ty)?)
         }
-        Opcode::Isplit => assign_multiple(&[
-            DataValueExt::convert(arg(0), ValueConversionKind::Truncate(types::I64))?,
-            DataValueExt::convert(arg(0), ValueConversionKind::ExtractUpper(types::I64))?,
-        ]),
+        Opcode::Isplit => {
+            let half = arg(0).ty().half_width().unwrap();
+            assign_multiple(&[
+                DataValueExt::convert(arg(0), ValueConversionKind::Truncate(half))?,
+                DataValueExt::convert(arg(0), ValueConversionKind::ExtractUpper(half))?,
+            ])
+        }
         Opcode::Iconcat => assign(DataValueExt::concat(arg(0), arg(1))?),
         Opcode::AtomicRmw => {
             let op = inst.atomic_rmw_op().unwrap();
