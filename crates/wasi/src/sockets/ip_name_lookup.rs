@@ -1,5 +1,6 @@
 use tracing::debug;
 
+use crate::runtime::with_ambient_tokio_runtime_async;
 use crate::sockets::WasiSocketsCtx;
 use std::{net::IpAddr, str::FromStr};
 
@@ -51,7 +52,7 @@ pub(crate) fn resolve_addresses(
             Err(_) => return Err(ErrorCode::InvalidArgument),
         };
 
-        let addrs = tokio::net::lookup_host((domain.as_str(), 0))
+        let addrs = with_ambient_tokio_runtime_async(tokio::net::lookup_host((domain.as_str(), 0)))
             .await
             .map_err(|e| {
                 debug!("DNS resolution of `{}` failed because: {}", domain, e);
