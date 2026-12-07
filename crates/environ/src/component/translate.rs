@@ -912,6 +912,11 @@ impl<'a, 'data> Translator<'a, 'data> {
                     match ty? {
                         wasmparser::ComponentType::Resource { rep, dtor } => {
                             let rep = self.types.convert_valtype(rep)?;
+                            // FIXME(#4311): needs more support elsewhere for
+                            // memory64 to avoid panicking throughout Wasmtime.
+                            if rep != WasmValType::I32 {
+                                bail!("resources represented by `{rep}` are not supported yet");
+                            }
                             let id = types
                                 .component_any_type_at(component_type_index)
                                 .unwrap_resource();
