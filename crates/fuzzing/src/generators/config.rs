@@ -352,6 +352,13 @@ impl Config {
                 ));
             }
 
+            if self.wasmtime.separate_constant_pool {
+                cfg.codegen.cranelift.push((
+                    "separate_constant_pool".to_string(),
+                    Some("true".to_string()),
+                ));
+            }
+
             if let Some(pad) = self.wasmtime.padding_between_functions {
                 cfg.codegen.cranelift.push((
                     "wasmtime_linkopt_padding_between_functions".to_string(),
@@ -535,6 +542,7 @@ pub struct WasmtimeConfig {
     /// The Wasmtime memory configuration to use.
     pub memory_config: MemoryConfig,
     force_jump_veneers: bool,
+    separate_constant_pool: bool,
     memory_init_cow: bool,
     memory_guaranteed_dense_image_size: u64,
     inlining: Option<Inlining>,
