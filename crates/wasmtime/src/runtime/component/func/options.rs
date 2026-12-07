@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::runtime::vm::component::{
     ComponentInstance, CurrentScope, HandleCounter, HandleTable, ResourceTables,
 };
-use crate::runtime::vm::{UncaughtException, VMFuncRef};
+use crate::runtime::vm::{CallKind, VMFuncRef};
 use crate::store::{StoreId, StoreOpaque};
 use alloc::sync::Arc;
 use core::pin::Pin;
@@ -219,7 +219,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
                 &realloc_ty,
                 realloc,
                 params,
-                UncaughtException::Trap,
+                CallKind::Component,
             );
             flags.set_may_leave(prev_may_leave);
             result?

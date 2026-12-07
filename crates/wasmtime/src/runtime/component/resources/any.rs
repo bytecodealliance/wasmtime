@@ -15,7 +15,7 @@ use crate::component::resources::host::{HostResource, HostResourceType};
 use crate::component::resources::{HostResourceIndex, HostResourceTables};
 use crate::component::{ComponentType, Lift, Lower, Resource, ResourceDynamic, ResourceType};
 use crate::prelude::*;
-use crate::runtime::vm::{UncaughtException, ValRaw};
+use crate::runtime::vm::{CallKind, ValRaw};
 use crate::{AsContextMut, StoreContextMut};
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
@@ -383,7 +383,7 @@ impl ResourceAny {
                 store,
                 dtor,
                 NonNull::from(&mut args),
-                UncaughtException::Trap,
+                CallKind::Component,
             )
         };
         if result.is_err() {
