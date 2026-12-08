@@ -54,7 +54,6 @@ pub(crate) mod memory;
 pub(crate) mod module;
 #[cfg(feature = "debug-builtins")]
 pub(crate) mod native_debug;
-pub(crate) mod resources;
 #[cfg(feature = "rr")]
 pub mod rr;
 #[cfg(not(feature = "rr"))]
@@ -106,7 +105,6 @@ pub use limits::*;
 pub use linker::*;
 pub use memory::*;
 pub use module::{Module, ModuleExport, ModuleFunction};
-pub use resources::*;
 #[cfg(all(feature = "async", feature = "call-hook"))]
 pub use store::CallHookHandler;
 pub use store::{
@@ -119,6 +117,7 @@ pub use v128::V128;
 pub use values::*;
 #[cfg(feature = "pooling-allocator")]
 pub use vm::{PoolConcurrencyLimitError, PoolingAllocatorMetrics};
+pub use wasmtime_environ::{ComponentResourcesRequired, ResourcesRequired};
 
 #[cfg(feature = "profiling")]
 mod profiling;
