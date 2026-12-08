@@ -85,6 +85,27 @@ pub(super) enum Yield {
     Host(FuncId),
     /// It finished.
     Complete(Result<()>),
+    /// It stopped where a builtin asked it to (see [`request_stop`]), and
+    /// continues from there when resumed.
+    Stopped,
+}
+
+/// Asks the running activation, if any, to stop once the builtin that is
+/// running returns to its trampoline, which then yields to the replayer.
+/// Returns whether there is a running activation.
+#[cfg(target_has_atomic = "64")]
+pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
+    let Some(control) = store.vm_store_context().replay_control else {
+        return false;
+    };
+    // SAFETY: the running activation's control block is live while the
+    // activation runs, which it is, as it is installed in the store. Its
+    // generated code is suspended in a call to this builtin, so nothing else
+    // accesses the control block.
+    unsafe {
+        (*control.as_ptr()).reason = RrYield::Stopped as u32;
+    }
+    true
 }
 
 /// The argument and result storage of a host call, on the stack of an
@@ -313,9 +334,10 @@ impl Activation {
         unsafe { store.rr_values_from_raw(self.func, self.values.as_ptr(), true) }
     }
 
-    /// Runs this activation until its next yield. A `pending` error makes the
-    /// host call that it is parked at fail; its results must otherwise have
-    /// been written.
+    /// Runs this activation, which is new, stopped, or parked at a host call,
+    /// until its next yield. If it is parked at a host call then a `pending`
+    /// error makes the call fail; its results must otherwise have been
+    /// written.
     pub fn resume(&mut self, store: &mut StoreOpaque, pending: Option<Error>) -> Result<Yield> {
         self.parked = None;
         let control = self.control.as_ptr();
@@ -418,6 +440,7 @@ impl Activation {
                 });
                 Ok(Yield::Host(id))
             }
+            Some(RrYield::Stopped) => Ok(Yield::Stopped),
             Some(reason @ (RrYield::Returned | RrYield::Trapped)) => {
                 self.fiber.finish()?;
                 self.returned = reason == RrYield::Returned;

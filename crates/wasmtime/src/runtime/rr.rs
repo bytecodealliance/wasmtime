@@ -8,7 +8,9 @@
 //!
 //! A `Replayer` replays a trace: it compiles each module from bytecode that the
 //! embedder provides, and executes guest code without invoking the original
-//! host functions. It requires a compiler and a native (non-Pulley) target, and
+//! host functions. If the engine enables epoch interruption, it yields to the
+//! async executor whenever the epoch advances. It requires a compiler and a
+//! native (non-Pulley) target, and
 //! is unsupported under Miri, with AddressSanitizer, and with hardware-enforced
 //! shadow stacks.
 //!

@@ -32,6 +32,11 @@ pub struct Replayer {
     /// The offset of the next record in the trace.
     offset: usize,
     activations: TryVec<Activation>,
+    /// The activation that stopped at a point that isn't in the trace, which
+    /// continues before anything else.
+    paused: Option<RecordedCall>,
+    /// Whether `run` should yield to the async executor.
+    yield_now: bool,
     /// What guest code did when it last ran, until the trace's next record is
     /// checked against it.
     observed: Option<Observed>,
@@ -45,16 +50,6 @@ pub struct Replayer {
     /// Whether a step failed, or unwound, so that replay cannot continue.
     failed: bool,
 }
-
-/// The number of trace records that [`Replayer::run`] replays between yields
-/// to the async executor.
-///
-/// Guest code cannot yield to the executor itself: replay does not use fuel or
-/// epochs, and nothing else in guest code yields. Instead, replay yields
-/// between records, so that a long replay can be cancelled by dropping its
-/// future. A record whose guest code runs for a long time (without calling
-/// the host) is not interrupted.
-const RECORDS_PER_YIELD: usize = 256;
 
 /// Why [`Replayer::run`] returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,12 +104,9 @@ impl Replayer {
             !tunables.debug_guest,
             "replay does not support guest debugging"
         );
-        // Fuel and epochs would stop or suspend replay where the recording did
-        // not. Recordings made with them replay without them.
-        ensure!(
-            !tunables.consume_fuel && !tunables.epoch_interruption,
-            "replay does not support fuel or epoch interruption"
-        );
+        // Fuel would stop or suspend replay where the recording did not.
+        // Recordings made with it replay without it.
+        ensure!(!tunables.consume_fuel, "replay does not support fuel");
         let trampolines = Trampolines::new(engine)?;
         let mut store = Store::try_new(engine, ())?;
         store.as_context_mut().0.rr.session = Some(try_new::<Box<_>>(Session {
@@ -122,6 +114,12 @@ impl Replayer {
             mode: Mode::Replaying(Replaying::default()),
             failure: None,
         })?);
+        // Guest code yields at every epoch, as with
+        // `Store::epoch_deadline_async_yield_and_update(1)`.
+        #[cfg(target_has_atomic = "64")]
+        if tunables.epoch_interruption {
+            store.as_context_mut().0.set_epoch_deadline(1);
+        }
         Ok(Replayer {
             store,
             trampolines,
@@ -130,6 +128,8 @@ impl Replayer {
             // `Trace` checks the magic.
             offset: codec::MAGIC.len(),
             activations: TryVec::new(),
+            paused: None,
+            yield_now: false,
             observed: None,
             instances: TryVec::new(),
             pending_startup: None,
@@ -137,6 +137,10 @@ impl Replayer {
             finished: false,
             failed: false,
         })
+    }
+
+    fn replaying(&mut self) -> &mut Replaying {
+        self.store.as_context_mut().0.rr_session().mode.replaying()
     }
 
     /// Provides the bytecode of modules that the trace instantiates, which
@@ -155,14 +159,20 @@ impl Replayer {
 
     /// Replays until the next stop.
     ///
-    /// This yields to the async executor periodically (see
-    /// [`RECORDS_PER_YIELD`]), so a long replay can be cancelled by dropping
-    /// the future, and then resumed by calling this again. After an error,
-    /// replay cannot be resumed.
+    /// If the engine enables
+    /// [`Config::epoch_interruption`](crate::Config::epoch_interruption), then
+    /// guest code yields to the async executor whenever the epoch advances
+    /// (see [`Engine::increment_epoch`]), as with
+    /// [`Store::epoch_deadline_async_yield_and_update(1)`](crate::Store::epoch_deadline_async_yield_and_update).
+    /// Yielding does not affect what replay does: guest code never traps or
+    /// runs callbacks at an epoch deadline, as the recording did not.
+    ///
+    /// Dropping the future cancels replay, which can then be resumed by
+    /// calling this again. After an error, replay cannot be resumed.
     pub async fn run(&mut self) -> Result<ReplayStop> {
         core::future::poll_fn(|cx| {
-            for _ in 0..RECORDS_PER_YIELD {
-                if self.finished {
+            loop {
+                if self.finished && self.paused.is_none() {
                     return Poll::Ready(Ok(ReplayStop::Finished));
                 }
                 let offset = self.offset;
@@ -170,9 +180,11 @@ impl Replayer {
                     let e = e.context(format!("replaying the trace record at byte {offset}"));
                     return Poll::Ready(Err(e));
                 }
+                if core::mem::take(&mut self.yield_now) {
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
             }
-            cx.waker().wake_by_ref();
-            Poll::Pending
         })
         .await
     }
@@ -214,6 +226,16 @@ impl Replayer {
     fn step(&mut self) -> Result<()> {
         ensure!(!self.failed, "replay cannot continue after it failed");
         self.failed = true;
+        if let Some(paused) = self.paused.take() {
+            let index = self
+                .activations
+                .iter()
+                .position(|a| a.call == paused)
+                .ok_or_else(|| format_err!("unknown activation"))?;
+            self.resume_running(index, None)?;
+            self.failed = false;
+            return Ok(());
+        }
         let trace = self.trace.clone();
         let mut reader = Reader::at(&trace.bytes, self.offset);
         let (tag, mut body) = reader.record()?;
@@ -442,14 +464,20 @@ impl Replayer {
         Ok(())
     }
 
-    /// Runs the activation at `index` until its next yield; see
-    /// [`Activation::resume`].
+    /// Runs the activation at `index`, which is new or parked at a host call,
+    /// until its next yield; see [`Activation::resume`].
     fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
         let mut growth_failures = self.read_growth_failures()?;
         growth_failures.reverse();
-        let store = self.store.as_context_mut().0;
-        store.rr_session().mode.replaying().growth_failures = growth_failures;
+        self.replaying().growth_failures = growth_failures;
+        self.resume_running(index, pending)
+    }
 
+    /// Like `resume`, but the activation may also have stopped, in which case
+    /// it still has to reproduce the growth failures of the record that
+    /// resumed it before it stopped.
+    fn resume_running(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
+        let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
         let yielded = activation.resume(store, pending)?;
         // Failures from code that ran on the activation and could not return
@@ -457,20 +485,22 @@ impl Replayer {
         if let Some(e) = store.rr_session().failure.take() {
             return Err(e);
         }
-        ensure!(
-            store
-                .rr_session()
-                .mode
-                .replaying()
-                .growth_failures
-                .is_empty(),
-            "the guest diverged from the trace: its memory or table growth should have failed"
-        );
         let activation = activation.call;
-        self.observed = Some(match yielded {
+        let observed = match yielded {
             Yield::Host(func) => Observed::Host { activation, func },
             Yield::Complete(result) => Observed::Complete { activation, result },
-        });
+            // Only epoch checks stop activations, to yield.
+            Yield::Stopped => {
+                self.paused = Some(activation);
+                self.yield_now = true;
+                return Ok(());
+            }
+        };
+        ensure!(
+            self.replaying().growth_failures.is_empty(),
+            "the guest diverged from the trace: its memory or table growth should have failed"
+        );
+        self.observed = Some(observed);
         Ok(())
     }
 
@@ -486,6 +516,23 @@ impl Replayer {
         }
         self.offset = reader.position();
         Ok(failures)
+    }
+}
+
+impl StoreOpaque {
+    /// Handles an epoch deadline during replay, returning the new deadline, or
+    /// `None` when not replaying. Replay never traps or runs callbacks at epoch
+    /// deadlines, as the recording did not: it stops the running activation,
+    /// so that `Replayer::run` yields to the async executor, and continues at
+    /// the next epoch.
+    #[cfg(target_has_atomic = "64")]
+    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
+        if !self.rr.replaying() {
+            return None;
+        }
+        activation::request_stop(self);
+        self.set_epoch_deadline(1);
+        Some(self.get_epoch_deadline())
     }
 }
 

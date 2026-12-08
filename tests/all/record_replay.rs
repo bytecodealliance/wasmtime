@@ -26,7 +26,12 @@ impl Modules {
 
     /// Starts a replay with the bytecode of every module compiled so far.
     fn replayer(&self, trace: &Trace) -> Result<Replayer> {
-        let mut replayer = Replayer::new(&engine(RrConfig::Replaying)?, trace.clone())?;
+        self.replayer_with(&engine(RrConfig::Replaying)?, trace)
+    }
+
+    /// Like `replayer`, with a given replaying engine.
+    fn replayer_with(&self, engine: &Engine, trace: &Trace) -> Result<Replayer> {
+        let mut replayer = Replayer::new(engine, trace.clone())?;
         for wasm in &self.0 {
             replayer.add_bytecode(wasm)?;
         }
@@ -631,28 +636,30 @@ async fn replay_can_be_cancelled_while_the_guest_is_suspended() -> Result<()> {
     let mut modules = Modules::default();
     use std::{
         future::Future,
-        task::{Context, Poll, Waker},
+        task::{Context, Waker},
     };
     let (mut store, run, _) = many_calls(&mut modules)?;
     run.call(&mut store, &[], &mut [])?;
     let trace = store.finish_recording()?;
-    let mut replay = modules.replayer(&trace)?;
-    let mut future = Box::pin(replay.run());
-    assert!(matches!(
-        future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop())),
-        Poll::Pending
-    ));
-    drop(future);
-    // Replay can be resumed, or dropped with the guest suspended.
-    drop(replay);
-    let mut replay = modules.replayer(&trace)?;
-    let mut future = Box::pin(replay.run());
-    let _ = future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()));
-    drop(future);
+    let engine = epoch_replay_engine()?;
+    // Replays `trace` until it has yielded `polls` times, each time after the
+    // epoch advances, which leaves the guest suspended in its loop of 300 host
+    // calls: either at a host call or at an epoch check.
+    let partly_replay = |polls| -> Result<Replayer> {
+        let mut replay = modules.replayer_with(&engine, &trace)?;
+        for _ in 0..polls {
+            engine.increment_epoch();
+            let mut future = Box::pin(replay.run());
+            let poll = future
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()));
+            assert!(poll.is_pending());
+        }
+        Ok(replay)
+    };
+    // Replay can be dropped with the guest suspended, or resumed.
+    drop(partly_replay(20)?);
+    let mut replay = partly_replay(20)?;
     assert_eq!(replay.run().await?, ReplayStop::Finished);
     Ok(())
 }
@@ -747,6 +754,71 @@ async fn fuel_and_epoch_recordings_replay_without_them() -> Result<()> {
     config.rr(Some(RrConfig::Replaying)).consume_fuel(true);
     let err = Replayer::new(&Engine::new(&config)?, fuel).err().unwrap();
     assert!(err.to_string().contains("does not support fuel"), "{err}");
+    Ok(())
+}
+
+/// Records a call of `spin` with `n` iterations, without fuel or epochs.
+fn record_spin(modules: &mut Modules, n: i32) -> Result<Trace> {
+    let (mut store, module) = spinner(modules, &mut Config::new(), |_| Ok(()))?;
+    spin(&mut store, &module)?.call(&mut store, n)?;
+    store.finish_recording()
+}
+
+/// Like `count_yields`, but advances `engine`'s epoch before each poll, as a
+/// thread that ticks the epoch would while replay runs.
+async fn count_yields_ticking<T>(engine: &Engine, future: impl Future<Output = T>) -> (T, usize) {
+    let mut future = std::pin::pin!(future);
+    count_yields(std::future::poll_fn(|cx| {
+        engine.increment_epoch();
+        future.as_mut().poll(cx)
+    }))
+    .await
+}
+
+/// A replaying engine with epoch interruption, with which replay yields to
+/// the async executor whenever the epoch advances.
+fn epoch_replay_engine() -> Result<Engine> {
+    let mut config = Config::new();
+    config
+        .rr(Some(RrConfig::Replaying))
+        .epoch_interruption(true);
+    Engine::new(&config)
+}
+
+#[tokio::test]
+async fn replay_yields_as_the_epoch_advances() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_spin(&mut modules, 10)?;
+    let engine = epoch_replay_engine()?;
+
+    // Replay only yields when the epoch advances.
+    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let (stop, yields) = count_yields(replayer.run()).await;
+    assert_eq!(stop?, ReplayStop::Finished);
+    assert_eq!(yields, 0);
+
+    // An epoch that advances before replay runs makes guest code yield once,
+    // at its next epoch check, and not again until the epoch advances.
+    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    engine.increment_epoch();
+    let (stop, yields) = count_yields(replayer.run()).await;
+    assert_eq!(stop?, ReplayStop::Finished);
+    assert_eq!(yields, 1);
+
+    // Guest code yields at each of its epoch checks, at the function's entry
+    // and in each iteration of its loop, if the epoch has advanced.
+    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let (stop, yields) = count_yields_ticking(&engine, replayer.run()).await;
+    assert_eq!(stop?, ReplayStop::Finished);
+    assert!(yields >= 10, "{yields}");
+
+    // Without epoch interruption, which replaying engines don't enable by
+    // default, replay never yields.
+    let engine = self::engine(RrConfig::Replaying)?;
+    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let (stop, yields) = count_yields_ticking(&engine, replayer.run()).await;
+    assert_eq!(stop?, ReplayStop::Finished);
+    assert_eq!(yields, 0);
     Ok(())
 }
 

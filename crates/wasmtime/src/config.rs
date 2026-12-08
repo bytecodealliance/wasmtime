@@ -2858,11 +2858,11 @@ impl Config {
             tunables.relaxed_simd_deterministic = true;
         }
 
-        // Replay requires tables to be initialized eagerly: a replay's store is
-        // read-only to the embedder, so reading a table must not have to
-        // initialize its elements. Make that the default here; enabling it
-        // explicitly is rejected below.
         if rr == Some(RrConfig::Replaying) {
+            // Replay requires tables to be initialized eagerly: a replay's
+            // store is read-only to the embedder, so reading a table must not
+            // have to initialize its elements. Make that the default here;
+            // enabling it explicitly is rejected below.
             tunables.table_lazy_init = false;
         }
 

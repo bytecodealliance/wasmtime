@@ -62,6 +62,12 @@ impl StoreOpaque {
     }
 
     #[inline]
+    #[cfg(target_has_atomic = "64")]
+    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
+        None
+    }
+
+    #[inline]
     pub(crate) fn rr_replay_growth_fails(
         &mut self,
         _object: Growable,
