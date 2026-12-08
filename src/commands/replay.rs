@@ -1,6 +1,9 @@
 //! The module that implements the `wasmtime replay` command.
 
 use crate::code_builder::configure_code_builder;
+#[cfg(feature = "debug")]
+use crate::commands::RunCommand;
+use crate::common::GdbstubOption;
 use crate::rr::files::{BUNDLE_MODULES, BUNDLE_TRACE};
 use crate::rr::{BundleModules, EXIT_CODE, STDERR, STDOUT};
 use clap::Parser;
@@ -15,7 +18,8 @@ use wasmtime_cli_flags::CommonOptions;
 /// Replay reproduces the recorded execution deterministically, without
 /// running any host code: everything the guest received from the outside
 /// world comes from the trace, and the guest's recorded output is printed
-/// again.
+/// again. A replay can be debugged with `-g` or `-Ddebugger=...` like
+/// `wasmtime run`.
 ///
 /// Traces refer to the modules they instantiate by checksum. Replay finds
 /// them in a trace bundle (recorded with `-R bundle`), or in the Wasm given
@@ -25,6 +29,10 @@ pub struct ReplayCommand {
     #[command(flatten)]
     #[expect(missing_docs, reason = "don't want to mess with clap doc-strings")]
     pub common: CommonOptions,
+
+    #[command(flatten)]
+    #[expect(missing_docs, reason = "don't want to mess with clap doc-strings")]
+    pub gdbstub: GdbstubOption,
 
     /// A Wasm module or component needed for replay. Unless the trace
     /// is a bundle, this command requires all original Wasm modules
@@ -53,17 +61,30 @@ impl ReplayCommand {
         if self.common.record.path.is_some() {
             bail!("a replay cannot be recorded");
         }
-        let trace_path = self.trace;
         self.common.init_logging()?;
+        // This also enables guest debugging and epoch interruption, so that
+        // the debugger can interrupt the replay.
+        #[cfg(feature = "debug")]
+        let debug_run = RunCommand::debugger_for(&mut self.common, &self.gdbstub)?;
 
         let mut config = self.common.config(None)?;
         config.rr(Some(RrConfig::Replaying));
         let engine = Engine::new(&config)?;
         let (trace, bytecode) =
-            load_replay(&self.common, &engine, &trace_path, &self.wasm_binaries)?;
+            load_replay(&self.common, &engine, &self.trace, &self.wasm_binaries)?;
         let mut replayer = Replayer::new(&engine, trace)?;
         for wasm in &bytecode {
             replayer.add_bytecode(wasm)?;
+        }
+
+        // A debugger runs the replay itself, continuing past its output, which
+        // is printed again as without one.
+        #[cfg(feature = "debug")]
+        if let Some(mut debug_run) = debug_run {
+            let debuggee = wasmtime_debugger::Debuggee::new_replay(replayer);
+            let output = std::sync::Arc::new(replayed_output);
+            debug_run.run_debugger(debuggee, Some(output)).await?;
+            return Ok(());
         }
 
         // Print the recorded output again.

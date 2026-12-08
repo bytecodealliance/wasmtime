@@ -18,7 +18,9 @@
 //! shadow stacks.
 //!
 //! The embedder can record output, such as the program's standard output, on
-//! numbered channels, for replay to report.
+//! numbered channels, for replay to report. Replay can also stop at breakpoints,
+//! watchpoints, single steps, and where guest code raises errors, with guest
+//! debugging enabled on the replaying engine.
 //!
 //! Core function boundaries support numbers, vectors, and abstract function
 //! references. Guest code may use GC and typed function references, but they may
@@ -27,10 +29,10 @@
 //! host, but host functions may not throw them. Importing tags is unsupported.
 //! Shared memory, host table/global mutation, call hooks,
 //! custom signal handlers, Wasm stack switching, epoch deadline callbacks, and
-//! guest debugging are unsupported. Fuel and epoch interruption may yield to
-//! the async executor, which the guest cannot observe, but a recording in
-//! which they stop the guest (by trapping, or by the call being cancelled
-//! while it yields) cannot be replayed. Host writes through the
+//! guest debugging while recording are unsupported. Fuel and epoch interruption
+//! may yield to the async executor, which the guest cannot observe, but a
+//! recording in which they stop the guest (by trapping, or by the call being
+//! cancelled while it yields) cannot be replayed. Host writes through the
 //! memory APIs, including slices from
 //! [`Memory::data_mut`](crate::Memory::data_mut), are recorded; writes through
 //! raw pointers such as [`Memory::data_ptr`](crate::Memory::data_ptr) are not.

@@ -1,5 +1,5 @@
-//! Replaying core object construction. Host functions become stubs, and
-//! modules are compiled from the bytecode that the embedder provides.
+//! Replaying core object construction. Host functions become stubs. (Modules
+//! are compiled by the replayer, which can also preload them.)
 
 use super::super::*;
 use super::Trampolines;
@@ -7,14 +7,13 @@ use crate::{
     Extern, FuncType, Global, GlobalType, HeapType, Instance, MemoryType, Module, Mutability, Ref,
     RefType, StoreContextMut, Table, TableType,
 };
-use objects::{EntityId, GlobalId, MemoryId, RecordedInstance, RecordedModule, TableId};
+use objects::{EntityId, GlobalId, MemoryId, RecordedInstance, TableId};
 use wasmtime_environ::{EntityIndex, Initializer};
 
 /// Replays records of object construction, each with the method for its tag.
 pub(super) struct Init<'a> {
     pub store: StoreContextMut<'a, ()>,
     pub trampolines: &'a Trampolines,
-    pub bytecode: &'a super::Bytecode,
 }
 
 impl Init<'_> {
@@ -36,28 +35,6 @@ impl Init<'_> {
         self.store
             .0
             .rr_with_session(|store, session| session.objects.add_host_func(store, func))?;
-        Ok(())
-    }
-
-    /// Replays a `MODULE` record, compiling the module from its bytecode.
-    pub fn module(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let id: RecordedModule = body.decode()?;
-        let checksum: Checksum = body.decode()?;
-        let wasm = match body.decode()? {
-            codec::ModuleSource::Provided => self.bytecode.get(&checksum)?,
-            codec::ModuleSource::Embedded => {
-                let wasm = body.blob()?.rest();
-                ensure!(
-                    *wasmtime_environ::WasmChecksum::from_binary(wasm, true) == checksum,
-                    "embedded module does not match its checksum in trace"
-                );
-                wasm
-            }
-        };
-        body.end()?;
-        check_id(id, self.objects().modules.next_key())?;
-        let module = compile_module(self.store.engine(), wasm)?;
-        self.store.0.rr_session().objects.modules.push(module)?;
         Ok(())
     }
 

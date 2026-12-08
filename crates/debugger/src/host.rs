@@ -9,15 +9,21 @@ mod api;
 mod bindings;
 mod opaque;
 
-pub use api::Debuggee;
+pub use api::{Debuggee, OutputHandler};
 pub use bindings::DebugMain as DebuggerComponent;
 pub use bindings::bytecodealliance::wasmtime::debuggee as wit;
 use opaque::OpaqueDebugger;
 
 /// Register a debuggee in a resource table.
+///
+/// `output`, if given, handles a replay's output (see
+/// [`crate::DebugRunResult::Output`]), which the debugger interface has no
+/// event for: execution continues past it as the debugger resumes it.
+/// Otherwise the output is dropped.
 pub fn add_debuggee<T: Send + 'static>(
     table: &mut ResourceTable,
     debuggee: crate::Debuggee<T>,
+    output: Option<OutputHandler>,
 ) -> Result<Resource<Debuggee>> {
     let engine = debuggee.engine().clone();
     let interrupt_pending = debuggee.interrupt_pending().clone();
@@ -26,6 +32,7 @@ pub fn add_debuggee<T: Send + 'static>(
         inner,
         engine,
         interrupt_pending,
+        output,
     })?)
 }
 
