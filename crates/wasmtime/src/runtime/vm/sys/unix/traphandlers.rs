@@ -47,7 +47,7 @@ cfg_select! {
                         )
                     }
                 };
-                MECHANISM.store(mechanism, Ordering::Release);
+                MECHANISM.store(mechanism, Ordering::Relaxed);
                 handler
             }
 
