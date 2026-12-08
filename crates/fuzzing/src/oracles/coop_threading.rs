@@ -201,9 +201,14 @@ pub fn run(mut config: generators::Config, program: CoopThreading) -> Result<Vec
     config.module_config.component_model_threading = true;
     config.module_config.config.bulk_memory_enabled = true;
     config.module_config.config.reference_types_enabled = true;
+    // Programs run to completion without interruption
+    config.wasmtime.consume_fuel = false;
+    config.wasmtime.epoch_interruption = false;
     if config.wasmtime.compiler_strategy == generators::CompilerStrategy::Winch {
         config.wasmtime.compiler_strategy = generators::CompilerStrategy::CraneliftNative;
     }
+    // Arbitrary pooling configs would reject programs with many threads
+    config.wasmtime.strategy = generators::InstanceAllocationStrategy::OnDemand;
 
     let engine = Engine::new(&config.to_wasmtime())?;
     let wasm = program.wasm();
@@ -272,8 +277,8 @@ mod tests {
 
     #[test]
     fn smoke_test() {
-        test_n_times(50, |program: CoopThreading, u| {
-            run(u.arbitrary()?, program).unwrap();
+        test_n_times(50, |config: generators::Config, u| {
+            run(config, u.arbitrary()?).unwrap();
             Ok(())
         });
     }

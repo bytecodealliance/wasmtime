@@ -32,7 +32,7 @@ use arbitrary::{Arbitrary, Result, Unstructured};
 use std::fmt::Write as _;
 
 const MAX_THREADS: usize = 128;
-const N_OPS: usize = 1_000;
+const MAX_OPS: usize = 1_000;
 
 /// A collection of thread bodies connected by explicit spawn operations.
 #[derive(Debug)]
@@ -197,8 +197,11 @@ impl<'a> Arbitrary<'a> for CoopThreading {
         let n_threads = n_workers + 1;
         let mut threads = vec![Vec::new(); n_threads];
         threads[0] = vec![Op::Spawn { child: 1 }, Op::Drain, Op::Exit];
-        // Reserve one spawn per child.
-        let body_ops = N_OPS - n_threads;
+        // Back every op with input bytes (roughly one discriminant byte plus a
+        // possible selector per op) so that short inputs produce short
+        // programs instead of long zero-filled tails of identical ops. One
+        // spawn is reserved per child.
+        let body_ops = u.arbitrary_len::<(u8, u32)>()?.min(MAX_OPS - n_threads);
 
         for (worker, body) in threads.iter_mut().skip(1).enumerate() {
             let remainder = body_ops % n_workers;
