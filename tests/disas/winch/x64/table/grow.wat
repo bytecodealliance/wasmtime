@@ -41,37 +41,38 @@
 ;;       addq    $4, %rsp
 ;;       popq    %rdx
 ;;       movq    %rax, %rbx
+;;       pushq   %rbx
 ;;       cmpq    $-1, %rax
-;;       je      0xfb
-;;   8b: movq    %r14, %r11
-;;       movq    0x38(%r11), %rsi
-;;       movl    %eax, %edi
-;;       addl    %ecx, %edi
+;;       je      0xfc
+;;   8c: movq    %r14, %r11
+;;       movq    0x38(%r11), %rbx
+;;       movl    %eax, %esi
+;;       addl    %ecx, %esi
 ;;       jb      0x10a
-;;   9c: cmpl    %esi, %edi
+;;   9d: cmpl    %ebx, %esi
 ;;       ja      0x10c
-;;   a4: cmpq    $0, %rcx
-;;       je      0xfb
-;;   ae: movq    %rax, %rsi
-;;       movq    %rdx, %rdi
-;;       movq    %r14, %r8
-;;       movq    0x38(%r8), %r9
-;;       cmpq    %r9, %rsi
+;;   a5: cmpq    $0, %rcx
+;;       je      0xfc
+;;   af: movq    %rax, %rbx
+;;       movq    %rdx, %rsi
+;;       movq    %r14, %rdi
+;;       movq    0x38(%rdi), %r8
+;;       cmpq    %r8, %rbx
 ;;       jae     0x10e
-;;   c4: movq    %rsi, %r11
+;;   c5: movq    %rbx, %r11
 ;;       imulq   $8, %r11, %r11
-;;       movq    0x30(%r8), %r8
-;;       movq    %r8, %r10
-;;       addq    %r11, %r8
-;;       cmpq    %r9, %rsi
-;;       cmovaeq %r10, %r8
-;;       orq     $1, %rdi
-;;       movq    %rdi, (%r8)
+;;       movq    0x30(%rdi), %rdi
+;;       movq    %rdi, %r9
+;;       addq    %r11, %rdi
+;;       cmpq    %r8, %rbx
+;;       cmovaeq %r9, %rdi
+;;       orq     $1, %rsi
+;;       movq    %rsi, (%rdi)
 ;;       addq    $1, %rax
 ;;       subq    $1, %rcx
-;;       jmp     0xa4
-;;   fb: movl    %ebx, %ebx
-;;       movl    %ebx, %eax
+;;       jmp     0xa5
+;;   fc: popq    %rax
+;;       movl    %eax, %eax
 ;;       addq    $0x20, %rsp
 ;;       popq    %rbp
 ;;       retq
