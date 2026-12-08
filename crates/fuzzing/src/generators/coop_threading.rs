@@ -285,8 +285,8 @@ impl CoopThreading {
                 Op::Spawn { child } => writeln!(
                     wat,
                     "(if (i32.lt_s
-                        (call $thread.new-indirect (i32.const {child}) (i32.const {child}))
-                        (i32.const 0))
+                            (call $thread.new-indirect (i32.const {child}) (i32.const {child}))
+                            (i32.const 0))
                         (then unreachable))"
                 )
                 .unwrap(),
