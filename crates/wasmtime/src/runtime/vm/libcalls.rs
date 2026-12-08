@@ -857,6 +857,10 @@ fn memory_atomic_wait64(
 
 // Hook for when an instance runs out of fuel.
 fn out_of_gas(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
+    if store.rr_replay_fuel()? {
+        return Ok(());
+    }
+
     let result = block_on!(store, async |store, _| {
         if !store.refuel() {
             return Err(Trap::OutOfFuel.into());
@@ -1442,6 +1446,9 @@ fn watched_write(
             len,
             value,
         };
+        if store.rr_stop_at_watchpoint(hit) {
+            return Ok(());
+        }
         store.block_on_debug_handler(crate::DebugEvent::Watchpoint(hit))?;
     }
     let _ = (bits, value);
@@ -1484,7 +1491,19 @@ fn rr_leave(
     unsafe { store.rr_leave(call, values.cast(), kind, succeeded != 0) }
 }
 
+/// Asks a replay activation to stop at the debug event that raising the
+/// pending error is, for the trampolines of replaying engines with guest
+/// debugging.
+fn rr_raise_event(store: &mut dyn VMStore, _instance: InstanceId) {
+    #[cfg(feature = "debug")]
+    store.rr_stop_at_raise();
+    let _ = store;
+}
+
 fn breakpoint(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
+    if store.rr_stop_at_breakpoint() {
+        return Ok(());
+    }
     #[cfg(feature = "debug")]
     {
         store.block_on_debug_handler(crate::DebugEvent::Breakpoint)?;

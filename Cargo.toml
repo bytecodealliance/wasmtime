@@ -572,6 +572,7 @@ rr = [
   "cranelift",
   "component-model",
   "wasmtime-cli-flags?/rr",
+  "wasmtime-debugger?/rr",
   "run",
 ]
 

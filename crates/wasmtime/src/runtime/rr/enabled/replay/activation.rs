@@ -23,8 +23,8 @@ use crate::runtime::func::{EntryStoreContext, HostFunc};
 use crate::runtime::store::{Asyncness, AutoAssertNoGc};
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
-    CallKind, SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative, VMCommonStackInformation,
-    VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
+    CallKind, PendingUnwind, SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative,
+    VMCommonStackInformation, VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
@@ -93,7 +93,6 @@ pub(super) enum Yield {
 /// Asks the running activation, if any, to stop once the builtin that is
 /// running returns to its trampoline, which then yields to the replayer.
 /// Returns whether there is a running activation.
-#[cfg(target_has_atomic = "64")]
 pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
     let Some(control) = store.vm_store_context().replay_control else {
         return false;
@@ -145,6 +144,10 @@ pub(super) struct Activation {
     parked: Option<Parked>,
     /// Whether the entry function returned, rather than trapped.
     returned: bool,
+    /// The error that the activation was about to raise when it stopped (see
+    /// `StoreOpaque::rr_stop_at_raise`), which is pending again when it
+    /// continues.
+    raising: Option<PendingUnwind>,
     /// The arguments, and then results, of the entry function. The fiber
     /// refers to this, so it is never resized.
     values: TryVec<ValRaw>,
@@ -238,6 +241,7 @@ impl Activation {
             call,
             parked: None,
             returned: false,
+            raising: None,
             values,
         })
     }
@@ -392,6 +396,7 @@ impl Activation {
         // A trap unwinds to it, and the fiber's start trampoline then yields
         // for the last time, reporting that it trapped.
         let fiber = &mut self.fiber;
+        let raising = &mut self.raising;
         let mut pending = pending;
         let result = crate::runtime::vm::catch_traps(
             installed.store,
@@ -404,13 +409,24 @@ impl Activation {
                 if let Some(error) = pending.take() {
                     crate::runtime::vm::record_host_error(error);
                 }
+                // An activation that stopped before raising an error raises it
+                // when it continues.
+                if let Some(unwind) = raising.take() {
+                    unwind.restore();
+                }
                 // SAFETY: the fiber's control block and buffers are live, and
                 // its runtime state is installed. Finished activations are not
                 // resumed.
                 let resumed = unsafe { fiber.resume() };
                 debug_assert!(resumed.is_ok());
                 // SAFETY: the activation has yielded.
-                unsafe { (*control).reason != RrYield::Trapped as u32 }
+                let reason = unsafe { (*control).reason };
+                // The error that an activation that stopped is about to raise
+                // belongs to it, not to this resumption.
+                if reason == RrYield::Stopped as u32 {
+                    *raising = PendingUnwind::take();
+                }
+                reason != RrYield::Trapped as u32
             },
         );
         drop(installed);

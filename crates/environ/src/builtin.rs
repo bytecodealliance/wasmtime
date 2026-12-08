@@ -226,6 +226,10 @@ macro_rules! foreach_builtin_function {
             // results in `values` if `succeeded`, or otherwise the error
             // that is being raised.
             rr_leave(vmctx: vmctx, call: u32, values: pointer, kind: u8, succeeded: u8) -> bool;
+            // During replay with guest debugging, asks the running activation
+            // to stop at the debug event that raising the pending error is,
+            // before it is raised.
+            rr_raise_event(vmctx: vmctx);
         }
     };
 }
@@ -515,9 +519,9 @@ pub enum RrYield {
     Returned = 2,
     /// Its entry function trapped.
     Trapped = 3,
-    /// It stopped where a builtin requested it to, such as at an epoch check
-    /// to let replay yield to the async executor. It continues from there
-    /// when resumed.
+    /// It stopped where a builtin requested it to, such as at a breakpoint or
+    /// at an epoch check to let replay yield to the async executor. It
+    /// continues from there when resumed.
     Stopped = 4,
 }
 

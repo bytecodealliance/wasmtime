@@ -1,9 +1,10 @@
 //! A type-erased trait wrapping the `Debugger<T>` to permit its use
 //! within a resource.
 
+use crate::DebuggeeStore;
 use crate::host::wit;
 use crate::host::{
-    api::{Memory, WasmValue},
+    api::{Memory, OutputHandler, WasmException, WasmValue, handle_output},
     bindings::val_type_to_wasm_type,
 };
 #[cfg(feature = "threads")]
@@ -49,6 +50,32 @@ fn shared_memory_write_bytes(
         unsafe { AtomicU8::from_ptr(byte.get()).store(*value, Ordering::Relaxed) };
     }
     Some(())
+}
+
+/// Writes `bytes` at `addr` in `memory`, returning `None` if that is out of
+/// bounds. Fails for a replay, whose memories are read-only.
+fn write_bytes<T>(
+    store: &mut DebuggeeStore<'_, T>,
+    memory: Memory,
+    addr: u64,
+    bytes: &[u8],
+) -> Result<Option<()>> {
+    match memory {
+        Memory::Unshared(memory) => {
+            let store = store.store_mut().ok_or(wit::Error::ReadOnly)?;
+            let data = memory.data_mut(store);
+            let range = usize::try_from(addr)
+                .ok()
+                .and_then(|addr| Some(addr..addr.checked_add(bytes.len())?));
+            let Some(dest) = range.and_then(|range| data.get_mut(range)) else {
+                return Ok(None);
+            };
+            dest.copy_from_slice(bytes);
+            Ok(Some(()))
+        }
+        #[cfg(feature = "threads")]
+        Memory::Shared(memory) => Ok(shared_memory_write_bytes(&memory, addr, bytes)),
+    }
 }
 
 /// Type-erased interface to the `Debugger<T>` implementing all
@@ -147,8 +174,8 @@ pub(crate) trait OpaqueDebugger {
     async fn tag_params(&mut self, tag: Tag) -> Result<Vec<wit::WasmType>>;
     async fn tag_new(&mut self, engine: Engine, params: Vec<ValType>) -> Result<Tag>;
 
-    async fn exnref_get_tag(&mut self, exn: OwnedRooted<ExnRef>) -> Result<Tag>;
-    async fn exnref_get_fields(&mut self, exn: OwnedRooted<ExnRef>) -> Result<Vec<WasmValue>>;
+    async fn exnref_get_tag(&mut self, exn: WasmException) -> Result<Tag>;
+    async fn exnref_get_fields(&mut self, exn: WasmException) -> Result<Vec<WasmValue>>;
     async fn exnref_new(&mut self, tag: Tag, fields: Vec<WasmValue>)
     -> Result<OwnedRooted<ExnRef>>;
 
@@ -161,28 +188,32 @@ pub(crate) trait OpaqueDebugger {
     async fn module_add_breakpoint(&mut self, module: Module, pc: u32) -> Result<()>;
     async fn module_remove_breakpoint(&mut self, module: Module, pc: u32) -> Result<()>;
 
-    async fn finish(&mut self) -> Result<()>;
+    /// Runs the debuggee to completion, passing a replay's output to
+    /// `output`.
+    async fn finish(&mut self, output: Option<&OutputHandler>) -> Result<()>;
 }
 
 #[async_trait::async_trait]
 impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     async fn all_instances(&mut self) -> Result<Vec<Instance>> {
-        self.with_store(|store| store.debug_all_instances()).await
+        self.with_store(|store| store.as_context().debug_all_instances())
+            .await
     }
 
     async fn all_modules(&mut self) -> Result<Vec<Module>> {
-        self.with_store(|store| store.debug_all_modules()).await
+        self.with_store(|store| store.as_context().debug_all_modules())
+            .await
     }
 
     async fn single_step(&mut self) -> Result<crate::DebugRunResult> {
-        self.with_store(|store| store.edit_breakpoints(|edit| edit.single_step(true)))
+        self.with_store(|mut store| store.edit_breakpoints(|edit| edit.single_step(true)))
             .await??;
 
         self.run().await
     }
 
     async fn continue_(&mut self) -> Result<crate::DebugRunResult> {
-        self.with_store(|store| store.edit_breakpoints(|edit| edit.single_step(false)))
+        self.with_store(|mut store| store.edit_breakpoints(|edit| edit.single_step(false)))
             .await??;
 
         self.run().await
@@ -199,8 +230,7 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn exit_frames(&mut self) -> Result<Vec<FrameHandle>> {
-        self.with_store(|mut store| store.debug_exit_frames().collect::<Vec<_>>())
-            .await
+        self.with_store(|mut store| store.debug_exit_frames()).await
     }
 
     async fn get_instance_module(&mut self, instance: Instance) -> Result<Module> {
@@ -213,12 +243,12 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         instance: Instance,
         idx: u32,
     ) -> Result<Option<Memory>> {
-        self.with_store(move |mut store| {
-            let memory = instance.debug_memory(&mut store, idx).map(Memory::Unshared);
+        self.with_store(move |store| {
+            let memory = instance.debug_memory(&store, idx).map(Memory::Unshared);
             #[cfg(feature = "threads")]
             let memory = memory.or_else(|| {
                 instance
-                    .debug_shared_memory(&mut store, idx)
+                    .debug_shared_memory(&store, idx)
                     .map(Memory::Shared)
             });
             memory
@@ -231,22 +261,22 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         instance: Instance,
         idx: u32,
     ) -> Result<Option<Global>> {
-        self.with_store(move |mut store| instance.debug_global(&mut store, idx))
+        self.with_store(move |store| instance.debug_global(&store, idx))
             .await
     }
 
     async fn instance_get_table(&mut self, instance: Instance, idx: u32) -> Result<Option<Table>> {
-        self.with_store(move |mut store| instance.debug_table(&mut store, idx))
+        self.with_store(move |store| instance.debug_table(&store, idx))
             .await
     }
 
     async fn instance_get_func(&mut self, instance: Instance, idx: u32) -> Result<Option<Func>> {
-        self.with_store(move |mut store| instance.debug_function(&mut store, idx))
+        self.with_store(move |mut store| store.debug_function(instance, idx))
             .await
     }
 
     async fn instance_get_tag(&mut self, instance: Instance, idx: u32) -> Result<Option<Tag>> {
-        self.with_store(move |mut store| instance.debug_tag(&mut store, idx))
+        self.with_store(move |store| instance.debug_tag(&store, idx))
             .await
     }
 
@@ -281,7 +311,7 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
             let delta_pages = delta_bytes / page_size;
             let old_pages = match memory {
                 Memory::Unshared(memory) => memory
-                    .grow(&mut store, delta_pages)
+                    .grow(store.store_mut().ok_or(wit::Error::ReadOnly)?, delta_pages)
                     .map_err(|_| wit::Error::MemoryGrowFailure)?,
                 #[cfg(feature = "threads")]
                 Memory::Shared(memory) => memory
@@ -319,19 +349,8 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         addr: u64,
         bytes: Vec<u8>,
     ) -> Result<Option<()>> {
-        self.with_store(move |mut store| match memory {
-            Memory::Unshared(memory) => {
-                let data = memory.data_mut(&mut store);
-                let addr = usize::try_from(addr).ok()?;
-                let end = addr.checked_add(bytes.len())?;
-                let dest = data.get_mut(addr..end)?;
-                dest.copy_from_slice(&bytes);
-                Some(())
-            }
-            #[cfg(feature = "threads")]
-            Memory::Shared(memory) => shared_memory_write_bytes(&memory, addr, &bytes),
-        })
-        .await
+        self.with_store(move |mut store| write_bytes(&mut store, memory, addr, &bytes))
+            .await?
     }
 
     async fn memory_read_u8(&mut self, memory: Memory, addr: u64) -> Result<Option<u8>> {
@@ -418,17 +437,8 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         addr: u64,
         value: u8,
     ) -> Result<Option<()>> {
-        self.with_store(move |mut store| match memory {
-            Memory::Unshared(memory) => {
-                let data = memory.data_mut(&mut store);
-                let addr = usize::try_from(addr).ok()?;
-                *data.get_mut(addr)? = value;
-                Some(())
-            }
-            #[cfg(feature = "threads")]
-            Memory::Shared(memory) => shared_memory_write_bytes(&memory, addr, &[value]),
-        })
-        .await
+        self.with_store(move |mut store| write_bytes(&mut store, memory, addr, &[value]))
+            .await?
     }
 
     async fn memory_write_u16(
@@ -437,21 +447,10 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         addr: u64,
         value: u16,
     ) -> Result<Option<()>> {
-        self.with_store(move |mut store| match memory {
-            Memory::Unshared(memory) => {
-                let data = memory.data_mut(&mut store);
-                let addr = usize::try_from(addr).ok()?;
-                let end = addr.checked_add(2)?;
-                data.get_mut(addr..end)?
-                    .copy_from_slice(&value.to_le_bytes());
-                Some(())
-            }
-            #[cfg(feature = "threads")]
-            Memory::Shared(memory) => {
-                shared_memory_write_bytes(&memory, addr, &value.to_le_bytes())
-            }
+        self.with_store(move |mut store| {
+            write_bytes(&mut store, memory, addr, &value.to_le_bytes())
         })
-        .await
+        .await?
     }
 
     async fn memory_write_u32(
@@ -460,21 +459,10 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         addr: u64,
         value: u32,
     ) -> Result<Option<()>> {
-        self.with_store(move |mut store| match memory {
-            Memory::Unshared(memory) => {
-                let data = memory.data_mut(&mut store);
-                let addr = usize::try_from(addr).ok()?;
-                let end = addr.checked_add(4)?;
-                data.get_mut(addr..end)?
-                    .copy_from_slice(&value.to_le_bytes());
-                Some(())
-            }
-            #[cfg(feature = "threads")]
-            Memory::Shared(memory) => {
-                shared_memory_write_bytes(&memory, addr, &value.to_le_bytes())
-            }
+        self.with_store(move |mut store| {
+            write_bytes(&mut store, memory, addr, &value.to_le_bytes())
         })
-        .await
+        .await?
     }
 
     async fn memory_write_u64(
@@ -483,21 +471,10 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         addr: u64,
         value: u64,
     ) -> Result<Option<()>> {
-        self.with_store(move |mut store| match memory {
-            Memory::Unshared(memory) => {
-                let data = memory.data_mut(&mut store);
-                let addr = usize::try_from(addr).ok()?;
-                let end = addr.checked_add(8)?;
-                data.get_mut(addr..end)?
-                    .copy_from_slice(&value.to_le_bytes());
-                Some(())
-            }
-            #[cfg(feature = "threads")]
-            Memory::Shared(memory) => {
-                shared_memory_write_bytes(&memory, addr, &value.to_le_bytes())
-            }
+        self.with_store(move |mut store| {
+            write_bytes(&mut store, memory, addr, &value.to_le_bytes())
         })
-        .await
+        .await?
     }
 
     async fn memory_watch(
@@ -513,7 +490,7 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
             #[cfg(feature = "threads")]
             Memory::Shared(_) => return Err(wit::Error::UnsupportedType.into()),
         };
-        self.with_store(move |store| -> Result<()> {
+        self.with_store(move |mut store| -> Result<()> {
             let size = u64::try_from(memory.data_size(&store)).unwrap();
             let end = addr
                 .checked_add(len)
@@ -539,18 +516,17 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn global_get(&mut self, global: Global) -> Result<WasmValue> {
-        self.with_store(move |mut store| {
-            let val = global.get(&mut store);
-            WasmValue::new(&mut store, val)
-        })
-        .await?
+        self.with_store(move |store| WasmValue::new(&store, global.get(&store)))
+            .await?
     }
 
     async fn global_set(&mut self, global: Global, val: WasmValue) -> Result<()> {
         self.with_store(move |mut store| -> Result<()> {
-            let v = val.into_val(&mut store);
+            let mut store = store.store_mut().ok_or(wit::Error::ReadOnly)?;
+            let mut v = val.into_val(&store)?;
+            v.ensure_rooted(&mut store)?;
             global
-                .set(&mut store, v)
+                .set(store, v)
                 .map_err(|_| wit::Error::MismatchedType)?;
             Ok(())
         })
@@ -563,20 +539,28 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
 
     async fn table_get_element(&mut self, table: Table, index: u64) -> Result<WasmValue> {
         self.with_store(move |mut store| -> Result<WasmValue> {
-            let val = table
-                .get(&mut store, index)
-                .ok_or(wit::Error::OutOfBounds)?;
-            WasmValue::new(&mut store, val.into())
+            if index >= table.size(&store) {
+                return Err(wit::Error::OutOfBounds.into());
+            }
+            let val = match store.store_mut() {
+                Some(store) => table.get(store, index),
+                None => table.get_if_initialized(&store, index),
+            };
+            WasmValue::new(&store, val.ok_or(wit::Error::OutOfBounds)?.into())
         })
         .await?
     }
 
     async fn table_set_element(&mut self, table: Table, index: u64, val: WasmValue) -> Result<()> {
         self.with_store(move |mut store| -> Result<()> {
-            let v = val.into_val(&mut store);
-            let r = v.ref_().ok_or(wit::Error::MismatchedType)?;
+            let mut store = store.store_mut().ok_or(wit::Error::ReadOnly)?;
+            let mut r = val
+                .into_val(&store)?
+                .ref_()
+                .ok_or(wit::Error::MismatchedType)?;
+            r.ensure_rooted(&mut store)?;
             table
-                .set(&mut store, index, r)
+                .set(store, index, r)
                 .map_err(|_| wit::Error::MismatchedType)?;
             Ok(())
         })
@@ -616,31 +600,24 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
 
     async fn tag_new(&mut self, engine: Engine, params: Vec<ValType>) -> Result<Tag> {
         self.with_store(move |mut store| {
+            let store = store.store_mut().ok_or(wit::Error::ReadOnly)?;
             let func_ty = FuncType::new(&engine, params, []);
             let tag_ty = TagType::new(func_ty);
-            Tag::new(&mut store, &tag_ty)
+            Tag::new(store, &tag_ty)
         })
         .await?
     }
 
-    async fn exnref_get_tag(&mut self, exn: OwnedRooted<ExnRef>) -> Result<Tag> {
-        self.with_store(move |mut store| exn.tag(&mut store).expect("reference must be rooted"))
-            .await
+    async fn exnref_get_tag(&mut self, exn: WasmException) -> Result<Tag> {
+        self.with_store(move |store| exn.to_unrooted(&store)?.tag(&store))
+            .await?
     }
 
-    async fn exnref_get_fields(&mut self, exn: OwnedRooted<ExnRef>) -> Result<Vec<WasmValue>> {
-        self.with_store(move |mut store| {
-            let mut fields = exn
-                .fields(&mut store)
-                .expect("reference must be rooted")
-                .collect::<Vec<Val>>();
-            // The fields are unrooted, and converting each one below roots
-            // it, which would invalidate the rest, so root them all at once
-            // first.
-            Val::ensure_all_rooted(&mut store, &mut fields)?;
-            fields
-                .into_iter()
-                .map(|v| WasmValue::new(&mut store, v))
+    async fn exnref_get_fields(&mut self, exn: WasmException) -> Result<Vec<WasmValue>> {
+        self.with_store(move |store| {
+            exn.to_unrooted(&store)?
+                .fields(&store)?
+                .map(|v| WasmValue::new(&store, v))
                 .collect::<Result<Vec<_>>>()
         })
         .await?
@@ -652,13 +629,15 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         fields: Vec<WasmValue>,
     ) -> Result<OwnedRooted<ExnRef>> {
         self.with_store(move |mut store| -> Result<OwnedRooted<ExnRef>> {
+            let mut store = store.store_mut().ok_or(wit::Error::ReadOnly)?;
             let exn_ty =
                 ExnType::from_tag_type(&tag.ty(&store)).expect("tag type is already validated");
             let allocator = ExnRefPre::new(&mut store, exn_ty);
-            let field_vals = fields
+            let mut field_vals = fields
                 .into_iter()
-                .map(|v| v.into_val(&mut store))
-                .collect::<Vec<_>>();
+                .map(|v| v.into_val(&store))
+                .collect::<Result<Vec<_>>>()?;
+            Val::ensure_all_rooted(&mut store, &mut field_vals)?;
             let exn = ExnRef::new(&mut store, &allocator, &tag, &field_vals)
                 .map_err(|_| wit::Error::AllocFailure)?;
             Ok(exn.to_owned_rooted(&mut store).unwrap())
@@ -667,18 +646,18 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn frame_instance(&mut self, frame: FrameHandle) -> Result<Instance> {
-        self.with_store(move |mut store| -> Result<Instance> {
+        self.with_store(move |store| -> Result<Instance> {
             Ok(frame
-                .instance(&mut store)
+                .instance(&store)
                 .map_err(|_| wit::Error::InvalidFrame)?)
         })
         .await?
     }
 
     async fn frame_func_and_pc(&mut self, frame: FrameHandle) -> Result<(u32, u32)> {
-        self.with_store(move |mut store| -> Result<(u32, u32)> {
+        self.with_store(move |store| -> Result<(u32, u32)> {
             let (func, pc) = frame
-                .wasm_function_index_and_pc(&mut store)
+                .wasm_function_index_and_pc(&store)
                 .map_err(|_| wit::Error::InvalidFrame)?
                 .ok_or(wit::Error::NonWasmFrame)?;
             Ok((func.as_u32(), pc.raw()))
@@ -687,16 +666,14 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn frame_locals(&mut self, frame: FrameHandle) -> Result<Vec<WasmValue>> {
-        self.with_store(move |mut store| -> Result<Vec<WasmValue>> {
+        self.with_store(move |store| -> Result<Vec<WasmValue>> {
             let n_locals = frame
-                .num_locals(&mut store)
+                .num_locals(&store)
                 .map_err(|_| wit::Error::InvalidFrame)?;
             let mut result = vec![];
             for i in 0..n_locals {
-                let val = frame
-                    .local(&mut store, i)
-                    .expect("checked for validity above");
-                result.push(WasmValue::new(&mut store, val)?);
+                let val = frame.local(&store, i).expect("checked for validity above");
+                result.push(WasmValue::new(&store, val)?);
             }
             Ok(result)
         })
@@ -704,16 +681,14 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn frame_stack(&mut self, frame: FrameHandle) -> Result<Vec<WasmValue>> {
-        self.with_store(move |mut store| -> Result<Vec<WasmValue>> {
+        self.with_store(move |store| -> Result<Vec<WasmValue>> {
             let n_stacks = frame
-                .num_stacks(&mut store)
+                .num_stacks(&store)
                 .map_err(|_| wit::Error::InvalidFrame)?;
             let mut result = vec![];
             for i in 0..n_stacks {
-                let val = frame
-                    .stack(&mut store, i)
-                    .expect("checked for validity above");
-                result.push(WasmValue::new(&mut store, val)?);
+                let val = frame.stack(&store, i).expect("checked for validity above");
+                result.push(WasmValue::new(&store, val)?);
             }
             Ok(result)
         })
@@ -721,16 +696,14 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn frame_parent(&mut self, frame: FrameHandle) -> Result<Option<FrameHandle>> {
-        self.with_store(move |mut store| -> Result<Option<FrameHandle>> {
-            Ok(frame
-                .parent(&mut store)
-                .map_err(|_| wit::Error::InvalidFrame)?)
+        self.with_store(move |store| -> Result<Option<FrameHandle>> {
+            Ok(frame.parent(&store).map_err(|_| wit::Error::InvalidFrame)?)
         })
         .await?
     }
 
     async fn module_add_breakpoint(&mut self, module: Module, pc: u32) -> Result<()> {
-        self.with_store(move |store| -> Result<()> {
+        self.with_store(move |mut store| -> Result<()> {
             // The edit's own error, if any, is reported as an invalid
             // PC; any error from applying it is returned as-is.
             store
@@ -743,7 +716,7 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
     }
 
     async fn module_remove_breakpoint(&mut self, module: Module, pc: u32) -> Result<()> {
-        self.with_store(move |store| -> Result<()> {
+        self.with_store(move |mut store| -> Result<()> {
             // The edit's own error, if any, is reported as an invalid
             // PC; any error from applying it is returned as-is.
             store
@@ -755,7 +728,11 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         .await?
     }
 
-    async fn finish(&mut self) -> Result<()> {
+    async fn finish(&mut self, output: Option<&OutputHandler>) -> Result<()> {
+        while !self.is_complete() {
+            let result = self.run().await?;
+            handle_output(output, result)?;
+        }
         self.finish().await?;
         Ok(())
     }

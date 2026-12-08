@@ -550,10 +550,10 @@ impl Compiler {
     ///     ((*control).switch)((*control).switch_arg);
     /// }
     /// ```
-    fn replay_yield_if_stopped(
+    fn replay_yield_if_stopped<O: GetPtrSize>(
         &self,
         builder: &mut FunctionBuilder<'_>,
-        alias_regions: &mut AliasRegions<u8>,
+        alias_regions: &mut AliasRegions<O>,
         vmctx: ir::Value,
     ) {
         let check = builder.create_block();
@@ -594,10 +594,10 @@ impl Compiler {
 
     /// Suspend a replay activation by calling the fiber switch routine named by
     /// its `VMReplayControl`. This returns when the driver resumes it.
-    fn replay_yield(
+    fn replay_yield<O: GetPtrSize>(
         &self,
         builder: &mut FunctionBuilder<'_>,
-        alias_regions: &mut AliasRegions<u8>,
+        alias_regions: &mut AliasRegions<O>,
         control: ir::Value,
     ) {
         let isa = &*self.isa;
@@ -716,12 +716,21 @@ impl Compiler {
             None => {}
         }
 
-        // During replay, an epoch check may stop the activation so that the
-        // replayer can yield to the async executor. It yields to the replayer
-        // here, once the libcall has returned, so that no host frames remain
-        // on the suspended stack.
+        // During replay, a debug event (a breakpoint, watchpoint, trap, or
+        // interrupt at an epoch check) stops the activation by yielding to the replayer
+        // once the libcall has returned, so that no host frames remain on the
+        // suspended stack. Fuel and epoch checks also yield this way to let the
+        // replayer yield to the async executor.
         if self.tunables.rr == Some(RrConfig::Replaying)
-            && builtin_func_index == BuiltinFunctionIndex::new_epoch()
+            && [
+                BuiltinFunctionIndex::breakpoint(),
+                BuiltinFunctionIndex::rr_raise_event(),
+                BuiltinFunctionIndex::memory_watch_store(),
+                BuiltinFunctionIndex::memory_watch_range(),
+                BuiltinFunctionIndex::new_epoch(),
+                BuiltinFunctionIndex::out_of_gas(),
+            ]
+            .contains(&builtin_func_index)
         {
             self.replay_yield_if_stopped(&mut builder, &mut alias_regions, vmctx);
         }
@@ -1726,6 +1735,24 @@ impl Compiler {
 
         builder.switch_to_block(trapped_block);
         let sigs = BuiltinFunctionSignatures::new(self);
+
+        // During replay, raising an error is a debug event (a trap, an
+        // exception, or a host call's error), at which the activation stops by
+        // yielding to the replayer before the error unwinds anything, as at a
+        // breakpoint.
+        if self.tunables.rr == Some(RrConfig::Replaying) && self.tunables.debug_guest {
+            let event = BuiltinFunctionIndex::rr_raise_event();
+            self.call_builtin(
+                builder,
+                alias_regions,
+                vmctx,
+                &[vmctx],
+                event,
+                sigs.host_signature(event),
+            );
+            self.replay_yield_if_stopped(builder, alias_regions, vmctx);
+        }
+
         let sig = sigs.host_signature(BuiltinFunctionIndex::raise());
         self.call_builtin(
             builder,
