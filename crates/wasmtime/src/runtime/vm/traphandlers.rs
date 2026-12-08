@@ -73,8 +73,13 @@ pub(crate) enum TrapTest {
     Trap(Handler),
 }
 
-fn lazy_per_thread_init() {
-    traphandlers::lazy_per_thread_init();
+/// Returns `false` if initialization can't complete yet  and should be
+/// retried - will be called repeatedly until it returns `true`. This behavior
+/// is required because on macOS, an Engine might need signals or mach ports
+/// configured for trap handling on this thread (depending on Config), after a
+/// prior Engine used signal_based_trap(false).
+fn lazy_per_thread_init() -> bool {
+    traphandlers::lazy_per_thread_init()
 }
 
 /// Raises a preexisting trap or exception and unwinds.
@@ -1403,11 +1408,11 @@ pub(crate) mod tls {
             // When a new value is configured that means that we may be
             // entering WebAssembly so check to see if this thread has
             // performed per-thread initialization for traps.
-            let (prev, initialized) = tls_get();
+            let (prev, mut initialized) = tls_get();
             if !initialized {
-                super::super::lazy_per_thread_init();
+                initialized = super::super::lazy_per_thread_init();
             }
-            tls_set(val, true);
+            tls_set(val, initialized);
             prev
         }
 
@@ -1420,8 +1425,8 @@ pub(crate) mod tls {
             if initialized {
                 return;
             }
-            super::super::lazy_per_thread_init();
-            tls_set(state, true);
+            let initialized = super::super::lazy_per_thread_init();
+            tls_set(state, initialized);
         }
 
         #[cfg_attr(feature = "async", inline(never))] // see module docs
