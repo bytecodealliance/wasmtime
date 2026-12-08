@@ -220,7 +220,20 @@ pub fn link_component_spectest<T>(linker: &mut component::Linker<T>) -> Result<(
             Box::pin(async move { std::future::pending::<Result<()>>().await })
         },
     )?;
+    i.func_wrap_concurrent("yield-twice", |_, _: ()| {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            tokio::task::yield_now().await;
+            Ok(())
+        })
+    })?;
     i.func_wrap("return-hi", |_cx, (): ()| Ok(("hi".to_string(),)))?;
+    i.func_wrap_concurrent("return-hi-slowly", |_, _: ()| {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            Ok(("hi".to_string(),))
+        })
+    })?;
     i.func_wrap("unit-future", |mut cx, (): ()| {
         Ok((FutureReader::new(&mut cx, async { Ok::<_, Error>(()) })?,))
     })?;
