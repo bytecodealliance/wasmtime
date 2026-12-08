@@ -4,6 +4,7 @@
 //! in order to get doc comments with example code that shows the use of `I31`
 //! with typed functions and such, we need to wrap it in a newtype.
 
+use crate::bail_bug;
 use crate::prelude::*;
 use crate::runtime::vm::{VMGcRef, ValRaw};
 use crate::{
@@ -249,10 +250,12 @@ unsafe impl WasmTy for I31 {
         Ok(())
     }
 
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         let raw = ptr.get_anyref();
-        let gc_ref = VMGcRef::from_raw_u32(raw).expect("non-null");
-        gc_ref.unwrap_i31().into()
+        let Some(val) = VMGcRef::from_raw_u32(raw).and_then(|gc_ref| gc_ref.as_i31()) else {
+            bail_bug!("invalid `i31ref`");
+        };
+        Ok(val.into())
     }
 }
 
@@ -295,9 +298,11 @@ unsafe impl WasmTy for Option<I31> {
         }
     }
 
-    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(_store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         let raw = ptr.get_anyref();
-        let gc_ref = VMGcRef::from_raw_u32(raw)?;
-        Some(I31(gc_ref.unwrap_i31()))
+        let Some(val) = VMGcRef::from_raw_u32(raw).and_then(|gc_ref| gc_ref.as_i31()) else {
+            return Ok(None);
+        };
+        Ok(Some(I31(val)))
     }
 }

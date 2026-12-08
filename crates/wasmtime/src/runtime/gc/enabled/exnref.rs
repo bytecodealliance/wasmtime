@@ -680,7 +680,7 @@ unsafe impl WasmTy for Rooted<ExnRef> {
         self.wasm_ty_store(store, ptr, ValRaw::anyref)
     }
 
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         Self::wasm_ty_load(store, ptr.get_anyref(), ExnRef::from_cloned_gc_ref)
     }
 }
@@ -724,7 +724,7 @@ unsafe impl WasmTy for Option<Rooted<ExnRef>> {
         <Rooted<ExnRef>>::wasm_ty_option_store(self, store, ptr, ValRaw::anyref)
     }
 
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         <Rooted<ExnRef>>::wasm_ty_option_load(store, ptr.get_anyref(), ExnRef::from_cloned_gc_ref)
     }
 }
@@ -754,7 +754,7 @@ unsafe impl WasmTy for OwnedRooted<ExnRef> {
         self.wasm_ty_store(store, ptr, ValRaw::anyref)
     }
 
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         Self::wasm_ty_load(store, ptr.get_anyref(), ExnRef::from_cloned_gc_ref)
     }
 }
@@ -799,7 +799,7 @@ unsafe impl WasmTy for Option<OwnedRooted<ExnRef>> {
         <OwnedRooted<ExnRef>>::wasm_ty_option_store(self, store, ptr, ValRaw::anyref)
     }
 
-    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Self {
+    unsafe fn load(store: &mut AutoAssertNoGc<'_>, ptr: &ValRaw) -> Result<Self> {
         <OwnedRooted<ExnRef>>::wasm_ty_option_load(
             store,
             ptr.get_anyref(),
