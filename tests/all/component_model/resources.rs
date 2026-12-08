@@ -2115,3 +2115,64 @@ fn host_lowers_borrow_after_trap() -> Result<()> {
     run.call(&mut store, ()).unwrap_err();
     Ok(())
 }
+
+#[test]
+fn host_dtor_throw_is_trap() -> Result<()> {
+    struct MyType;
+
+    let engine = super::engine();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "t" (type $t (sub resource)))
+  (import "new" (func $new (result (own $t))))
+  (core func $new (canon lower (func $new)))
+  (core func $drop (canon resource.drop $t))
+
+  (core module $m
+    (import "" "new" (func $new (result i32)))
+    (import "" "drop" (func $drop (param i32)))
+
+    (func (export "run")
+      (block $caught
+        (try_table (catch_all $caught) (call $drop (call $new)))
+        return)
+      unreachable)
+  )
+  (core instance $m (instantiate $m
+    (with "" (instance
+      (export "new" (func $new))
+      (export "drop" (func $drop))
+    ))
+  ))
+
+  (func (export "run") (canon lift (core func $m "run")))
+)
+"#,
+    )?;
+
+    let mut store = Store::new(&engine, ());
+    let mut linker = Linker::new(&engine);
+    linker.root().resource(
+        "t",
+        ResourceType::host::<MyType>(),
+        |mut store: StoreContextMut<'_, ()>, _| {
+            let ty = wasmtime::TagType::new(wasmtime::FuncType::new(store.engine(), [], []));
+            let tag = wasmtime::Tag::new(&mut store, &ty)?;
+            let pre = wasmtime::ExnRefPre::new(&mut store, wasmtime::ExnType::from_tag_type(&ty)?);
+            let exn = wasmtime::ExnRef::new(&mut store, &pre, &tag, &[])?;
+            store.throw::<()>(exn)
+        },
+    )?;
+    linker
+        .root()
+        .func_wrap("new", |_, ()| Ok((Resource::<MyType>::new_own(1),)))?;
+
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    let err = run.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast::<Trap>()?, Trap::UncaughtException);
+
+    Ok(())
+}

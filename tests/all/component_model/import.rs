@@ -1394,3 +1394,45 @@ fn instantiate_during_host_and_trap() -> Result<()> {
     assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
     Ok(())
 }
+
+#[test]
+fn core_wasm_continues_after_component_trap() -> Result<()> {
+    let engine = super::engine();
+    let mut store = Store::new(&engine, ());
+
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (core module $m (func (export "trap") unreachable))
+  (core instance $i (instantiate $m))
+  (func (export "trap") (canon lift (core func $i "trap")))
+)
+        "#,
+    )?;
+    let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
+    let trap = instance.get_typed_func::<(), ()>(&mut store, "trap")?;
+
+    // Core wasm calls the host, which makes the component trap. Only
+    // components are locked down when a component traps, so core wasm keeps
+    // running after the host returns.
+    let module = wasmtime::Module::new(
+        &engine,
+        r#"
+(module
+  (import "" "host" (func $host))
+  (func (export "run") (result i32)
+    call $host
+    i32.const 42)
+)
+        "#,
+    )?;
+    let mut linker = wasmtime::Linker::new(&engine);
+    linker.func_wrap("", "host", move |mut caller: wasmtime::Caller<'_, ()>| {
+        assert!(trap.call(&mut caller, ()).is_err());
+    })?;
+    let instance = linker.instantiate(&mut store, &module)?;
+    let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, ())?, 42);
+    Ok(())
+}

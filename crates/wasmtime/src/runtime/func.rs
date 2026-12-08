@@ -1,7 +1,7 @@
 use crate::error::OutOfMemory;
 use crate::prelude::*;
 use crate::runtime::vm::{
-    self, InterpreterRef, SendSyncPtr, StoreBox, UncaughtException, VMArrayCallHostFuncContext,
+    self, CallKind, InterpreterRef, SendSyncPtr, StoreBox, VMArrayCallHostFuncContext,
     VMCommonStackInformation, VMContext, VMFuncRef, VMFunctionImport, VMOpaqueContext,
     VMStoreContext, VmPtr,
 };
@@ -1027,12 +1027,7 @@ impl Func {
         // SAFETY: the safety of this function call is the same as the contract
         // of this function.
         unsafe {
-            Self::call_unchecked_raw(
-                &mut store,
-                func_ref,
-                params_and_returns,
-                UncaughtException::Propagate,
-            )
+            Self::call_unchecked_raw(&mut store, func_ref, params_and_returns, CallKind::Core)
         }
     }
 
@@ -1040,11 +1035,11 @@ impl Func {
         store: &mut StoreContextMut<'_, T>,
         func_ref: NonNull<VMFuncRef>,
         params_and_returns: NonNull<[ValRaw]>,
-        uncaught_exception: UncaughtException,
+        call_kind: CallKind,
     ) -> Result<()> {
         // SAFETY: the safety of this function call is the same as the contract
         // of this function.
-        invoke_wasm_and_catch_traps(store, uncaught_exception, |caller, vm| unsafe {
+        invoke_wasm_and_catch_traps(store, call_kind, |caller, vm| unsafe {
             VMFuncRef::array_call(func_ref, vm, caller, params_and_returns)
         })
     }
@@ -1476,7 +1471,7 @@ impl Func {
 /// can pass to the called wasm function, if desired.
 pub(crate) fn invoke_wasm_and_catch_traps<T>(
     store: &mut StoreContextMut<'_, T>,
-    uncaught_exception: crate::runtime::vm::UncaughtException,
+    call_kind: crate::runtime::vm::CallKind,
     closure: impl FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 ) -> Result<()> {
     // A store containing components is poisoned once anything in it traps, and
@@ -1500,12 +1495,8 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
         // `previous_runtime_state` implicitly dropped here
         return Err(trap);
     }
-    let result = crate::runtime::vm::catch_traps(
-        store,
-        &mut previous_runtime_state,
-        uncaught_exception,
-        closure,
-    );
+    let result =
+        crate::runtime::vm::catch_traps(store, &mut previous_runtime_state, call_kind, closure);
     if result.is_err() {
         store.0.set_trapped();
     }

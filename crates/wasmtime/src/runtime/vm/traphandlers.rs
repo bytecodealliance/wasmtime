@@ -139,11 +139,8 @@ pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore) {
 /// encoding host values to Cranelift-understood ABIs via the `HostResult`
 /// trait.
 ///
-/// The `uncaught_exception` parameter controls what happens when `f` throws an
-/// exception (returns a `ThrownException` error). Core wasm host functions
-/// propagate the exception to their wasm caller, but component host functions
-/// and intrinsics are a component boundary which exceptions cannot cross, so
-/// there the exception is instead turned into a trap.
+/// The `call_kind` parameter is the kind of wasm being returned to, and the
+/// result of `f` is processed with [`CallKind::apply`] accordingly.
 ///
 /// # Safety
 ///
@@ -152,7 +149,7 @@ pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore) {
 #[inline]
 pub unsafe fn catch_unwind_and_record_trap<R>(
     store: &mut dyn VMStore,
-    uncaught_exception: UncaughtException,
+    call_kind: CallKind,
     f: impl FnOnce(&mut dyn VMStore) -> R,
 ) -> R::Abi
 where
@@ -168,11 +165,8 @@ where
     //
     // SAFETY: the unsafety of `maybe_catch_unwind` is the same as this
     // function's unsafety requirement.
-    let (ret, unwind) = unsafe { R::maybe_catch_unwind(store, |store| f(store)) };
-    if let Some(mut unwind) = unwind {
-        if let UnwindReason::Trap(Ok(trap)) = &mut unwind {
-            uncaught_exception.apply(&mut trap.reason);
-        }
+    let (ret, unwind) = unsafe { R::maybe_catch_unwind(store, call_kind, |store| f(store)) };
+    if let Some(unwind) = unwind {
         tls::with(|info| info.unwrap().record_unwind(unwind));
     }
 
@@ -216,6 +210,7 @@ pub trait HostResult {
     /// all variables on the stack are `Send`.
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (Self::Abi, Option<UnwindReason>);
 }
@@ -233,6 +228,7 @@ macro_rules! host_result_no_catch {
                 #[allow(unreachable_code, reason = "some types uninhabited on some platforms")]
                 unsafe fn maybe_catch_unwind(
                     store: &mut dyn VMStore,
+                    _call_kind: CallKind,
                     f: impl FnOnce(&mut dyn VMStore) -> $t,
                 ) -> ($t, Option<UnwindReason>) {
                     (f(store), None)
@@ -261,6 +257,7 @@ impl HostResult for NonNull<u8> {
 
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        _call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (*mut u8, Option<UnwindReason>) {
         (f(store).as_ptr(), None)
@@ -285,12 +282,13 @@ impl HostResult for NonNull<u8> {
 impl<T, E> HostResult for Result<T, E>
 where
     T: HostResultHasUnwindSentinel,
-    E: Into<TrapReason>,
+    E: Into<Error>,
 {
     type Abi = T::Abi;
 
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Result<T, E>,
     ) -> (T::Abi, Option<UnwindReason>) {
         // First wrap `f` in call hooks if that feature is enabled. This is used
@@ -312,7 +310,7 @@ where
         // this otherwise imposes a dynamic dispatch on the `store` trait object
         // which otherwise can't be optimized away.
         #[cfg(feature = "call-hook")]
-        let f = move |store: &mut dyn VMStore| {
+        let f = move |store: &mut dyn VMStore| -> Result<T> {
             if T::CALL_HOOKS {
                 // SAFETY: the safety requirement of our `maybe_catch_unwind`
                 // function is the same as what `with_call_hooks` requires.
@@ -321,34 +319,25 @@ where
                 f(store).map_err(|e| e.into())
             }
         };
+        #[cfg(not(feature = "call-hook"))]
+        let f = move |store: &mut dyn VMStore| -> Result<T> { f(store).map_err(|e| e.into()) };
 
         // Next prepare the closure `f` as something that'll be invoked to
         // generate the return value of this function. This is the
         // conditionally, below, passed to `catch_unwind`.
-        let f = move || match f(&mut *store) {
-            // This location is used as a narrow-waist to forbid returning from
-            // the host to wasm in the event of a component trapping. In such a
-            // situation we cannot execute any more wasm within a store, and
-            // this catches situations such as the host recursively executing
-            // wasm, it traps, the host handles the error, and then returns
-            // success here. In that situation the store still can't execute due
-            // to the trap locking it down, so something needs to prevent the
-            // host from returning back into wasm.
-            //
-            // The check here is done to act as a central location that all
-            // returns back to wasm funnel through. This avoids the need to
-            // check elsewhere throughout the codebase, for example.
-            #[cfg(feature = "component-model")]
-            Ok(_) if store.component_trapped() => {
-                let trap = TrapReason::from(crate::Trap::CannotEnterComponent);
-                (T::SENTINEL, Some(UnwindReason::from(trap)))
+        //
+        // Note that this is where `call_kind` gets a pass at the result to
+        // transform it if necessary.
+        let f = move || {
+            let result = f(&mut *store);
+            match call_kind.apply(&**store, result) {
+                Ok(ret) => {
+                    let abi = ret.into_abi();
+                    debug_assert!(abi != T::SENTINEL);
+                    (abi, None)
+                }
+                Err(reason) => (T::SENTINEL, Some(UnwindReason::from(reason))),
             }
-            Ok(ret) => {
-                let abi = ret.into_abi();
-                debug_assert!(abi != T::SENTINEL);
-                (abi, None)
-            }
-            Err(reason) => (T::SENTINEL, Some(UnwindReason::from(reason))),
         };
 
         // With `panic=unwind` use `std::panic::catch_unwind` to catch possible
@@ -553,29 +542,59 @@ where
     }
 }
 
-/// Controls what happens when a Wasm exception escapes a `catch_traps`
-/// activation without being caught by a handler on its stack.
+/// The kind of WebAssembly on the other side of a transition between the host
+/// and WebAssembly, which determines how results crossing it are processed.
+///
+/// See [`CallKind::apply`] for more information.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum UncaughtException {
-    /// Propagate the exception to the host as a `ThrownException`.
-    Propagate,
-    /// Convert the escaping exception into a `Trap::UncaughtException`.
+pub enum CallKind {
+    /// Core WebAssembly: results cross the boundary unchanged, and exceptions
+    /// propagate across it.
+    Core,
+    /// A component, which exceptions cannot cross and which cannot be returned
+    /// to after a component has trapped in the store.
     #[cfg(feature = "component-model")]
-    Trap,
+    Component,
 }
 
-impl UncaughtException {
-    fn apply(self, reason: &mut TrapReason) {
+impl CallKind {
+    /// Processes a `result` given as it crosses a boundary of kind `self`.
+    pub(crate) fn apply<T>(self, store: &StoreOpaque, result: Result<T>) -> Result<T> {
+        match self {
+            CallKind::Core => {
+                let _ = store;
+                result
+            }
+            #[cfg(feature = "component-model")]
+            CallKind::Component => match result {
+                // Components can't return back into wasm if a store has trapped
+                // and the host somehow swallowed the trap. Thus in this
+                // situation a successful result is transformed into a trap.
+                Ok(_) if store.component_trapped() => Err(crate::Trap::CannotEnterComponent.into()),
+
+                Err(mut e) => {
+                    self.apply_err(&mut e);
+                    Err(e)
+                }
+
+                result => result,
+            },
+        }
+    }
+
+    /// The error half of [`CallKind::apply`], applied to `err` in-place.
+    fn apply_err(self, err: &mut Error) {
+        // Components don't propagate wasm exceptions across boundary in
+        // the same manner as core wasm, so any uncaught exceptions are
+        // turned into a trap.
+        //
+        // FIXME: this throws away the entire error and replaces it with
+        // a `Trap`, so any context on the error is lost.
         #[cfg(all(feature = "gc", feature = "component-model"))]
-        if self == UncaughtException::Trap
-            && let TrapReason::User(err) = reason
-            && err.is::<ThrownException>()
-        {
-            // FIXME: this throws away the entire `err` and replaces it with a
-            // `Trap`, so any context on `err` is lost.
+        if self == CallKind::Component && err.is::<ThrownException>() {
             *err = crate::Trap::UncaughtException.into();
         }
-        let _ = (self, reason);
+        let _ = (self, err);
     }
 }
 
@@ -584,7 +603,7 @@ impl UncaughtException {
 pub fn catch_traps<T, F>(
     store: &mut StoreContextMut<'_, T>,
     old_state: &mut EntryStoreContext,
-    uncaught_exception: UncaughtException,
+    call_kind: CallKind,
     mut closure: F,
 ) -> Result<()>
 where
@@ -593,12 +612,10 @@ where
     let caller = store.0.default_caller();
 
     let result =
-        CallThreadState::new(store.0, old_state, uncaught_exception).with(|_cx| {
-            match store.0.executor() {
-                ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
-                #[cfg(has_host_compiler_backend)]
-                ExecutorRef::Native => closure(caller, None),
-            }
+        CallThreadState::new(store.0, old_state, call_kind).with(|_cx| match store.0.executor() {
+            ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
+            #[cfg(has_host_compiler_backend)]
+            ExecutorRef::Native => closure(caller, None),
         });
 
     // Wasm has returned, unwound or trapped back to the host.
@@ -679,7 +696,7 @@ mod call_thread_state {
         /// reached for host-code destinations and right when
         /// performing the jump for Wasm-code destinations).
         pub(super) unwind: Cell<Option<UnwindReason>>,
-        pub(super) uncaught_exception: UncaughtException,
+        pub(super) call_kind: CallKind,
         #[cfg(all(has_native_signals))]
         pub(super) signal_handler: Option<*const SignalHandler>,
         pub(super) capture_backtrace: bool,
@@ -715,11 +732,11 @@ mod call_thread_state {
         pub(super) fn new(
             store: &mut StoreOpaque,
             old_state: *mut EntryStoreContext,
-            uncaught_exception: UncaughtException,
+            call_kind: CallKind,
         ) -> CallThreadState {
             CallThreadState {
                 unwind: Cell::new(None),
-                uncaught_exception,
+                call_kind,
                 unwinder: store.unwinder(),
                 #[cfg(all(has_native_signals))]
                 signal_handler: store.signal_handler(),
@@ -1094,9 +1111,11 @@ impl CallThreadState {
                     trap.coredumpstack = self.capture_coredump(store.vm_store_context_mut(), None);
                 }
 
-                // Handle `UncaughtException` if we've come this far (as caught
+                // Apply `CallKind` if we've come this far (as caught
                 // exceptions are handled above).
-                self.uncaught_exception.apply(&mut trap.reason);
+                if let TrapReason::User(err) = &mut trap.reason {
+                    self.call_kind.apply_err(err);
+                }
             }
 
             // If this wasn't a wasm-caught exception, then catch the exception
