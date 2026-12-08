@@ -160,6 +160,11 @@ impl StoreOpaque {
     /// Finishes a guest growth from [`StoreOpaque::rr_growth_begin`], which
     /// `succeeded` or not. When recording, this records it; when replaying, it
     /// checks that it had the outcome that was recorded.
+    ///
+    /// This only fails when replaying a growth that failed but succeeded when
+    /// recorded, so it never fails after a growth that succeeded, which some
+    /// callers rely on. A failure to record poisons the recording, which
+    /// reports it when it finishes, rather than failing the growth.
     pub(crate) fn rr_growth_end(&mut self, growth: PendingGrowth, succeeded: bool) -> Result<()> {
         match growth.recorded {
             None => {
@@ -167,7 +172,8 @@ impl StoreOpaque {
                     w.encode(&growth.growth)?;
                     w.bool(succeeded)
                 });
-                self.rr_poison_on_err(result)
+                let _ = self.rr_poison_on_err(result);
+                Ok(())
             }
             Some(recorded) => {
                 let result = if recorded == succeeded {

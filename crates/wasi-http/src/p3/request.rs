@@ -1,5 +1,5 @@
 use crate::p3::bindings::http::types::ErrorCode;
-use crate::p3::body::{Body, BodyExt as _, GuestBody};
+use crate::p3::body::{Body, BodyExt as _, BodyKind, BodyWithPrefix, GuestBody};
 use crate::p3::{HttpError, HttpResult};
 use crate::{
     Error, FieldMap, RequestOptions, WasiHttpCtxView, WasiHttpHooks, WasiHttpView,
@@ -71,7 +71,7 @@ impl Request {
                 options,
                 extensions: http::Extensions::new(),
                 body: Body::Host {
-                    body: body.map_err(Into::into).boxed_unsync(),
+                    body: BodyWithPrefix::new(body.map_err(Into::into).boxed_unsync()),
                     result_tx: tx,
                 },
             },
@@ -189,7 +189,7 @@ impl Request {
                 result_tx,
                 fut,
                 content_length,
-                ErrorCode::HttpRequestBodySize,
+                BodyKind::Request,
                 getter.clone(),
             )
             .map_err(HttpError::trap)?
@@ -229,9 +229,11 @@ impl Request {
         }
         let scheme = match scheme {
             None => hooks.default_scheme().ok_or(ErrorCode::HttpProtocolError)?,
-            Some(scheme) if hooks.is_supported_scheme(&scheme) => scheme,
-            Some(..) => return Err(ErrorCode::HttpProtocolError.into()),
+            Some(scheme) => scheme,
         };
+        if !hooks.is_supported_scheme(&scheme) {
+            return Err(ErrorCode::HttpProtocolError.into());
+        }
         let mut uri = Uri::builder().scheme(scheme);
         if let Some(authority) = authority {
             uri = uri.authority(authority)

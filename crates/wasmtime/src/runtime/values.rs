@@ -1,3 +1,4 @@
+use crate::bail_bug;
 use crate::store::{AutoAssertNoGc, StoreOpaque};
 use crate::{
     AnyRef, ArrayRef, AsContext, AsContextMut, EqRef, ExnRef, ExternRef, Func, HeapTopType,
@@ -303,12 +304,18 @@ impl Val {
     /// ([`MaybeRooted::Rooted`]), since nothing else keeps a raw value's
     /// object alive.
     ///
+    /// # Errors
+    ///
+    /// An error may be returned if `raw` indicates a corrupted GC heap or GC
+    /// value, for example. Errors are not guaranteed, however, hence the
+    /// `unsafe` nature of this API.
+    ///
     /// # Unsafety
     ///
     /// This method is unsafe for the reasons that [`ExternRef::from_raw`] and
     /// [`Func::from_raw`] are unsafe. Additionally there's no guarantee
     /// otherwise that `raw` should have the type `ty` specified.
-    pub unsafe fn from_raw(mut store: impl AsContextMut, raw: ValRaw, ty: ValType) -> Val {
+    pub unsafe fn from_raw(mut store: impl AsContextMut, raw: ValRaw, ty: ValType) -> Result<Val> {
         let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
         // SAFETY: `_from_raw` has the same contract as this function.
         unsafe { Self::_from_raw(&mut store, raw, &ty) }
@@ -319,8 +326,8 @@ impl Val {
         store: &mut AutoAssertNoGc<'_>,
         raw: ValRaw,
         ty: &ValType,
-    ) -> Val {
-        match ty {
+    ) -> Result<Val> {
+        Ok(match ty {
             ValType::I32 => Val::I32(raw.get_i32()),
             ValType::I64 => Val::I64(raw.get_i64()),
             ValType::F32 => Val::F32(raw.get_f32()),
@@ -360,14 +367,12 @@ impl Val {
 
                     HeapType::None => Ref::Any(None),
                 };
-                assert!(
-                    ref_ty.is_nullable() || !ref_.is_null(),
-                    "if the type is not nullable, we shouldn't get null; got \
-                     type = {ref_ty}, ref = {ref_:?}"
-                );
+                if !ref_ty.is_nullable() && ref_.is_null() {
+                    bail_bug!("a value of non-nullable type {ref_ty} is null");
+                }
                 ref_.into()
             }
-        }
+        })
     }
 
     /// Like [`Self::_from_raw`], but GC references are returned as unrooted
@@ -380,13 +385,13 @@ impl Val {
         store: &mut StoreOpaque,
         raw: ValRaw,
         ty: &ValType,
-    ) -> Val {
+    ) -> Result<Val> {
         let ref_ty = match ty {
-            ValType::I32 => return Val::I32(raw.get_i32()),
-            ValType::I64 => return Val::I64(raw.get_i64()),
-            ValType::F32 => return Val::F32(raw.get_f32()),
-            ValType::F64 => return Val::F64(raw.get_f64()),
-            ValType::V128 => return Val::V128(raw.get_v128().into()),
+            ValType::I32 => return Ok(Val::I32(raw.get_i32())),
+            ValType::I64 => return Ok(Val::I64(raw.get_i64())),
+            ValType::F32 => return Ok(Val::F32(raw.get_f32())),
+            ValType::F64 => return Ok(Val::F64(raw.get_f64())),
+            ValType::V128 => return Ok(Val::V128(raw.get_v128().into())),
             ValType::Ref(ref_ty) => ref_ty,
         };
         let ref_ = match ref_ty.heap_type().top() {
@@ -408,12 +413,10 @@ impl Val {
                 unimplemented!()
             }
         };
-        assert!(
-            ref_ty.is_nullable() || !ref_.is_null(),
-            "if the type is not nullable, we shouldn't get null; got \
-             type = {ref_ty}, ref = {ref_:?}"
-        );
-        ref_.into()
+        if !ref_ty.is_nullable() && ref_.is_null() {
+            bail_bug!("a value of non-nullable type {ref_ty} is null");
+        }
+        Ok(ref_.into())
     }
 
     accessors! {

@@ -227,6 +227,7 @@ fn run_wast(test: &WastTest, config: WastConfig) -> wasmtime::Result<()> {
             let opts = opts.clone();
             let mut wast_context = WastContext::new(&engine, Async::Yes, move |store| {
                 opts.configure_store(store).unwrap();
+                store.data_mut().set_limits(opts.store_limits());
             });
             wast_context.generate_dwarf(true);
             wast_context.register_spectest(&SpectestConfig {

@@ -3959,3 +3959,129 @@ async fn manually_grow_gc_heap() -> Result<()> {
     assert_eq!(store.gc_heap_capacity(), 4 << 16);
     Ok(())
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn downcast_owned_rooted_does_not_outlive_owned_root() -> Result<()> {
+    let mut store = gc_store()?;
+    let struct_ty = StructType::new(
+        store.engine(),
+        [FieldType::new(Mutability::Const, ValType::I32.into())],
+    )?;
+    let struct_pre = StructRefPre::new(&mut store, struct_ty);
+    let array_ty = ArrayType::new(
+        store.engine(),
+        FieldType::new(Mutability::Const, ValType::I32.into()),
+    );
+    let array_pre = ArrayRefPre::new(&mut store, array_ty);
+
+    let mut scope = RootScope::new(&mut store);
+
+    let s = StructRef::new(&mut scope, &struct_pre, &[Val::I32(42)])?;
+    let a = ArrayRef::new(&mut scope, &array_pre, &Val::I32(36), 1)?;
+    let any_s: OwnedRooted<AnyRef> = s.to_owned_rooted(&mut scope)?.into();
+    let any_a: OwnedRooted<AnyRef> = a.to_owned_rooted(&mut scope)?.into();
+    let eq_s: OwnedRooted<EqRef> = s.to_owned_rooted(&mut scope)?.into();
+    let eq_a: OwnedRooted<EqRef> = a.to_owned_rooted(&mut scope)?.into();
+
+    // Downcast and explicitly root one of each; these stay usable below. Note
+    // that rooting invalidates all unrooted references, so each is rooted
+    // right after it is downcast.
+    let rooted_s = any_s.unwrap_struct(&scope)?.to_rooted(&mut scope)?;
+    let rooted_a = eq_a.unwrap_array(&scope)?.to_rooted(&mut scope)?;
+    let rooted_e = any_s.unwrap_eqref(&scope)?.to_rooted(&mut scope)?;
+
+    // Downcasting an `OwnedRooted` directly gives unrooted references, which
+    // are usable until the GC heap next changes.
+    let structs = [
+        any_s.as_struct(&scope)?.unwrap(),
+        any_s.unwrap_struct(&scope)?,
+        eq_s.as_struct(&scope)?.unwrap(),
+        eq_s.unwrap_struct(&scope)?,
+    ];
+    let arrays = [
+        any_a.as_array(&scope)?.unwrap(),
+        any_a.unwrap_array(&scope)?,
+        eq_a.as_array(&scope)?.unwrap(),
+        eq_a.unwrap_array(&scope)?,
+    ];
+    let eqs = [
+        any_s.as_eqref(&scope)?.unwrap(),
+        any_s.unwrap_eqref(&scope)?,
+    ];
+    for s in &structs {
+        assert_eq!(s.field(&scope, 0)?.unwrap_i32(), 42);
+    }
+    for a in &arrays {
+        assert_eq!(a.get(&scope, 0)?.unwrap_i32(), 36);
+    }
+    for e in &eqs {
+        assert!(Unrooted::<AnyRef>::from(*e).as_struct(&scope)?.is_some());
+    }
+
+    // Drop the owned roots, collect, and create new owned roots that reuse
+    // their slots.
+    drop((any_s, any_a, eq_s, eq_a));
+    scope.as_context_mut().gc(None)?;
+    let mut fillers = vec![];
+    for i in 0..16 {
+        let i31 = AnyRef::from_i31(&mut scope, I31::wrapping_u32(i));
+        fillers.push(i31.to_owned_rooted(&mut scope)?);
+    }
+
+    // The unrooted downcasts have been invalidated, and cannot be used to
+    // reach whatever now occupies the owned roots' slots.
+    for s in &structs {
+        assert!(!s.is_valid(&scope));
+        assert!(s.field(&scope, 0).is_err());
+        assert!(s.to_rooted(&mut scope).is_err());
+    }
+    for a in &arrays {
+        assert!(!a.is_valid(&scope));
+        assert!(a.get(&scope, 0).is_err());
+        assert!(a.to_rooted(&mut scope).is_err());
+    }
+    for e in &eqs {
+        assert!(!e.is_valid(&scope));
+        assert!(e.to_rooted(&mut scope).is_err());
+    }
+
+    // The explicitly rooted ones still refer to the original objects.
+    assert_eq!(rooted_s.field(&mut scope, 0)?.unwrap_i32(), 42);
+    assert_eq!(rooted_a.get(&mut scope, 0)?.unwrap_i32(), 36);
+    assert!(rooted_e.is_struct(&scope)?);
+    rooted_s.to_owned_rooted(&mut scope)?;
+    rooted_a.to_owned_rooted(&mut scope)?;
+    rooted_e.to_owned_rooted(&mut scope)?;
+
+    drop(fillers);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn unrooted_anyref_as_eqref() -> Result<()> {
+    let mut store = gc_store()?;
+    let struct_ty = StructType::new(store.engine(), [])?;
+    let struct_pre = StructRefPre::new(&mut store, struct_ty);
+
+    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_unrooted(&store)?;
+    let e = i31.as_eqref(&store)?.unwrap();
+    assert_eq!(
+        Unrooted::<AnyRef>::from(e).as_i31(&store)?,
+        Some(I31::wrapping_u32(5))
+    );
+
+    let s: Rooted<AnyRef> = StructRef::new(&mut store, &struct_pre, &[])?.into();
+    let s = s.to_unrooted(&store)?;
+    assert!(s.as_eqref(&store)?.is_some());
+
+    let ext: Rooted<AnyRef> = {
+        let e = ExternRef::new(&mut store, 1234)?;
+        AnyRef::convert_extern(&mut store, e)?
+    };
+    let ext = ext.to_unrooted(&store)?;
+    assert!(ext.as_eqref(&store)?.is_none());
+
+    Ok(())
+}

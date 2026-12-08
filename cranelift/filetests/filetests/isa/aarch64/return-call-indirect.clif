@@ -32,16 +32,16 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   load_ext_name_far x1, TestCase(%callee_i64)+0
-;   return_call_ind x1 new_stack_arg_size:0 x2=x2
+;   load_ext_name_far x9, TestCase(%callee_i64)+0
+;   return_call_ind x9 new_stack_arg_size:0 x2=x2
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   ldr x1, #8
+;   ldr x9, #8
 ;   b #0x10
 ;   udf #0 ; reloc_external Abs8 %callee_i64 0
 ;   udf #0
-;   br x1
+;   br x9
 
 ;;;; Test colocated tail calls ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -56,14 +56,14 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   load_ext_name_near x1, TestCase(%callee_i64)+0
-;   return_call_ind x1 new_stack_arg_size:0 x2=x2
+;   load_ext_name_near x9, TestCase(%callee_i64)+0
+;   return_call_ind x9 new_stack_arg_size:0 x2=x2
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   adrp x1, #0 ; reloc_external Aarch64AdrPrelPgHi21 %callee_i64 0
-;   add x1, x1, #0 ; reloc_external Aarch64AddAbsLo12Nc %callee_i64 0
-;   br x1
+;   adrp x9, #0 ; reloc_external Aarch64AdrPrelPgHi21 %callee_i64 0
+;   add x9, x9, #0 ; reloc_external Aarch64AddAbsLo12Nc %callee_i64 0
+;   br x9
 
 ;;;; Test passing `f64`s ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -97,16 +97,16 @@ block0(v0: f64):
 
 ; VCode:
 ; block0:
-;   load_ext_name_far x1, TestCase(%callee_f64)+0
-;   return_call_ind x1 new_stack_arg_size:0 v0=v0
+;   load_ext_name_far x9, TestCase(%callee_f64)+0
+;   return_call_ind x9 new_stack_arg_size:0 v0=v0
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   ldr x1, #8
+;   ldr x9, #8
 ;   b #0x10
 ;   udf #0 ; reloc_external Abs8 %callee_f64 0
 ;   udf #0
-;   br x1
+;   br x9
 
 ;;;; Test passing `i8`s ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -140,16 +140,16 @@ block0(v0: i8):
 
 ; VCode:
 ; block0:
-;   load_ext_name_far x1, TestCase(%callee_i8)+0
-;   return_call_ind x1 new_stack_arg_size:0 x2=x2
+;   load_ext_name_far x9, TestCase(%callee_i8)+0
+;   return_call_ind x9 new_stack_arg_size:0 x2=x2
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   ldr x1, #8
+;   ldr x9, #8
 ;   b #0x10
 ;   udf #0 ; reloc_external Abs8 %callee_i8 0
 ;   udf #0
-;   br x1
+;   br x9
 
 ;;;; Test passing many arguments on stack ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -249,9 +249,9 @@ block0:
 ;   str x23, [sp, #248]
 ;   str x24, [sp, #256]
 ;   str x25, [sp, #264]
-;   mov x1, x2
+;   mov x9, x2
 ;   ldr x2, [sp]
-;   return_call_ind x1 new_stack_arg_size:160 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
+;   return_call_ind x9 new_stack_arg_size:160 x2=x2 x3=x3 x4=x4 x5=x5 x6=x6 x7=x7
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -319,7 +319,7 @@ block0:
 ;   stur x23, [sp, #0xf8]
 ;   str x24, [sp, #0x100]
 ;   str x25, [sp, #0x108]
-;   mov x1, x2
+;   mov x9, x2
 ;   ldur x2, [sp]
 ;   add sp, sp, #0x10
 ;   ldp x19, x20, [sp], #0x10
@@ -328,5 +328,5 @@ block0:
 ;   ldp x25, x26, [sp], #0x10
 ;   ldp x27, x28, [sp], #0x10
 ;   ldp x29, x30, [sp], #0x10
-;   br x1
+;   br x9
 

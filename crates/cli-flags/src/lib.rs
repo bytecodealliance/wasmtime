@@ -570,7 +570,7 @@ wasmtime_option_group! {
         pub cli_exit_with_code: Option<bool>,
         /// Deprecated alias for `cli`
         pub common: Option<bool>,
-        /// Enable support for WASI neural network imports (experimental)
+        /// Deprecated and unused
         pub nn: Option<bool>,
         /// Enable support for WASI threading imports (experimental). Implies preview2=false.
         pub threads: Option<bool>,
@@ -596,14 +596,7 @@ wasmtime_option_group! {
         /// Implement WASI Preview1 using new Preview2 implementation (true, default) or legacy
         /// implementation (false)
         pub preview2: Option<bool>,
-        /// Pre-load machine learning graphs (i.e., models) for use by wasi-nn.
-        ///
-        /// Each use of the flag will preload a ML model from the host directory
-        /// using the given model encoding. The model will be mapped to the
-        /// directory name: e.g., `--wasi-nn-graph openvino:/foo/bar` will preload
-        /// an OpenVINO model named `bar`. Note that which model encodings are
-        /// available is dependent on the backends implemented in the
-        /// `wasmtime_wasi_nn` crate.
+        /// Deprecated and unused
         #[serde(skip)]
         pub nn_graph: Vec<WasiNnGraph>,
         /// Flag for WASI preview2 to inherit the host's network within the
@@ -1476,6 +1469,37 @@ impl CommonOptions {
         }
 
         Ok(())
+    }
+
+    /// Returns the [`wasmtime::StoreLimits`] described by the `-W` options.
+    ///
+    /// Note that [`CommonOptions::config`] or [`CommonOptions::apply_config`]
+    /// should be called before this to ensure options are processed internally
+    /// correctly.
+    #[cfg(feature = "runtime")]
+    pub fn store_limits(&self) -> wasmtime::StoreLimits {
+        debug_assert!(self.configured, "`config` or `apply_config` not called");
+        let mut limits = wasmtime::StoreLimitsBuilder::new();
+        if let Some(max) = self.wasm.max_memory_size {
+            limits = limits.memory_size(max);
+        }
+        if let Some(max) = self.wasm.max_table_elements {
+            limits = limits.table_elements(max);
+        }
+        if let Some(max) = self.wasm.max_instances {
+            limits = limits.instances(max);
+        }
+        if let Some(max) = self.wasm.max_tables {
+            limits = limits.tables(max);
+        }
+        if let Some(max) = self.wasm.max_memories {
+            limits = limits.memories(max);
+        }
+        if let Some(enable) = self.wasm.trap_on_grow_failure {
+            limits = limits.trap_on_grow_failure(enable);
+        }
+
+        limits.build()
     }
 
     /// Applies the per-`Store` options in `self` to `store`.

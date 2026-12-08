@@ -547,8 +547,30 @@ impl<'a, 'data> Translator<'a, 'data> {
             component.finish(self.types.types_mut_for_inlining(), self.result.types_ref())?;
 
         self.analyze_imports(&translation);
+        self.mark_component_internal_modules(&translation);
 
         Ok((translation, self.static_modules))
+    }
+
+    /// Mark every module that this component does not export as
+    /// `Module::component_internal`.
+    ///
+    /// `analyze_same_vmctx_imports` and `analyze_imports` specialize such
+    /// modules to the instantiations that the component itself performs, on
+    /// the basis that nothing else can instantiate them. Exports are not the
+    /// only way for a module to reach the host, though: backtraces and core
+    /// dumps, for example, hand out the module of every frame. Recording which
+    /// modules were compiled under that assumption lets the runtime uphold it
+    /// by refusing to instantiate them on the host's behalf.
+    fn mark_component_internal_modules(&mut self, translation: &ComponentTranslation) {
+        for module in self.static_modules.values_mut() {
+            module.module.component_internal = true;
+        }
+        for item in translation.component.export_items.values() {
+            if let Export::ModuleStatic { index, .. } = item {
+                self.static_modules[*index].module.component_internal = false;
+            }
+        }
     }
 
     /// Record everything we statically know about each module's imports.
@@ -890,6 +912,11 @@ impl<'a, 'data> Translator<'a, 'data> {
                     match ty? {
                         wasmparser::ComponentType::Resource { rep, dtor } => {
                             let rep = self.types.convert_valtype(rep)?;
+                            // FIXME(#4311): needs more support elsewhere for
+                            // memory64 to avoid panicking throughout Wasmtime.
+                            if rep != WasmValType::I32 {
+                                bail!("resources represented by `{rep}` are not supported yet");
+                            }
                             let id = types
                                 .component_any_type_at(component_type_index)
                                 .unwrap_resource();

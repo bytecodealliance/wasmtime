@@ -1,5 +1,4 @@
-use crate::p3::bindings::http::types::ErrorCode;
-use crate::p3::body::{Body, BodyExt as _, GuestBody};
+use crate::p3::body::{Body, BodyExt as _, BodyKind, BodyWithPrefix, GuestBody};
 use crate::{Error, FieldMap, WasiHttpCtxView, WasiHttpHooks, WasiHttpView, get_content_length};
 use bytes::Bytes;
 use http::StatusCode;
@@ -66,8 +65,13 @@ impl Response {
         let res = http::Response::try_from(self)?;
         let (res, body) = res.into_parts();
         // `Content-Length` header value is validated in `fields` implementation
-        let content_length =
-            get_content_length(&res.headers).context("failed to parse `content-length`")?;
+        let content_length = match get_content_length(&res.headers) {
+            Ok(content_length) => content_length,
+            Err(err) => {
+                body.drop(&mut store)?;
+                return Err(err).context("failed to parse `content-length`");
+            }
+        };
         let body = match body {
             Body::Guest {
                 contents_rx,
@@ -80,7 +84,7 @@ impl Response {
                 result_tx,
                 fut,
                 content_length,
-                ErrorCode::HttpResponseBodySize,
+                BodyKind::Response,
                 getter,
             )?
             .boxed_unsync(),
@@ -128,7 +132,7 @@ impl Response {
             headers: FieldMap::new_immutable(hooks, parts.headers),
             extensions: parts.extensions,
             body: Body::Host {
-                body: body.map_err(Into::into).boxed_unsync(),
+                body: BodyWithPrefix::new(body.map_err(Into::into).boxed_unsync()),
                 result_tx,
             },
         };

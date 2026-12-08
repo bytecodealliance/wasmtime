@@ -65,7 +65,7 @@
 ;; @0044                               v37 = iconst.i64 0
 ;; @0044                               v47 = iconst.i64 120
 ;; @0044                               v50 = iconst.i64 -24
-;;                                     v77 = iconst.i64 0x0002_0000_0000
+;;                                     v78 = iconst.i64 0x0002_0000_0000
 ;; @0044                               v43 = iconst.i64 32
 ;; @0044                               v55 = iconst.i64 5
 ;; @0040                               jump block2(v3)  ; v3 = 10
@@ -78,98 +78,96 @@
 ;; @003a                               v2 = iconst.i32 0
 ;; @0044                               jump block4(v8, v9, v4)
 ;;
-;;                                 block4(v10: i64, v11: i64, v71: i32):
-;; @0044                               v80 = iconst.i64 1
-;; @0044                               v81 = icmp eq v10, v80  ; v80 = 1
-;; @0044                               trapnz v81, user22
+;;                                 block4(v10: i64, v11: i64, v72: i32):
+;; @0044                               v81 = iconst.i64 1
+;; @0044                               v82 = icmp eq v10, v81  ; v81 = 1
+;; @0044                               trapnz v82, user22
 ;; @0044                               jump block5
 ;;
 ;;                                 block5:
 ;; @0044                               v14 = load.i64 notrap aligned region3 v11+88
 ;; @0044                               v15 = load.i64 notrap aligned region3 v11+96
-;; @0044                               v82 = iconst.i64 40
-;; @0044                               v83 = iadd v15, v82  ; v82 = 40
-;; @0044                               v18 = load.i64 notrap aligned region4 v83+8
+;; @0044                               v83 = iconst.i64 40
+;; @0044                               v84 = iadd v15, v83  ; v83 = 40
+;; @0044                               v18 = load.i64 notrap aligned region4 v84+8
 ;; @0044                               v19 = load.i32 notrap aligned region5 v15+56
-;; @003a                               v84 = iconst.i32 0
-;;                                     v74 = iconst.i32 3
+;; @003a                               v85 = iconst.i32 0
+;;                                     v75 = iconst.i32 3
 ;; @0044                               v5 = iconst.i64 48
 ;; @0044                               v6 = iadd.i64 v0, v5  ; v5 = 48
 ;; @0044                               v29 = iconst.i32 1
-;; @0044                               jump block6(v84)  ; v84 = 0
+;; @0044                               jump block6(v85)  ; v85 = 0
 ;;
 ;;                                 block6(v21: i32):
 ;; @0044                               v22 = icmp ult v21, v19
-;; @0044                               brif v22, block7, block4(v14, v15, v71)
+;; @0044                               brif v22, block7, block4(v14, v15, v72)
 ;;
 ;;                                 block7:
-;;                                     v85 = iconst.i32 3
-;;                                     v86 = ishl.i32 v21, v85  ; v85 = 3
-;; @0044                               v25 = uextend.i64 v86
+;;                                     v86 = iconst.i32 3
+;;                                     v87 = ishl.i32 v21, v86  ; v86 = 3
+;; @0044                               v25 = uextend.i64 v87
 ;; @0044                               v26 = iadd.i64 v18, v25
 ;; @0044                               v27 = load.i64 notrap aligned region6 v26
-;; @0044                               v87 = iadd.i64 v0, v5  ; v5 = 48
-;; @0044                               v88 = icmp eq v27, v87
-;; @0044                               v89 = iconst.i32 1
-;; @0044                               v90 = iadd.i32 v21, v89  ; v89 = 1
-;; @0044                               brif v88, block8, block6(v90)
+;; @0044                               v88 = iadd.i64 v0, v5  ; v5 = 48
+;; @0044                               v89 = icmp eq v27, v88
+;; @0044                               v90 = iconst.i32 1
+;; @0044                               v91 = iadd.i32 v21, v90  ; v90 = 1
+;; @0044                               brif v89, block8, block6(v91)
 ;;
 ;;                                 block8:
 ;; @0044                               store.i64 notrap aligned region7 v11, v9+112
-;; @0044                               v91 = iconst.i32 1
-;; @0044                               v92 = iconst.i64 168
-;; @0044                               v93 = iadd.i64 v9, v92  ; v92 = 168
-;; @0044                               store notrap aligned region8 v91, v93+4  ; v91 = 1
-;; @0044                               store.i64 notrap aligned region4 v34, v93+8
+;; @0044                               v92 = iconst.i32 1
+;; @0044                               v93 = iconst.i64 168
+;; @0044                               v94 = iadd.i64 v9, v93  ; v93 = 168
+;; @0044                               store notrap aligned region8 v92, v94+4  ; v92 = 1
+;; @0044                               store.i64 notrap aligned region4 v34, v94+8
 ;; @0044                               store.i32 notrap aligned region6 v4, v34
-;; @0044                               store notrap aligned region4 v91, v93  ; v91 = 1
-;;                                     v94 = iconst.i32 3
-;; @0044                               store notrap aligned region9 v94, v9+32  ; v94 = 3
-;; @0044                               v95 = iconst.i64 0
-;; @0044                               store notrap aligned region3 v95, v11+88  ; v95 = 0
-;; @0044                               store notrap aligned region3 v95, v11+96  ; v95 = 0
-;; @0044                               v96 = iconst.i64 120
-;; @0044                               v97 = iadd.i64 v11, v96  ; v96 = 120
-;; @0044                               v49 = load.i64 notrap aligned region10 v97
-;; @0044                               v98 = iconst.i64 -24
-;; @0044                               v99 = iadd v49, v98  ; v98 = -24
+;; @0044                               store notrap aligned region4 v92, v94  ; v92 = 1
+;;                                     v95 = iconst.i32 3
+;; @0044                               store notrap aligned region9 v95, v9+32  ; v95 = 3
+;; @0044                               v96 = iconst.i64 0
+;; @0044                               store notrap aligned region3 v96, v11+88  ; v96 = 0
+;; @0044                               store notrap aligned region3 v96, v11+96  ; v96 = 0
+;; @0044                               v97 = iconst.i64 120
+;; @0044                               v98 = iadd.i64 v11, v97  ; v97 = 120
+;; @0044                               v49 = load.i64 notrap aligned region10 v98
+;; @0044                               v99 = iconst.i64 -24
+;; @0044                               v100 = iadd v49, v99  ; v99 = -24
 ;; @0044                               v45 = uextend.i64 v21
-;;                                     v100 = iconst.i64 0x0002_0000_0000
-;;                                     v101 = bor v45, v100  ; v100 = 0x0002_0000_0000
-;; @0044                               v52 = stack_switch v99, v99, v101
-;; @0044                               v102 = iconst.i64 32
-;; @0044                               v103 = ushr v52, v102  ; v102 = 32
-;; @0044                               v104 = iconst.i64 5
-;; @0044                               v105 = icmp eq v103, v104  ; v104 = 5
-;; @0044                               brif v105, block10, block11
+;;                                     v101 = iconst.i64 0x0002_0000_0000
+;;                                     v102 = bor v45, v101  ; v101 = 0x0002_0000_0000
+;; @0044                               v52 = stack_switch v100, v100, v102
+;; @0044                               v103 = iconst.i64 32
+;; @0044                               v104 = ushr v52, v103  ; v103 = 32
+;; @0044                               v105 = iconst.i64 5
+;; @0044                               v106 = icmp eq v104, v105  ; v105 = 5
+;; @0044                               brif v106, block10, block11
 ;;
 ;;                                 block10 cold:
-;; @0044                               v111 = iadd.i64 v9, v92  ; v92 = 168
-;; @0044                               v59 = load.i64 notrap aligned region4 v111+8
+;; @0044                               v112 = iadd.i64 v9, v93  ; v93 = 168
+;; @0044                               v59 = load.i64 notrap aligned region4 v112+8
 ;; @0044                               v60 = load.i32 notrap aligned region6 v59
-;; @003a                               v112 = iconst.i32 0
-;; @0044                               store notrap aligned region4 v112, v111  ; v112 = 0
-;; @0044                               store notrap aligned region8 v112, v111+4  ; v112 = 0
-;; @0044                               v113 = iconst.i64 0
-;; @0044                               store notrap aligned region4 v113, v111+8  ; v113 = 0
-;; @0044                               try_call fn0(v0, v60), sig0, block12, [ context v0 ]
-;;
-;;                                 block12:
+;; @003a                               v113 = iconst.i32 0
+;; @0044                               store notrap aligned region4 v113, v112  ; v113 = 0
+;; @0044                               store notrap aligned region8 v113, v112+4  ; v113 = 0
+;; @0044                               v114 = iconst.i64 0
+;; @0044                               store notrap aligned region4 v114, v112+8  ; v114 = 0
+;; @0044                               v64 = call fn0(v0, v60)
 ;; @0044                               trap user12
 ;;
 ;;                                 block11:
-;; @0044                               v106 = iadd.i64 v9, v92  ; v92 = 168
-;; @0044                               v66 = load.i64 notrap aligned region4 v106+8
-;; @003a                               v107 = iconst.i32 0
-;; @0044                               store notrap aligned region4 v107, v106  ; v107 = 0
-;; @0044                               store notrap aligned region8 v107, v106+4  ; v107 = 0
-;; @0044                               v108 = iconst.i64 0
-;; @0044                               store notrap aligned region4 v108, v106+8  ; v108 = 0
-;; @0044                               v109 = iconst.i32 1
-;; @004a                               v110 = isub.i32 v71, v109  ; v109 = 1
-;; @004d                               brif v110, block2(v110), block13
+;; @0044                               v107 = iadd.i64 v9, v93  ; v93 = 168
+;; @0044                               v67 = load.i64 notrap aligned region4 v107+8
+;; @003a                               v108 = iconst.i32 0
+;; @0044                               store notrap aligned region4 v108, v107  ; v108 = 0
+;; @0044                               store notrap aligned region8 v108, v107+4  ; v108 = 0
+;; @0044                               v109 = iconst.i64 0
+;; @0044                               store notrap aligned region4 v109, v107+8  ; v109 = 0
+;; @0044                               v110 = iconst.i32 1
+;; @004a                               v111 = isub.i32 v72, v110  ; v110 = 1
+;; @004d                               brif v111, block2(v111), block12
 ;;
-;;                                 block13:
+;;                                 block12:
 ;; @004f                               jump block3
 ;;
 ;;                                 block3:
@@ -358,9 +356,7 @@
 ;; @0062                               store notrap aligned region20 v178, v183  ; v178 = 0
 ;; @0062                               store notrap aligned region19 v178, v183+4  ; v178 = 0
 ;; @0062                               store notrap aligned region20 v181, v183+8  ; v181 = 0
-;; @0062                               try_call fn3(v0), sig3, block11, [ context v0 ]
-;;
-;;                                 block11:
+;; @0062                               call fn3(v0)
 ;; @0062                               trap user12
 ;;
 ;;                                 block7:
@@ -381,10 +377,10 @@
 ;; @0062                               v116 = load.i64 notrap aligned region8 v73+104
 ;; @0062                               jump block10
 ;;
-;;                                 block12 cold:
+;;                                 block11 cold:
 ;; @0062                               trap user12
 ;;
-;;                                 block13:
+;;                                 block12:
 ;; @0062                               v173 = iconst.i64 168
 ;; @0062                               v174 = iadd.i64 v73, v173  ; v173 = 168
 ;; @0062                               v125 = load.i64 notrap aligned region20 v174+8
@@ -395,7 +391,7 @@
 ;;
 ;;                                 block10:
 ;; @0062                               v115 = ireduce.i32 v70
-;; @0062                               br_table v115, block12, [block13]
+;; @0062                               br_table v115, block11, [block12]
 ;;
 ;;                                 block6:
 ;; @0062                               v130 = load.i64 notrap aligned region18 v32

@@ -407,3 +407,371 @@ block0(v0: i32x4, v1: i32x4):
 ;   popq %rbp
 ;   retq
 
+function %imul_swiden_hi_i32x4_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = swiden_high v0
+    v4 = swiden_high v2
+    v5 = imul v3, v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movd %edi, %xmm5
+;   pshufd $0x0, %xmm5, %xmm7
+;   pshufd $0xfa, %xmm0, %xmm0
+;   pmuldq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movd %edi, %xmm5
+;   pshufd $0, %xmm5, %xmm7
+;   pshufd $0xfa, %xmm0, %xmm0
+;   pmuldq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_swiden_hi_i32x4_splat_lhs(i32, i32x4) -> i64x2 {
+block0(v0: i32, v1: i32x4):
+    v2 = splat.i32x4 v0
+    v3 = swiden_high v2
+    v4 = swiden_high v1
+    v5 = imul v3, v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm1
+;   movd %edi, %xmm5
+;   pshufd $0x0, %xmm5, %xmm0
+;   pshufd $0xfa, %xmm1, %xmm5
+;   pmuldq %xmm5, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm1
+;   movd %edi, %xmm5
+;   pshufd $0, %xmm5, %xmm0
+;   pshufd $0xfa, %xmm1, %xmm5
+;   pmuldq %xmm5, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+
+function %imul_swiden_low_i32x4_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = swiden_low v0
+    v4 = swiden_low v2
+    v5 = imul v3, v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movd %edi, %xmm5
+;   pshufd $0x0, %xmm5, %xmm7
+;   pshufd $0x50, %xmm0, %xmm0
+;   pmuldq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movd %edi, %xmm5
+;   pshufd $0, %xmm5, %xmm7
+;   pshufd $0x50, %xmm0, %xmm0
+;   pmuldq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_uwiden_hi_i32x4_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = uwiden_high v0
+    v4 = uwiden_high v2
+    v5 = imul v3, v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movd %edi, %xmm5
+;   pshufd $0x0, %xmm5, %xmm7
+;   pshufd $0xfa, %xmm0, %xmm0
+;   pmuludq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movd %edi, %xmm5
+;   pshufd $0, %xmm5, %xmm7
+;   pshufd $0xfa, %xmm0, %xmm0
+;   pmuludq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_uwiden_low_i32x4_splat_rhs(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = uwiden_low v0
+    v4 = uwiden_low v2
+    v5 = imul v3, v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movd %edi, %xmm5
+;   pshufd $0x0, %xmm5, %xmm7
+;   pshufd $0x50, %xmm0, %xmm0
+;   pmuludq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movd %edi, %xmm5
+;   pshufd $0, %xmm5, %xmm7
+;   pshufd $0x50, %xmm0, %xmm0
+;   pmuludq %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_uwiden_low_and_hi_i32x4_shared_splat(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = uwiden_low v0
+    v4 = uwiden_low v2
+    v5 = imul v3, v4
+    v6 = uwiden_high v0
+    v7 = uwiden_high v2
+    v8 = imul v6, v7
+    v9 = iadd v5, v8
+    return v9
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm2
+;   movd %edi, %xmm0
+;   pshufd $0x0, %xmm0, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm2
+;   movd %edi, %xmm0
+;   pshufd $0, %xmm0, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_uwiden_low_and_hi_i32x4_bitcast_splat(i32x4, i32) -> i64x2 {
+block0(v0: i32x4, v1: i32):
+    v2 = splat.i32x4 v1
+    v3 = bitcast.i8x16 little v2
+    v4 = bitcast.i32x4 little v3
+    v5 = uwiden_low v0
+    v6 = uwiden_low v4
+    v7 = imul v5, v6
+    v8 = uwiden_high v0
+    v9 = uwiden_high v4
+    v10 = imul v8, v9
+    v11 = iadd v7, v10
+    return v11
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm2
+;   movd %edi, %xmm0
+;   pshufd $0x0, %xmm0, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm2
+;   movd %edi, %xmm0
+;   pshufd $0, %xmm0, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+
+function %imul_uwiden_low_and_hi_i32x4_f32x4_splat(i32x4, f32) -> i64x2 {
+block0(v0: i32x4, v1: f32):
+    v2 = splat.f32x4 v1
+    v3 = bitcast.i32x4 little v2
+    v4 = uwiden_low v0
+    v5 = uwiden_low v3
+    v6 = imul v4, v5
+    v7 = uwiden_high v0
+    v8 = uwiden_high v3
+    v9 = imul v7, v8
+    v10 = iadd v6, v9
+    return v10
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm2
+;   shufps $0x0, %xmm1, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm2
+;   shufps $0, %xmm1, %xmm1
+;   pshufd $0x50, %xmm2, %xmm0
+;   pmuludq %xmm1, %xmm0
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %imul_uwiden_low_and_hi_i32x4_i64x2_splat(i32x4, i64) -> i64x2 {
+block0(v0: i32x4, v1: i64):
+    v2 = splat.i64x2 v1
+    v3 = bitcast.i32x4 little v2
+    v4 = uwiden_low v0
+    v5 = uwiden_low v3
+    v6 = imul v4, v5
+    v7 = uwiden_high v0
+    v8 = uwiden_high v3
+    v9 = imul v7, v8
+    v10 = iadd v6, v9
+    return v10
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm3
+;   movq %rdi, %xmm0
+;   pshufd $0x44, %xmm0, %xmm1
+;   movdqa %xmm3, %xmm2
+;   pshufd $0x50, %xmm2, %xmm0
+;   pshufd $0x50, %xmm1, %xmm2
+;   pmuludq %xmm2, %xmm0
+;   movdqa %xmm3, %xmm2
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pshufd $0xfa, %xmm1, %xmm1
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm3
+;   movq %rdi, %xmm0
+;   pshufd $0x44, %xmm0, %xmm1
+;   movdqa %xmm3, %xmm2
+;   pshufd $0x50, %xmm2, %xmm0
+;   pshufd $0x50, %xmm1, %xmm2
+;   pmuludq %xmm2, %xmm0
+;   movdqa %xmm3, %xmm2
+;   pshufd $0xfa, %xmm2, %xmm2
+;   pshufd $0xfa, %xmm1, %xmm1
+;   pmuludq %xmm1, %xmm2
+;   paddq %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+

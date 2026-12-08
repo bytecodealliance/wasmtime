@@ -170,6 +170,14 @@ pub fn with_ambient_tokio_runtime<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// Same as [`with_ambient_tokio_runtime`], but for each poll of the future
+/// `f`, for futures that need a runtime `Handle` when polled rather than when
+/// created.
+pub async fn with_ambient_tokio_runtime_async<F: Future>(f: F) -> F::Output {
+    let mut f = pin!(f);
+    poll_fn(|cx| with_ambient_tokio_runtime(|| f.as_mut().poll(cx))).await
+}
+
 /// Invokes `f` with a noop waker, intended to be used in a `poll*`-style
 /// function, and then returns whether the operation was ready or not.
 ///

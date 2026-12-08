@@ -1,0 +1,164 @@
+test run
+
+set preserve_frame_pointers=true
+set enable_multi_ret_implicit_sret
+
+target x86_64
+target pulley64
+
+;; Calling conventions other than `tail` support `return_call` and
+;; `return_call_indirect` when the callee's signature is identical to the
+;; caller's.
+
+;;;; Tail recursion must run in constant stack space ;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %sum_loop(i64, i64) -> i64 system_v {
+    fn0 = colocated %sum_loop(i64, i64) -> i64 system_v
+
+block0(v0: i64, v1: i64):
+    brif v0, block1, block2
+
+block1:
+    v2 = iconst.i64 -1
+    v3 = iadd v0, v2
+    v4 = iadd v1, v0
+    return_call fn0(v3, v4)
+
+block2:
+    return v1
+}
+; run: %sum_loop(10, 0) == 55
+; run: %sum_loop(1000000, 0) == 500000500000
+
+;;;; Stack arguments are rewritten in place ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Rotates `v0..v8` left on every iteration while `v9` counts down, then folds
+;; the nine values into a decimal number. Four of the ten arguments live on the
+;; stack under System V.
+function %rotate(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v {
+    fn0 = colocated %rotate(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v
+
+block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v8: i64, v9: i64):
+    brif v9, block1, block2
+
+block1:
+    v10 = iconst.i64 -1
+    v11 = iadd v9, v10
+    return_call fn0(v1, v2, v3, v4, v5, v6, v7, v8, v0, v11)
+
+block2:
+    v1001 = iconst.i64 10
+    v12 = imul v0, v1001
+    v13 = iadd v12, v1
+    v1002 = iconst.i64 10
+    v14 = imul v13, v1002
+    v15 = iadd v14, v2
+    v1003 = iconst.i64 10
+    v16 = imul v15, v1003
+    v17 = iadd v16, v3
+    v1004 = iconst.i64 10
+    v18 = imul v17, v1004
+    v19 = iadd v18, v4
+    v1005 = iconst.i64 10
+    v20 = imul v19, v1005
+    v21 = iadd v20, v5
+    v1006 = iconst.i64 10
+    v22 = imul v21, v1006
+    v23 = iadd v22, v6
+    v1007 = iconst.i64 10
+    v24 = imul v23, v1007
+    v25 = iadd v24, v7
+    v1008 = iconst.i64 10
+    v26 = imul v25, v1008
+    v27 = iadd v26, v8
+    return v27
+}
+; run: %rotate(1, 2, 3, 4, 5, 6, 7, 8, 9, 0) == 123456789
+; run: %rotate(1, 2, 3, 4, 5, 6, 7, 8, 9, 3) == 456789123
+; run: %rotate(1, 2, 3, 4, 5, 6, 7, 8, 9, 9) == 123456789
+
+;;;; Indirect tail calls ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %indirect_countdown(i64, i64) -> i64 system_v {
+    fn0 = colocated %indirect_countdown(i64, i64) -> i64 system_v
+    ; sig0 = (i64, i64) -> i64 system_v
+
+block0(v0: i64, v1: i64):
+    brif v0, block1, block2
+
+block1:
+    v2 = iconst.i64 -1
+    v3 = iadd v0, v2
+    v1009 = iconst.i64 2
+    v4 = iadd v1, v1009
+    v5 = func_addr.i64 fn0
+    return_call_indirect sig0, v5(v3, v4)
+
+block2:
+    return v1
+}
+; run: %indirect_countdown(5, 0) == 10
+
+;;;; Floating point and mixed arguments ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %mixed(i64, f64, i32, f32, i64) -> f64 system_v {
+    fn0 = colocated %mixed(i64, f64, i32, f32, i64) -> f64 system_v
+
+block0(v0: i64, v1: f64, v2: i32, v3: f32, v4: i64):
+    brif v0, block1, block2
+
+block1:
+    v5 = iconst.i64 -1
+    v6 = iadd v0, v5
+    v7 = f64const 0x1.0
+    v8 = fadd v1, v7
+    return_call fn0(v6, v8, v2, v3, v4)
+
+block2:
+    v9 = fpromote.f64 v3
+    v10 = fadd v1, v9
+    v11 = fcvt_from_sint.f64 v2
+    v12 = fadd v10, v11
+    v13 = fcvt_from_sint.f64 v4
+    v14 = fadd v12, v13
+    return v14
+}
+; run: %mixed(3, 0x0.0, 10, 0x1.0, 100) == 0x1.c8p6
+
+;;;; Results returned through a return area ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+function %many_results(i64, i64) -> i64, i64, i64, i64, i64, i64, i64, i64, i64, i64 system_v {
+    fn0 = colocated %many_results(i64, i64) -> i64, i64, i64, i64, i64, i64, i64, i64, i64, i64 system_v
+
+block0(v0: i64, v1: i64):
+    brif v0, block1, block2
+
+block1:
+    v2 = iconst.i64 -1
+    v3 = iadd v0, v2
+    v1010 = iconst.i64 1
+    v4 = iadd v1, v1010
+    return_call fn0(v3, v4)
+
+block2:
+    v1011 = iconst.i64 1
+    v5 = iadd v1, v1011
+    v1012 = iconst.i64 2
+    v6 = iadd v1, v1012
+    v1013 = iconst.i64 3
+    v7 = iadd v1, v1013
+    v1014 = iconst.i64 4
+    v8 = iadd v1, v1014
+    v1015 = iconst.i64 5
+    v9 = iadd v1, v1015
+    v1016 = iconst.i64 6
+    v10 = iadd v1, v1016
+    v1017 = iconst.i64 7
+    v11 = iadd v1, v1017
+    v1018 = iconst.i64 8
+    v12 = iadd v1, v1018
+    v1019 = iconst.i64 9
+    v13 = iadd v1, v1019
+    return v1, v5, v6, v7, v8, v9, v10, v11, v12, v13
+}
+; run: %many_results(3, 10) == [13, 14, 15, 16, 17, 18, 19, 20, 21, 22]

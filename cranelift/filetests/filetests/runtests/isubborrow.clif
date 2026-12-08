@@ -1,4 +1,8 @@
 test interpret
+test run
+target x86_64
+target aarch64
+target riscv64
 
 function %ssub_overflow_bin_i8(i8, i8, i8) -> i8, i8 {
 block0(v0: i8, v1: i8, v2: i8):
@@ -15,6 +19,17 @@ block0(v0: i8, v1: i8, v2: i8):
 ; run: %ssub_overflow_bin_i8(-120, 8, 0) == [-128, 0]
 ; run: %ssub_overflow_bin_i8(-120, 8, 1) == [127, 1]
 ; run: %ssub_overflow_bin_i8(-120, 8, 10) == [127, 1]
+; run: %ssub_overflow_bin_i8(127, -1, -128) == [127, 0]
+
+function %sub_borrow_byte(i64, i64, i64) -> i64, i8 {
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = ireduce.i8 v2
+    v4, v5 = usub_overflow_bin v0, v1, v3
+    return v4, v5
+}
+; run: %sub_borrow_byte(0, 0, 0x100) == [0, 0]
+; run: %sub_borrow_byte(0, 0, 0x180) == [-1, 1]
+; run: %sub_borrow_byte(0, -1, 0x180) == [0, 1]
 
 function %ssub_overflow_bin_i16(i16, i16, i8) -> i16, i8 {
 block0(v0: i16, v1: i16, v2: i8):

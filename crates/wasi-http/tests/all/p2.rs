@@ -133,6 +133,46 @@ fn store(engine: &Engine, server: &Server) -> Store<Ctx> {
     Store::new(&engine, ctx)
 }
 
+/// A `send_request` which doesn't touch the network: it responds with an empty
+/// `200 OK` right away and sends each chunk of body data it's handed (up to an
+/// error, if any) to the returned receiver.
+///
+/// The receiver is closed once the returned `RequestSender` and every request
+/// body it was handed have been dropped.
+fn recording_send_request() -> (RequestSender, std::sync::mpsc::Receiver<Bytes>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let send_request: RequestSender = Arc::new(move |request: hyper::Request<WasiBody>, _opts| {
+        let mut body = request.into_body();
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            while let Some(Ok(frame)) = body.frame().await {
+                if let Ok(data) = frame.into_data() {
+                    let _ = tx.send(data);
+                }
+            }
+        });
+        Ok(hyper::Response::new(
+            Empty::new().map_err(|e| match e {}).boxed_unsync(),
+        ))
+    });
+    (send_request, rx)
+}
+
+/// Asserts that of a body declaring `content-length: 5`, of which the guest
+/// wrote `abc` and then tried to write more, only `abc` was handed over to be
+/// sent.
+///
+/// This must be called after the store holding the `RequestSender` has been
+/// dropped, otherwise it blocks forever.
+fn assert_content_length_excess_not_sent(received: std::sync::mpsc::Receiver<Bytes>) {
+    let received: Vec<u8> = received.iter().flatten().collect();
+    assert_eq!(
+        str::from_utf8(&received).unwrap(),
+        "abc",
+        "bytes past `content-length` were sent"
+    );
+}
+
 impl Drop for Ctx {
     fn drop(&mut self) {
         let stdout = self.stdout.contents();

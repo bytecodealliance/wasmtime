@@ -1,4 +1,4 @@
-use crate::WastContext;
+use crate::{WastContext, WastStore};
 use json_from_wast::{CoreConst, FloatConst, V128};
 use std::fmt::{Display, LowerHex};
 use wasmtime::{Result, Store, Val, bail, error::Context as _, format_err};
@@ -63,7 +63,7 @@ fn extract_lane_as_i64(bytes: u128, lane: usize) -> i64 {
     (bytes >> (lane * 64)) as i64
 }
 
-pub fn match_val(store: &mut Store<()>, actual: &Val, expected: &CoreConst) -> Result<()> {
+pub fn match_val(store: &mut Store<WastStore>, actual: &Val, expected: &CoreConst) -> Result<()> {
     match (actual, expected) {
         (_, CoreConst::Either { values }) => {
             for expected in values {

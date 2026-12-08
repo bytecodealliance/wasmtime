@@ -43,23 +43,28 @@
 ;; @002a                               v13 = uextend.i64 v12
 ;; @002a                               v19 = icmp ugt v18, v13
 ;; @002a                               trapnz v19, user17
-;; @002a                               v30 = load.i32 notrap aligned region5 v0+56
-;; @002a                               v32 = uextend.i64 v4
-;; @002a                               v36 = iadd v32, v15
-;; @002a                               v31 = uextend.i64 v30
-;; @002a                               v37 = icmp ugt v36, v31
-;; @002a                               trapnz v37, heap_oob
-;; @002a                               v38 = load.i64 notrap aligned region6 v0+48
-;; @002a                               v49 = load.i64 notrap aligned region3 v7+32
+;; @002a                               v32 = load.i32 notrap aligned region5 v0+56
+;; @002a                               v34 = uextend.i64 v4
+;; @002a                               v38 = iadd v34, v15
+;; @002a                               v33 = uextend.i64 v32
+;; @002a                               v39 = icmp ugt v38, v33
+;; @002a                               trapnz v39, heap_oob
+;; @002a                               v40 = load.i64 notrap aligned region6 v0+48
+;; @002a                               v57 = load.i64 notrap aligned region3 v7+32
+;;                                     v61 = iconst.i64 0
 ;; @002a                               v24 = iconst.i64 20
 ;; @002a                               v25 = iadd v9, v24  ; v24 = 20
 ;; @002a                               v29 = iadd v25, v14
-;; @002a                               v51 = uadd_overflow_trap v29, v15, user2
-;; @002a                               v50 = iadd v8, v49
-;; @002a                               v52 = icmp ugt v51, v50
-;; @002a                               trapnz v52, user2
-;; @002a                               v40 = iadd v38, v32
-;; @002a                               call fn0(v0, v29, v40, v15)
+;; @002a                               v31 = select_spectre_guard v19, v61, v29  ; v61 = 0
+;; @002a                               v47 = select_spectre_guard v19, v61, v15  ; v61 = 0
+;; @002a                               v49 = select_spectre_guard v39, v61, v47  ; v61 = 0
+;; @002a                               v59 = uadd_overflow_trap v31, v49, user2
+;; @002a                               v58 = iadd v8, v57
+;; @002a                               v60 = icmp ugt v59, v58
+;; @002a                               trapnz v60, user2
+;; @002a                               v42 = iadd v40, v34
+;; @002a                               v44 = select_spectre_guard v39, v61, v42  ; v61 = 0
+;; @002a                               call fn0(v0, v31, v44, v49)
 ;; @002e                               jump block1
 ;;
 ;;                                 block1:

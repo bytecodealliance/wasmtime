@@ -75,6 +75,7 @@ impl WastCommand {
             },
             move |store| {
                 common.configure_store(store).unwrap();
+                store.data_mut().set_limits(common.store_limits());
                 if let Some(true) = common.wasm.epoch_interruption {
                     store.epoch_deadline_trap();
                     store.set_epoch_deadline(1);
@@ -88,7 +89,7 @@ impl WastCommand {
                 use_shared_memory: true,
                 suppress_prints: false,
             })
-            .expect("error instantiating \"spectest\"");
+            .context("failed to instantiate \"spectest\"")?;
         wast_context.ignore_error_messages(self.ignore_error_messages);
 
         if let Some(path) = &self.precompile_save {

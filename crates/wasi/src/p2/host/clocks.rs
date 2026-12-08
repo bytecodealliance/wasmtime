@@ -4,6 +4,7 @@ use crate::p2::bindings::{
     clocks::monotonic_clock::{self, Duration as WasiDuration, Instant},
     clocks::wall_clock::{self, Datetime},
 };
+use crate::runtime::with_ambient_tokio_runtime;
 use std::time::Duration;
 use std::time::SystemTime;
 use wasmtime::component::Resource;
@@ -146,7 +147,9 @@ impl Pollable for Deadline {
                 *yielded = true;
                 tokio::task::yield_now().await
             }
-            Deadline::Instant(instant) => tokio::time::sleep_until(*instant).await,
+            Deadline::Instant(instant) => {
+                with_ambient_tokio_runtime(|| tokio::time::sleep_until(*instant)).await
+            }
             Deadline::Never => std::future::pending().await,
         }
     }

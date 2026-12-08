@@ -1729,21 +1729,65 @@ impl<'a> Verifier<'a> {
         errors: &mut VerifierErrors,
     ) -> VerifierStepResult {
         let signature = &self.func.dfg.signatures[sig_ref];
+        let caller = &self.func.signature;
         let cc = signature.call_conv;
-        if !cc.supports_tail_calls() {
+        if !cc.supports_matching_tail_calls() {
             errors.report((
                 inst,
                 self.context(inst),
                 format!("calling convention `{cc}` does not support tail calls"),
             ));
         }
-        if cc != self.func.signature.call_conv {
+
+        if cc != caller.call_conv {
             errors.report((
                 inst,
                 self.context(inst),
                 "callee's calling convention must match caller",
             ));
+        } else if !cc.supports_arbitrary_tail_calls() {
+            // Calling conventions other than `tail` can only tail call when
+            // the callee has exactly the same signature as the caller: the
+            // incoming argument area can then be reused as-is, with no need
+            // to grow or shrink it.
+            if signature.params != caller.params || signature.returns != caller.returns {
+                errors.report((
+                    inst,
+                    self.context(inst),
+                    format!(
+                        "calling convention `{cc}` only supports tail calls when the \
+                         callee's signature is identical to the caller's"
+                    ),
+                ));
+            } else if signature
+                .params
+                .iter()
+                .any(|p| matches!(p.purpose, ArgumentPurpose::StructArgument(_)))
+            {
+                errors.report((
+                    inst,
+                    self.context(inst),
+                    "tail calls with matching signatures cannot have struct arguments (`sarg`)",
+                ));
+            }
+
+            // The s390x backend only implements `return_call` for the
+            // `tail` calling convention, whose stack arguments live in a
+            // different place than the other conventions'.
+            if let Some(isa) = self.isa {
+                if matches!(
+                    isa.triple().architecture,
+                    target_lexicon::Architecture::S390x
+                ) {
+                    errors.report((
+                        inst,
+                        self.context(inst),
+                        format!("calling convention `{cc}` does not support tail calls on s390x"),
+                    ));
+                }
+            }
         }
+
         let types = signature.returns.iter().map(|param| param.value_type);
         self.typecheck_return_types(inst, types, errors, "results of callee must match caller")?;
         Ok(())

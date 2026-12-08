@@ -1,9 +1,13 @@
 use crate::clocks::WasiClocksCtxView;
 use crate::p3::bindings::clocks::{monotonic_clock, system_clock, types};
 use crate::p3::clocks::WasiClocks;
+use crate::runtime::with_ambient_tokio_runtime;
 use core::time::Duration;
-use tokio::time::sleep;
 use wasmtime::component::Accessor;
+
+fn sleep(duration: Duration) -> tokio::time::Sleep {
+    with_ambient_tokio_runtime(|| tokio::time::sleep(duration))
+}
 
 impl WasiClocksCtxView<'_> {
     fn monotonic_wait_until_duration(&mut self, when: monotonic_clock::Mark) -> Option<Duration> {
@@ -66,6 +70,7 @@ impl monotonic_clock::Host for WasiClocksCtxView<'_> {
 }
 
 mod named {
+    use super::sleep;
     use crate::clocks::{WasiClocksNamed, WasiClocksNamedView};
     use crate::p3::bindings::clocks::monotonic_clock::Mark;
     use crate::p3::bindings::clocks::system_clock::Instant;
@@ -73,7 +78,6 @@ mod named {
     use crate::p3::bindings::named_imports::wasi::clocks::{monotonic_clock, system_clock};
     use crate::{NamedId, WasiCtxNamedView};
     use core::time::Duration;
-    use tokio::time::sleep;
     use wasmtime::component::Accessor;
 
     impl<T> system_clock::Host for WasiCtxNamedView<'_, T>

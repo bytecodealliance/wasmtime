@@ -169,3 +169,54 @@ block0(v0: i64):
 ; pop_frame
 ; ret
 
+
+function %uext_icmp_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp eq v0, v1
+    v3 = uextend.i32 v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   xeq32 x0, x0, x1
+;   ret
+;
+; Disassembled:
+; xeq32 x0, x0, x1
+; ret
+
+function %uext_fcmp_i32(f64, f64) -> i32 {
+block0(v0: f64, v1: f64):
+    v2 = fcmp lt v0, v1
+    v3 = uextend.i32 v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   flt64 x0, f0, f1
+;   ret
+;
+; Disassembled:
+; flt64 x0, f0, f1
+; ret
+
+function %uext_icmp_i64(i32, i32) -> i64 {
+block0(v0: i32, v1: i32):
+    v2 = icmp eq v0, v1
+    v3 = uextend.i64 v2
+    return v3
+}
+
+; VCode:
+; block0:
+;   xeq32 x4, x0, x1
+;   zext8 x0, x4
+;   ret
+;
+; Disassembled:
+; xeq32 x4, x0, x1
+; zext8 x0, x4
+; ret
+

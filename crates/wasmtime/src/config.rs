@@ -505,6 +505,9 @@ impl Config {
     /// if the value is `Some` and will otherwise restore the default `Some`
     /// value.
     ///
+    /// ***Note:*** Wasm backtraces are not yet OOM-safe; see
+    /// [`Config::wasm_backtrace_max_frames`] for details.
+    ///
     /// [`WasmBacktrace`]: crate::WasmBacktrace
     #[deprecated = "use `wasm_backtrace_max_frames` instead"]
     pub fn wasm_backtrace(&mut self, enable: bool) -> &mut Self {
@@ -580,6 +583,13 @@ impl Config {
     /// applied to errors coming out of wasm.
     ///
     /// The default value is 20.
+    ///
+    /// ***Note:*** Capturing and symbolizing Wasm backtraces is not yet
+    /// OOM-safe: when backtraces are enabled, an allocation failure while
+    /// building a backtrace (for example, when a module with a name section
+    /// traps) may abort the process rather than return an
+    /// [`OutOfMemory`](crate::OutOfMemory) error. Set this option to `None` if
+    /// you rely on Wasmtime's OOM handling for Wasm execution.
     ///
     /// [`WasmBacktrace`]: crate::WasmBacktrace
     pub fn wasm_backtrace_max_frames(&mut self, limit: Option<NonZeroUsize>) -> &mut Self {

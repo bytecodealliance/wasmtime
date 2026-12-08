@@ -161,6 +161,7 @@
 //! can. However, if you really must, consider also using an `AutoAssertNoGc`
 //! across the block of code that is manipulating raw GC references.
 
+use crate::bail_bug;
 use crate::runtime::vm::{GcRootsList, GcStore, VMGcRef};
 use crate::{
     AsContext, AsContextMut, GcRef, Result, RootedGcRef,
@@ -1017,7 +1018,7 @@ impl<T: GcRef> Rooted<T> {
     /// invariant is memory safe but will result in general incorrectness such
     /// as panics and wrong results.
     pub(crate) fn from_gc_root_index(inner: GcRootIndex) -> Rooted<T> {
-        debug_assert!(inner.index.is_lifo());
+        assert!(inner.index.is_lifo());
         Rooted {
             inner,
             _phantom: marker::PhantomData,
@@ -1315,9 +1316,10 @@ impl<T: GcRef> Rooted<T> {
         store: &mut AutoAssertNoGc<'_>,
         raw_gc_ref: u32,
         from_cloned_gc_ref: impl Fn(&mut AutoAssertNoGc<'_>, VMGcRef) -> Self,
-    ) -> Self {
-        debug_assert_ne!(raw_gc_ref, 0);
-        let gc_ref = VMGcRef::from_raw_u32(raw_gc_ref).expect("non-null");
+    ) -> Result<Self> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw_gc_ref) else {
+            bail_bug!("a non-nullable GC reference is null");
+        };
 
         let gc_ref = match store.optional_gc_store_mut() {
             Some(s) => s.clone_gc_ref(&gc_ref),
@@ -1329,7 +1331,7 @@ impl<T: GcRef> Rooted<T> {
             }
         };
 
-        from_cloned_gc_ref(store, gc_ref)
+        Ok(from_cloned_gc_ref(store, gc_ref))
     }
 
     /// Common implementation of the `WasmTy::store` trait method for all
@@ -1355,10 +1357,12 @@ impl<T: GcRef> Rooted<T> {
         store: &mut AutoAssertNoGc<'_>,
         raw_gc_ref: u32,
         from_cloned_gc_ref: impl Fn(&mut AutoAssertNoGc<'_>, VMGcRef) -> Self,
-    ) -> Option<Self> {
-        let gc_ref = VMGcRef::from_raw_u32(raw_gc_ref)?;
+    ) -> Result<Option<Self>> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw_gc_ref) else {
+            return Ok(None);
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        Some(from_cloned_gc_ref(store, gc_ref))
+        Ok(Some(from_cloned_gc_ref(store, gc_ref)))
     }
 
     pub(crate) fn try_gc_ref<'a>(&self, store: &'a StoreOpaque) -> Result<&'a VMGcRef> {
@@ -1999,14 +2003,15 @@ where
         store: &mut AutoAssertNoGc<'_>,
         raw_gc_ref: u32,
         from_cloned_gc_ref: impl Fn(&mut AutoAssertNoGc<'_>, VMGcRef) -> Rooted<T>,
-    ) -> Self {
-        debug_assert_ne!(raw_gc_ref, 0);
-        let gc_ref = VMGcRef::from_raw_u32(raw_gc_ref).expect("non-null");
+    ) -> Result<Self> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw_gc_ref) else {
+            bail_bug!("a non-nullable GC reference is null");
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        RootSet::with_lifo_scope(store, |store| {
+        Ok(RootSet::with_lifo_scope(store, |store| {
             let rooted = from_cloned_gc_ref(store, gc_ref);
             rooted.to_owned_rooted_(store).expect("rooted is in scope")
-        })
+        }))
     }
 
     /// Common implementation of the `WasmTy::store` trait method for all
@@ -2032,13 +2037,15 @@ where
         store: &mut AutoAssertNoGc<'_>,
         raw_gc_ref: u32,
         from_cloned_gc_ref: impl Fn(&mut AutoAssertNoGc<'_>, VMGcRef) -> Rooted<T>,
-    ) -> Option<Self> {
-        let gc_ref = VMGcRef::from_raw_u32(raw_gc_ref)?;
+    ) -> Result<Option<Self>> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw_gc_ref) else {
+            return Ok(None);
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        RootSet::with_lifo_scope(store, |store| {
+        Ok(RootSet::with_lifo_scope(store, |store| {
             let rooted = from_cloned_gc_ref(store, gc_ref);
             Some(rooted.to_owned_rooted_(store).expect("rooted is in scope"))
-        })
+        }))
     }
 
     #[doc(hidden)]

@@ -613,8 +613,6 @@ enum Instance {
 
 struct HostState {
     wasi: WasiP1Ctx,
-    #[cfg(feature = "wasi-nn")]
-    wasi_nn: wasmtime_wasi_nn::witx::WasiNnCtx,
 }
 
 impl WasiView for HostState {
@@ -690,11 +688,6 @@ impl BenchState {
             wasmtime_wasi::p2::add_to_linker_sync(&mut component_linker)?;
         }
 
-        #[cfg(feature = "wasi-nn")]
-        if options.wasi.nn == Some(true) {
-            wasmtime_wasi_nn::witx::add_to_linker(&mut linker, |cx| &mut cx.wasi_nn)?;
-        }
-
         Ok(Self {
             linker,
             component_linker,
@@ -743,11 +736,6 @@ impl BenchState {
 
         let host = HostState {
             wasi: (self.make_wasi_cx)().context("failed to create a WASI context")?,
-            #[cfg(feature = "wasi-nn")]
-            wasi_nn: {
-                let (backends, registry) = wasmtime_wasi_nn::preload(&[])?;
-                wasmtime_wasi_nn::witx::WasiNnCtx::new(backends, registry)
-            },
         };
 
         // NB: Start measuring instantiation time *after* we've created the

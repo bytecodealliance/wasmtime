@@ -592,7 +592,7 @@ impl<I: VCodeInst> MachBuffer<I> {
 
     /// Current offset from start of buffer.
     pub fn cur_offset(&self) -> CodeOffset {
-        self.data.len() as CodeOffset
+        CodeOffset::try_from(self.data.len()).expect("code offset exceeds 4 GiB")
     }
 
     /// Add a byte.
@@ -1768,13 +1768,13 @@ impl<I: VCodeInst> MachBuffer<I> {
         target: &T,
         addend: Addend,
     ) {
-        self.add_reloc_at_offset(self.data.len() as CodeOffset, kind, target, addend);
+        self.add_reloc_at_offset(self.cur_offset(), kind, target, addend);
     }
 
     /// Add a trap record at the current offset.
     pub fn add_trap(&mut self, code: TrapCode) {
         self.inner.traps.push(MachTrap {
-            offset: self.inner.data.len() as CodeOffset,
+            offset: self.cur_offset(),
             code,
         });
     }
@@ -1797,7 +1797,7 @@ impl<I: VCodeInst> MachBuffer<I> {
         let exception_handler_range = start..end;
 
         self.inner.call_sites.push(MachCallSite {
-            ret_addr: self.inner.data.len() as CodeOffset,
+            ret_addr: self.cur_offset(),
             frame_offset,
             exception_handler_range,
         });
@@ -1973,7 +1973,7 @@ impl MachBufferFinalized {
 
     /// Get the total required size for the code.
     pub fn total_size(&self) -> CodeOffset {
-        self.data.len() as CodeOffset
+        CodeOffset::try_from(self.data.len()).expect("code offset exceeds 4 GiB")
     }
 
     /// Return the code in this mach buffer as a hex string for testing purposes.
@@ -2575,6 +2575,11 @@ impl<I: VCodeInst> TextSectionBuilder for MachTextSectionBuilder<I> {
             }
             None => false,
         }
+    }
+
+    fn emit_pending_veneers(&mut self, ctrl_plane: &mut ControlPlane) {
+        self.buf
+            .emit_island_maybe_forced(self.force_veneers, 0, ctrl_plane);
     }
 
     fn force_veneers(&mut self) {

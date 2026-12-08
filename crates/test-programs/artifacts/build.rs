@@ -96,7 +96,6 @@ impl Artifacts {
                 s if s.starts_with("p3_api_") => "p3_api",
                 s if s.starts_with("p3_tls_") => "p3_tls",
                 s if s.starts_with("p3_") => "p3",
-                s if s.starts_with("nn_") => "nn",
                 s if s.starts_with("piped_") => "piped",
                 s if s.starts_with("debugger_") => "debugger",
                 s if s.starts_with("guest_debug_") => "guest_debug",
@@ -120,10 +119,7 @@ impl Artifacts {
             }
 
             // Generate a component from each test.
-            if test.name == "dwarf_imported_memory"
-                || test.name == "dwarf_shared_memory"
-                || test.name.starts_with("nn_witx")
-            {
+            if test.name == "dwarf_imported_memory" || test.name == "dwarf_shared_memory" {
                 continue;
             }
             let (adapter, mtime) = match test.name.as_str() {

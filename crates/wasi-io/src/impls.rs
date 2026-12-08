@@ -113,7 +113,7 @@ impl error::HostError for ResourceTable {
     }
 
     fn to_debug_string(&mut self, err: Resource<streams::Error>) -> Result<String> {
-        Ok(alloc::format!("{:?}", self.get(&err)?))
+        Ok(alloc::format!("{:#}", self.get(&err)?))
     }
 }
 

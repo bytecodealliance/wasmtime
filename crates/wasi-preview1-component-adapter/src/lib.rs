@@ -118,6 +118,38 @@ pub mod bindings {
     pub mod wit_bindgen_rt_shim {
         pub use bitflags;
 
+        #[macro_export]
+        macro_rules! __extern_wasm {
+            (
+                #[link(wasm_import_module = $module:literal)]
+                unsafe extern "C" {
+                    $(
+                        #[link_name = $name:literal]
+                        $vis:vis fn $func_name:ident ( $($arg:ident : $ty:ty),* $(,)? ) $(-> $ret:ty)?;
+                    )*
+                }
+            ) => {
+                $(
+                    #[cfg(not(target_family = "wasm"))]
+                    $vis unsafe fn $func_name($($arg: $ty),*) $(-> $ret)? {
+                        $(let _ = $arg;)*
+                        unreachable!();
+                    }
+                )*
+
+                #[cfg(target_family = "wasm")]
+                #[link(wasm_import_module = $module)]
+                unsafe extern "C" {
+                    $(
+                        #[link_name = $name]
+                        $vis fn $func_name($($arg: $ty),*) $(-> $ret)?;
+                    )*
+                }
+            };
+        }
+
+        pub use crate::__extern_wasm as extern_wasm;
+
         pub fn maybe_link_cabi_realloc() {}
     }
 }
@@ -1300,8 +1332,8 @@ pub unsafe extern "C" fn fd_read(
     };
 
     State::with(|state| {
-        let ds = state.descriptors();
-        match ds.get(fd)? {
+        let mut ds = state.descriptors_mut();
+        match ds.get_mut(fd)? {
             Descriptor::Streams(streams) => {
                 #[cfg(not(feature = "proxy"))]
                 let blocking_mode = if let StreamType::File(file) = &streams.type_ {
@@ -1326,6 +1358,7 @@ pub unsafe extern "C" fn fd_read(
                 if let StreamType::File(file) = &streams.type_ {
                     file.position
                         .set(file.position.get() + data.len() as filesystem::Filesize);
+                    drop(streams.output.take());
                 }
 
                 *nread = data.len();
@@ -1619,7 +1652,17 @@ pub unsafe extern "C" fn fd_readdir(
 /// would disappear if `dup2()` were to be removed entirely.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fd_renumber(fd: Fd, to: Fd) -> Errno {
-    State::with(|state| state.descriptors_mut().renumber(fd, to))
+    State::with(|state| {
+        // A cached directory stream belongs to the descriptor it was created
+        // for. Renumbering either endpoint can leave it attached to the wrong
+        // descriptor, so drop it before the descriptors are rearranged.
+        #[cfg(not(feature = "proxy"))]
+        if fd == state.dirent_cache.for_fd.get() || to == state.dirent_cache.for_fd.get() {
+            drop(state.dirent_cache.stream.replace(None));
+        }
+
+        state.descriptors_mut().renumber(fd, to)
+    })
 }
 
 /// Move the offset of a file descriptor.
@@ -1728,8 +1771,8 @@ pub unsafe extern "C" fn fd_write(
     };
 
     State::with(|state| {
-        let ds = state.descriptors();
-        match ds.get(fd)? {
+        let mut ds = state.descriptors_mut();
+        match ds.get_mut(fd)? {
             Descriptor::Streams(streams) => {
                 let wasi_stream = streams.get_write_stream()?;
 
@@ -1753,12 +1796,13 @@ pub unsafe extern "C" fn fd_write(
                 // for concurrent writes, but there's not much that can be
                 // done about that.
                 #[cfg(not(feature = "proxy"))]
-                if let StreamType::File(file) = &streams.type_ {
+                if let StreamType::File(file) = &mut streams.type_ {
                     if file.append {
                         file.position.set(file.fd.stat()?.size);
                     } else {
                         file.position.set(file.position.get() + nbytes as u64);
                     }
+                    drop(streams.input.take());
                 }
 
                 *nwritten = nbytes;

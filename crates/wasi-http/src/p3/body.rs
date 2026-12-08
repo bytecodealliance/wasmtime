@@ -42,7 +42,7 @@ pub(crate) enum Body {
     /// Body constructed by the host.
     Host {
         /// The [`http_body::Body`]
-        body: UnsyncBoxBody<Bytes, Error>,
+        body: BodyWithPrefix<UnsyncBoxBody<Bytes, Error>>,
         /// Channel, on which transmission result will be written
         result_tx: oneshot::Sender<Box<dyn Future<Output = Result<(), Error>> + Send>>,
     },
@@ -191,110 +191,13 @@ impl Body {
     }
 }
 
-/// [StreamConsumer] implementation for bodies originating in the guest with `Content-Length`
-/// header set.
-struct LimitedGuestBodyConsumer {
-    contents_tx: PollSender<Result<Bytes, ErrorCode>>,
-    error_tx: Option<oneshot::Sender<ErrorCode>>,
-    make_error: fn(Option<u64>) -> ErrorCode,
-    /// Limit of bytes to be sent
-    limit: u64,
-    /// Number of bytes sent
-    sent: u64,
-    max_chunk_size: usize,
-    // `true` when the other side of `contents_tx` was unexpectedly closed
-    closed: bool,
-}
-
-impl LimitedGuestBodyConsumer {
-    /// Sends the error constructed by [Self::make_error] on both error channels.
-    /// Does nothing if an error has already been sent on [Self::error_tx].
-    fn send_error(&mut self, sent: Option<u64>) {
-        if let Some(error_tx) = self.error_tx.take() {
-            _ = error_tx.send((self.make_error)(sent));
-            self.contents_tx.abort_send();
-            if let Some(tx) = self.contents_tx.get_ref() {
-                _ = tx.try_send(Err((self.make_error)(sent)))
-            }
-            self.contents_tx.close();
-        }
-    }
-}
-
-impl Drop for LimitedGuestBodyConsumer {
-    fn drop(&mut self) {
-        if !self.closed && self.limit != self.sent {
-            self.send_error(Some(self.sent))
-        }
-    }
-}
-
-impl<D> StreamConsumer<D> for LimitedGuestBodyConsumer {
-    type Item = u8;
-
-    fn poll_consume(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        store: StoreContextMut<D>,
-        src: Source<Self::Item>,
-        finish: bool,
-    ) -> Poll<wasmtime::Result<StreamResult>> {
-        debug_assert!(!self.closed);
-        let mut src = src.as_direct(store);
-        let buf = src.remaining()?;
-        let n = buf.len().min(self.max_chunk_size);
-        let buf = &buf[..n];
-
-        // Perform `content-length` check early and precompute the next value
-        let Ok(sent) = n.try_into() else {
-            self.send_error(None);
-            return Poll::Ready(Ok(StreamResult::Dropped));
-        };
-        let Some(sent) = self.sent.checked_add(sent) else {
-            self.send_error(None);
-            return Poll::Ready(Ok(StreamResult::Dropped));
-        };
-        if sent > self.limit {
-            self.send_error(Some(sent));
-            return Poll::Ready(Ok(StreamResult::Dropped));
-        }
-        match self.contents_tx.poll_reserve(cx) {
-            Poll::Ready(Ok(())) => {
-                if n == 0 {
-                    return Poll::Ready(Ok(StreamResult::Completed));
-                }
-                let buf = Bytes::copy_from_slice(buf);
-                match self.contents_tx.send_item(Ok(buf)) {
-                    Ok(()) => {
-                        src.mark_read(n);
-                        // Record new `content-length` only on successful send
-                        self.sent = sent;
-                        Poll::Ready(Ok(StreamResult::Completed))
-                    }
-                    Err(..) => {
-                        self.closed = true;
-                        Poll::Ready(Ok(StreamResult::Dropped))
-                    }
-                }
-            }
-            Poll::Ready(Err(..)) => {
-                self.closed = true;
-                Poll::Ready(Ok(StreamResult::Dropped))
-            }
-            Poll::Pending if finish => Poll::Ready(Ok(StreamResult::Cancelled)),
-            Poll::Pending => Poll::Pending,
-        }
-    }
-}
-
-/// [StreamConsumer] implementation for bodies originating in the guest without `Content-Length`
-/// header set.
-struct UnlimitedGuestBodyConsumer {
-    contents_tx: PollSender<Result<Bytes, ErrorCode>>,
+/// [StreamConsumer] implementation for bodies originating in the guest.
+struct GuestBodyConsumer {
+    contents_tx: PollSender<Bytes>,
     max_chunk_size: usize,
 }
 
-impl<D> StreamConsumer<D> for UnlimitedGuestBodyConsumer {
+impl<D> StreamConsumer<D> for GuestBodyConsumer {
     type Item = u8;
 
     fn poll_consume(
@@ -313,7 +216,7 @@ impl<D> StreamConsumer<D> for UnlimitedGuestBodyConsumer {
                     return Poll::Ready(Ok(StreamResult::Completed));
                 }
                 let buf = Bytes::copy_from_slice(&buf[..n]);
-                match self.contents_tx.send_item(Ok(buf)) {
+                match self.contents_tx.send_item(buf) {
                     Ok(()) => {
                         src.mark_read(n);
                         Poll::Ready(Ok(StreamResult::Completed))
@@ -328,11 +231,34 @@ impl<D> StreamConsumer<D> for UnlimitedGuestBodyConsumer {
     }
 }
 
+/// Whether a body is the body of a request or of a response.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BodyKind {
+    Request,
+    Response,
+}
+
+impl BodyKind {
+    /// The error for a body of this kind whose length, `sent`, does not match
+    /// `Content-Length`.
+    fn size_error(self, sent: u64) -> ErrorCode {
+        match self {
+            Self::Request => ErrorCode::HttpRequestBodySize(Some(sent)),
+            Self::Response => ErrorCode::HttpResponseBodySize(Some(sent)),
+        }
+    }
+}
+
 /// [http_body::Body] implementation for bodies originating in the guest.
 pub(crate) struct GuestBody {
-    contents_rx: Option<mpsc::Receiver<Result<Bytes, ErrorCode>>>,
+    contents_rx: Option<mpsc::Receiver<Bytes>>,
     trailers_rx: Option<oneshot::Receiver<Result<Option<Arc<FieldMap>>, ErrorCode>>>,
-    content_length: Option<u64>,
+    /// `Content-Length`, if any, along with the channel on which to report the
+    /// error to the guest if the actual body length differs.
+    content_length: Option<(u64, oneshot::Sender<ErrorCode>)>,
+    kind: BodyKind,
+    /// Number of bytes of the contents sent so far.
+    sent: u64,
 }
 
 impl GuestBody {
@@ -344,7 +270,7 @@ impl GuestBody {
         result_tx: oneshot::Sender<Box<dyn Future<Output = Result<(), Error>> + Send>>,
         result_fut: impl Future<Output = Result<(), Error>> + Send + 'static,
         content_length: Option<u64>,
-        make_error: fn(Option<u64>) -> ErrorCode,
+        kind: BodyKind,
         mut getter: impl FnMut(&mut T) -> WasiHttpCtxView<'_> + Unpin + Send + 'static,
     ) -> wasmtime::Result<Self> {
         let max_chunk_size = getter(store.as_context_mut().data_mut())
@@ -373,52 +299,68 @@ impl GuestBody {
             Ok(())
         })?;
 
+        // A `Content-Length` mismatch, which [GuestBody::poll_frame] detects,
+        // takes precedence over the I/O result
+        let content_length = if let Some(limit) = content_length {
+            let (error_tx, error_rx) = oneshot::channel();
+            _ = result_tx.send(Box::new(async move {
+                if let Ok(err) = error_rx.await {
+                    return Err(Error::from(err));
+                };
+                result_fut.await
+            }));
+            Some((limit, error_tx))
+        } else {
+            _ = result_tx.send(Box::new(result_fut));
+            None
+        };
+
         let contents_rx = if let Some(rx) = contents_rx {
             // `PollSender` can use every slot, so no extra one is needed, but the
             // capacity still has to stay inside what `mpsc::channel` accepts.
             let capacity = channel_capacity(buffer_chunks);
             let (http_tx, http_rx) = mpsc::channel(capacity);
-            let contents_tx = PollSender::new(http_tx);
-            if let Some(limit) = content_length {
-                let (error_tx, error_rx) = oneshot::channel();
-                _ = result_tx.send(Box::new(async move {
-                    if let Ok(err) = error_rx.await {
-                        return Err(Error::from(err));
-                    };
-                    result_fut.await
-                }));
-                rx.pipe(
-                    store,
-                    LimitedGuestBodyConsumer {
-                        contents_tx,
-                        error_tx: Some(error_tx),
-                        make_error,
-                        limit,
-                        sent: 0,
-                        max_chunk_size,
-                        closed: false,
-                    },
-                )?;
-            } else {
-                _ = result_tx.send(Box::new(result_fut));
-                rx.pipe(
-                    store,
-                    UnlimitedGuestBodyConsumer {
-                        contents_tx,
-                        max_chunk_size,
-                    },
-                )?;
-            };
+            rx.pipe(
+                store,
+                GuestBodyConsumer {
+                    contents_tx: PollSender::new(http_tx),
+                    max_chunk_size,
+                },
+            )?;
             Some(http_rx)
         } else {
-            _ = result_tx.send(Box::new(result_fut));
             None
         };
         Ok(Self {
             trailers_rx: Some(trailers_http_rx),
             contents_rx,
             content_length,
+            kind,
+            sent: 0,
         })
+    }
+
+    /// Number of bytes of `Content-Length`, if any, which are yet to be sent
+    fn remaining(&self) -> Option<u64> {
+        let (limit, _) = self.content_length.as_ref()?;
+        Some(limit.saturating_sub(self.sent))
+    }
+
+    /// Returns the error to fail the body with, if the bytes sent exceed
+    /// `Content-Length` or, at the `end` of the contents, fall short of it.
+    /// Failing terminates the body.
+    fn length_error(&mut self, end: bool) -> Option<Error> {
+        let (limit, _) = self.content_length.as_ref()?;
+        if self.sent > *limit || (end && self.sent < *limit) {
+            let (_, error_tx) = self.content_length.take()?;
+            // Closes the contents stream
+            self.contents_rx = None;
+            self.trailers_rx = None;
+            let err = self.kind.size_error(self.sent);
+            _ = error_tx.send(err.clone());
+            return Some(err.into());
+        }
+        None
     }
 }
 
@@ -432,25 +374,22 @@ impl http_body::Body for GuestBody {
     ) -> Poll<Option<Result<http_body::Frame<Self::Data>, Self::Error>>> {
         if let Some(contents_rx) = self.contents_rx.as_mut() {
             // `contents_rx` has not been closed yet, poll it
-            while let Some(res) = ready!(contents_rx.poll_recv(cx)) {
-                match res {
-                    Ok(buf) => {
-                        if let Some(n) = self.content_length.as_mut() {
-                            // Subtract frame length from `content_length`,
-                            // [LimitedGuestBodyConsumer] already performs the validation, so
-                            // just keep count as optimization for
-                            // `is_end_stream` and `size_hint`
-                            *n = n.saturating_sub(buf.len().try_into().unwrap_or(u64::MAX));
-                        }
-                        return Poll::Ready(Some(Ok(http_body::Frame::data(buf))));
-                    }
-                    Err(err) => {
-                        return Poll::Ready(Some(Err(err.into())));
-                    }
+            if let Some(buf) = ready!(contents_rx.poll_recv(cx)) {
+                let len = buf.len().try_into().unwrap_or(u64::MAX);
+                self.sent = self.sent.saturating_add(len);
+                // Fail without sending any bytes past `Content-Length`
+                if let Some(err) = self.length_error(false) {
+                    return Poll::Ready(Some(Err(err)));
                 }
+                return Poll::Ready(Some(Ok(http_body::Frame::data(buf))));
             }
             // Record that `contents_rx` is closed
             self.contents_rx = None;
+        }
+
+        // Before reporting the end of the body, check if it's short.
+        if let Some(err) = self.length_error(true) {
+            return Poll::Ready(Some(Err(err)));
         }
 
         let Some(trailers_rx) = self.trailers_rx.as_mut() else {
@@ -478,7 +417,7 @@ impl http_body::Body for GuestBody {
         if let Some(contents_rx) = self.contents_rx.as_ref() {
             if !contents_rx.is_empty()
                 || !contents_rx.is_closed()
-                || self.content_length.is_some_and(|n| n > 0)
+                || self.remaining().is_some_and(|n| n > 0)
             {
                 // `contents_rx` might still produce data frames
                 return false;
@@ -496,7 +435,7 @@ impl http_body::Body for GuestBody {
     }
 
     fn size_hint(&self) -> http_body::SizeHint {
-        if let Some(n) = self.content_length {
+        if let Some(n) = self.remaining() {
             http_body::SizeHint::with_exact(n)
         } else {
             http_body::SizeHint::default()
@@ -506,7 +445,7 @@ impl http_body::Body for GuestBody {
 
 /// [StreamProducer] implementation for bodies originating in the host.
 pub(crate) struct HostBodyStreamProducer {
-    pub(crate) body: UnsyncBoxBody<Bytes, Error>,
+    pub(crate) body: BodyWithPrefix<UnsyncBoxBody<Bytes, Error>>,
     trailers: Option<oneshot::Sender<Result<Option<HeaderMap>, Error>>>,
 }
 
@@ -616,11 +555,17 @@ where
             if !buffer.is_empty() {
                 // Data buffered by a previous read has already been taken from
                 // `body`, so it must be yielded before the rest of `body`.
-                let body = mem::take(&mut me.body);
-                me.body = UnsyncBoxBody::new(BodyWithPrefix {
-                    prefix: buffer,
-                    body,
-                });
+                // Concatenate the buffered read to the front of the body's
+                // prefix.
+                me.body.prefix = if me.body.prefix.is_empty() {
+                    buffer
+                } else {
+                    let mut prefix =
+                        bytes::BytesMut::with_capacity(buffer.len() + me.body.prefix.len());
+                    prefix.extend_from_slice(&buffer);
+                    prefix.extend_from_slice(&me.body.prefix);
+                    prefix.freeze()
+                };
             }
             Ok(me)
         } else {
@@ -630,9 +575,19 @@ where
 }
 
 /// A wrapper around [http_body::Body], which yields `prefix` before `body`
-struct BodyWithPrefix<T> {
+#[derive(Default)]
+pub(crate) struct BodyWithPrefix<T> {
     prefix: Bytes,
     body: T,
+}
+
+impl<T> BodyWithPrefix<T> {
+    pub(crate) fn new(body: T) -> Self {
+        Self {
+            prefix: Bytes::new(),
+            body,
+        }
+    }
 }
 
 impl<T> http_body::Body for BodyWithPrefix<T>

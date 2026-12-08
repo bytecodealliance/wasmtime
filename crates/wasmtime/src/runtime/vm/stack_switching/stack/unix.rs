@@ -206,6 +206,11 @@ impl VMContinuationStack {
                 rustix::mm::ProtFlags::empty(),
                 rustix::mm::MapFlags::PRIVATE,
             )?;
+            let stack = Self {
+                top: VmPtr::from(NonNull::new_unchecked(mmap.cast::<u8>().add(mmap_len))),
+                len: mmap_len,
+                allocator: Allocator::Mmap,
+            };
 
             rustix::mm::mprotect(
                 mmap.cast::<u8>().add(page_size).cast(),
@@ -213,11 +218,7 @@ impl VMContinuationStack {
                 rustix::mm::MprotectFlags::READ | rustix::mm::MprotectFlags::WRITE,
             )?;
 
-            Ok(Self {
-                top: VmPtr::from(NonNull::new_unchecked(mmap.cast::<u8>().add(mmap_len))),
-                len: mmap_len,
-                allocator: Allocator::Mmap,
-            })
+            Ok(stack)
         }
     }
 

@@ -129,6 +129,9 @@ pub struct EgraphPass<'a> {
     remat_values: FxHashSet<Value>,
     /// Stats collected while we run this pass.
     pub(crate) stats: Stats,
+    /// Whether to hoist loop-invariant computations out of loops during
+    /// elaboration.
+    enable_licm: bool,
 }
 
 /// The maximum number of rewrites we will take from a single call into ISLE.
@@ -827,6 +830,7 @@ impl<'a> EgraphPass<'a> {
         alias_analysis: &'a mut AliasAnalysis<'a>,
         ctrl_plane: &'a mut ControlPlane,
         cfg: &'a mut ControlFlowGraph,
+        enable_licm: bool,
     ) -> Self {
         Self {
             func,
@@ -835,6 +839,7 @@ impl<'a> EgraphPass<'a> {
             alias_analysis,
             ctrl_plane,
             cfg,
+            enable_licm,
             branch_to_trap_analysis: BranchToTrapAnalysis::default(),
             stats: Stats::default(),
             remat_values: FxHashSet::default(),
@@ -1325,6 +1330,7 @@ impl<'a> EgraphPass<'a> {
             &self.remat_values,
             &mut self.stats,
             self.ctrl_plane,
+            self.enable_licm,
         );
         elaborator.elaborate();
 

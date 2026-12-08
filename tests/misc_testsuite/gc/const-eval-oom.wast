@@ -8,6 +8,7 @@
 ;;!   -O gc-heap-may-move=n
 ;;!   -O gc-heap-reservation=65536
 ;;!   -O gc-heap-reservation-for-growth=0
+;;!   -O gc-heap-initial-size=0
 ;;! """
 
 ;; Running out of GC heap while evaluating constant expressions during

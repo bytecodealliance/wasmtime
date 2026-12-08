@@ -3,9 +3,12 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/approved-contributors-test.yml':
+        - 'actions/create-github-app-token@v3.4.0'
+        - 'bytecodealliance/approved-contributors@v0.4-alpha1'
     '.github/workflows/approved-contributors.yml':
         - 'actions/create-github-app-token@v3.4.0'
-        - 'bytecodealliance/approved-contributors@v0.2'
+        - 'bytecodealliance/approved-contributors@v0.3'
     '.github/workflows/cargo-audit.yml':
         - 'actions/cache@v5.1.0'
         - 'actions/checkout@v7.0.1'
@@ -115,9 +118,14 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
-    'bytecodealliance/approved-contributors@v0.2':
-        ref: 'v0.2'
-        commit: 'sha1-6235d8f7a07ec5b38126388c6e47fad3701b0a50'
+    'bytecodealliance/approved-contributors@v0.3':
+        ref: 'v0.3'
+        commit: 'sha1-50b614ec11bb4ed31c0e16ee163a6f7acaacf84c'
+        owner_id: 54038801
+        repo_id: 1460662135
+    'bytecodealliance/approved-contributors@v0.4-alpha1':
+        ref: 'v0.4-alpha1'
+        commit: 'sha1-d55077ce06a49b1f1c2aa3116a55c56ec2271d2c'
         owner_id: 54038801
         repo_id: 1460662135
     'bytecodealliance/label-messager-action@v1.1.1':

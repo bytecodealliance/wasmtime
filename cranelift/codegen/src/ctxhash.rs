@@ -81,6 +81,15 @@ where
     hasher.finish() as u32
 }
 
+/// Widens a 32-bit `hash` for the `raw` hashbrown table.
+///
+/// hashbrown takes each slot's tag from the top 7 bits of the hash.
+/// Zero-extended, every tag would be 0 and every lookup would check every full slot,
+/// so the hash is repeated in the upper half.
+fn table_hash(hash: u32) -> u64 {
+    (u64::from(hash) << 32) | u64::from(hash)
+}
+
 impl<K, V> CtxHashMap<K, V> {
     /// Insert a new key-value pair, returning the old value associated
     /// with this key (if any).
@@ -89,14 +98,14 @@ impl<K, V> CtxHashMap<K, V> {
         Ctx: CtxEq<K, K> + CtxHash<K>,
     {
         let hash = compute_hash(ctx, &k);
-        match self.raw.find_mut(hash as u64, |bucket| {
+        match self.raw.find_mut(table_hash(hash), |bucket| {
             hash == bucket.hash && ctx.ctx_eq(&bucket.k, &k)
         }) {
             Some(bucket) => Some(core::mem::replace(&mut bucket.v, v)),
             None => {
                 let data = BucketData { hash, k, v };
                 self.raw
-                    .insert_unique(hash as u64, data, |bucket| bucket.hash as u64);
+                    .insert_unique(table_hash(hash), data, |bucket| table_hash(bucket.hash));
                 None
             }
         }
@@ -109,7 +118,7 @@ impl<K, V> CtxHashMap<K, V> {
     {
         let hash = compute_hash(ctx, k);
         self.raw
-            .find(hash as u64, |bucket| {
+            .find(table_hash(hash), |bucket| {
                 hash == bucket.hash && ctx.ctx_eq(&bucket.k, k)
             })
             .map(|bucket| &bucket.v)
@@ -123,9 +132,9 @@ impl<K, V> CtxHashMap<K, V> {
     {
         let hash = compute_hash(ctx, &k);
         let raw = self.raw.entry(
-            hash as u64,
+            table_hash(hash),
             |bucket| hash == bucket.hash && ctx.ctx_eq(&bucket.k, &k),
-            |bucket| compute_hash(ctx, &bucket.k) as u64,
+            |bucket| table_hash(bucket.hash),
         );
         match raw {
             hashbrown::hash_table::Entry::Occupied(o) => Entry::Occupied(OccupiedEntry { raw: o }),

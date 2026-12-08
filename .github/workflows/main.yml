@@ -324,7 +324,6 @@ jobs:
           --exclude test-programs \
           --exclude test-programs-artifacts \
           --exclude cranelift-codegen-meta \
-          --exclude wasmtime-wasi-nn \
           --exclude calculator \
           --all-features
     - run: cargo doc --package cranelift-codegen-meta --document-private-items
@@ -558,7 +557,6 @@ jobs:
         cargo check --workspace --all-targets --all-features --locked \
           --exclude test-programs \
           --exclude test-programs-artifacts \
-          --exclude wasmtime-wasi-nn \
           --exclude wasmtime-wasi-tls \
           --exclude cranelift-isle-veri \
           --exclude calculator \

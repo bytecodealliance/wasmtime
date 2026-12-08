@@ -511,7 +511,7 @@ impl StoreOpaque {
             let mut store = AutoAssertNoGc::new(self);
             // SAFETY: the caller guarantees that this slot is initialized
             // with a value of this type that this store owns.
-            values.push(unsafe { Val::_from_raw(&mut store, *raw.add(i), &ty) })?;
+            values.push(unsafe { Val::_from_raw(&mut store, *raw.add(i), &ty)? })?;
         }
         Ok(values)
     }

@@ -32,45 +32,49 @@
 ;; @001e                               v10 = icmp sge v8, v9  ; v9 = 0
 ;; @001e                               brif v10, block2, block3(v8)
 ;;
-;;                                 block2:
-;; @001e                               v61 = iadd.i64 v6, v7  ; v7 = 1
-;; @001e                               store notrap aligned region2 v61, v5
+;;                                 block2 cold:
+;; @001e                               v69 = iadd.i64 v6, v7  ; v7 = 1
+;; @001e                               store notrap aligned region2 v69, v5
 ;; @001e                               v12 = call fn0(v0)
 ;; @001e                               v14 = load.i64 notrap aligned region2 v5
 ;; @001e                               jump block3(v14)
 ;;
-;;                                 block3(v43: i64):
+;;                                 block3(v51: i64):
 ;; @0025                               v18 = load.i64 notrap aligned region4 v0+64
 ;; @0025                               v19 = uextend.i64 v2
 ;; @0025                               v20 = uextend.i64 v4
 ;; @0025                               v23 = iadd v19, v20
 ;; @0025                               v24 = icmp ugt v23, v18
 ;; @0025                               trapnz v24, heap_oob
-;; @0025                               v31 = uextend.i64 v3
-;; @0025                               v35 = iadd v31, v20
-;; @0025                               v36 = icmp ugt v35, v18
-;; @0025                               trapnz v36, heap_oob
+;; @0025                               v33 = uextend.i64 v3
+;; @0025                               v37 = iadd v33, v20
+;; @0025                               v38 = icmp ugt v37, v18
+;; @0025                               trapnz v38, heap_oob
 ;; @0025                               v25 = load.i64 notrap aligned readonly can_move region3 v0+56
 ;; @0025                               v29 = iadd v25, v19
-;; @0025                               v41 = iadd v25, v31
-;; @0025                               call fn1(v0, v29, v41, v20)
-;; @0025                               v44 = iconst.i64 4
-;; @0025                               v45 = iadd v43, v44  ; v44 = 4
-;; @0025                               v49 = iadd v45, v20
-;; @001e                               v62 = iconst.i64 0
-;; @0025                               v63 = icmp sge v49, v62  ; v62 = 0
-;; @0025                               brif v63, block4, block5(v49)
+;; @001e                               v70 = iconst.i64 0
+;; @0025                               v71 = select_spectre_guard v24, v70, v29  ; v70 = 0
+;; @0025                               v43 = iadd v25, v33
+;; @0025                               v72 = select_spectre_guard v38, v70, v43  ; v70 = 0
+;; @0025                               v73 = select_spectre_guard v24, v70, v20  ; v70 = 0
+;; @0025                               v74 = select_spectre_guard v38, v70, v73  ; v70 = 0
+;; @0025                               call fn1(v0, v71, v72, v74)
+;; @0025                               v52 = iconst.i64 4
+;; @0025                               v53 = iadd v51, v52  ; v52 = 4
+;; @0025                               v57 = iadd v53, v20
+;; @0025                               v75 = icmp sge v57, v70  ; v70 = 0
+;; @0025                               brif v75, block4, block5(v57)
 ;;
-;;                                 block4:
-;; @0025                               store.i64 notrap aligned region2 v49, v5
-;; @0025                               v53 = call fn0(v0)
-;; @0025                               v55 = load.i64 notrap aligned region2 v5
-;; @0025                               jump block5(v55)
+;;                                 block4 cold:
+;; @0025                               store.i64 notrap aligned region2 v57, v5
+;; @0025                               v61 = call fn0(v0)
+;; @0025                               v63 = load.i64 notrap aligned region2 v5
+;; @0025                               jump block5(v63)
 ;;
-;;                                 block5(v57: i64):
+;;                                 block5(v65: i64):
 ;; @0029                               jump block1
 ;;
 ;;                                 block1:
-;; @0029                               store.i64 notrap aligned region2 v57, v5
+;; @0029                               store.i64 notrap aligned region2 v65, v5
 ;; @0029                               return
 ;; }

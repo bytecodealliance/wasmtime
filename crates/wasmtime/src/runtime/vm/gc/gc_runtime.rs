@@ -526,7 +526,9 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
             Some(slice) => slice,
             None => bail_bug!("gc object out-of-bounds"),
         };
-        assert!(slice.as_ptr().addr() % mem::align_of::<T>() == 0);
+        if slice.as_ptr().addr() % mem::align_of::<T>() != 0 {
+            bail_bug!("gc object and/or heap misaligned");
+        }
         Ok(unsafe { &mut *(slice.as_mut_ptr().cast::<T>()) })
     }
 

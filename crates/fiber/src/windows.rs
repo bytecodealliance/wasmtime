@@ -161,11 +161,14 @@ where
         set_stack_guarantee();
 
         let state = data.cast::<StartState>();
-        let func = Box::from_raw((*state).initial_closure.get().cast::<F>());
+        // Move the closure out of its box right away so the box is freed
+        // here: this function never returns (it ends by switching back to
+        // the parent fiber), so a box still alive at its end would leak.
+        let func = *Box::from_raw((*state).initial_closure.get().cast::<F>());
         (*state).initial_closure.set(ptr::null_mut());
         let suspend = Suspend { state };
         let initial = suspend.take_resume::<A, B, C>();
-        let suspend = super::Suspend::<A, B, C>::execute(suspend, initial, *func);
+        let suspend = super::Suspend::<A, B, C>::execute(suspend, initial, func);
 
         let parent = (*suspend.state).parent.get();
         debug_assert!(!parent.is_null());

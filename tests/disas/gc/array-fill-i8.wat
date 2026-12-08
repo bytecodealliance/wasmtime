@@ -37,15 +37,18 @@
 ;; @0027                               v13 = uextend.i64 v12
 ;; @0027                               v19 = icmp ugt v18, v13
 ;; @0027                               trapnz v19, user17
-;; @0027                               v36 = load.i64 notrap aligned region3 v7+32
+;; @0027                               v40 = load.i64 notrap aligned region3 v7+32
+;;                                     v44 = iconst.i64 0
 ;; @0027                               v24 = iconst.i64 20
 ;; @0027                               v25 = iadd v9, v24  ; v24 = 20
 ;; @0027                               v29 = iadd v25, v14
-;; @0027                               v38 = uadd_overflow_trap v29, v15, user2
-;; @0027                               v37 = iadd v8, v36
-;; @0027                               v39 = icmp ugt v38, v37
-;; @0027                               trapnz v39, user2
-;; @0027                               call fn0(v0, v29, v4, v15)
+;; @0027                               v31 = select_spectre_guard v19, v44, v29  ; v44 = 0
+;; @0027                               v34 = select_spectre_guard v19, v44, v15  ; v44 = 0
+;; @0027                               v42 = uadd_overflow_trap v31, v34, user2
+;; @0027                               v41 = iadd v8, v40
+;; @0027                               v43 = icmp ugt v42, v41
+;; @0027                               trapnz v43, user2
+;; @0027                               call fn0(v0, v31, v4, v34)
 ;; @002a                               jump block1
 ;;
 ;;                                 block1:

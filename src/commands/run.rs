@@ -24,8 +24,6 @@ use wasmtime_wasi_config::{WasiConfig, WasiConfigVariables};
 use wasmtime_wasi_http::WasiHttpCtx;
 #[cfg(feature = "wasi-keyvalue")]
 use wasmtime_wasi_keyvalue::{WasiKeyValue, WasiKeyValueCtx, WasiKeyValueCtxBuilder};
-#[cfg(feature = "wasi-nn")]
-use wasmtime_wasi_nn::wit::WasiNnView;
 
 fn parse_preloads(s: &str) -> Result<(String, PathBuf)> {
     let parts: Vec<&str> = s.splitn(2, '=').collect();
@@ -725,7 +723,20 @@ impl RunCommand {
         let finish_epoch_handler =
             self.setup_epoch_handler(store, main_target, profiled_modules)?;
 
-        let result = match linker {
+        let result = self.run_main_target(store, linker, main_target).await;
+
+        finish_epoch_handler(store);
+
+        result
+    }
+
+    async fn run_main_target(
+        &self,
+        store: &mut Store<Host>,
+        linker: &mut CliLinker,
+        main_target: &RunTarget,
+    ) -> Result<CliInstance> {
+        match linker {
             CliLinker::Core(linker) => {
                 let module = main_target.unwrap_core();
                 let instance = linker
@@ -775,10 +786,7 @@ impl RunCommand {
                     .map(CliInstance::Component)
                     .map_err(|e| self.handle_core_dump(&mut *store, e))
             }
-        };
-        finish_epoch_handler(store);
-
-        result
+        }
     }
 
     #[cfg(feature = "component-model")]
@@ -1183,41 +1191,14 @@ impl RunCommand {
         }
 
         if self.run.common.wasi.nn == Some(true) {
-            eprintln!(
+            bail!(
                 "\
-warning: Support for wasmtime-wasi-nn will soon be removed from this CLI and \
+Support for wasmtime-wasi-nn has been removed from this CLI and \
 maintained in a separate https://github.com/bytecodealliance/wasmtime-wasi-nn \
 repository and for more information see \
 https://github.com/bytecodealliance/wasmtime/issues/14937\
 "
             );
-            #[cfg(not(feature = "wasi-nn"))]
-            {
-                bail!("Cannot enable wasi-nn when the binary is not compiled with this feature.");
-            }
-            #[cfg(all(feature = "wasi-nn", feature = "component-model"))]
-            {
-                let (backends, registry) = self.collect_preloaded_nn_graphs()?;
-                match linker {
-                    CliLinker::Core(linker) => {
-                        wasmtime_wasi_nn::witx::add_to_linker(linker, |host| {
-                            host.wasi_nn_witx.as_mut().unwrap()
-                        })?;
-                        store.data_mut().wasi_nn_witx =
-                            Some(wasmtime_wasi_nn::witx::WasiNnCtx::new(backends, registry));
-                    }
-                    #[cfg(feature = "component-model")]
-                    CliLinker::Component(linker) => {
-                        wasmtime_wasi_nn::wit::add_to_linker(linker, |h: &mut Host| {
-                            let ctx = h.wasip1_ctx.as_mut().expect("wasi is not configured");
-                            let nn_ctx = h.wasi_nn_wit.as_mut().unwrap();
-                            WasiNnView::new(ctx.ctx().table, nn_ctx)
-                        })?;
-                        store.data_mut().wasi_nn_wit =
-                            Some(wasmtime_wasi_nn::wit::WasiNnCtx::new(backends, registry));
-                    }
-                }
-            }
         }
 
         if self.run.common.wasi.config == Some(true) {
@@ -1377,21 +1358,6 @@ https://github.com/bytecodealliance/wasmtime/issues/14937\
         store.data_mut().wasip1_ctx = Some(builder.build_p1());
         Ok(())
     }
-
-    #[cfg(feature = "wasi-nn")]
-    fn collect_preloaded_nn_graphs(
-        &self,
-    ) -> Result<(Vec<wasmtime_wasi_nn::Backend>, wasmtime_wasi_nn::Registry)> {
-        let graphs = self
-            .run
-            .common
-            .wasi
-            .nn_graph
-            .iter()
-            .map(|g| (g.format.clone(), g.dir.clone()))
-            .collect::<Vec<_>>();
-        wasmtime_wasi_nn::preload(&graphs)
-    }
 }
 
 /// The `T` in `Store<T>` for what the CLI is running.
@@ -1409,11 +1375,6 @@ pub struct Host {
     // crate. This has both `wasmtime_wasi::WasiCtx` as well as a
     // `ResourceTable` internally to be used.
     wasip1_ctx: Option<wasmtime_wasi::p1::WasiP1Ctx>,
-
-    #[cfg(feature = "wasi-nn")]
-    wasi_nn_wit: Option<wasmtime_wasi_nn::wit::WasiNnCtx>,
-    #[cfg(feature = "wasi-nn")]
-    wasi_nn_witx: Option<wasmtime_wasi_nn::witx::WasiNnCtx>,
 
     #[cfg(feature = "wasi-http")]
     wasi_http: Option<WasiHttpCtx>,

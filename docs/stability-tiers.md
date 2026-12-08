@@ -125,16 +125,12 @@ For explanations of what each tier means see below.
 | Target               | `x86_64-unknown-illumos`          | CI testing, full-time maintainer |
 | Target               | `x86_64-unknown-linux-musl` [^4]  | CI testing, full-time maintainer |
 | Target               | `x86_64-unknown-none` [^5]        | CI testing, full-time maintainer |
-| WASI Proposal        | [`wasi-nn`]                       | More expansive CI testing   |
-| WASI Proposal        | [`wasi-threads`]                  | More CI, unstable proposal  |
 | WASI Proposal        | [`wasi-config`]                   | unstable proposal           |
 | WASI Proposal        | [`wasi-keyvalue`]                 | unstable proposal           |
 | WASI Proposal        | [`wasi-tls`]                      | unstable proposal           |
 | *misc*               | Non-Wasmtime Cranelift usage [^1] | CI testing, full-time maintainer |
 | *misc*               | DWARF debugging [^2]              | CI testing, full-time maintainer, improved quality |
 
-[`wasi-nn`]: https://github.com/WebAssembly/wasi-nn
-[`wasi-threads`]: https://github.com/WebAssembly/wasi-threads
 [`wasi-config`]: https://github.com/WebAssembly/wasi-config
 [`wasi-keyvalue`]: https://github.com/WebAssembly/wasi-keyvalue
 [`wasi-tls`]: https://github.com/WebAssembly/wasi-tls
@@ -199,6 +195,8 @@ features to figure out how best to implement them and at least move them to Tier
 * [WASI proposal: `wasi-pubsub`](https://github.com/WebAssembly/wasi-pubsub)
 * [WASI proposal: `wasi-sql`](https://github.com/WebAssembly/wasi-sql)
 * [WASI proposal: `wasi-url`](https://github.com/WebAssembly/wasi-url)
+* [WASI proposal: `wasi-threads`](https://github.com/WebAssembly/wasi-threads)
+* [WASI proposal: `wasi-nn`](https://github.com/WebAssembly/wasi-nn)
 
 #### Compiler Support
 

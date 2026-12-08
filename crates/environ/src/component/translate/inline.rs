@@ -132,8 +132,7 @@ pub(super) fn run(
     // component.
     inliner.result.num_runtime_component_instances += 1;
     let frame = InlinerFrame::new(index, result, ComponentClosure::default(), args, None);
-    let resources_snapshot = types.resources_mut().clone();
-    let mut frames = vec![(frame, resources_snapshot)];
+    let mut frames = vec![(frame, ResourcesBuilder::default())];
     let exports = inliner.run(types, &mut frames)?;
     assert!(frames.is_empty());
 
@@ -396,7 +395,12 @@ impl<'a> Inliner<'a> {
                 // continue onwards.
                 Some(init) => match self.initializer(frames, types, init)? {
                     Some(new_frame) => {
-                        frames.push((new_frame, types.resources_mut().clone()));
+                        // Each new frame starts with a fresh set of resource
+                        // types unrelated to the previous frame. The `snapshot`
+                        // saved here will get restored once `new_frame`
+                        // finishes.
+                        let snapshot = mem::take(types.resources_mut());
+                        frames.push((new_frame, snapshot));
                     }
                     None => {}
                 },
