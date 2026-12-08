@@ -94,16 +94,9 @@ impl FieldMap {
     }
 
     /// Calculate the content size of a `HeaderMap`. This is a sum of the size
-    /// of all of the keys and all of the values.
+    /// of all of the fields, see `field_size`.
     fn content_size(map: &HeaderMap) -> usize {
-        let mut sum = 0;
-        for key in map.keys() {
-            sum += header_name_size(key);
-        }
-        for value in map.values() {
-            sum += header_value_size(value);
-        }
-        sum
+        map.iter().map(|(key, value)| field_size(key, value)).sum()
     }
 
     /// Sets the header `key` to the `values` list provided.
@@ -134,23 +127,22 @@ impl FieldMap {
             .map(|v| parse_header_value(&key, v))
             .collect::<Result<Vec<_>, _>>()?;
 
-        let key_size = header_name_size(&key);
-        let prev_values_size: usize = map.get_all(&key).iter().map(header_value_size).sum();
-        let mut new_size = *size - prev_values_size;
-        new_size += values.iter().map(header_value_size).sum::<usize>();
+        let prev_size = map
+            .get_all(&key)
+            .iter()
+            .map(|v| field_size(&key, v))
+            .sum::<usize>();
+        let new_size =
+            *size - prev_size + values.iter().map(|v| field_size(&key, v)).sum::<usize>();
 
         let mut values = values.into_iter();
         let Some(first) = values.next() else {
-            if map.remove(&key).is_some() {
-                *size = new_size - key_size;
-            }
+            map.remove(&key);
+            *size = new_size;
             return Ok(());
         };
-        if !map.contains_key(&key) {
-            if map.keys_len() >= MAX_FIELD_NAMES {
-                return Err(FieldMapError::TooManyFields);
-            }
-            new_size += key_size;
+        if !map.contains_key(&key) && map.keys_len() >= MAX_FIELD_NAMES {
+            return Err(FieldMapError::TooManyFields);
         }
         if new_size > limit {
             return Err(FieldMapError::TotalSizeTooBig);
@@ -192,10 +184,7 @@ impl FieldMap {
         if values.is_empty() {
             return Ok(Vec::new());
         }
-        let mut removed = header_name_size(&key);
-        for v in values.iter() {
-            removed += header_value_size(v);
-        }
+        let removed: usize = values.iter().map(|v| field_size(&key, v)).sum();
         let _ = map.remove(&key);
         *size -= removed;
         Ok(values)
@@ -236,23 +225,16 @@ impl FieldMap {
     ///
     /// If `key` is already present within the map then `value` is appended to
     /// the list of values it already has.
-    ///  TODO
     pub fn append_raw(
         &mut self,
         key: HeaderName,
         value: HeaderValue,
     ) -> Result<bool, FieldMapError> {
         let (map, limit, size) = self.mutable()?;
-        let key_size = header_name_size(&key);
-        let val_size = header_value_size(&value);
-        let new_size = if !map.contains_key(&key) {
-            if map.keys_len() >= MAX_FIELD_NAMES {
-                return Err(FieldMapError::TooManyFields);
-            }
-            *size + key_size + val_size
-        } else {
-            *size + val_size
-        };
+        if !map.contains_key(&key) && map.keys_len() >= MAX_FIELD_NAMES {
+            return Err(FieldMapError::TooManyFields);
+        }
+        let new_size = *size + field_size(&key, &value);
         if new_size > limit {
             return Err(FieldMapError::TotalSizeTooBig);
         }
@@ -271,6 +253,18 @@ impl FieldMap {
     pub fn set_immutable(&mut self) {
         self.limit = Limit::Immutable;
     }
+}
+
+/// Returns the size, in accounting cost, to consider for one `name`/`value`
+/// pair.
+///
+/// A `HeaderMap` stores a name with multiple values only once in memory, but
+/// the name is repeated for each value on the wire and when copied out to the
+/// guest. Go ahead and just count both the header and header value for each
+/// pair to get some rough accounting for both the in-memory and on-wire
+/// representation. It's all pretty lossy anyway...
+fn field_size(name: &HeaderName, value: &HeaderValue) -> usize {
+    header_name_size(name) + header_value_size(value)
 }
 
 /// Returns the size, in accounting cost, to consider for `name`.
@@ -468,6 +462,30 @@ mod tests {
         map.remove_all(hooks, name.clone())?;
         assert_eq!(map.size, 0);
 
+        Ok(())
+    }
+
+    #[test]
+    fn name_is_charged_for_each_value() -> Result<(), FieldMapError> {
+        let hooks = default_hooks();
+        let name = "a".repeat(1000);
+
+        let mut map = FieldMap::new_mutable(3000);
+        map.append(hooks, name.clone(), vec![])?;
+        map.append(hooks, name.clone(), vec![])?;
+        assert_eq!(map.size, FieldMap::content_size(&map));
+        assert_eq!(
+            map.append(hooks, name.clone(), vec![]),
+            Err(FieldMapError::TotalSizeTooBig)
+        );
+        assert_eq!(
+            map.set(hooks, name.clone(), vec![vec![]; 3]),
+            Err(FieldMapError::TotalSizeTooBig)
+        );
+        map.set(hooks, name.clone(), vec![vec![]; 2])?;
+        assert_eq!(map.size, FieldMap::content_size(&map));
+        map.remove_all(hooks, name)?;
+        assert_eq!(map.size, 0);
         Ok(())
     }
 

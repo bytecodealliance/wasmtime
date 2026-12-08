@@ -15,7 +15,7 @@ use crate::runtime::vm::instance::{InstanceLayout, OwnedInstance, OwnedVMContext
 use crate::runtime::vm::vmcontext::VMFunctionBody;
 use crate::runtime::vm::vmcontext::VMLazyThread;
 use crate::runtime::vm::{
-    HostResult, SendSyncPtr, UncaughtException, VMArrayCallFunction, VMFuncRef, VMGlobalDefinition,
+    CallKind, HostResult, SendSyncPtr, VMArrayCallFunction, VMFuncRef, VMGlobalDefinition,
     VMHandleTable, VMMemoryDefinition, VMOpaqueContext, VMResourceIndex, VMScope, VMStore,
     VMStoreContext, VMStoreRawPtr, VMTableImport, VMTransmitLocalState, VMTypedResource,
     VMWasmCallFunction, ValRaw, VmPtr, VmSafe, catch_unwind_and_record_trap,
@@ -549,7 +549,7 @@ impl ComponentInstance {
         // SAFETY: the safety requirement of `catch_unwind_and_record_trap` is
         // part of our own function's safety contract.
         unsafe {
-            catch_unwind_and_record_trap(store, UncaughtException::Trap, |store| f(store, instance))
+            catch_unwind_and_record_trap(store, CallKind::Component, |store| f(store, instance))
         }
     }
 

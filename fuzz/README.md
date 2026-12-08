@@ -52,6 +52,8 @@ At the time of writing, we have the following fuzz targets:
 * `compile`: Attempt to compile libFuzzer's raw input bytes with Wasmtime.
 * `compile-maybe-invalid`: Attempt to compile a wasm-smith-generated Wasm module
   with code sequences that may be invalid.
+* `coop_threading`: Generate cooperative-threading components, execute them in
+  Wasmtime, and independently validate their instrumented intrinsic traces.
 * `cranelift-fuzzgen`: Generate a Cranelift function and check that it returns
   the same results when compiled to the host and when using the Cranelift
   interpreter; only a subset of Cranelift IR is currently supported.

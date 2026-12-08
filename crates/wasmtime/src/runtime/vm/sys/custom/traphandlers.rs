@@ -43,4 +43,6 @@ extern "C" fn handle_trap(pc: usize, fp: usize, has_faulting_addr: bool, faultin
     })
 }
 
-pub fn lazy_per_thread_init() {}
+pub fn lazy_per_thread_init() -> bool {
+    true
+}

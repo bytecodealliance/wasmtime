@@ -23,7 +23,7 @@ use crate::runtime::func::{EntryStoreContext, HostFunc};
 use crate::runtime::store::{Asyncness, AutoAssertNoGc};
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
-    SendSyncPtr, UncaughtException, UnwindReason, VMArrayCallHostFuncContext, VMArrayCallNative,
+    CallKind, SendSyncPtr, UnwindReason, VMArrayCallHostFuncContext, VMArrayCallNative,
     VMCommonStackInformation, VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
 };
 use core::mem::MaybeUninit;
@@ -387,16 +387,13 @@ impl Activation {
         let result = crate::runtime::vm::catch_traps(
             installed.store,
             installed.context,
-            UncaughtException::Propagate,
+            CallKind::Core,
             |_caller, _interpreter| {
                 // A replayed host call that failed records its error, as a
                 // host function does, before the Wasm-to-array trampoline
                 // that called it raises the error (see `host_succeeded`).
                 if let Some(error) = pending.take() {
-                    crate::runtime::vm::record_host_unwind(
-                        UnwindReason::from(error),
-                        UncaughtException::Propagate,
-                    );
+                    crate::runtime::vm::record_host_unwind(UnwindReason::from(error));
                 }
                 // SAFETY: the fiber's control block and buffers are live, and
                 // its runtime state is installed. Finished activations are not

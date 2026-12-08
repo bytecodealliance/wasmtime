@@ -8,6 +8,7 @@ use crate::component::{
     Component, ComponentNamedList, Instance, InstancePre, Lift, Lower, ResourceType, Val,
 };
 use crate::prelude::*;
+use crate::runtime::vm::CallKind;
 use crate::{AsContextMut, Engine, Module, StoreContextMut};
 use alloc::sync::Arc;
 use core::marker;
@@ -1070,7 +1071,13 @@ impl<T: 'static> LinkerInstance<'_, T> {
     ) -> Result<()> {
         let dtor = try_new::<Arc<_>>(crate::func::HostFunc::wrap(
             &self.engine,
-            move |mut cx: crate::Caller<'_, T>, (param,): (u32,)| dtor(cx.as_context_mut(), param),
+            move |mut cx: crate::Caller<'_, T>, (param,): (u32,)| {
+                let result = dtor(cx.as_context_mut(), param);
+                // Note that host destructors are core host functions called
+                // from a component's `resource.drop`, so the result of the
+                // destructor is processed as if it's returning to a component.
+                CallKind::Component.apply(cx.as_context_mut().0, result)
+            },
         )?)?;
         self.insert(name, Definition::Resource(ty, dtor))?;
         Ok(())
@@ -1086,9 +1093,18 @@ impl<T: 'static> LinkerInstance<'_, T> {
             + Sync
             + 'static,
     {
+        let dtor = try_new::<Arc<_>>(dtor)?;
         let dtor = try_new::<Arc<_>>(crate::func::HostFunc::wrap_async(
             &self.engine,
-            move |cx: crate::Caller<'_, T>, (param,): (u32,)| dtor(cx.into(), param),
+            move |mut cx: crate::Caller<'_, T>, (param,): (u32,)| {
+                let dtor = dtor.clone();
+                Box::new(async move {
+                    let result = core::pin::Pin::from(dtor(cx.as_context_mut(), param)).await;
+                    // See `Self::resource` for why `CallKind::Component` is
+                    // used here.
+                    CallKind::Component.apply(cx.as_context_mut().0, result)
+                })
+            },
         )?)?;
         self.insert(name, Definition::Resource(ty, dtor))?;
         Ok(())

@@ -71,7 +71,7 @@ use crate::vm::component::{
     InstanceState,
 };
 use crate::vm::{
-    AlwaysMut, SendSyncPtr, UncaughtException, VMFuncRef, VMLazyThread, VMMemoryDefinition, VMStore,
+    AlwaysMut, CallKind, SendSyncPtr, VMFuncRef, VMLazyThread, VMMemoryDefinition, VMStore,
 };
 use crate::{AsContext, AsContextMut, Result, StoreContext, StoreContextMut, ValRaw, bail};
 use crate::{Instance as ModuleInstance, bail_bug};
@@ -3328,7 +3328,7 @@ impl Instance {
                                 as *mut [MaybeUninit<ValRaw>] as _,
                         )
                         .unwrap(),
-                        UncaughtException::Trap,
+                        CallKind::Component,
                     )?;
                 }
 
@@ -3632,7 +3632,7 @@ impl Instance {
                             &mut src[..count.max(dst.len())] as *mut [MaybeUninit<ValRaw>] as _,
                         )
                         .unwrap(),
-                        UncaughtException::Trap,
+                        CallKind::Component,
                     )?;
                 }
                 dst.copy_from_slice(&src[..dst.len()]);
@@ -3667,7 +3667,7 @@ impl Instance {
                             &mut store,
                             return_.as_non_null(),
                             my_src.as_mut_slice().into(),
-                            UncaughtException::Trap,
+                            CallKind::Component,
                         )?;
                     }
 
@@ -3735,7 +3735,7 @@ impl Instance {
                 &mut store,
                 function.as_non_null(),
                 params.as_mut_slice().into(),
-                UncaughtException::Trap,
+                CallKind::Component,
             )?;
         }
         Ok(params[0].get_u32())
@@ -4486,7 +4486,7 @@ impl Instance {
                         &mut store,
                         func_ref,
                         NonNull::from(&mut params[..]),
-                        UncaughtException::Trap,
+                        CallKind::Component,
                     )?;
                 }
 
