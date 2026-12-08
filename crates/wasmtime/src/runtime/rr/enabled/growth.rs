@@ -7,7 +7,7 @@
 use super::*;
 use crate::rr::Growable;
 use crate::store::StoreInstanceId;
-use objects::RecordedTable;
+use objects::{ENCODED_ID_SIZE, TableId};
 
 /// A failed guest growth.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,8 +22,8 @@ pub(super) struct GrowthFailure {
 
 #[derive(Debug, PartialEq, Eq)]
 enum RecordedGrowable {
-    Memory(RecordedMemory),
-    Table(RecordedTable),
+    Memory(MemoryId),
+    Table(TableId),
 }
 
 impl GrowthFailure {
@@ -61,26 +61,26 @@ impl GrowthFailure {
         })
     }
 
-    fn encode(&self) -> [u8; 21] {
+    /// Encodes a failure as `[kind, object ID, size, delta]`, where `kind` is
+    /// 0 for a memory and 1 for a table.
+    fn encode(&self) -> [u8; 1 + ENCODED_ID_SIZE + 16] {
         let (kind, id) = match self.object {
-            RecordedGrowable::Memory(id) => (0, id.as_u32()),
-            RecordedGrowable::Table(id) => (1, id.as_u32()),
+            RecordedGrowable::Memory(id) => (0, id.encode()),
+            RecordedGrowable::Table(id) => (1, id.encode()),
         };
-        let mut body = [0; 21];
+        let mut body = [0; 1 + ENCODED_ID_SIZE + 16];
         body[0] = kind;
-        body[1..5].copy_from_slice(&id.to_le_bytes());
-        body[5..13].copy_from_slice(&self.size.to_le_bytes());
-        body[13..].copy_from_slice(&self.delta.to_le_bytes());
+        body[1..][..ENCODED_ID_SIZE].copy_from_slice(&id);
+        body[1 + ENCODED_ID_SIZE..][..8].copy_from_slice(&self.size.to_le_bytes());
+        body[1 + ENCODED_ID_SIZE + 8..].copy_from_slice(&self.delta.to_le_bytes());
         body
     }
 
     pub fn decode(body: &mut Reader<'_>) -> Result<Self> {
-        let kind = body.u8()?;
-        let id = body.u32()?;
         let failure = GrowthFailure {
-            object: match kind {
-                0 => RecordedGrowable::Memory(RecordedMemory::from_u32(id)),
-                1 => RecordedGrowable::Table(RecordedTable::from_u32(id)),
+            object: match body.u8()? {
+                0 => RecordedGrowable::Memory(MemoryId::decode(body)?),
+                1 => RecordedGrowable::Table(TableId::decode(body)?),
                 _ => bail!("invalid kind of growth in trace"),
             },
             size: body.u64()?,

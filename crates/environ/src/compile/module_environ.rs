@@ -914,20 +914,10 @@ impl<'a, 'data> ModuleEnvironment<'a, 'data> {
                             params: sig.params().into(),
                         });
                 }
-                if self.tunables.debug_guest || self.tunables.rr.is_some() {
+                if self.tunables.debug_guest {
                     // All functions are potentially reachable and
                     // callable by the guest debugger, so they must
                     // all be flagged as escaping.
-                    //
-                    // Record/replay also requires this. Traces identify
-                    // functions by IDs that are assigned, as each instance
-                    // is created, to each of its defined functions that
-                    // has a `VMFuncRef` (that is, that escapes); see
-                    // `Objects::register_instance` in Wasmtime's
-                    // `runtime/rr/enabled/init.rs`. Which functions escape
-                    // must therefore not depend on whether `debug_guest`
-                    // is enabled, since a replay (which may be debugged)
-                    // must assign the same IDs as the recording.
                     self.flag_func_escaped(func_index);
                 }
                 self.result

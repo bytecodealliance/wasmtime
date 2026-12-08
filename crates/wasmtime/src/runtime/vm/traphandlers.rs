@@ -22,13 +22,13 @@ pub use self::signals::*;
 
 #[cfg(feature = "gc")]
 use crate::ThrownException;
+use crate::WasmBacktrace;
 #[cfg(has_native_signals)]
 use crate::runtime::module::lookup_code;
 use crate::runtime::store::{ExecutorRef, StoreOpaque};
 use crate::runtime::vm::sys::traphandlers;
 use crate::runtime::vm::{InterpreterRef, VMContext, VMStore, VMStoreContext, f32x4, f64x2, i8x16};
 use crate::{EntryStoreContext, prelude::*};
-use crate::{StoreContextMut, WasmBacktrace};
 use core::cell::Cell;
 use core::num::NonZeroU32;
 use core::ptr::{self, NonNull};
@@ -156,14 +156,18 @@ where
     // (e.g. `ret` is a "false"-y value) then it's recorded in TLS for the
     // unwind operation that's about to happen from Cranelift-generated code.
     let (ret, unwind) = R::maybe_catch_unwind(store, |store| f(store));
-    if let Some(mut unwind) = unwind {
-        if let UnwindReason::Trap(Ok(trap)) = &mut unwind {
-            uncaught_exception.apply(&mut trap.reason);
-        }
-        tls::with(|info| info.unwrap().record_unwind(unwind));
+    if let Some(unwind) = unwind {
+        record_host_unwind(unwind, uncaught_exception);
     }
 
     ret
+}
+
+pub(crate) fn record_host_unwind(mut unwind: UnwindReason, uncaught_exception: UncaughtException) {
+    if let UnwindReason::Trap(Ok(trap)) = &mut unwind {
+        uncaught_exception.apply(&mut trap.reason);
+    }
+    tls::with(|info| info.unwrap().record_unwind(unwind));
 }
 
 /// A trait used in conjunction with `catch_unwind_and_record_trap` to convert a
@@ -506,8 +510,8 @@ impl UncaughtException {
 
 /// Catches any wasm traps that happen within the execution of `closure`,
 /// returning them as a `Result`.
-pub fn catch_traps<T, F>(
-    store: &mut StoreContextMut<'_, T>,
+pub fn catch_traps<F>(
+    store: &mut StoreOpaque,
     old_state: &mut EntryStoreContext,
     uncaught_exception: UncaughtException,
     mut closure: F,
@@ -515,51 +519,21 @@ pub fn catch_traps<T, F>(
 where
     F: FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 {
-    let caller = store.0.default_caller();
+    let caller = store.default_caller();
 
-    let result =
-        CallThreadState::new(store.0, old_state, uncaught_exception).with(|_cx| {
-            match store.0.executor() {
-                ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
-                #[cfg(has_host_compiler_backend)]
-                ExecutorRef::Native => closure(caller, None),
-            }
-        });
+    let result = CallThreadState::new(store, old_state, uncaught_exception).with(|_cx| match store
+        .executor()
+    {
+        ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
+        #[cfg(has_host_compiler_backend)]
+        ExecutorRef::Native => closure(caller, None),
+    });
 
     // Wasm has returned, unwound or trapped back to the host.
-    store.0.on_wasm_to_host_transition();
+    store.on_wasm_to_host_transition();
 
     match result {
         Ok(x) => Ok(x),
-        Err(UnwindReason::Trap(reason)) => Err(crate::trap::from_runtime_box(store.0, reason?)),
-        #[cfg(all(feature = "std", panic = "unwind"))]
-        Err(UnwindReason::Panic(panic)) => std::panic::resume_unwind(panic),
-    }
-}
-
-/// Calls `resume`, which resumes a record/replay activation's raw fiber, with
-/// a `CallThreadState` for that activation registered on this host stack.
-///
-/// The activation's entry trampoline is on the fiber rather than beneath this
-/// frame. A trap unwinds to it, and the fiber's generated start trampoline
-/// then yields for the last time, after which `resume` returns `false`.
-///
-/// A `pending` error is recorded as the unwind reason before resuming. The
-/// activation must be parked at a host call that is resumed as failed, so that
-/// its Wasm-to-array trampoline raises the error.
-#[cfg(feature = "rr")]
-pub(crate) fn catch_replay_traps(
-    store: &mut StoreOpaque,
-    old_state: &mut EntryStoreContext,
-    pending: Option<Error>,
-    resume: impl FnOnce() -> bool,
-) -> Result<()> {
-    let state = CallThreadState::new(store, old_state, UncaughtException::Propagate);
-    if let Some(error) = pending {
-        state.record_unwind(UnwindReason::from(error));
-    }
-    match state.with(|_| resume()) {
-        Ok(()) => Ok(()),
         Err(UnwindReason::Trap(reason)) => Err(crate::trap::from_runtime_box(store, reason?)),
         #[cfg(all(feature = "std", panic = "unwind"))]
         Err(UnwindReason::Panic(panic)) => std::panic::resume_unwind(panic),

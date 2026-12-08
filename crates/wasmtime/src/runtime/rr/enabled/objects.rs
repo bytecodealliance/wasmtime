@@ -8,12 +8,23 @@
 //! depend on implementation details such as the dummy instances that own host
 //! memories and tables, while IDs in a trace must mean the same to other
 //! versions of Wasmtime.
+//!
+//! Functions, memories, tables, and globals are identified canonically, by
+//! [`FuncId`] and [`EntityId`]: as the definition of an instance, by its
+//! defined index, or otherwise as a host object, numbered in the order in which
+//! the trace defines host objects of its kind.
 
 use super::*;
+use crate::Instance;
 use crate::runtime::externals::{GlobalHashKey, TableHashKey};
 use crate::runtime::memory::MemoryHashKey;
 use crate::runtime::vm::VMFuncRefHashKey;
+use core::hash::Hash;
+use core::ops::Index;
 use wasmtime_environ::collections::TryPrimaryMap;
+use wasmtime_environ::{
+    DefinedFuncIndex, DefinedGlobalIndex, DefinedMemoryIndex, DefinedTableIndex, EntityRef,
+};
 
 macro_rules! define_ids {
     ($($(#[$attr:meta])* $name:ident;)*) => {
@@ -27,84 +38,289 @@ macro_rules! define_ids {
 }
 
 define_ids! {
-    /// The ID of a function in a trace.
-    RecordedFunc;
-    /// The ID of a memory in a trace.
-    RecordedMemory;
-    /// The ID of a global in a trace.
-    RecordedGlobal;
-    /// The ID of a table in a trace.
-    RecordedTable;
     /// The ID of a module in a trace.
     RecordedModule;
+    /// The ID of an instance in a trace: the number of instances created
+    /// before it.
+    RecordedInstance;
     /// The ID of a call across the host/Wasm boundary in a trace.
     RecordedCall;
 }
 
+/// The size of an object ID in a trace: a tag byte and two little-endian
+/// `u32`s. See [`FuncId::encode`] and [`EntityId::encode`].
+pub(super) const ENCODED_ID_SIZE: usize = 9;
+
+fn encode_id(tag: u8, a: u32, b: u32) -> [u8; ENCODED_ID_SIZE] {
+    let mut bytes = [0; ENCODED_ID_SIZE];
+    bytes[0] = tag;
+    bytes[1..5].copy_from_slice(&a.to_le_bytes());
+    bytes[5..].copy_from_slice(&b.to_le_bytes());
+    bytes
+}
+
+fn decode_id(body: &mut Reader<'_>) -> Result<(u8, u32, u32)> {
+    Ok((body.u8()?, body.u32()?, body.u32()?))
+}
+
+/// The canonical identity of a memory, table, or global in a trace, where
+/// `I` is the kind of index of the module's definitions of that kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum EntityId<I> {
+    /// An object that the host created: the `n`th such object of its kind,
+    /// in the order of the records that define them.
+    Host(u32),
+    /// An object that an instance defines, by its defined index.
+    Defined(RecordedInstance, I),
+}
+
+/// The ID of a memory in a trace.
+pub(super) type MemoryId = EntityId<DefinedMemoryIndex>;
+/// The ID of a table in a trace.
+pub(super) type TableId = EntityId<DefinedTableIndex>;
+/// The ID of a global in a trace.
+pub(super) type GlobalId = EntityId<DefinedGlobalIndex>;
+
+impl<I: EntityRef> EntityId<I> {
+    /// Encodes an ID as a tag byte and two little-endian `u32`s:
+    ///
+    /// * `1, n, 0`: `Host(n)`.
+    /// * `2, instance, index`: `Defined(instance, index)`.
+    pub fn encode(self) -> [u8; ENCODED_ID_SIZE] {
+        match self {
+            Self::Host(n) => encode_id(1, n, 0),
+            Self::Defined(instance, index) => {
+                let index = u32::try_from(index.index()).expect("defined indices are `u32`s");
+                encode_id(2, instance.as_u32(), index)
+            }
+        }
+    }
+
+    /// Decodes [`EntityId::encode`].
+    pub fn decode(body: &mut Reader<'_>) -> Result<Self> {
+        Ok(match decode_id(body)? {
+            (1, n, 0) => Self::Host(n),
+            (2, instance, index) => Self::Defined(
+                RecordedInstance::from_u32(instance),
+                I::new(usize::try_from(index)?),
+            ),
+            _ => bail!("invalid object ID in trace"),
+        })
+    }
+}
+
+/// The canonical identity of a function in a trace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum FuncId {
+    /// A host function: the `n`th host function that the trace defines, with
+    /// a `HOST` record. These are names that the trace introduces, which
+    /// replay binds to stubs of its own.
+    Host(u32),
+    /// A function that an instance defines, by its index among the module's
+    /// defined functions.
+    Defined(RecordedInstance, DefinedFuncIndex),
+    /// An instance's startup function, which is not a function of its module
+    /// and so cannot be referred to.
+    Startup(RecordedInstance),
+}
+
+impl FuncId {
+    /// Encodes a nullable function reference as a tag byte and two
+    /// little-endian `u32`s:
+    ///
+    /// * `0, 0, 0`: null.
+    /// * `1, n, 0`: `Host(n)`.
+    /// * `2, instance, index`: `Defined(instance, index)`.
+    /// * `3, instance, 0`: `Startup(instance)`.
+    pub fn encode(id: Option<Self>) -> [u8; ENCODED_ID_SIZE] {
+        match id {
+            None => encode_id(0, 0, 0),
+            Some(Self::Host(n)) => encode_id(1, n, 0),
+            Some(Self::Defined(instance, index)) => encode_id(2, instance.as_u32(), index.as_u32()),
+            Some(Self::Startup(instance)) => encode_id(3, instance.as_u32(), 0),
+        }
+    }
+
+    /// Decodes [`FuncId::encode`].
+    pub fn decode(body: &mut Reader<'_>) -> Result<Option<Self>> {
+        Ok(match decode_id(body)? {
+            (0, 0, 0) => None,
+            (1, n, 0) => Some(Self::Host(n)),
+            (2, instance, index) => Some(Self::Defined(
+                RecordedInstance::from_u32(instance),
+                DefinedFuncIndex::from_u32(index),
+            )),
+            (3, instance, 0) => Some(Self::Startup(RecordedInstance::from_u32(instance))),
+            _ => bail!("invalid function reference in trace"),
+        })
+    }
+
+    pub fn is_host(self) -> bool {
+        matches!(self, Self::Host(_))
+    }
+}
+
 pub(super) struct FuncInfo {
     pub func: Func,
-    pub host: bool,
-    /// Whether this is an instance's startup function, which is not a function
-    /// of its module and so cannot be referred to.
-    pub startup: bool,
     pub params: TryVec<Kind>,
     pub results: TryVec<Kind>,
 }
 
+/// The registered functions, by ID.
+#[derive(Default)]
+pub(super) struct Funcs(TryHashMap<FuncId, FuncInfo>);
+
+impl Funcs {
+    pub fn get(&self, id: FuncId) -> Option<&FuncInfo> {
+        self.0.get(&id)
+    }
+}
+
+impl Index<FuncId> for Funcs {
+    type Output = FuncInfo;
+
+    /// Looks up a function that is known to be registered.
+    fn index(&self, id: FuncId) -> &FuncInfo {
+        self.get(id).expect("function is registered")
+    }
+}
+
+/// The registered memories, tables, or globals, by ID, where `K` is the key
+/// that identifies an object of the kind within its store.
+pub(super) struct Entities<I, T, K> {
+    by_id: TryHashMap<EntityId<I>, T>,
+    by_key: TryHashMap<K, EntityId<I>>,
+    /// The number of host objects, and the `n` of the next `EntityId::Host`.
+    hosts: u32,
+}
+
+impl<I, T, K> Default for Entities<I, T, K> {
+    fn default() -> Self {
+        Self {
+            by_id: TryHashMap::default(),
+            by_key: TryHashMap::default(),
+            hosts: 0,
+        }
+    }
+}
+
+impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
+    pub fn get(&self, id: EntityId<I>) -> Option<T> {
+        self.by_id.get(&id).copied()
+    }
+
+    /// Looks up an object that the trace refers to.
+    pub fn get_recorded(&self, id: EntityId<I>) -> Result<T> {
+        self.get(id)
+            .ok_or_else(|| format_err!("invalid object ID in trace"))
+    }
+
+    pub fn find(&self, key: &K) -> Option<EntityId<I>> {
+        self.by_key.get(key).copied()
+    }
+
+    /// The ID that the next host object will have.
+    pub fn next_host(&self) -> EntityId<I> {
+        EntityId::Host(self.hosts)
+    }
+
+    /// Registers an object, which must not be registered yet, as `id`.
+    pub fn add(&mut self, id: EntityId<I>, key: K, object: T) -> Result<()> {
+        let previous = self.by_id.insert(id, object)?;
+        debug_assert!(previous.is_none(), "duplicate object ID");
+        self.by_key.insert(key, id)?;
+        Ok(())
+    }
+
+    /// Registers a host object, which must not be registered yet, with the
+    /// next host ID.
+    pub fn add_host(&mut self, key: K, object: T) -> Result<EntityId<I>> {
+        let id = self.next_host();
+        let hosts = self
+            .hosts
+            .checked_add(1)
+            .ok_or_else(|| format_err!("too many host objects"))?;
+        self.add(id, key, object)?;
+        self.hosts = hosts;
+        Ok(id)
+    }
+}
+
+impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Index<EntityId<I>> for Entities<I, T, K> {
+    type Output = T;
+
+    /// Looks up an object that is known to be registered.
+    fn index(&self, id: EntityId<I>) -> &T {
+        self.by_id.get(&id).expect("object is registered")
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Objects {
-    pub funcs: TryPrimaryMap<RecordedFunc, FuncInfo>,
-    funcs_by_key: TryHashMap<VMFuncRefHashKey, RecordedFunc>,
-    pub memories: TryPrimaryMap<RecordedMemory, Memory>,
-    memories_by_key: TryHashMap<MemoryHashKey, RecordedMemory>,
-    pub globals: TryPrimaryMap<RecordedGlobal, crate::Global>,
-    globals_by_key: TryHashMap<GlobalHashKey, RecordedGlobal>,
-    pub tables: TryPrimaryMap<RecordedTable, crate::Table>,
-    tables_by_key: TryHashMap<TableHashKey, RecordedTable>,
+    pub funcs: Funcs,
+    funcs_by_key: TryHashMap<VMFuncRefHashKey, FuncId>,
+    /// The number of host functions, and the `n` of the next `FuncId::Host`.
+    hosts: u32,
+    pub instances: TryPrimaryMap<RecordedInstance, Instance>,
+    pub memories: Entities<DefinedMemoryIndex, Memory, MemoryHashKey>,
+    pub tables: Entities<DefinedTableIndex, crate::Table, TableHashKey>,
+    pub globals: Entities<DefinedGlobalIndex, crate::Global, GlobalHashKey>,
     pub modules: TryPrimaryMap<RecordedModule, crate::Module>,
 }
 
 impl Objects {
-    /// Encodes a function reference: zero if it is null, and otherwise one more
-    /// than the function's ID.
+    /// The ID of a function reference, or `None` if it is null.
     ///
     /// # Safety
     ///
     /// `ptr` must be null or a valid pointer to a `VMFuncRef`.
-    pub unsafe fn encode_ref(&self, ptr: *mut core::ffi::c_void) -> Result<u32> {
+    pub unsafe fn encode_ref(&self, ptr: *mut core::ffi::c_void) -> Result<Option<FuncId>> {
         let Some(ptr) = NonNull::new(ptr.cast::<VMFuncRef>()) else {
-            return Ok(0);
+            return Ok(None);
         };
         // SAFETY: inherited from this function's contract.
         let func = unsafe { ptr.as_ref() };
-        // Cannot overflow: `u32::MAX` is not a valid ID.
-        Ok(1 + self.find_func_ref(func)?.as_u32())
+        Ok(Some(self.find_func_ref(func)?))
     }
 
     /// The function that `id` refers to in a trace.
-    pub fn referable_func(&self, id: RecordedFunc) -> Result<Func> {
+    pub fn referable_func(&self, id: FuncId) -> Result<Func> {
+        ensure!(
+            !matches!(id, FuncId::Startup(_)),
+            "instance startup cannot be used as a function reference"
+        );
         let func = self
             .funcs
             .get(id)
             .ok_or_else(|| format_err!("invalid function ID in trace"))?;
-        ensure!(
-            !func.startup,
-            "instance startup cannot be used as a function reference"
-        );
         Ok(func.func)
     }
 
-    /// Decodes a function reference from [`Objects::encode_ref`].
-    pub fn decode_ref(&self, id: u32) -> Result<Option<Func>> {
-        id.checked_sub(1)
-            .map(|id| self.referable_func(RecordedFunc::from_u32(id)))
-            .transpose()
+    /// The function that a reference from [`Objects::encode_ref`] refers to.
+    pub fn decode_ref(&self, id: Option<FuncId>) -> Result<Option<Func>> {
+        id.map(|id| self.referable_func(id)).transpose()
     }
 
-    pub fn add_func(&mut self, store: &StoreOpaque, func: Func) -> Result<RecordedFunc> {
-        if let Ok(id) = self.find_func(store, func) {
-            return Ok(id);
-        }
+    /// The ID that the next host function will have.
+    pub fn next_host(&self) -> FuncId {
+        FuncId::Host(self.hosts)
+    }
+
+    /// Registers a host function, which must not be registered yet, with the
+    /// next host function ID.
+    pub fn add_host_func(&mut self, store: &StoreOpaque, func: Func) -> Result<FuncId> {
+        let id = self.next_host();
+        let hosts = self
+            .hosts
+            .checked_add(1)
+            .ok_or_else(|| format_err!("too many host functions"))?;
+        self.add_func(store, func, id)?;
+        self.hosts = hosts;
+        Ok(id)
+    }
+
+    /// Registers `func`, which must not be registered yet, as `id`.
+    pub fn add_func(&mut self, store: &StoreOpaque, func: Func, id: FuncId) -> Result<()> {
         // SAFETY: the store owns the function and its context.
         let (key, magic) = unsafe {
             let raw = func.vm_func_ref(store);
@@ -116,6 +332,10 @@ impl Objects {
             wasmtime_environ::VM_ARRAY_CALL_HOST_FUNC_MAGIC => true,
             _ => bail!("unsupported function context in record/replay"),
         };
+        ensure!(
+            host == id.is_host(),
+            "unregistered guest function crossed the record/replay boundary"
+        );
         let ty = func.load_ty(store);
         let mut params = TryVec::with_capacity(ty.params().len())?;
         for param in ty.params() {
@@ -134,64 +354,59 @@ impl Objects {
         {
             bail!(codec::UNSUPPORTED);
         }
-        let id = self.funcs.push(FuncInfo {
-            func,
-            host,
-            startup: false,
-            params,
-            results,
-        })?;
+        let previous = self.funcs.0.insert(
+            id,
+            FuncInfo {
+                func,
+                params,
+                results,
+            },
+        )?;
+        debug_assert!(previous.is_none(), "duplicate function ID {id:?}");
         self.funcs_by_key.insert(key, id)?;
-        Ok(id)
+        Ok(())
     }
 
-    pub fn find_func(&self, store: &StoreOpaque, func: Func) -> Result<RecordedFunc> {
+    pub fn find_func(&self, store: &StoreOpaque, func: Func) -> Result<FuncId> {
         // SAFETY: the store owns the function.
         self.find_func_ref(unsafe { func.vm_func_ref(store).as_ref() })
     }
 
-    pub fn find_func_ref(&self, func: &VMFuncRef) -> Result<RecordedFunc> {
+    pub fn find_func_ref(&self, func: &VMFuncRef) -> Result<FuncId> {
         self.funcs_by_key
             .get(&func.hash_key())
             .copied()
             .ok_or_else(|| format_err!("unregistered function crossed the record/replay boundary"))
     }
 
-    pub fn add_memory(&mut self, store: &StoreOpaque, memory: Memory) -> Result<RecordedMemory> {
-        let id = self.memories.push(memory)?;
-        self.memories_by_key.insert(memory.hash_key(store), id)?;
-        Ok(id)
+    /// Registers a memory that the host created.
+    pub fn add_host_memory(&mut self, store: &StoreOpaque, memory: Memory) -> Result<MemoryId> {
+        self.memories.add_host(memory.hash_key(store), memory)
     }
 
-    pub fn find_memory(&self, store: &StoreOpaque, memory: Memory) -> Option<RecordedMemory> {
-        self.memories_by_key.get(&memory.hash_key(store)).copied()
+    pub fn find_memory(&self, store: &StoreOpaque, memory: Memory) -> Option<MemoryId> {
+        self.memories.find(&memory.hash_key(store))
     }
 
-    pub fn add_global(
+    /// Registers a table that the host created.
+    pub fn add_host_table(&mut self, store: &StoreOpaque, table: crate::Table) -> Result<TableId> {
+        self.tables.add_host(table.hash_key(store), table)
+    }
+
+    pub fn find_table(&self, store: &StoreOpaque, table: crate::Table) -> Option<TableId> {
+        self.tables.find(&table.hash_key(store))
+    }
+
+    /// Registers a global that the host created.
+    pub fn add_host_global(
         &mut self,
         store: &StoreOpaque,
         global: crate::Global,
-    ) -> Result<RecordedGlobal> {
-        let id = self.globals.push(global)?;
-        self.globals_by_key.insert(global.hash_key(store), id)?;
-        Ok(id)
+    ) -> Result<GlobalId> {
+        self.globals.add_host(global.hash_key(store), global)
     }
 
-    pub fn find_global(
-        &self,
-        store: &StoreOpaque,
-        global: crate::Global,
-    ) -> Option<RecordedGlobal> {
-        self.globals_by_key.get(&global.hash_key(store)).copied()
-    }
-
-    pub fn add_table(&mut self, store: &StoreOpaque, table: crate::Table) -> Result<RecordedTable> {
-        let id = self.tables.push(table)?;
-        self.tables_by_key.insert(table.hash_key(store), id)?;
-        Ok(id)
-    }
-
-    pub fn find_table(&self, store: &StoreOpaque, table: crate::Table) -> Option<RecordedTable> {
-        self.tables_by_key.get(&table.hash_key(store)).copied()
+    pub fn find_global(&self, store: &StoreOpaque, global: crate::Global) -> Option<GlobalId> {
+        self.globals.find(&global.hash_key(store))
     }
 }

@@ -3,28 +3,41 @@
 //! Each record has a one-byte tag and a four-byte payload length. The format is
 //! versioned independently of Wasmtime: changing it requires changing MAGIC.
 
-use super::{Objects, RecordedCall};
+use super::{ENCODED_ID_SIZE, FuncId, Objects, RecordedCall};
 use crate::prelude::*;
 use crate::store::StoreOpaque;
 use crate::{HeapType, RefType, Trap, ValRaw, ValType};
 use core::mem::MaybeUninit;
 
-pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0b";
+pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0c";
 pub(super) const END: u8 = 0;
 pub(super) const ENTER_WASM: u8 = 1;
 pub(super) const LEAVE_WASM: u8 = 2;
 pub(super) const ENTER_HOST: u8 = 3;
 pub(super) const LEAVE_HOST: u8 = 4;
+/// A write to a memory by the host: `[memory ID, offset, bytes]`.
 pub(super) const WRITE: u8 = 5;
-/// A memory's growth by the host: `[id, new size in bytes]`.
+/// A memory's growth by the host: `[memory ID, new size in bytes]`.
 pub(super) const RESIZE: u8 = 6;
 
+/// A host function's definition: `[n, parameter types, result types]`. This
+/// defines `FuncId::Host(n)`, where `n` is the number of host functions that
+/// the trace defined before it.
 pub(super) const HOST: u8 = 7;
 /// A module's first instantiation: `[id, SHA-256 of its bytecode]`.
 pub(super) const MODULE: u8 = 8;
+/// An instance's creation: `[id, module id, imports]`, where `id` is the
+/// number of instances created before it, and each import is the `FuncId` or
+/// `EntityId` of its object.
 pub(super) const INSTANCE: u8 = 9;
+/// A global that the host created: `[n, type, mutability, value]`. Like
+/// `HOST`, this defines `EntityId::Host(n)` among globals.
 pub(super) const GLOBAL: u8 = 10;
+/// A memory that the host created: `[n, type]`. Like `HOST`, this defines
+/// `EntityId::Host(n)` among memories.
 pub(super) const MEMORY: u8 = 11;
+/// A table that the host created: `[n, type, initial element]`. Like `HOST`,
+/// this defines `EntityId::Host(n)` among tables.
 pub(super) const TABLE: u8 = 12;
 /// A guest's failed `memory.grow` or `table.grow`; see `GrowthFailure`.
 pub(super) const GROWTH_FAILED: u8 = 13;
@@ -104,10 +117,11 @@ impl Kind {
     }
 
     /// The size of a value of this type in a trace. Function references are
-    /// represented by IDs.
+    /// represented by IDs (see [`FuncId::encode`]).
     pub fn size(self) -> usize {
         match self {
-            Self::I32 | Self::F32 | Self::FuncRef { .. } => 4,
+            Self::FuncRef { .. } => ENCODED_ID_SIZE,
+            Self::I32 | Self::F32 => 4,
             Self::I64 | Self::F64 => 8,
             Self::V128 => 16,
             Self::Unsupported => 0,
@@ -145,7 +159,7 @@ pub(super) unsafe fn values(
     bytes: &mut TryVec<u8>,
     kinds: &[Kind],
     raw: *const ValRaw,
-    mut encode_ref: impl FnMut(*mut core::ffi::c_void) -> Result<u32>,
+    mut encode_ref: impl FnMut(*mut core::ffi::c_void) -> Result<Option<FuncId>>,
 ) -> Result<()> {
     for (i, kind) in kinds.iter().enumerate() {
         // SAFETY: the caller guarantees these slots have the specified types.
@@ -157,7 +171,7 @@ pub(super) unsafe fn values(
             Kind::F64 => bytes.extend_from_slice(&value.get_f64().to_le_bytes())?,
             Kind::V128 => bytes.extend_from_slice(&value.get_v128().to_le_bytes())?,
             Kind::FuncRef { .. } => {
-                bytes.extend_from_slice(&encode_ref(value.get_funcref())?.to_le_bytes())?
+                bytes.extend_from_slice(&FuncId::encode(encode_ref(value.get_funcref())?))?
             }
             Kind::Unsupported => bail!(UNSUPPORTED),
         }
@@ -182,7 +196,7 @@ pub(super) unsafe fn outcome(
     result: &Result<()>,
     kinds: &[Kind],
     raw: *const ValRaw,
-    encode_ref: impl FnMut(*mut core::ffi::c_void) -> Result<u32>,
+    encode_ref: impl FnMut(*mut core::ffi::c_void) -> Result<Option<FuncId>>,
 ) -> Result<()> {
     let call = call.as_u32().to_le_bytes();
     match result {
@@ -303,6 +317,17 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Reads a nullable function reference from [`FuncId::encode`].
+    pub fn func(&mut self) -> Result<Option<FuncId>> {
+        FuncId::decode(self)
+    }
+
+    /// Reads a non-null function reference from [`FuncId::encode`].
+    pub fn non_null_func(&mut self) -> Result<FuncId> {
+        self.func()?
+            .ok_or_else(|| format_err!("null function in trace"))
+    }
+
     /// Reads a type from [`Kind::encode`].
     pub fn kind(&mut self) -> Result<Kind> {
         Ok(match self.u8()? {
@@ -325,7 +350,7 @@ impl<'a> Reader<'a> {
             Kind::F64 => ValRaw::f64(self.u64()?),
             Kind::V128 => ValRaw::v128(u128::from_le_bytes(self.take(16)?.try_into().unwrap())),
             Kind::FuncRef { nullable } => {
-                ValRaw::funcref(match objects.decode_ref(self.u32()?)? {
+                ValRaw::funcref(match objects.decode_ref(self.func()?)? {
                     Some(func) => func.vm_func_ref(store).as_ptr().cast(),
                     None => {
                         ensure!(nullable, "null value of non-nullable type in trace");

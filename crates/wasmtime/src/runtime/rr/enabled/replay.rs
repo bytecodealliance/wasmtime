@@ -37,7 +37,7 @@ pub struct Replayer {
     instances: TryVec<Instance>,
     /// The startup function of a newly created instance, which must run before
     /// anything else.
-    pending_startup: Option<RecordedFunc>,
+    pending_startup: Option<FuncId>,
     /// Storage for encoding values to compare with the trace.
     scratch: TryVec<u8>,
     finished: bool,
@@ -57,7 +57,7 @@ enum Observed {
     /// An activation called a host function.
     Host {
         activation: RecordedCall,
-        func: RecordedFunc,
+        func: FuncId,
         values: HostValues,
     },
     /// An activation finished.
@@ -149,9 +149,6 @@ impl Replayer {
     /// be cancelled by dropping the future, and then resumed by calling this
     /// again. After an error, replay cannot be resumed.
     pub async fn run(&mut self) -> Result<ReplayStop> {
-        // Invalidate handles to state that Wasm may mutate, as ordinary calls
-        // into Wasm do when they return to the host.
-        self.store.as_context_mut().0.on_wasm_to_host_transition();
         core::future::poll_fn(|cx| {
             for _ in 0..256 {
                 if self.finished {
@@ -260,7 +257,7 @@ impl Replayer {
     /// Starts a recorded call into Wasm.
     fn enter_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
         self.require_idle()?;
-        let func = RecordedFunc::from_u32(body.u32()?);
+        let func = body.non_null_func()?;
         let call = RecordedCall::from_u32(body.u32()?);
         ensure!(
             self.activations.iter().all(|a| a.call != call),
@@ -271,11 +268,14 @@ impl Replayer {
         let info = objects
             .funcs
             .get(func)
-            .filter(|f| !f.host)
+            .filter(|_| !func.is_host())
             .ok_or_else(|| format_err!("invalid function ID in trace"))?;
         match self.pending_startup.take() {
             Some(startup) => ensure!(func == startup, "instance startup missing from trace"),
-            None => ensure!(!info.startup, "repeated instance startup in trace"),
+            None => ensure!(
+                !matches!(func, FuncId::Startup(_)),
+                "repeated instance startup in trace"
+            ),
         }
         let mut values = TryVec::new();
         values.resize_with(info.params.len().max(info.results.len()), || {
@@ -293,7 +293,7 @@ impl Replayer {
 
     /// Checks a guest's call to a host function.
     fn enter_host(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let func = RecordedFunc::from_u32(body.u32()?);
+        let func = body.non_null_func()?;
         let call = RecordedCall::from_u32(body.u32()?);
         let Some(Observed::Host {
             activation,
@@ -305,10 +305,8 @@ impl Replayer {
         };
         ensure!(
             func == observed,
-            "the guest diverged from the trace: it should have called host function {}, \
-             but called {}",
-            func.as_u32(),
-            observed.as_u32(),
+            "the guest diverged from the trace: it should have called host function \
+             {func:?}, but called {observed:?}",
         );
         let hosts = self.activations.iter().filter_map(|a| a.host.as_ref());
         ensure!(
@@ -329,9 +327,8 @@ impl Replayer {
         };
         ensure!(
             body.rest() == &self.scratch[..],
-            "the guest diverged from the trace: it called host function {} with \
+            "the guest diverged from the trace: it called host function {func:?} with \
              different arguments",
-            func.as_u32(),
         );
         let activation = self.activations.iter_mut().find(|a| a.call == activation);
         activation.unwrap().host = Some(HostCall { call, func, values });
@@ -398,7 +395,7 @@ impl Replayer {
 
     /// Replays a write to a memory by the host.
     fn write(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let id = RecordedMemory::from_u32(body.u32()?);
+        let id = MemoryId::decode(body)?;
         let offset = usize::try_from(body.u64()?)?;
         let bytes = body.rest();
         let store = self.store.as_context_mut().0;
@@ -413,7 +410,7 @@ impl Replayer {
 
     /// Replays a memory's growth by the host.
     fn resize(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let id = RecordedMemory::from_u32(body.u32()?);
+        let id = MemoryId::decode(body)?;
         let new_size = body.u64()?;
         body.end()?;
         let store = self.store.as_context_mut().0;
@@ -487,11 +484,7 @@ impl Drop for Replayer {
 }
 
 impl StoreOpaque {
-    fn rr_replayed_memory(&self, id: RecordedMemory) -> Result<Memory> {
-        self.rr_objects()
-            .memories
-            .get(id)
-            .copied()
-            .ok_or_else(|| format_err!("invalid memory ID in trace"))
+    fn rr_replayed_memory(&self, id: MemoryId) -> Result<Memory> {
+        self.rr_objects().memories.get_recorded(id)
     }
 }

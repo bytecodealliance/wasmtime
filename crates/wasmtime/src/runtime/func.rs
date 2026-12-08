@@ -1505,7 +1505,7 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
         return Err(trap);
     }
     let result = crate::runtime::vm::catch_traps(
-        store,
+        store.0,
         &mut previous_runtime_state,
         uncaught_exception,
         closure,

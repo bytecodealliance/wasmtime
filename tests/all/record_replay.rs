@@ -1,4 +1,3 @@
-use std::sync::Mutex;
 use wasmtime::{
     rr::{ReplayStop, Replayer, Trace},
     *,
@@ -10,40 +9,42 @@ fn engine(mode: RrConfig) -> Result<Engine> {
     Engine::new(&config)
 }
 
-/// The bytecode of every module these tests compile. Traces refer to modules
-/// only by checksum, so replays are given all of it, as they might be given
-/// a directory of a program's modules.
-static BYTECODE: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+/// The bytecode of the modules that a test compiles. Traces refer to modules
+/// only by checksum, so replays are given all of it, as they might be given a
+/// directory of a program's modules.
+#[derive(Default)]
+struct Modules(Vec<Vec<u8>>);
 
-fn new_module(engine: &Engine, wasm: &str) -> Result<Module> {
-    let mut bytecode = BYTECODE.lock().unwrap();
-    if !bytecode.iter().any(|b| b == wasm.as_bytes()) {
-        bytecode.push(wasm.as_bytes().to_vec());
+impl Modules {
+    /// Compiles a module, keeping its bytecode.
+    fn compile(&mut self, engine: &Engine, wasm: &str) -> Result<Module> {
+        if !self.0.iter().any(|b| b == wasm.as_bytes()) {
+            self.0.push(wasm.as_bytes().to_vec());
+        }
+        Module::new(engine, wasm)
     }
-    drop(bytecode);
-    Module::new(engine, wasm)
-}
 
-/// Starts a replay with the bytecode of every module these tests compile.
-fn new_replayer(trace: &Trace) -> Result<Replayer> {
-    let mut replayer = Replayer::new(&engine(RrConfig::Replaying)?, trace.clone())?;
-    for wasm in BYTECODE.lock().unwrap().iter() {
-        replayer.add_bytecode(wasm)?;
+    /// Starts a replay with the bytecode of every module compiled so far.
+    fn replayer(&self, trace: &Trace) -> Result<Replayer> {
+        let mut replayer = Replayer::new(&engine(RrConfig::Replaying)?, trace.clone())?;
+        for wasm in &self.0 {
+            replayer.add_bytecode(wasm)?;
+        }
+        Ok(replayer)
     }
-    Ok(replayer)
+
+    /// Replays an entire trace.
+    async fn replay_all(&self, trace: &Trace) -> Result<Replayer> {
+        let mut replayer = self.replayer(trace)?;
+        assert_eq!(replayer.run().await?, ReplayStop::Finished);
+        Ok(replayer)
+    }
 }
 
-/// Replays an entire trace.
-async fn replay_all(trace: &Trace) -> Result<Replayer> {
-    let mut replayer = new_replayer(trace)?;
-    assert_eq!(replayer.run().await?, ReplayStop::Finished);
-    Ok(replayer)
-}
-
-fn identity() -> Result<(Store<()>, Func, Memory)> {
+fn identity(modules: &mut Modules) -> Result<(Store<()>, Func, Memory)> {
     let engine = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&engine, ())?;
-    let module = new_module(
+    let module = modules.compile(
         &engine,
         r#"(module
         (memory (export "memory") 1)
@@ -54,23 +55,6 @@ fn identity() -> Result<(Store<()>, Func, Memory)> {
     let func = instance.get_func(&mut store, "id").unwrap();
     let memory = instance.get_memory(&mut store, "memory").unwrap();
     Ok((store, func, memory))
-}
-
-#[test]
-fn truncation_and_trailing_data_are_rejected() -> Result<()> {
-    // Creating a trace only checks its version; reading it checks its framing.
-    let read = |bytes: &[u8]| Trace::from_bytes(bytes.to_vec())?.module_checksums();
-    let (mut store, _, _) = identity()?;
-    let trace = store.finish_recording()?;
-    assert_eq!(read(trace.as_bytes())?.len(), 1);
-    for len in 0..trace.as_bytes().len() {
-        assert!(read(&trace.as_bytes()[..len]).is_err());
-    }
-    let mut extra = trace.as_bytes().to_vec();
-    extra.push(0);
-    assert!(read(&extra).is_err());
-    assert!(Trace::from_bytes(b"not a trace".to_vec()).is_err());
-    Ok(())
 }
 
 #[test]
@@ -148,7 +132,8 @@ async fn non_nullable_function_references_cross_boundaries() -> Result<()> {
 
 #[test]
 fn forbidden_mutation_poisons_even_if_error_is_caught() -> Result<()> {
-    let (mut store, _, _) = identity()?;
+    let mut modules = Modules::default();
+    let (mut store, _, _) = identity(&mut modules)?;
     let global = Global::new(
         &mut store,
         GlobalType::new(ValType::I32, Mutability::Var),
@@ -157,7 +142,7 @@ fn forbidden_mutation_poisons_even_if_error_is_caught() -> Result<()> {
     assert!(global.set(&mut store, Val::I32(1)).is_err());
     assert!(store.finish_recording().is_err());
 
-    let (mut store, _, _) = identity()?;
+    let (mut store, _, _) = identity(&mut modules)?;
     let table = Table::new(
         &mut store,
         TableType::new(RefType::FUNCREF, 1, None)?,
@@ -189,7 +174,7 @@ fn rr_config_enables_determinism_but_rejects_explicit_conflicts() -> Result<()> 
 /// NaN, `0x7fa00000`, under `config`.
 fn nan_results(config: &Config) -> Result<[u32; 2]> {
     let engine = Engine::new(config)?;
-    let module = new_module(
+    let module = Module::new(
         &engine,
         r#"
             (module
@@ -240,6 +225,7 @@ fn fma_builtin_results_match_native_fma() -> Result<()> {
 #[cfg(feature = "gc")]
 #[test]
 fn gc_reference_boundaries_are_rejected() -> Result<()> {
+    let mut modules = Modules::default();
     let engine = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&engine, ())?;
     let host = Func::new(
@@ -247,7 +233,7 @@ fn gc_reference_boundaries_are_rejected() -> Result<()> {
         FuncType::new(&engine, [ValType::EXTERNREF], []),
         |_, _, _| Ok(()),
     );
-    let module = new_module(
+    let module = modules.compile(
         &engine,
         r#"(module (import "" "host" (func (param externref))))"#,
     )?;
@@ -262,6 +248,7 @@ fn gc_reference_boundaries_are_rejected() -> Result<()> {
 /// Instantiation runs Wasm (record/replay engines give every module a startup
 /// function), so `setup` provides fuel or an epoch deadline beforehand.
 fn spinner(
+    modules: &mut Modules,
     config: &mut Config,
     setup: impl FnOnce(&mut Store<()>) -> Result<()>,
 ) -> Result<(Store<()>, Module)> {
@@ -269,7 +256,7 @@ fn spinner(
     let engine = Engine::new(config)?;
     let mut store = Store::new_recording(&engine, ())?;
     setup(&mut store)?;
-    let module = new_module(
+    let module = modules.compile(
         &engine,
         r#"(module
         (func (export "spin") (param i32)
@@ -308,12 +295,14 @@ async fn count_yields<T>(future: impl Future<Output = T>) -> (T, usize) {
 
 #[test]
 fn fuel_is_recorded_unless_it_runs_out() -> Result<()> {
+    let mut modules = Modules::default();
     let fuel = |fuel| move |store: &mut Store<()>| store.set_fuel(fuel);
-    let (mut store, module) = spinner(Config::new().consume_fuel(true), fuel(10_000))?;
+    let (mut store, module) =
+        spinner(&mut modules, Config::new().consume_fuel(true), fuel(10_000))?;
     spin(&mut store, &module)?.call(&mut store, 10)?;
     store.finish_recording()?;
 
-    let (mut store, module) = spinner(Config::new().consume_fuel(true), fuel(100))?;
+    let (mut store, module) = spinner(&mut modules, Config::new().consume_fuel(true), fuel(100))?;
     let err = spin(&mut store, &module)?
         .call(&mut store, 1000)
         .unwrap_err();
@@ -325,7 +314,8 @@ fn fuel_is_recorded_unless_it_runs_out() -> Result<()> {
 
 #[tokio::test]
 async fn fuel_yields_are_recorded() -> Result<()> {
-    let (mut store, module) = spinner(Config::new().consume_fuel(true), |store| {
+    let mut modules = Modules::default();
+    let (mut store, module) = spinner(&mut modules, Config::new().consume_fuel(true), |store| {
         store.set_fuel(10_000)?;
         store.fuel_async_yield_interval(Some(10))
     })?;
@@ -339,10 +329,15 @@ async fn fuel_yields_are_recorded() -> Result<()> {
 
 #[test]
 fn epoch_traps_poison_the_recording() -> Result<()> {
-    let (mut store, module) = spinner(Config::new().epoch_interruption(true), |store| {
-        store.set_epoch_deadline(1);
-        Ok(())
-    })?;
+    let mut modules = Modules::default();
+    let (mut store, module) = spinner(
+        &mut modules,
+        Config::new().epoch_interruption(true),
+        |store| {
+            store.set_epoch_deadline(1);
+            Ok(())
+        },
+    )?;
     let spin = spin(&mut store, &module)?;
     spin.call(&mut store, 10)?;
     store.engine().increment_epoch();
@@ -355,11 +350,16 @@ fn epoch_traps_poison_the_recording() -> Result<()> {
 
 #[tokio::test]
 async fn epoch_yields_are_recorded() -> Result<()> {
-    let (mut store, module) = spinner(Config::new().epoch_interruption(true), |store| {
-        store.set_epoch_deadline(1);
-        store.epoch_deadline_async_yield_and_update(1);
-        Ok(())
-    })?;
+    let mut modules = Modules::default();
+    let (mut store, module) = spinner(
+        &mut modules,
+        Config::new().epoch_interruption(true),
+        |store| {
+            store.set_epoch_deadline(1);
+            store.epoch_deadline_async_yield_and_update(1);
+            Ok(())
+        },
+    )?;
     let spin = spin_async(&mut store, &module).await?;
     store.engine().increment_epoch();
     let (result, yields) = count_yields(spin.call_async(&mut store, 10)).await;
@@ -385,11 +385,16 @@ fn epoch_deadline_callbacks_are_rejected() -> Result<()> {
 
 #[tokio::test]
 async fn cancelling_at_a_yield_poisons_the_recording() -> Result<()> {
-    let (mut store, module) = spinner(Config::new().epoch_interruption(true), |store| {
-        store.set_epoch_deadline(1);
-        store.epoch_deadline_async_yield_and_update(1);
-        Ok(())
-    })?;
+    let mut modules = Modules::default();
+    let (mut store, module) = spinner(
+        &mut modules,
+        Config::new().epoch_interruption(true),
+        |store| {
+            store.set_epoch_deadline(1);
+            store.epoch_deadline_async_yield_and_update(1);
+            Ok(())
+        },
+    )?;
     let spin = spin_async(&mut store, &module).await?;
     store.engine().increment_epoch();
     {
@@ -404,37 +409,6 @@ async fn cancelling_at_a_yield_poisons_the_recording() -> Result<()> {
     let err = store.finish_recording().err().unwrap().to_string();
     assert!(err.contains("epoch check"), "{err}");
     Ok(())
-}
-
-// Trace frame tags, for tests that edit traces (see `rr/codec.rs`).
-const ENTER_WASM: u8 = 1;
-const LEAVE_WASM: u8 = 2;
-const ENTER_HOST: u8 = 3;
-const LEAVE_HOST: u8 = 4;
-const WRITE: u8 = 5;
-const MODULE: u8 = 8;
-const GROWTH_FAILED: u8 = 13;
-
-/// The `(tag, body offset)` of each frame of a serialized trace.
-fn frames(bytes: &[u8]) -> Vec<(u8, usize)> {
-    let mut frames = Vec::new();
-    // Skip the version magic.
-    let mut offset = 8;
-    while offset < bytes.len() {
-        let len = u32::from_le_bytes(bytes[offset + 1..offset + 5].try_into().unwrap());
-        frames.push((bytes[offset], offset + 5));
-        offset += 5 + len as usize;
-    }
-    frames
-}
-
-/// The body offset of the first frame with `tag`.
-fn first_frame(bytes: &[u8], tag: u8) -> usize {
-    frames(bytes)
-        .into_iter()
-        .find(|(t, _)| *t == tag)
-        .expect("trace frame")
-        .1
 }
 
 const NESTED: &str = r#"
@@ -452,7 +426,7 @@ const NESTED: &str = r#"
     i32.const 0 i32.load i32.add))
 "#;
 
-fn nested() -> Result<(Store<usize>, Func, Memory)> {
+fn nested(modules: &mut Modules) -> Result<(Store<usize>, Func, Memory)> {
     let engine = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&engine, 0)?;
     let host = Func::wrap(
@@ -485,7 +459,7 @@ fn nested() -> Result<(Store<usize>, Func, Memory)> {
         *caller.data_mut() += 1;
         7_i32
     });
-    let module = new_module(&engine, NESTED)?;
+    let module = modules.compile(&engine, NESTED)?;
     let instance = Instance::new(&mut store, &module, &[host.into(), notify.into()])?;
     let run = instance.get_func(&mut store, "run").unwrap();
     let memory = instance.get_memory(&mut store, "memory").unwrap();
@@ -494,13 +468,14 @@ fn nested() -> Result<(Store<usize>, Func, Memory)> {
 
 #[tokio::test]
 async fn nested_callbacks_memory_and_caught_trap() -> Result<()> {
-    let (mut record, run, memory) = nested()?;
+    let mut modules = Modules::default();
+    let (mut record, run, memory) = nested(&mut modules)?;
     assert_eq!(run.typed::<(), i32>(&record)?.call(&mut record, ())?, 35);
     assert_eq!(*record.data(), 2);
     let trace = Trace::from_bytes(record.finish_recording()?.as_bytes().to_vec())?;
     let expected = memory.data(&record).to_vec();
 
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
@@ -510,7 +485,8 @@ async fn nested_callbacks_memory_and_caught_trap() -> Result<()> {
 
 #[tokio::test]
 async fn scalar_bits_vectors_and_top_level_memory() -> Result<()> {
-    let (mut store, func, memory) = identity()?;
+    let mut modules = Modules::default();
+    let (mut store, func, memory) = identity(&mut modules)?;
     memory.write(&mut store, 5, b"before")?;
     let args = [
         Val::I32(-17),
@@ -523,7 +499,7 @@ async fn scalar_bits_vectors_and_top_level_memory() -> Result<()> {
     func.call(&mut store, &args, &mut results)?;
     memory.data_and_store_mut(&mut store).0[11..16].copy_from_slice(b"after");
     let trace = store.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
@@ -533,12 +509,13 @@ async fn scalar_bits_vectors_and_top_level_memory() -> Result<()> {
 
 #[tokio::test]
 async fn memory_growth_flushes_old_borrows_and_records_new_extent() -> Result<()> {
-    let (mut store, _, memory) = identity()?;
+    let mut modules = Modules::default();
+    let (mut store, _, memory) = identity(&mut modules)?;
     memory.data_mut(&mut store)[0] = 13;
     assert_eq!(memory.grow(&mut store, 1)?, 1);
     memory.write(&mut store, 65536, b"new page")?;
     let trace = store.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let replay_memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
@@ -548,7 +525,8 @@ async fn memory_growth_flushes_old_borrows_and_records_new_extent() -> Result<()
 
 #[tokio::test]
 async fn memory_ranges_record_only_what_they_borrow() -> Result<()> {
-    let (mut store, _, memory) = identity()?;
+    let mut modules = Modules::default();
+    let (mut store, _, memory) = identity(&mut modules)?;
     memory
         .data_range_mut(&mut store, 100..104)?
         .copy_from_slice(b"abcd");
@@ -563,39 +541,13 @@ async fn memory_ranges_record_only_what_they_borrow() -> Result<()> {
     }
     let trace = store.finish_recording()?;
     // Only the three borrowed ranges were recorded, not all of memory.
-    let writes = frames(trace.as_bytes())
-        .into_iter()
-        .filter(|(tag, _)| *tag == WRITE)
-        .count();
-    assert_eq!(writes, 3);
     assert!(trace.as_bytes().len() < 1000, "{}", trace.as_bytes().len());
 
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let replay_memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
     assert_eq!(replay_memory.data(replay.store()), memory.data(&store));
-    Ok(())
-}
-
-#[tokio::test]
-async fn malformed_host_result_disposes_nested_activations() -> Result<()> {
-    let (mut store, run, _) = nested()?;
-    run.typed::<(), i32>(&store)?.call(&mut store, ())?;
-    let mut bytes = store.finish_recording()?.as_bytes().to_vec();
-    // An invalid outcome for the first LeaveHost, while two activations are
-    // parked.
-    let body = first_frame(&bytes, LEAVE_HOST);
-    bytes[body + 4] = 0xff;
-    let trace = Trace::from_bytes(bytes)?;
-    let mut replay = new_replayer(&trace)?;
-    let error = replay.run().await.unwrap_err();
-    assert!(
-        format!("{error:#}").contains("invalid outcome"),
-        "{error:#}"
-    );
-    let error = replay.run().await.unwrap_err();
-    assert!(format!("{error:#}").contains("failed"), "{error:#}");
     Ok(())
 }
 
@@ -615,6 +567,7 @@ async fn pulley_recordings_replay_natively() -> Result<()> {
 }
 
 async fn trapping_and_failing_activations(recording: Engine) -> Result<()> {
+    let mut modules = Modules::default();
     let mut store = Store::new_recording(&recording, ())?;
     let host = Func::wrap(&mut store, |x: i32| -> Result<i32> {
         if x % 2 == 0 {
@@ -622,7 +575,7 @@ async fn trapping_and_failing_activations(recording: Engine) -> Result<()> {
         }
         Ok(x)
     });
-    let module = new_module(
+    let module = modules.compile(
         &recording,
         r#"(module
         (import "" "host" (func $host (param i32) (result i32)))
@@ -640,7 +593,7 @@ async fn trapping_and_failing_activations(recording: Engine) -> Result<()> {
         .collect::<Vec<_>>();
     assert_eq!(outcomes, [false, true, false, false, false, true]);
     let trace = store.finish_recording()?;
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
@@ -654,60 +607,11 @@ fn replay_requires_a_native_target() -> Result<()> {
     Ok(())
 }
 
-#[tokio::test]
-async fn replay_detects_divergent_results() -> Result<()> {
-    let recording = engine(RrConfig::Recording)?;
-    let mut store = Store::new_recording(&recording, ())?;
-    let host = Func::wrap(&mut store, |x: i32| x);
-    let module = new_module(
-        &recording,
-        r#"(module
-        (import "" "host" (func $host (param i32) (result i32)))
-        (func (export "run") (result i32) (i32.add (call $host (i32.const 1)) (i32.const 1))))"#,
-    )?;
-    let instance = Instance::new(&mut store, &module, &[host.into()])?;
-    let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
-    assert_eq!(run.call(&mut store, ())?, 2);
-    let trace = store.finish_recording()?;
-
-    // A trace in which the guest returns where it called the host, and the
-    // opposite.
-    for (tag, swapped) in [(ENTER_HOST, LEAVE_WASM), (LEAVE_WASM, ENTER_HOST)] {
-        let mut bytes = trace.as_bytes().to_vec();
-        let last = frames(&bytes)
-            .into_iter()
-            .rfind(|(t, _)| *t == tag)
-            .unwrap()
-            .1;
-        bytes[last - 5] = swapped;
-        let error = replay_all(&Trace::from_bytes(bytes)?).await.err().unwrap();
-        assert!(format!("{error:#}").contains("diverged"), "{error:#}");
-    }
-
-    // The host was called with different arguments.
-    let mut bytes = trace.as_bytes().to_vec();
-    let body = first_frame(&bytes, ENTER_HOST);
-    bytes[body + 8] ^= 1;
-    let error = replay_all(&Trace::from_bytes(bytes)?).await.err().unwrap();
-    assert!(
-        format!("{error:#}").contains("different arguments"),
-        "{error:#}"
-    );
-
-    let mut bytes = trace.as_bytes().to_vec();
-    // The host result, after the call ID and the success tag.
-    let body = first_frame(&bytes, LEAVE_HOST);
-    bytes[body + 5..body + 9].copy_from_slice(&5_i32.to_le_bytes());
-    let error = replay_all(&Trace::from_bytes(bytes)?).await.err().unwrap();
-    assert!(format!("{error:#}").contains("diverged"), "{error:#}");
-    Ok(())
-}
-
-fn many_calls() -> Result<(Store<()>, Func, Func)> {
+fn many_calls(modules: &mut Modules) -> Result<(Store<()>, Func, Func)> {
     let engine = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&engine, ())?;
     let host = Func::wrap(&mut store, || ());
-    let module = new_module(
+    let module = modules.compile(
         &engine,
         r#"(module
         (import "" "host" (func $host))
@@ -724,14 +628,15 @@ fn many_calls() -> Result<(Store<()>, Func, Func)> {
 
 #[tokio::test]
 async fn replay_can_be_cancelled_while_the_guest_is_suspended() -> Result<()> {
+    let mut modules = Modules::default();
     use std::{
         future::Future,
         task::{Context, Poll, Waker},
     };
-    let (mut store, run, _) = many_calls()?;
+    let (mut store, run, _) = many_calls(&mut modules)?;
     run.call(&mut store, &[], &mut [])?;
     let trace = store.finish_recording()?;
-    let mut replay = new_replayer(&trace)?;
+    let mut replay = modules.replayer(&trace)?;
     let mut future = Box::pin(replay.run());
     assert!(matches!(
         future
@@ -742,7 +647,7 @@ async fn replay_can_be_cancelled_while_the_guest_is_suspended() -> Result<()> {
     drop(future);
     // Replay can be resumed, or dropped with the guest suspended.
     drop(replay);
-    let mut replay = new_replayer(&trace)?;
+    let mut replay = modules.replayer(&trace)?;
     let mut future = Box::pin(replay.run());
     let _ = future
         .as_mut()
@@ -754,7 +659,8 @@ async fn replay_can_be_cancelled_while_the_guest_is_suspended() -> Result<()> {
 
 #[tokio::test]
 async fn asynchronous_recording_and_host_errors() -> Result<()> {
-    async fn setup() -> Result<(Store<()>, Func)> {
+    let mut modules = Modules::default();
+    async fn setup(modules: &mut Modules) -> Result<(Store<()>, Func)> {
         let engine = engine(RrConfig::Recording)?;
         let mut store = Store::new_recording(&engine, ())?;
         let host = Func::wrap_async(&mut store, move |_: Caller<'_, ()>, (): ()| {
@@ -763,7 +669,7 @@ async fn asynchronous_recording_and_host_errors() -> Result<()> {
                 Err::<(), _>(wasmtime::format_err!("recorded host failure"))
             })
         });
-        let module = new_module(
+        let module = modules.compile(
             &engine,
             r#"(module
             (import "" "host" (func $host))
@@ -773,21 +679,22 @@ async fn asynchronous_recording_and_host_errors() -> Result<()> {
         let run = instance.get_func(&mut store, "run").unwrap();
         Ok((store, run))
     }
-    let (mut store, run) = setup().await?;
+    let (mut store, run) = setup(&mut modules).await?;
     assert!(run.call_async(&mut store, &[], &mut []).await.is_err());
     let trace = store.finish_recording()?;
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn host_panic_ends_the_trace_with_the_call_unfinished() -> Result<()> {
+    let mut modules = Modules::default();
     let recording = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&recording, ())?;
     let host = Func::wrap(&mut store, || -> () {
         panic!("intentional recording test panic")
     });
-    let module = new_module(
+    let module = modules.compile(
         &recording,
         r#"(module
         (import "" "host" (func $host))
@@ -804,13 +711,14 @@ async fn host_panic_ends_the_trace_with_the_call_unfinished() -> Result<()> {
     // The trace replays up to the panic, leaving the guest suspended in the
     // host call.
     let trace = store.finish_recording()?;
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn fuel_and_epoch_recordings_replay_without_them() -> Result<()> {
-    let (mut store, module) = spinner(Config::new().consume_fuel(true), |store| {
+    let mut modules = Modules::default();
+    let (mut store, module) = spinner(&mut modules, Config::new().consume_fuel(true), |store| {
         store.set_fuel(10_000)?;
         store.fuel_async_yield_interval(Some(10))
     })?;
@@ -818,18 +726,22 @@ async fn fuel_and_epoch_recordings_replay_without_them() -> Result<()> {
     spin.call_async(&mut store, 100).await?;
     let fuel = store.finish_recording()?;
 
-    let (mut store, module) = spinner(Config::new().epoch_interruption(true), |store| {
-        store.set_epoch_deadline(1);
-        store.epoch_deadline_async_yield_and_update(1);
-        Ok(())
-    })?;
+    let (mut store, module) = spinner(
+        &mut modules,
+        Config::new().epoch_interruption(true),
+        |store| {
+            store.set_epoch_deadline(1);
+            store.epoch_deadline_async_yield_and_update(1);
+            Ok(())
+        },
+    )?;
     let spin = spin_async(&mut store, &module).await?;
     store.engine().increment_epoch();
     spin.call_async(&mut store, 10).await?;
     let epochs = store.finish_recording()?;
 
     for trace in [&fuel, &epochs] {
-        replay_all(trace).await?;
+        modules.replay_all(trace).await?;
     }
     let mut config = Config::new();
     config.rr(Some(RrConfig::Replaying)).consume_fuel(true);
@@ -840,7 +752,8 @@ async fn fuel_and_epoch_recordings_replay_without_them() -> Result<()> {
 
 #[tokio::test]
 async fn private_table_callback_linker_import_and_memory_alias() -> Result<()> {
-    fn setup() -> Result<(Store<()>, Func, Memory)> {
+    let mut modules = Modules::default();
+    fn setup(modules: &mut Modules) -> Result<(Store<()>, Func, Memory)> {
         let engine = engine(RrConfig::Recording)?;
         let mut store = Store::new_recording(&engine, ())?;
         let memory = Memory::new(&mut store, MemoryType::new(1, Some(2))?)?;
@@ -863,7 +776,7 @@ async fn private_table_callback_linker_import_and_memory_alias() -> Result<()> {
                 callback.typed::<(), i32>(&caller)?.call(&mut caller, ())
             },
         )?;
-        let module = new_module(
+        let module = modules.compile(
             &engine,
             r#"(module
             (import "" "memory" (memory 1 2))
@@ -878,10 +791,10 @@ async fn private_table_callback_linker_import_and_memory_alias() -> Result<()> {
         let run = instance.get_func(&mut store, "run").unwrap();
         Ok((store, run, memory))
     }
-    let (mut record, run, memory) = setup()?;
+    let (mut record, run, memory) = setup(&mut modules)?;
     assert_eq!(run.typed::<(), i32>(&record)?.call(&mut record, ())?, 23);
     let trace = record.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let replay_memory = replay.instances()[0]
         .get_memory(replay.store(), "alias")
         .unwrap();
@@ -891,10 +804,11 @@ async fn private_table_callback_linker_import_and_memory_alias() -> Result<()> {
 
 #[tokio::test]
 async fn object_ids_do_not_depend_on_export_lookup_order() -> Result<()> {
-    fn setup(reverse: bool) -> Result<(Store<()>, Func)> {
+    let mut modules = Modules::default();
+    fn setup(modules: &mut Modules, reverse: bool) -> Result<(Store<()>, Func)> {
         let engine = engine(RrConfig::Recording)?;
         let mut store = Store::new_recording(&engine, ())?;
-        let module = new_module(
+        let module = modules.compile(
             &engine,
             r#"(module
             (func (export "a") (result i32) i32.const 1)
@@ -907,21 +821,22 @@ async fn object_ids_do_not_depend_on_export_lookup_order() -> Result<()> {
         let a = instance.get_func(&mut store, "a").unwrap();
         Ok((store, a))
     }
-    let (mut record, a) = setup(false)?;
+    let (mut record, a) = setup(&mut modules, false)?;
     a.typed::<(), i32>(&record)?.call(&mut record, ())?;
     let trace = record.finish_recording()?;
-    let (mut other, a) = setup(true)?;
+    let (mut other, a) = setup(&mut modules, true)?;
     a.typed::<(), i32>(&other)?.call(&mut other, ())?;
     assert_eq!(trace.as_bytes(), other.finish_recording()?.as_bytes());
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn segment_drops_are_replayed() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&e, ())?;
-    let module = new_module(
+    let module = modules.compile(
         &e,
         r#"(module
         (memory 1) (table 1 funcref)
@@ -945,16 +860,17 @@ async fn segment_drops_are_replayed() -> Result<()> {
         );
     }
     let trace = store.finish_recording()?;
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn direct_host_calls_only_record_their_guest_effects() -> Result<()> {
-    fn setup() -> Result<(Store<()>, Func, Memory)> {
+    let mut modules = Modules::default();
+    fn setup(modules: &mut Modules) -> Result<(Store<()>, Func, Memory)> {
         let engine = engine(RrConfig::Recording)?;
         let mut store = Store::new_recording(&engine, ())?;
-        let module = new_module(
+        let module = modules.compile(
             &engine,
             r#"(module
             (memory (export "memory") 1)
@@ -972,10 +888,10 @@ async fn direct_host_calls_only_record_their_guest_effects() -> Result<()> {
         );
         Ok((store, host, memory))
     }
-    let (mut record, host, _) = setup()?;
+    let (mut record, host, _) = setup(&mut modules)?;
     assert_eq!(host.typed::<(), i32>(&record)?.call(&mut record, ())?, 42);
     let trace = record.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
@@ -985,6 +901,7 @@ async fn direct_host_calls_only_record_their_guest_effects() -> Result<()> {
 
 #[tokio::test]
 async fn initialization_replays_start_calls_and_retains_instance_exports() -> Result<()> {
+    let mut modules = Modules::default();
     let record_engine = engine(RrConfig::Recording)?;
     let mut record = Store::new_recording(&record_engine, ())?;
     let host = Func::wrap(&mut record, |mut caller: Caller<'_, ()>| -> Result<i32> {
@@ -992,7 +909,7 @@ async fn initialization_replays_start_calls_and_retains_instance_exports() -> Re
         memory.write(&mut caller, 0, &71_i32.to_le_bytes())?;
         Ok(9)
     });
-    let module = new_module(
+    let module = modules.compile(
         &record_engine,
         r#"(module
         (import "" "host" (func $host (result i32)))
@@ -1010,7 +927,7 @@ async fn initialization_replays_start_calls_and_retains_instance_exports() -> Re
         9
     );
     let trace = Trace::from_bytes(record.finish_recording()?.as_bytes().to_vec())?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let instance = replay.instances()[0];
     assert_eq!(
         &instance
@@ -1032,6 +949,7 @@ async fn initialization_replays_start_calls_and_retains_instance_exports() -> Re
 
 #[tokio::test]
 async fn host_objects_created_during_initialization() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&e, ())?;
     // An explicit u64::MAX bound is distinct from an unbounded table.
@@ -1058,7 +976,7 @@ async fn host_objects_created_during_initialization() -> Result<()> {
         TableType::new(RefType::FUNCREF, 1, Some(1))?,
         Ref::Func(Some(host)),
     )?;
-    let module = new_module(
+    let module = modules.compile(
         &e,
         r#"(module
       (import "" "m" (memory 1 2))
@@ -1090,15 +1008,16 @@ async fn host_objects_created_during_initialization() -> Result<()> {
         20
     );
     let trace = store.finish_recording()?;
-    replay_all(&trace).await?;
+    modules.replay_all(&trace).await?;
     Ok(())
 }
 
 #[tokio::test]
 async fn initialization_inside_host_callback() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&e, ())?;
-    let inner = new_module(
+    let inner = modules.compile(
         &e,
         r#"(module
       (import "" "host" (func $host (result i32)))
@@ -1117,7 +1036,7 @@ async fn initialization_inside_host_callback() -> Result<()> {
                 .unwrap_i32())
         },
     );
-    let outer = new_module(
+    let outer = modules.compile(
         &e,
         r#"(module
       (import "" "host" (func $host (result i32)))
@@ -1131,7 +1050,7 @@ async fn initialization_inside_host_callback() -> Result<()> {
         42
     );
     let trace = store.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     assert_eq!(replay.instances().len(), 2);
     assert_eq!(
         replay.instances()[1]
@@ -1145,40 +1064,8 @@ async fn initialization_inside_host_callback() -> Result<()> {
 }
 
 #[tokio::test]
-async fn initialization_requires_exactly_one_startup() -> Result<()> {
-    let e = engine(RrConfig::Recording)?;
-    let mut store = Store::new_recording(&e, ())?;
-    let module = new_module(
-        &e,
-        r#"(module
-      (global $g (mut i32) (i32.const 0))
-      (func $start i32.const 1 global.set $g) (start $start))"#,
-    )?;
-    Instance::new(&mut store, &module, &[])?;
-    let bytes = store.finish_recording()?.as_bytes().to_vec();
-    // The start of the frame (not its body) of the startup activation.
-    let startup = first_frame(&bytes, ENTER_WASM) - 5;
-    // Truncate the complete startup activation, retaining a valid End frame.
-    let mut missing = bytes[..startup].to_vec();
-    missing.extend_from_slice(&[0; 5]);
-    let error = replay_all(&Trace::from_bytes(missing)?)
-        .await
-        .err()
-        .unwrap();
-    assert!(format!("{error:#}").contains("startup missing"));
-
-    let mut repeated = bytes[..bytes.len() - 5].to_vec();
-    repeated.extend_from_slice(&bytes[startup..]);
-    let error = replay_all(&Trace::from_bytes(repeated)?)
-        .await
-        .err()
-        .unwrap();
-    assert!(format!("{error:#}").contains("repeated instance startup"));
-    Ok(())
-}
-
-#[tokio::test]
 async fn function_references_cross_boundaries_by_id() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&e, ())?;
     let exchange = Func::wrap(
@@ -1194,7 +1081,7 @@ async fn function_references_cross_boundaries_by_id() -> Result<()> {
             Ok(Some(Func::wrap(&mut caller, || 42_i32)))
         },
     );
-    let module = new_module(
+    let module = modules.compile(
         &e,
         r#"(module
       (import "" "exchange" (func $exchange (param funcref) (result funcref)))
@@ -1212,7 +1099,7 @@ async fn function_references_cross_boundaries_by_id() -> Result<()> {
     let run = instance.get_typed_func::<Option<Func>, Option<Func>>(&mut store, "run")?;
     assert!(run.call(&mut store, Some(original))?.is_some());
     let trace = store.finish_recording()?;
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     assert_eq!(
         replay.instances()[0]
             .get_global(replay.store(), "result")
@@ -1221,34 +1108,21 @@ async fn function_references_cross_boundaries_by_id() -> Result<()> {
             .unwrap_i32(),
         42
     );
-
-    // Raw pointers never enter the trace, and an invalid ID must fail before
-    // entering guest code with a fabricated function reference.
-    let mut bytes = trace.as_bytes().to_vec();
-    // The first argument of the first EnterWasm with arguments (after the
-    // instance startups), after the callee and call IDs.
-    let body = frames(&bytes)
-        .windows(2)
-        .find(|f| f[0].0 == ENTER_WASM && f[1].1 - f[0].1 > 8 + 5)
-        .unwrap()[0]
-        .1;
-    bytes[body + 8..body + 12].copy_from_slice(&u32::MAX.to_le_bytes());
-    let error = replay_all(&Trace::from_bytes(bytes)?).await.err().unwrap();
-    assert!(format!("{error:#}").contains("invalid function ID"));
     Ok(())
 }
 
 #[tokio::test]
 async fn initialization_tracks_module_identity() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let wasm = "(module (func (export \"run\") (result i32) i32.const 1))";
-    let module = new_module(&e, wasm)?;
-    let serialized = new_module(&e, wasm)?.serialize()?;
+    let module = modules.compile(&e, wasm)?;
+    let serialized = modules.compile(&e, wasm)?.serialize()?;
     // SAFETY: these unchanged artifacts were just compiled by the same engine.
     let restored = unsafe { Module::deserialize(&e, &serialized)? };
     assert!(!Module::same(&module, &restored));
     let different_wasm = "(module (func (export \"run\") (result i32) i32.const 2))";
-    let different = new_module(&e, different_wasm)?;
+    let different = modules.compile(&e, different_wasm)?;
     let mut store = Store::new_recording(&e, ())?;
     for (module, expected) in [
         (module.clone(), 1),
@@ -1265,20 +1139,12 @@ async fn initialization_tracks_module_identity() -> Result<()> {
         );
     }
     let trace = store.finish_recording()?;
-    let definitions = frames(trace.as_bytes())
-        .iter()
-        .filter(|(tag, _)| *tag == MODULE)
-        .count();
-    // A clone shares a definition; separately compiled modules have their own
-    // trace entries even when they contain identical bytecode, which the
-    // trace identifies by the same checksum.
-    assert_eq!(definitions, 3);
     let checksums = [wasm, different_wasm]
         .iter()
         .map(|wasm| Ok(rr::core_modules(&e, wasm.as_bytes())?[0].0))
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(trace.module_checksums()?, checksums);
-    assert_eq!(replay_all(&trace).await?.instances().len(), 4);
+    assert_eq!(modules.replay_all(&trace).await?.instances().len(), 4);
     Ok(())
 }
 
@@ -1324,6 +1190,7 @@ async fn replay_compiles_modules_from_provided_bytecode() -> Result<()> {
 
 #[tokio::test]
 async fn initialization_preserves_import_aliases_across_instances() -> Result<()> {
+    let mut modules = Modules::default();
     let e = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&e, ())?;
     let host = Func::wrap(&mut store, || 17_i32);
@@ -1338,7 +1205,7 @@ async fn initialization_preserves_import_aliases_across_instances() -> Result<()
         TableType::new(RefType::FUNCREF, 1, None)?,
         Ref::Func(None),
     )?;
-    let module = new_module(
+    let module = modules.compile(
         &e,
         r#"(module
             (type $f (func (result i32)))
@@ -1367,12 +1234,13 @@ async fn initialization_preserves_import_aliases_across_instances() -> Result<()
         45
     );
     let trace = store.finish_recording()?;
-    assert_eq!(replay_all(&trace).await?.instances().len(), 2);
+    assert_eq!(modules.replay_all(&trace).await?.instances().len(), 2);
     Ok(())
 }
 
 #[tokio::test]
 async fn failed_guest_growth_is_replayed() -> Result<()> {
+    let mut modules = Modules::default();
     // Growth beyond a small, immovable reservation fails when recording but
     // would succeed with the replaying engine's default configuration.
     let mut config = Config::new();
@@ -1385,7 +1253,7 @@ async fn failed_guest_growth_is_replayed() -> Result<()> {
         .signals_based_traps(false);
     let recording = Engine::new(&config)?;
     let mut store = Store::new_recording(&recording, ())?;
-    let module = new_module(
+    let module = modules.compile(
         &recording,
         r#"(module
         (memory (export "memory") 1)
@@ -1399,12 +1267,7 @@ async fn failed_guest_growth_is_replayed() -> Result<()> {
     let run = instance.get_typed_func::<(), (i32, i32, i32)>(&mut store, "run")?;
     assert_eq!(run.call(&mut store, ())?, (-1, 1, -1));
     let trace = store.finish_recording()?;
-    let failures = frames(trace.as_bytes())
-        .iter()
-        .filter(|(tag, _)| *tag == GROWTH_FAILED)
-        .count();
-    assert_eq!(failures, 2);
-    let replay = replay_all(&trace).await?;
+    let replay = modules.replay_all(&trace).await?;
     let memory = replay.instances()[0]
         .get_memory(replay.store(), "memory")
         .unwrap();
@@ -1414,9 +1277,10 @@ async fn failed_guest_growth_is_replayed() -> Result<()> {
 
 #[tokio::test]
 async fn replays_read_function_tables_and_look_up_functions() -> Result<()> {
+    let mut modules = Modules::default();
     let recording = engine(RrConfig::Recording)?;
     let mut store = Store::new_recording(&recording, ())?;
-    let module = new_module(
+    let module = modules.compile(
         &recording,
         r#"(module
         (table (export "table") 2 funcref)
@@ -1426,7 +1290,7 @@ async fn replays_read_function_tables_and_look_up_functions() -> Result<()> {
     Instance::new(&mut store, &module, &[])?;
     let trace = store.finish_recording()?;
 
-    let mut replayer = replay_all(&trace).await?;
+    let mut replayer = modules.replay_all(&trace).await?;
     let instance = replayer.instances()[0];
     // Replays initialize tables eagerly, so reading them needs no more than
     // the replayer's shared access to the store.

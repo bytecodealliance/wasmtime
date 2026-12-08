@@ -22,8 +22,8 @@ use crate::runtime::func::{EntryStoreContext, HostFunc};
 use crate::runtime::store::Asyncness;
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
-    SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative, VMCommonStackInformation,
-    VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
+    SendSyncPtr, UncaughtException, UnwindReason, VMArrayCallHostFuncContext, VMArrayCallNative,
+    VMCommonStackInformation, VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
@@ -81,7 +81,7 @@ impl Trampolines {
 /// Why an activation yielded.
 pub(super) enum Yield {
     /// It called a host function.
-    Host(RecordedFunc, HostValues),
+    Host(FuncId, HostValues),
     /// It finished.
     Complete(Result<()>),
 }
@@ -121,7 +121,7 @@ pub(super) struct Activation {
     _stack: Box<VMCommonStackInformation>,
     mpk: Option<ProtectionMask>,
     /// The entry function.
-    pub func: RecordedFunc,
+    pub func: FuncId,
     /// The recorded call of the entry function.
     pub call: RecordedCall,
     /// The recorded host call that this is parked at, if any.
@@ -135,7 +135,7 @@ pub(super) struct Activation {
 #[derive(Clone, Copy)]
 pub(super) struct HostCall {
     pub call: RecordedCall,
-    pub func: RecordedFunc,
+    pub func: FuncId,
     pub values: HostValues,
 }
 
@@ -152,7 +152,7 @@ impl Activation {
     pub fn new(
         store: &mut StoreOpaque,
         trampolines: &Trampolines,
-        func: RecordedFunc,
+        func: FuncId,
         call: RecordedCall,
         mut values: TryVec<ValRaw>,
     ) -> Result<Self> {
@@ -278,16 +278,35 @@ impl Activation {
         // SAFETY: the store, which owns the `VMStoreContext`, is exclusively
         // borrowed and outlives the activation.
         unsafe { self.context.swap() };
+        // Run the activation as an ordinary call into Wasm runs, except that
+        // the entry trampoline is on the fiber rather than beneath this frame.
+        // A trap unwinds to it, and the fiber's start trampoline then yields
+        // for the last time, reporting that it trapped.
         let fiber = &mut self.fiber;
-        let result =
-            crate::runtime::vm::catch_replay_traps(store, &mut self.context, pending, || {
-                // SAFETY: the fiber's control block and buffers are live, and its
-                // runtime state is installed. Finished activations are not resumed.
+        let mut pending = pending;
+        let result = crate::runtime::vm::catch_traps(
+            store,
+            &mut self.context,
+            UncaughtException::Propagate,
+            |_caller, _interpreter| {
+                // A replayed host call that failed records its error, as a
+                // host function does, before the Wasm-to-array trampoline
+                // that called it raises the error (see `host_succeeded`).
+                if let Some(error) = pending.take() {
+                    crate::runtime::vm::record_host_unwind(
+                        UnwindReason::from(error),
+                        UncaughtException::Propagate,
+                    );
+                }
+                // SAFETY: the fiber's control block and buffers are live, and
+                // its runtime state is installed. Finished activations are not
+                // resumed.
                 let resumed = unsafe { fiber.resume() };
                 debug_assert!(resumed.is_ok());
                 // SAFETY: the activation has yielded.
                 unsafe { (*control).reason != RrYield::Trapped as u32 }
-            });
+            },
+        );
         // SAFETY: as above.
         unsafe { self.context.swap() };
         if let Some(mask) = mpk {
@@ -321,7 +340,7 @@ impl Activation {
                 })?;
                 let func = &objects.funcs[id];
                 ensure!(
-                    func.host
+                    id.is_host()
                         && control.host_values_len >= func.params.len().max(func.results.len()),
                     "invalid replayed host call"
                 );

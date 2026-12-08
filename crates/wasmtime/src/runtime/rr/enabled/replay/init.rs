@@ -8,7 +8,7 @@ use crate::{
     Extern, FuncType, Global, GlobalType, HeapType, Instance, MemoryType, Module, Mutability, Ref,
     RefType, StoreContextMut, Table, TableType, Val,
 };
-use objects::{RecordedGlobal, RecordedModule, RecordedTable};
+use objects::{EntityId, GlobalId, MemoryId, RecordedInstance, RecordedModule, TableId};
 use wasmtime_environ::{EntityIndex, Initializer};
 
 /// Replays a record of the construction of any object but an instance.
@@ -27,11 +27,12 @@ pub(super) fn replay_object(
             body.end()?;
             let tys = |kinds: &[Kind]| kinds.iter().map(|k| k.ty()).collect::<Result<Vec<_>>>();
             let ty = FuncType::new(store.engine(), tys(&params)?, tys(&results)?);
+            check_id(FuncId::Host(id), store.rr_objects().next_host())?;
             let func = trampolines.host_stub(store, ty)?;
             let mut session = store.rr.session.take().unwrap();
-            let added = session.objects.add_func(store, func);
+            let added = session.objects.add_host_func(store, func);
             store.rr.session = Some(session);
-            check_id(RecordedFunc::from_u32(id), added?)?;
+            added?;
         }
         codec::MODULE => {
             let checksum = body.checksum()?;
@@ -48,7 +49,7 @@ pub(super) fn replay_object(
                 Mutability::Const
             };
             let objects = store.rr_objects();
-            check_id(RecordedGlobal::from_u32(id), objects.globals.next_key())?;
+            check_id(EntityId::Host(id), objects.globals.next_host())?;
             let raw = body.value(kind, store, objects)?;
             body.end()?;
             let value = match kind {
@@ -75,8 +76,8 @@ pub(super) fn replay_object(
             let page_size_log2 = body.u8()?;
             let (min, max) = limits(body)?;
             body.end()?;
-            let next = store.rr_objects().memories.next_key();
-            check_id(RecordedMemory::from_u32(id), next)?;
+            let next = store.rr_objects().memories.next_host();
+            check_id(EntityId::Host(id), next)?;
             let ty = MemoryType::builder()
                 .memory64(memory64)
                 .min(min)
@@ -92,9 +93,9 @@ pub(super) fn replay_object(
             let table64 = body.bool()?;
             let (min, max) = limits(body)?;
             let objects = store.rr_objects();
-            let init = Ref::Func(objects.decode_ref(body.u32()?)?);
+            let init = Ref::Func(objects.decode_ref(body.func()?)?);
             body.end()?;
-            check_id(RecordedTable::from_u32(id), objects.tables.next_key())?;
+            check_id(EntityId::Host(id), objects.tables.next_host())?;
             let element = RefType::new(nullable, HeapType::Func);
             let ty = if table64 {
                 TableType::new64(element, min, max)?
@@ -117,14 +118,12 @@ pub(super) fn replay_object(
 pub(super) fn replay_instance(
     store: &mut StoreOpaque,
     body: &mut Reader<'_>,
-) -> Result<(Instance, Option<RecordedFunc>)> {
-    fn find<T: Copy>(object: Option<&T>) -> Result<T> {
-        object
-            .copied()
-            .ok_or_else(|| format_err!("invalid object ID in trace"))
-    }
-
+) -> Result<(Instance, Option<FuncId>)> {
     let objects = store.rr_objects();
+    check_id(
+        RecordedInstance::from_u32(body.u32()?),
+        objects.instances.next_key(),
+    )?;
     let module = objects
         .modules
         .get(RecordedModule::from_u32(body.u32()?))
@@ -133,19 +132,18 @@ pub(super) fn replay_instance(
     let mut imports = TryVec::new();
     for initializer in &module.env_module().initializers {
         let Initializer::Import { index, .. } = *initializer;
-        let id = body.u32()?;
         imports.push(match index {
             EntityIndex::Function(_) => {
-                Extern::Func(objects.referable_func(RecordedFunc::from_u32(id))?)
+                Extern::Func(objects.referable_func(body.non_null_func()?)?)
             }
             EntityIndex::Memory(_) => {
-                Extern::Memory(find(objects.memories.get(RecordedMemory::from_u32(id)))?)
+                Extern::Memory(objects.memories.get_recorded(MemoryId::decode(body)?)?)
             }
             EntityIndex::Table(_) => {
-                Extern::Table(find(objects.tables.get(RecordedTable::from_u32(id)))?)
+                Extern::Table(objects.tables.get_recorded(TableId::decode(body)?)?)
             }
             EntityIndex::Global(_) => {
-                Extern::Global(find(objects.globals.get(RecordedGlobal::from_u32(id)))?)
+                Extern::Global(objects.globals.get_recorded(GlobalId::decode(body)?)?)
             }
             _ => bail!("unsupported import in trace"),
         })?;

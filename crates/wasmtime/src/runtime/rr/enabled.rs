@@ -15,7 +15,7 @@ mod replay;
 
 use codec::{Kind, Reader};
 use growth::GrowthFailure;
-use objects::{Objects, RecordedCall, RecordedFunc, RecordedMemory};
+use objects::{ENCODED_ID_SIZE, FuncId, MemoryId, Objects, RecordedCall};
 pub use replay::{ReplayStop, Replayer};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
@@ -125,7 +125,7 @@ struct Session {
 /// the next point at which the guest could observe memory (see
 /// `StoreOpaque::rr_flush`) records their contents at that point.
 struct DirtyRange {
-    memory: RecordedMemory,
+    memory: MemoryId,
     /// The byte range within that memory.
     bytes: Range<usize>,
 }
@@ -140,7 +140,7 @@ enum Mode {
 struct Recording {
     bytes: TryVec<u8>,
     /// Calls, and the called functions, that have not yet returned.
-    outstanding: TryVec<(RecordedCall, RecordedFunc)>,
+    outstanding: TryVec<(RecordedCall, FuncId)>,
     next_call: u32,
     /// Memory ranges that the host may have written since the last flush.
     dirty_ranges: TryVec<DirtyRange>,
@@ -313,7 +313,7 @@ impl StoreOpaque {
 
     /// The ID of a memory written by the host, poisoning the recording if
     /// the memory was never registered.
-    fn rr_memory_id(&mut self, memory: Memory) -> Option<RecordedMemory> {
+    fn rr_memory_id(&mut self, memory: Memory) -> Option<MemoryId> {
         let id = self
             .rr
             .session
@@ -337,9 +337,9 @@ impl StoreOpaque {
         };
         let new_size = memory.internal_data_size(self);
         let result = (|| {
-            let mut body = [0; 12];
-            body[..4].copy_from_slice(&id.as_u32().to_le_bytes());
-            body[4..].copy_from_slice(&u64::try_from(new_size)?.to_le_bytes());
+            let mut body = [0; ENCODED_ID_SIZE + 8];
+            body[..ENCODED_ID_SIZE].copy_from_slice(&id.encode());
+            body[ENCODED_ID_SIZE..].copy_from_slice(&u64::try_from(new_size)?.to_le_bytes());
             self.rr_session().append(codec::RESIZE, &body)
         })();
         self.rr_poison_on_err(result)
@@ -398,11 +398,11 @@ impl StoreOpaque {
                     .data_in_store(self)
                     .get(range.clone())
                     .ok_or_else(|| format_err!("tracked memory range is no longer valid"))?;
-                let len = 12usize
+                let len = (ENCODED_ID_SIZE + 8)
                     .checked_add(data.len())
                     .ok_or_else(|| format_err!("memory record too large"))?;
                 codec::record(&mut bytes, codec::WRITE, len)?;
-                bytes.extend_from_slice(&id.as_u32().to_le_bytes())?;
+                bytes.extend_from_slice(&id.encode())?;
                 bytes.extend_from_slice(&u64::try_from(range.start)?.to_le_bytes())?;
                 bytes.extend_from_slice(data)?;
             }
@@ -451,7 +451,7 @@ impl StoreOpaque {
     /// of `func`, whose function references this store owns.
     unsafe fn rr_boundary_refs(
         &mut self,
-        func: RecordedFunc,
+        func: FuncId,
         raw: *const ValRaw,
         results: bool,
     ) -> Result<()> {
@@ -532,8 +532,12 @@ impl StoreOpaque {
             RrCallKind::HostToWasm => codec::ENTER_WASM,
         };
         let bytes = &mut recording.bytes;
-        codec::record(bytes, tag, 8 + codec::values_len(&bound.params))?;
-        bytes.extend_from_slice(&id.as_u32().to_le_bytes())?;
+        codec::record(
+            bytes,
+            tag,
+            ENCODED_ID_SIZE + 4 + codec::values_len(&bound.params),
+        )?;
+        bytes.extend_from_slice(&FuncId::encode(Some(id)))?;
         bytes.extend_from_slice(&call.to_le_bytes())?;
         // SAFETY: inherited from this function's contract.
         unsafe {
