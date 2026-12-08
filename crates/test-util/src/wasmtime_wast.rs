@@ -79,6 +79,7 @@ impl TestConfig {
             compact_imports,
             component_model_async,
             component_model_more_async_builtins,
+            component_model_forward,
             component_model_async_stackful,
             component_model_threading,
             component_model_error_context,
@@ -132,6 +133,7 @@ impl TestConfig {
         w.compact_imports = Some(on(compact_imports));
         w.component_model_async = Some(on(component_model_async));
         w.component_model_more_async_builtins = Some(on(component_model_more_async_builtins));
+        w.component_model_forward = Some(on(component_model_forward));
         w.component_model_async_stackful = Some(on(component_model_async_stackful));
         w.component_model_threading = Some(on(component_model_threading));
         w.component_model_error_context = Some(on(component_model_error_context));

@@ -495,6 +495,10 @@ wasmtime_option_group! {
         /// Component model support for async lifting/lowering: this corresponds
         /// to the 🚝 emoji in the component model specification.
         pub component_model_more_async_builtins: Option<bool>,
+        /// Component model support for `stream.forward` and `future.forward`:
+        /// this corresponds to the ➡️ emoji in the component model
+        /// specification.
+        pub component_model_forward: Option<bool>,
         /// Component model support for async lifting/lowering: this corresponds
         /// to the 🚟 emoji in the component model specification.
         pub component_model_async_stackful: Option<bool>,
@@ -867,6 +871,11 @@ static WASM_FEATURE_OPTIONS: &[(WasmFeatures, fn(&WasmOptions) -> Option<bool>, 
         F::CM_MORE_ASYNC_BUILTINS,
         |w| w.component_model_more_async_builtins,
         Some("component-model-more-async-builtins"),
+    ),
+    (
+        F::CM_FORWARD,
+        |w| w.component_model_forward,
+        Some("component-model-forward"),
     ),
     (
         F::CM_ASYNC_STACKFUL,
@@ -1739,6 +1748,7 @@ impl CommonOptions {
                 component_model_more_async_builtins: Some(
                     features.contains(WasmFeatures::CM_MORE_ASYNC_BUILTINS),
                 ),
+                component_model_forward: Some(features.contains(WasmFeatures::CM_FORWARD)),
                 component_model_threading: Some(features.contains(WasmFeatures::CM_THREADING)),
                 custom_page_sizes: Some(features.contains(WasmFeatures::CUSTOM_PAGE_SIZES)),
                 exceptions: Some(features.contains(WasmFeatures::EXCEPTIONS)),

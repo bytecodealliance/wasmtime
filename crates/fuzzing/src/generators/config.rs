@@ -251,6 +251,7 @@ impl Config {
         cfg.wasm.component_model_async = Some(self.module_config.component_model_async);
         cfg.wasm.component_model_more_async_builtins =
             Some(self.module_config.component_model_more_async_builtins);
+        cfg.wasm.component_model_forward = Some(self.module_config.component_model_forward);
         cfg.wasm.component_model_async_stackful =
             Some(self.module_config.component_model_async_stackful);
         cfg.wasm.component_model_threading = Some(self.module_config.component_model_threading);
