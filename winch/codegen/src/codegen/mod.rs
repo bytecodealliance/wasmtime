@@ -13,6 +13,7 @@ use crate::{
     stack::{TypedReg, Val},
 };
 use cranelift_codegen::{
+    MachLabel,
     binemit::CodeOffset,
     ir::{RelSourceLoc, SourceLoc},
 };
@@ -978,15 +979,33 @@ where
         }
     }
 
-    /// Emit the `table.fill` operation.
-    pub fn emit_table_fill(&mut self, table_index: TableIndex) -> Result<()> {
-        // Spill everything else on the value stack before the loop below. The
-        // loop body allocates registers, and a spill triggered inside the loop
-        // would push any register- or local-held entry beneath the operands
-        // once per iteration while the stack model records it once, desyncing
-        // the stack pointer. Spilling here, once, prevents that.
+    /// Helper to emit inline loops with the right SP invariants.
+    fn emit_loop<F>(&mut self, body: F) -> Result<()>
+    where
+        F: FnOnce(&mut Self, MachLabel) -> Result<()>,
+    {
         self.context.spill(self.masm)?;
 
+        let header = self.masm.get_label()?;
+        let exit = self.masm.get_label()?;
+
+        self.masm.bind(header)?;
+        let sp_at_header = self.masm.sp_offset()?;
+
+        body(self, exit)?;
+
+        let sp_at_tail = self.masm.sp_offset()?;
+        debug_assert_eq!(
+            sp_at_tail, sp_at_header,
+            "loop body must leave the stack pointer model at the header offset",
+        );
+        self.masm.jmp(header)?;
+
+        self.masm.bind(exit)
+    }
+
+    /// Emit the `table.fill` operation.
+    pub fn emit_table_fill(&mut self, table_index: TableIndex) -> Result<()> {
         // Put all of this opcode's arguments into registers.
         let len = self.context.pop_to_reg(self.masm, None)?;
         let init = self.context.pop_to_reg(self.masm, None)?;
@@ -1012,63 +1031,58 @@ where
         self.context.free_reg(tmp);
         self.context.free_reg(table_size);
 
-        let header = self.masm.get_label()?;
-        let exit = self.masm.get_label()?;
+        self.emit_loop(|cg, exit| {
+            // Exit the loop once there are no more elements to copy.
+            cg.masm.branch(
+                IntCmpKind::Eq,
+                len.reg,
+                RegImm::i64(0),
+                exit,
+                OperandSize::S64,
+            )?;
 
-        self.masm.bind(header)?;
+            // Duplicate `offset`, where we're writing, and `init` what we're
+            // writing, into temporary registers. These are used by `emit_table_set`
+            // below.
+            let tmp_index = cg.context.any_gpr(cg.masm)?;
+            let tmp_init = cg.context.any_gpr(cg.masm)?;
+            cg.masm
+                .mov(writable!(tmp_index), offset.reg.into(), OperandSize::S64)?;
+            cg.masm
+                .mov(writable!(tmp_init), init.reg.into(), OperandSize::S64)?;
 
-        // Exit the loop once there are no more elements to copy.
-        self.masm.branch(
-            IntCmpKind::Eq,
-            len.reg,
-            RegImm::i64(0),
-            exit,
-            OperandSize::S64,
-        )?;
+            // Spill all this loop's variables onto the stack.
+            cg.context.stack.push(TypedReg::i64(len.reg).into());
+            cg.context.stack.push(TypedReg::i64(init.reg).into());
+            cg.context.stack.push(TypedReg::i64(offset.reg).into());
 
-        // Duplicate `offset`, where we're writing, and `init` what we're
-        // writing, into temporary registers. These are used by `emit_table_set`
-        // below.
-        let tmp_index = self.context.any_gpr(self.masm)?;
-        let tmp_init = self.context.any_gpr(self.masm)?;
-        self.masm
-            .mov(writable!(tmp_index), offset.reg.into(), OperandSize::S64)?;
-        self.masm
-            .mov(writable!(tmp_init), init.reg.into(), OperandSize::S64)?;
+            // Emit `table.set`, consuming our temporary registers.
+            cg.context.stack.push(TypedReg::i64(tmp_index).into());
+            cg.context.stack.push(TypedReg::i64(tmp_init).into());
+            cg.emit_table_set(table_index)?;
 
-        // Spill all this loop's variables onto the stack.
-        self.context.stack.push(TypedReg::i64(len.reg).into());
-        self.context.stack.push(TypedReg::i64(init.reg).into());
-        self.context.stack.push(TypedReg::i64(offset.reg).into());
+            // Reload this loop's variables into the same registers as the start of
+            // the loop.
+            cg.context.pop_to_reg(cg.masm, Some(offset.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(init.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(len.reg))?;
 
-        // Emit `table.set`, consuming our temporary registers.
-        self.context.stack.push(TypedReg::i64(tmp_index).into());
-        self.context.stack.push(TypedReg::i64(tmp_init).into());
-        self.emit_table_set(table_index)?;
-
-        // Reload this loop's variables into the same registers as the start of
-        // the loop.
-        self.context.pop_to_reg(self.masm, Some(offset.reg))?;
-        self.context.pop_to_reg(self.masm, Some(init.reg))?;
-        self.context.pop_to_reg(self.masm, Some(len.reg))?;
-
-        // Advance the destination we're writing to, and decrement the number of
-        // elements left to write.
-        self.masm.add(
-            writable!(offset.reg),
-            offset.reg,
-            RegImm::i64(1),
-            OperandSize::S64,
-        )?;
-        self.masm.sub(
-            writable!(len.reg),
-            len.reg,
-            RegImm::i64(1),
-            OperandSize::S64,
-        )?;
-        self.masm.jmp(header)?;
-
-        self.masm.bind(exit)?;
+            // Advance the destination we're writing to, and decrement the number of
+            // elements left to write.
+            cg.masm.add(
+                writable!(offset.reg),
+                offset.reg,
+                RegImm::i64(1),
+                OperandSize::S64,
+            )?;
+            cg.masm.sub(
+                writable!(len.reg),
+                len.reg,
+                RegImm::i64(1),
+                OperandSize::S64,
+            )?;
+            Ok(())
+        })?;
 
         self.context.free_reg(offset);
         self.context.free_reg(init);
@@ -1115,15 +1129,6 @@ where
     pub fn emit_table_copy(&mut self, dst_table: TableIndex, src_table: TableIndex) -> Result<()> {
         let dst_data = self.env.resolve_table_data(dst_table);
         let src_data = self.env.resolve_table_data(src_table);
-
-        // Spill everything else on the value stack before building the loop
-        // below. The loop body spills (e.g. in `emit_table_get`), and that
-        // spill pushes any register- or local-held entry that sits beneath
-        // this operation's operands. Inside a run-time loop such a push runs
-        // once per iteration, but the stack model records it once, so the
-        // stack pointer desyncs. Spilling here, once, leaves nothing for the
-        // in-loop spill to push.
-        self.context.spill(self.masm)?;
 
         // The value stack contains `[dst, src, len]` (top is `len`).
         let len = self.context.pop_to_reg(self.masm, None)?;
@@ -1199,81 +1204,76 @@ where
 
         self.masm.bind(setup_done)?;
 
-        let header = self.masm.get_label()?;
-        let exit = self.masm.get_label()?;
+        self.emit_loop(|cg, exit| {
+            // Exit the loop once there are no more elements to copy.
+            cg.masm.branch(
+                IntCmpKind::Eq,
+                len.reg,
+                RegImm::i64(0),
+                exit,
+                OperandSize::S64,
+            )?;
 
-        self.masm.bind(header)?;
+            // Spill all loop variables to the stack for the body of the loop.
+            // These will get reloaded back into the same registers at the end of
+            // the loop.
+            cg.context.stack.push(TypedReg::i64(step).into());
+            cg.context.stack.push(TypedReg::i64(len.reg).into());
+            cg.context.stack.push(TypedReg::i64(dst.reg).into());
+            cg.context.stack.push(TypedReg::i64(src.reg).into());
 
-        // Exit the loop once there are no more elements to copy.
-        self.masm.branch(
-            IntCmpKind::Eq,
-            len.reg,
-            RegImm::i64(0),
-            exit,
-            OperandSize::S64,
-        )?;
+            // Do a `table.get` followed by a `table.set`. Note that this'll redo
+            // bounds checks which technically aren't necessary, but it's less code
+            // duplication/complexity in Winch.
+            //
+            // Note that `dst` and `src` are on the stack and are needed for these
+            // operations. They're also needed at the end of the loop, so some
+            // stack-shuffling is necessary to "dup" the right values and get
+            // everything in the expected shapes for `emit_table_{get,set}`.
+            {
+                let tmp_src = cg.context.pop_to_reg(cg.masm, None)?;
+                let s = cg.context.any_gpr(cg.masm)?;
+                cg.masm
+                    .mov(writable!(s), tmp_src.reg.into(), OperandSize::S64)?;
+                cg.context.stack.push(tmp_src.into());
+                cg.context.stack.push(TypedReg::i64(s).into());
+                cg.emit_table_get(src_table)?;
+                let funcref = cg.context.pop_to_reg(cg.masm, None)?;
 
-        // Spill all loop variables to the stack for the body of the loop.
-        // These will get reloaded back into the same registers at the end of
-        // the loop.
-        self.context.stack.push(TypedReg::i64(step).into());
-        self.context.stack.push(TypedReg::i64(len.reg).into());
-        self.context.stack.push(TypedReg::i64(dst.reg).into());
-        self.context.stack.push(TypedReg::i64(src.reg).into());
+                let tmp_src = cg.context.pop_to_reg(cg.masm, None)?;
+                let tmp_dst = cg.context.pop_to_reg(cg.masm, None)?;
 
-        // Do a `table.get` followed by a `table.set`. Note that this'll redo
-        // bounds checks which technically aren't necessary, but it's less code
-        // duplication/complexity in Winch.
-        //
-        // Note that `dst` and `src` are on the stack and are needed for these
-        // operations. They're also needed at the end of the loop, so some
-        // stack-shuffling is necessary to "dup" the right values and get
-        // everything in the expected shapes for `emit_table_{get,set}`.
-        {
-            let tmp_src = self.context.pop_to_reg(self.masm, None)?;
-            let s = self.context.any_gpr(self.masm)?;
-            self.masm
-                .mov(writable!(s), tmp_src.reg.into(), OperandSize::S64)?;
-            self.context.stack.push(tmp_src.into());
-            self.context.stack.push(TypedReg::i64(s).into());
-            self.emit_table_get(src_table)?;
-            let funcref = self.context.pop_to_reg(self.masm, None)?;
+                let d = cg.context.any_gpr(cg.masm)?;
+                cg.masm
+                    .mov(writable!(d), tmp_dst.reg.into(), OperandSize::S64)?;
+                cg.context.stack.push(tmp_dst.into());
+                cg.context.stack.push(tmp_src.into());
+                cg.context.stack.push(TypedReg::i64(d).into());
+                cg.context.stack.push(funcref.into());
+                cg.emit_table_set(dst_table)?;
+            }
 
-            let tmp_src = self.context.pop_to_reg(self.masm, None)?;
-            let tmp_dst = self.context.pop_to_reg(self.masm, None)?;
+            // Reload loop variables specifically back into the same registers to
+            // ensure that modifications below are picked up on the next iteration.
+            cg.context.pop_to_reg(cg.masm, Some(src.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(dst.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(len.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(step))?;
 
-            let d = self.context.any_gpr(self.masm)?;
-            self.masm
-                .mov(writable!(d), tmp_dst.reg.into(), OperandSize::S64)?;
-            self.context.stack.push(tmp_dst.into());
-            self.context.stack.push(tmp_src.into());
-            self.context.stack.push(TypedReg::i64(d).into());
-            self.context.stack.push(funcref.into());
-            self.emit_table_set(dst_table)?;
-        }
+            // Advance the running indices and decrement the remaining count.
+            cg.masm
+                .add(writable!(dst.reg), dst.reg, step.into(), OperandSize::S64)?;
+            cg.masm
+                .add(writable!(src.reg), src.reg, step.into(), OperandSize::S64)?;
+            cg.masm.sub(
+                writable!(len.reg),
+                len.reg,
+                RegImm::i64(1),
+                OperandSize::S64,
+            )?;
 
-        // Reload loop variables specifically back into the same registers to
-        // ensure that modifications below are picked up on the next iteration.
-        self.context.pop_to_reg(self.masm, Some(src.reg))?;
-        self.context.pop_to_reg(self.masm, Some(dst.reg))?;
-        self.context.pop_to_reg(self.masm, Some(len.reg))?;
-        self.context.pop_to_reg(self.masm, Some(step))?;
-
-        // Advance the running indices and decrement the remaining count.
-        self.masm
-            .add(writable!(dst.reg), dst.reg, step.into(), OperandSize::S64)?;
-        self.masm
-            .add(writable!(src.reg), src.reg, step.into(), OperandSize::S64)?;
-        self.masm.sub(
-            writable!(len.reg),
-            len.reg,
-            RegImm::i64(1),
-            OperandSize::S64,
-        )?;
-
-        self.masm.jmp(header)?;
-
-        self.masm.bind(exit)?;
+            Ok(())
+        })?;
 
         self.context.free_reg(src);
         self.context.free_reg(dst);
@@ -2107,13 +2107,6 @@ where
         elem_index: ElemIndex,
         table_index: TableIndex,
     ) -> Result<()> {
-        // Spill everything else on the value stack before the loop below. The
-        // loop body allocates registers, and a spill triggered inside the loop
-        // would push any register- or local-held entry beneath the operands
-        // once per iteration while the stack model records it once, desyncing
-        // the stack pointer. Spilling here, once, prevents that.
-        self.context.spill(self.masm)?;
-
         let builtin_base = self.env.builtins.passive_elem_segment_base::<M::ABI>()?;
         let builtin_len = self.env.builtins.passive_elem_segment_len::<M::ABI>()?;
 
@@ -2238,12 +2231,8 @@ where
 
         // Now run `table.set` in a loop with the values read from the element
         // segment.
-        let header = self.masm.get_label()?;
-        let exit = self.masm.get_label()?;
-
-        self.masm.bind(header)?;
-        {
-            self.masm.branch(
+        self.emit_loop(|cg, exit| {
+            cg.masm.branch(
                 IntCmpKind::Eq,
                 len.reg,
                 RegImm::i64(0),
@@ -2253,12 +2242,12 @@ where
 
             // Read `*mut VMFuncRef` from `ValRaw`, and then increment the
             // `segment_base` pointer.
-            let funcref = self.context.any_gpr(self.masm)?;
-            self.masm.load_ptr(
-                self.masm.address_at_reg(segment_base.reg, 0)?,
+            let funcref = cg.context.any_gpr(cg.masm)?;
+            cg.masm.load_ptr(
+                cg.masm.address_at_reg(segment_base.reg, 0)?,
                 writable!(funcref),
             )?;
-            self.masm.add(
+            cg.masm.add(
                 writable!(segment_base.reg),
                 segment_base.reg,
                 RegImm::i64(16),
@@ -2268,30 +2257,30 @@ where
             // Spill context/variables for the table.set, and note that
             // `table_off` is duplicated here as one version is consumed by the
             // `table.set` and the other persists across the loop.
-            self.context.stack.push(segment_base.into());
-            self.context.stack.push(len.into());
-            let table_off_copy = self.context.any_gpr(self.masm)?;
-            self.masm.mov(
+            cg.context.stack.push(segment_base.into());
+            cg.context.stack.push(len.into());
+            let table_off_copy = cg.context.any_gpr(cg.masm)?;
+            cg.masm.mov(
                 writable!(table_off_copy),
                 table_off.reg.into(),
                 table_off.ty.try_into()?,
             )?;
-            self.context.stack.push(table_off.into());
-            self.context
+            cg.context.stack.push(table_off.into());
+            cg.context
                 .stack
                 .push(TypedReg::new(table_off.ty, table_off_copy).into());
-            self.context
+            cg.context
                 .stack
                 .push(TypedReg::new(WasmValType::FUNCREF, funcref).into());
-            self.emit_table_set(table_index)?;
+            cg.emit_table_set(table_index)?;
 
             // Pop loop variables into their original registers for the loop.
-            self.context.pop_to_reg(self.masm, Some(table_off.reg))?;
-            self.context.pop_to_reg(self.masm, Some(len.reg))?;
-            self.context.pop_to_reg(self.masm, Some(segment_base.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(table_off.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(len.reg))?;
+            cg.context.pop_to_reg(cg.masm, Some(segment_base.reg))?;
 
             // Increment the table index to copy next
-            self.masm.add(
+            cg.masm.add(
                 writable!(table_off.reg),
                 table_off.reg,
                 RegImm::i64(1),
@@ -2300,16 +2289,15 @@ where
 
             // Decrement the number of remaining elements to copy, used as the
             // loop's exit condition above.
-            self.masm.sub(
+            cg.masm.sub(
                 writable!(len.reg),
                 len.reg,
                 RegImm::i64(1),
                 OperandSize::S64,
             )?;
-        }
-        self.masm.jmp(header)?;
 
-        self.masm.bind(exit)?;
+            Ok(())
+        })?;
 
         self.context.free_reg(segment_base);
         self.context.free_reg(len);
