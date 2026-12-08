@@ -59,7 +59,11 @@ cfg_select! {
             }
         }
 
-        /// Returns `false` if no mechanism is installed yet.
+        /// Returns `false` if initialization can't complete yet  and should be
+        /// retried - will be called repeatedly until it returns `true`. This behavior
+        /// is required because an Engine might need signals or mach ports
+        /// configured for trap handling on this thread (depending on Config), after a
+        /// prior Engine used signal_based_trap(false).
         pub fn lazy_per_thread_init() -> bool {
             match MECHANISM.load(Ordering::Acquire) {
                 MECHANISM_MACH_PORTS => {
@@ -70,6 +74,7 @@ cfg_select! {
                     super::signals::lazy_per_thread_init();
                     true
                 }
+                // signal_based_trap(false) case:
                 _ => false,
             }
         }

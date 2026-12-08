@@ -73,8 +73,11 @@ pub(crate) enum TrapTest {
     Trap(Handler),
 }
 
-/// Returns `false` if initialization can't complete yet (e.g. no trap handler
-/// installed on macOS) and should be retried.
+/// Returns `false` if initialization can't complete yet  and should be
+/// retried - will be called repeatedly until it returns `true`. This behavior
+/// is required because on macOS, an Engine might need signals or mach ports
+/// configured for trap handling on this thread (depending on Config), after a
+/// prior Engine used signal_based_trap(false).
 fn lazy_per_thread_init() -> bool {
     traphandlers::lazy_per_thread_init()
 }
