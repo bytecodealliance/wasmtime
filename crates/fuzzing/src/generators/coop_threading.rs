@@ -399,13 +399,15 @@ impl CoopThreading {
                 (import "thread" "index" (func $thread.index (result i32)))
                 (import "libc" "table" (table $table {} funcref))
                 (func $drain (local $target i32)
-                    (block $done (loop $next
-                        (br_if $done (call $done))
-                        (local.set $target (call $select (call $thread.index) (i32.const 0) (i32.const 0)))
-                        (if (local.get $target)
-                            (then (drop (call $thread.yield-then-resume (local.get $target))))
-                            (else (drop (call $thread.yield))))
-                        br $next)))"#,
+                    (block $done
+                        (loop $next
+                            (br_if $done (call $done))
+                            (local.set $target
+                                (call $select (call $thread.index) (i32.const 0) (i32.const 0)))
+                            (if (local.get $target)
+                                (then (drop (call $thread.yield-then-resume (local.get $target))))
+                                (else (drop (call $thread.yield))))
+                            (br $next))))"#,
             self.threads.len(),
         )
         .unwrap();
