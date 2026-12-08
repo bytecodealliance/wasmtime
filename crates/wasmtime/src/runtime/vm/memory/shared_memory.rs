@@ -2,7 +2,7 @@ use crate::Engine;
 use crate::prelude::*;
 use crate::runtime::vm::memory::{LocalMemory, MmapMemory, validate_atomic_addr};
 use crate::runtime::vm::parking_spot::{ParkingSpot, Waiter};
-use crate::runtime::vm::{self, Memory, VMMemoryDefinition, WaitResult};
+use crate::runtime::vm::{self, Memory, ModuleRuntimeInfo, VMMemoryDefinition, WaitResult};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::ptr::NonNull;
@@ -27,6 +27,9 @@ struct SharedMemoryInner {
     spot: ParkingSpot,
     ty: wasmtime_environ::Memory,
     def: LongTermVMMemoryDefinition,
+    /// The single-memory module every store builds to import this memory;
+    /// the same for all of them, so built once.
+    bare_info: crate::sync::OnceLock<ModuleRuntimeInfo>,
 }
 
 impl SharedMemory {
@@ -68,7 +71,17 @@ impl SharedMemory {
             spot: ParkingSpot::default(),
             def: LongTermVMMemoryDefinition(memory.vmmemory()),
             memory: RwLock::new(memory),
+            bare_info: Default::default(),
         })?))
+    }
+
+    /// The module info of the instance that holds this memory in a store,
+    /// built by `f` on first use.
+    pub(crate) fn bare_info(
+        &self,
+        f: impl FnOnce() -> Result<ModuleRuntimeInfo>,
+    ) -> Result<ModuleRuntimeInfo> {
+        self.0.bare_info.get_or_try_init(f).cloned()
     }
 
     /// Return the memory type for this [`SharedMemory`].

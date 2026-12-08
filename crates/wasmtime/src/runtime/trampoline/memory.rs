@@ -28,21 +28,12 @@ pub async fn create_memory(
     memory_ty: &MemoryType,
     preallocation: Option<&SharedMemory>,
 ) -> Result<InstanceId> {
-    let mut module = Module::new(StaticModuleIndex::from_u32(0));
-
-    // Create a memory, though it will never be used for constructing a memory
-    // with an allocator: instead the memories are either preallocated (i.e.,
-    // shared memory) or allocated manually below.
-    let memory_id = module.memories.push(*memory_ty.wasmtime_memory())?;
-
-    // Since we have only associated a single memory with the "frankenstein"
-    // instance, it will be exported at index 0.
-    debug_assert_eq!(memory_id.as_u32(), 0);
-    let name = module.strings.insert("")?;
-    module
-        .exports
-        .insert(name, EntityIndex::Memory(memory_id))?;
-    let info = ModuleRuntimeInfo::bare(try_new::<Arc<_>>(module)?)?;
+    let info = match preallocation {
+        // A shared memory is imported into every store that uses it, and its
+        // module is the same each time.
+        Some(shared) => shared.bare_info(|| single_memory_module(memory_ty))?,
+        None => single_memory_module(memory_ty)?,
+    };
 
     // We create an instance in the on-demand allocator when creating handles
     // associated with external objects. The configured instance allocator
@@ -70,6 +61,24 @@ pub async fn create_memory(
             )
             .await
     }
+}
+
+fn single_memory_module(memory_ty: &MemoryType) -> Result<ModuleRuntimeInfo> {
+    let mut module = Module::new(StaticModuleIndex::from_u32(0));
+
+    // Create a memory, though it will never be used for constructing a memory
+    // with an allocator: instead the memories are either preallocated (i.e.,
+    // shared memory) or allocated manually below.
+    let memory_id = module.memories.push(*memory_ty.wasmtime_memory())?;
+
+    // Since we have only associated a single memory with the "frankenstein"
+    // instance, it will be exported at index 0.
+    debug_assert_eq!(memory_id.as_u32(), 0);
+    let name = module.strings.insert("")?;
+    module
+        .exports
+        .insert(name, EntityIndex::Memory(memory_id))?;
+    Ok(ModuleRuntimeInfo::bare(try_new::<Arc<_>>(module)?)?)
 }
 
 struct SingleMemoryInstance<'a> {

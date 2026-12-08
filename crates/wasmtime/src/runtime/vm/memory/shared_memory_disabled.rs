@@ -19,6 +19,13 @@ impl SharedMemory {
         match *self {}
     }
 
+    pub(crate) fn bare_info(
+        &self,
+        _f: impl FnOnce() -> Result<crate::runtime::vm::ModuleRuntimeInfo>,
+    ) -> Result<crate::runtime::vm::ModuleRuntimeInfo> {
+        match *self {}
+    }
+
     pub fn as_memory(self) -> crate::runtime::vm::Memory {
         match self {}
     }
