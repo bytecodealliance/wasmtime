@@ -11,6 +11,7 @@
 //! panicking.
 
 pub mod component_api;
+pub mod coop_threading;
 pub mod diff_wasmi;
 pub mod diff_wasmtime;
 pub mod dummy;
