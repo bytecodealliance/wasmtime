@@ -460,7 +460,7 @@ impl Compiler {
     ///     (*control).host_values = values;
     ///     (*control).host_values_len = values_len;
     ///     ((*control).switch)((*control).switch_arg);
-    ///     (*control).host_succeeded != 0
+    ///     (*control).host_succeeded
     /// }
     /// ```
     ///
@@ -523,13 +523,12 @@ impl Compiler {
 
         self.replay_yield(&mut builder, &mut alias_regions, control);
 
+        // The driver stores exactly 0 or 1, the array calling convention's
+        // `bool` result, so this needs no normalization.
         let succeeded = alias_regions
             .vm_replay_control()
             .host_succeeded()
             .load(&mut builder.cursor(), control);
-        let succeeded = builder
-            .ins()
-            .icmp_imm_u(ir::condcodes::IntCC::NotEqual, succeeded, 0);
         builder.ins().return_(&[succeeded]);
 
         builder.finalize(self.isa().frontend_config());

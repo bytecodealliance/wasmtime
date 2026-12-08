@@ -723,26 +723,18 @@ impl Table {
         Ok(Some(old_size))
     }
 
-    /// Get reference to the specified element.
+    /// Get reference to the specified function element.
     ///
-    /// Returns `Ok(None)` if the element is null or uninitialized.
-    /// Returns `Err` if the index is out of bounds.
+    /// Returns `Err` if the index is out of bounds. Otherwise, because the
+    /// elements of function tables may be initialized lazily (see
+    /// `Tunables::table_lazy_init`), returns `Ok(None)` if the element has
+    /// yet to be initialized, and `Ok(Some(element))` if it has been, where
+    /// `element` is `None` for a null function reference.
     ///
-    /// Panics if this is a table of GC references and `gc_store` is `None`.
-    pub fn get_func(&self, index: u64) -> Result<Option<NonNull<VMFuncRef>>, Trap> {
-        match self.get_func_maybe_init(index)? {
-            Some(elem) => Ok(elem),
-            None => panic!("function index should have been initialized"),
-        }
-    }
-
-    /// Same as [`Self::get_func`], except plumbs through the uninitialized
-    /// variant of functions too as `Ok(None)`. An initialized function element
-    /// is `Ok(Some(element))`
-    pub fn get_func_maybe_init(
-        &self,
-        index: u64,
-    ) -> Result<Option<Option<NonNull<VMFuncRef>>>, Trap> {
+    /// Callers that need every element to be initialized should first
+    /// initialize the element, for example with
+    /// `Instance::get_defined_table_with_lazy_init`.
+    pub fn get_func(&self, index: u64) -> Result<Option<Option<NonNull<VMFuncRef>>>, Trap> {
         let index = usize::try_from(index).map_err(|_| Trap::TableOutOfBounds)?;
         let (funcrefs, lazy_init) = self.funcrefs();
         Ok(funcrefs

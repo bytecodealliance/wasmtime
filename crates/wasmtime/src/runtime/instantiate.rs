@@ -138,20 +138,20 @@ impl CompiledModule {
     /// `VMFuncRef::wasm_call` for `Func::wrap`-style host funcrefs
     /// that don't have access to a compiler when created.
     pub fn wasm_to_array_trampoline(&self, signature: ModuleInternedTypeIndex) -> &[u8] {
-        let key = FuncKey::WasmToArrayTrampoline(signature);
-        let range = self.function_range(key);
-        self.engine_code.raw_store_invariant_func_data(range)
+        self.store_invariant_func(FuncKey::WasmToArrayTrampoline(signature))
+            .expect("missing Wasm-to-array trampoline")
     }
 
-    /// Get a record/replay trampoline, if present.
-    #[cfg(feature = "rr")]
-    pub fn replay_trampoline(&self, key: FuncKey) -> Option<core::ptr::NonNull<u8>> {
+    /// Get the code of the store-invariant function (such as a Wasm-to-array
+    /// or record/replay trampoline) with the given key, if this module
+    /// contains it.
+    pub fn store_invariant_func(&self, key: FuncKey) -> Option<&[u8]> {
         debug_assert!(key.is_store_invariant());
         self.index.func_loc(key)?;
-        let code = self
-            .engine_code
-            .raw_store_invariant_func_data(self.function_range(key));
-        Some(core::ptr::NonNull::from(code).cast())
+        Some(
+            self.engine_code
+                .raw_store_invariant_func_data(self.function_range(key)),
+        )
     }
 
     /// Lookups a defined function by a program counter value.

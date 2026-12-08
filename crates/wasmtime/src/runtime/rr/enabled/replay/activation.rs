@@ -18,11 +18,12 @@
 //! each resumption instead.
 
 use super::super::*;
-use crate::runtime::func::EntryStoreContext;
+use crate::runtime::func::{EntryStoreContext, HostFunc};
+use crate::runtime::store::Asyncness;
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
     SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative, VMCommonStackInformation,
-    VMOpaqueContext, VMReplayControl, VmPtr,
+    VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
@@ -46,8 +47,8 @@ impl Trampolines {
         let get = |key| {
             module
                 .compiled_module()
-                .replay_trampoline(key)
-                .map(SendSyncPtr::new)
+                .store_invariant_func(key)
+                .map(|code| SendSyncPtr::new(NonNull::from(code).cast()))
                 .ok_or_else(|| format_err!("engine is not configured for replay"))
         };
         Ok(Trampolines {
@@ -59,16 +60,21 @@ impl Trampolines {
 
     /// Creates the function that stands in for a recorded host function.
     pub fn host_stub(&self, store: &mut StoreOpaque, ty: crate::FuncType) -> Result<Func> {
+        let engine = store.engine().clone();
         // SAFETY: the host-call trampoline has the array calling convention
-        // for every signature, and the stub keeps the module owning it alive.
-        unsafe {
-            Func::rr_replay_stub(
-                store,
+        // for every signature and does not use its host state, which keeps
+        // the module that owns the trampoline alive.
+        let ctx = unsafe {
+            HostFunc::vmctx_array_call(
+                &engine,
                 ty,
                 core::mem::transmute::<*mut u8, VMArrayCallNative>(self.host_call.as_ptr()),
-                try_new::<Box<_>>(self.module.clone())?,
-            )
-        }
+                self.module.clone(),
+            )?
+        };
+        let func = HostFunc::new_raw(&engine, ctx, Asyncness::No);
+        // SAFETY: the stub never accesses the store's `T`.
+        Ok(unsafe { func.into_func(store)? })
     }
 }
 
@@ -186,8 +192,14 @@ impl Activation {
             .end
             .saturating_sub(store.engine().config().max_wasm_stack)
             .max(range.start);
-        let context =
-            EntryStoreContext::rr_initial(store, stack_limit, NonNull::from(&mut *stack_info));
+        // The activation's state is exchanged with the store's around each
+        // resumption (see `Activation::resume`) rather than restored on drop,
+        // so it must never be dropped.
+        let context = core::mem::ManuallyDrop::new(EntryStoreContext::new(
+            store.vm_store_context(),
+            Some(stack_limit),
+            VMStackChain::InitialStack(VmPtr::from(NonNull::from(&mut *stack_info))),
+        ));
         Ok(Activation {
             fiber,
             control,
@@ -244,7 +256,7 @@ impl Activation {
         // SAFETY: the activation is not running.
         unsafe {
             (*control).reason = 0;
-            (*control).host_succeeded = u32::from(pending.is_none());
+            (*control).host_succeeded = u8::from(pending.is_none());
         }
 
         // Install this activation's runtime state. Everything installed here
@@ -263,7 +275,9 @@ impl Activation {
             mpk::allow(mask);
             current
         });
-        self.context.rr_swap();
+        // SAFETY: the store, which owns the `VMStoreContext`, is exclusively
+        // borrowed and outlives the activation.
+        unsafe { self.context.swap() };
         let fiber = &mut self.fiber;
         let result =
             crate::runtime::vm::catch_replay_traps(store, &mut self.context, pending, || {
@@ -274,7 +288,8 @@ impl Activation {
                 // SAFETY: the activation has yielded.
                 unsafe { (*control).reason != RrYield::Trapped as u32 }
             });
-        self.context.rr_swap();
+        // SAFETY: as above.
+        unsafe { self.context.swap() };
         if let Some(mask) = mpk {
             self.mpk = Some(mpk::current_mask());
             mpk::allow(mask);

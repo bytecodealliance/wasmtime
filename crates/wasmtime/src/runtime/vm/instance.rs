@@ -811,7 +811,7 @@ impl Instance {
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         amt: u64,
     ) -> Result<Option<usize>> {
-        let table = self.as_mut().get_defined_table(table_index);
+        let table = self.as_mut().get_defined_table_mut(table_index);
         // SAFETY: updating the `VMContext` table pointers and such is done
         // below, and the responsibility of filling in the new table elements
         // is forwarded to the caller.
@@ -1091,7 +1091,7 @@ impl Instance {
 
         if elt_ty == TableElementType::Func {
             for i in range {
-                match self.tables[idx].1.get_func_maybe_init(i) {
+                match self.tables[idx].1.get_func(i) {
                     // Uninitialized table element.
                     Ok(None) => {}
                     // Initialized table element, move on to the next.
@@ -1122,16 +1122,19 @@ impl Instance {
             }
         }
 
-        self.get_defined_table(idx)
+        self.get_defined_table_mut(idx)
     }
 
     /// Get a locally-defined table, without lazily initializing it.
-    pub(crate) fn defined_table(&self, index: DefinedTableIndex) -> &Table {
+    pub(crate) fn get_defined_table(&self, index: DefinedTableIndex) -> &Table {
         &self.tables[index].1
     }
 
-    /// Get a locally-defined table.
-    pub(crate) fn get_defined_table(self: Pin<&mut Self>, index: DefinedTableIndex) -> &mut Table {
+    /// Get a locally-defined table mutably, without lazily initializing it.
+    pub(crate) fn get_defined_table_mut(
+        self: Pin<&mut Self>,
+        index: DefinedTableIndex,
+    ) -> &mut Table {
         &mut self.tables_mut()[index].1
     }
 

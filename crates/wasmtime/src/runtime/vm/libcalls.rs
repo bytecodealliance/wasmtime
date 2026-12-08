@@ -436,7 +436,8 @@ fn table_get_lazy_init_func_ref(
     let table = instance.get_table_with_lazy_init(registry, table_index, core::iter::once(index));
     let elem = table
         .get_func(index)
-        .expect("table access already bounds-checked");
+        .expect("table access already bounds-checked")
+        .expect("table element should have been initialized");
 
     match elem {
         Some(ptr) => ptr.as_ptr().cast(),

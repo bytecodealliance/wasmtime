@@ -2317,8 +2317,9 @@ impl Config {
     ///
     /// ## Default
     ///
-    /// This value defaults to `true`. Engines that replay traces (see
-    /// [`Config::rr`]) ignore it and always initialize tables eagerly.
+    /// This value defaults to `true`, except in engines that replay traces
+    /// (see [`Config::rr`]), which require it to be `false` and where it
+    /// defaults to `false`.
     pub fn table_lazy_init(&mut self, table_lazy_init: bool) -> &mut Self {
         self.tunables.table_lazy_init = Some(table_lazy_init);
         self
@@ -2857,6 +2858,14 @@ impl Config {
             tunables.relaxed_simd_deterministic = true;
         }
 
+        // Replay requires tables to be initialized eagerly: a replay's store is
+        // read-only to the embedder, so reading a table must not have to
+        // initialize its elements. Make that the default here; enabling it
+        // explicitly is rejected below.
+        if rr == Some(RrConfig::Replaying) {
+            tunables.table_lazy_init = false;
+        }
+
         // If no target is explicitly specified then further refine `tunables`
         // for the configuration of this host depending on what platform
         // features were found available at compile time. This means that anyone
@@ -2909,10 +2918,8 @@ impl Config {
 
         // Debuggers set watchpoints through linear memories' shadows.
         tunables.memory_watchpoints = tunables.debug_guest;
-        if rr == Some(RrConfig::Replaying) {
-            // A replay's store is read-only to the embedder, so reading a
-            // table must not have to initialize its elements.
-            tunables.table_lazy_init = false;
+        if rr == Some(RrConfig::Replaying) && tunables.table_lazy_init {
+            bail!("replay requires `table_lazy_init` to be disabled");
         }
 
         // If no GC heap tunables are explicitly configured, copy the memory
@@ -3697,7 +3704,8 @@ impl Config {
     /// Unless explicitly configured otherwise,
     /// this enables NaN canonicalization and deterministic relaxed SIMD;
     /// explicitly disabling either makes engine creation fail.
-    /// [`RrConfig::Replaying`] requires a native (non-Pulley) target.
+    /// [`RrConfig::Replaying`] requires a native (non-Pulley) target, and
+    /// requires and defaults to disabling [`Config::table_lazy_init`].
     #[inline]
     pub fn rr(&mut self, cfg: Option<RrConfig>) -> &mut Self {
         self.tunables.rr = Some(cfg);

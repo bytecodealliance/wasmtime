@@ -535,12 +535,15 @@ macro_rules! for_each_vm_type {
                 /// The capacity of `entry_values`, in `ValRaw`s.
                 pub entry_values_len: usize,
 
-                /// Why the activation last yielded: an `RrYield`.
+                /// Why the activation last yielded: an `RrYield`, or 0 if it has
+                /// not yielded since the driver last resumed it.
                 pub reason: u32,
 
-                /// Set by the driver before resuming a host call: nonzero if the
-                /// call succeeded and zero if it raised an error.
-                pub host_succeeded: u32,
+                /// Set by the driver before resuming a host call: 1 if the call
+                /// succeeded and 0 if it raised an error. This is the array
+                /// calling convention's `bool` result, which the host-call
+                /// trampoline returns as-is.
+                pub host_succeeded: u8,
 
                 /// The host function context of the pending host call.
                 pub host_callee: Option<VmPtr<VMOpaqueContext>>,

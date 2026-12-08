@@ -220,7 +220,10 @@ impl Table {
     /// [`Config::table_lazy_init`]: crate::Config::table_lazy_init
     pub fn get(&self, mut store: impl AsContextMut, index: u64) -> Option<Ref> {
         let store = store.as_context_mut().0;
-        let _ = self.wasmtime_table(store, [index]);
+        // Lazily initialize the element at `index`, if needed, so that the
+        // read below observes it. Only the side effect is needed here: the
+        // read itself only needs shared access to the store.
+        self.wasmtime_table(store, [index]);
         self._get_if_initialized(store, index)
     }
 
@@ -232,9 +235,7 @@ impl Table {
     /// store whose execution is stopped. It returns `None` for an element that
     /// has yet to be initialized, as well as when `index` is out of bounds.
     /// Elements are always initialized when [`Config::table_lazy_init`] is
-    /// disabled, and for tables of GC references. Engines that replay traces
-    /// do not initialize tables lazily, so in a replay every element can be
-    /// read.
+    /// disabled, and for tables of GC references.
     ///
     /// # Panics
     ///
@@ -247,10 +248,10 @@ impl Table {
 
     fn _get_if_initialized(&self, store: &StoreOpaque, index: u64) -> Option<Ref> {
         self.instance.assert_belongs_to(store.id());
-        let table = store[self.instance].defined_table(self.index);
+        let table = store[self.instance].get_defined_table(self.index);
         match table.element_type() {
             TableElementType::Func => {
-                let ptr = table.get_func_maybe_init(index).ok()??;
+                let ptr = table.get_func(index).ok()??;
                 // SAFETY: `store` owns this table, so therefore it owns all
                 // functions within the table too.
                 Some(Ref::Func(

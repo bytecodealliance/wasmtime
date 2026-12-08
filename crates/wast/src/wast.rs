@@ -41,7 +41,6 @@ pub struct WastContext {
 
     /// The engine that replays recordings, if [`WastContext::record_replay`]
     /// was called.
-    #[cfg(feature = "rr")]
     replay_engine: Option<Engine>,
 }
 
@@ -108,7 +107,6 @@ pub enum Async {
 
 /// Creates a store, which records its execution if `engine` is configured to.
 fn new_store(engine: &Engine) -> Store<()> {
-    #[cfg(feature = "rr")]
     if engine.is_recording() {
         return Store::new_recording(engine, ()).expect("engine does not support recording");
     }
@@ -163,7 +161,6 @@ impl WastContext {
             modules_by_filename: Arc::default(),
             configure_store: Arc::new(configure),
             ignore_error_messages: false,
-            #[cfg(feature = "rr")]
             replay_engine: None,
         }
     }
@@ -173,14 +170,12 @@ impl WastContext {
     ///
     /// This context's engine must be configured for recording, and it can only
     /// run one script.
-    #[cfg(feature = "rr")]
     pub fn record_replay(&mut self, replay_engine: Engine) -> &mut Self {
         self.replay_engine = Some(replay_engine);
         self
     }
 
     /// Replays what the core store recorded.
-    #[cfg(feature = "rr")]
     fn replay(&mut self) -> Result<()> {
         let Some(engine) = &self.replay_engine else {
             return Ok(());
@@ -739,7 +734,6 @@ impl WastContext {
             Ok::<(), Error>(())
         })?;
 
-        #[cfg(feature = "rr")]
         self.replay()?;
         Ok(())
     }
@@ -909,7 +903,6 @@ impl WastContext {
                     precompile_save: self.precompile_save.clone(),
                     configure_store: self.configure_store.clone(),
                     ignore_error_messages: self.ignore_error_messages,
-                    #[cfg(feature = "rr")]
                     replay_engine: self.replay_engine.clone(),
                 };
                 let child = scope.spawn(move || child_cx.run_directives(commands, filename));

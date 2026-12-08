@@ -502,6 +502,10 @@ impl RrCallKind {
 }
 
 /// Why a replay activation yielded, in `VMReplayControl::reason`.
+///
+/// The discriminants start at 1 because the replay driver clears `reason` to
+/// 0 before each resumption, so that a yield that fails to set it is detected
+/// as invalid rather than mistaken for one of these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum RrYield {

@@ -1494,7 +1494,11 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
     // restored upon exiting Wasm. Note that the `CallThreadState` that is
     // created by the `catch_traps` call below will store a pointer to this
     // stack-allocated `previous_runtime_state`.
-    let mut previous_runtime_state = EntryStoreContext::enter_wasm(store, &mut initial_stack_csi);
+    //
+    // SAFETY: `initial_stack_csi` outlives `previous_runtime_state`, which is
+    // dropped below, before `store`'s borrow ends.
+    let mut previous_runtime_state =
+        unsafe { EntryStoreContext::enter_wasm(store, &mut initial_stack_csi) };
 
     if let Err(trap) = store.0.call_hook(CallHook::CallingWasm) {
         // `previous_runtime_state` implicitly dropped here
@@ -1546,7 +1550,13 @@ impl EntryStoreContext {
     ///   pointer that called into wasm.
     ///
     /// It also saves the different last_wasm_* values in the `VMStoreContext`.
-    pub fn enter_wasm<T>(
+    ///
+    /// # Safety
+    ///
+    /// `initial_stack_information` must be non-null and remain valid until
+    /// the returned value is dropped, and the returned value must not outlive
+    /// `store`, which the returned value restores when dropped.
+    pub unsafe fn enter_wasm<T>(
         store: &mut StoreContextMut<'_, T>,
         initial_stack_information: *mut VMCommonStackInformation,
     ) -> Self {
@@ -1607,107 +1617,70 @@ impl EntryStoreContext {
             // golly it'll get nigh-infinite stack in which case the limit is 0.
             let wasm_stack_limit =
                 stack_pointer.saturating_sub(store.engine().config().max_wasm_stack);
-            let prev_stack = unsafe {
-                mem::replace(
-                    &mut *store.0.vm_store_context().stack_limit.get(),
-                    wasm_stack_limit,
-                )
-            };
-            stack_limit = Some(prev_stack);
+            stack_limit = Some(wasm_stack_limit);
         }
 
-        unsafe {
-            let vm_store_context = store.0.vm_store_context();
-            let initial_stack_information = VmPtr::from(
-                NonNull::new(initial_stack_information)
-                    .expect("expected non-null stack information"),
-            );
-            let new_stack_chain = VMStackChain::InitialStack(initial_stack_information);
-            let stack_chain =
-                mem::replace(&mut *vm_store_context.stack_chain.get(), new_stack_chain);
-
-            // Zero these out, rather than leave the previous activation's
-            // values behind, so that if we call into a host function callee
-            // (which never runs an entry trampoline to overwrite them) and it
-            // walks the stack, we don't see these values both while walking
-            // activations and in the saved state.
-            let take = |field: &core::cell::UnsafeCell<usize>| mem::replace(&mut *field.get(), 0);
-
-            Self {
-                stack_limit,
-                last_wasm_exit_pc: take(&vm_store_context.last_wasm_exit_pc),
-                last_wasm_exit_trampoline_fp: take(&vm_store_context.last_wasm_exit_trampoline_fp),
-                last_wasm_entry_fp: take(&vm_store_context.last_wasm_entry_fp),
-                last_wasm_entry_sp: take(&vm_store_context.last_wasm_entry_sp),
-                last_wasm_entry_trap_handler: take(&vm_store_context.last_wasm_entry_trap_handler),
-                stack_chain,
-                vm_store_context,
-            }
-        }
+        let initial_stack_information = VmPtr::from(
+            NonNull::new(initial_stack_information).expect("expected non-null stack information"),
+        );
+        let mut state = Self::new(
+            store.0.vm_store_context(),
+            stack_limit,
+            VMStackChain::InitialStack(initial_stack_information),
+        );
+        // SAFETY: the store's `VMStoreContext` is valid, and the store is
+        // exclusively borrowed, so nothing else is accessing it.
+        unsafe { state.swap() };
+        state
     }
 
-    /// This function restores the values stored in this struct. We invoke this
-    /// function through this type's `Drop` implementation. This ensures that we
-    /// even restore the values if we unwind the stack (e.g., because we are
-    /// panicking out of a Wasm execution).
-    #[inline]
-    fn exit_wasm(&mut self) {
-        unsafe {
-            if let Some(limit) = self.stack_limit {
-                *(&*self.vm_store_context).stack_limit.get() = limit;
-            }
-
-            *(*self.vm_store_context).last_wasm_exit_trampoline_fp.get() =
-                self.last_wasm_exit_trampoline_fp;
-            *(*self.vm_store_context).last_wasm_exit_pc.get() = self.last_wasm_exit_pc;
-            *(*self.vm_store_context).last_wasm_entry_fp.get() = self.last_wasm_entry_fp;
-            *(*self.vm_store_context).last_wasm_entry_sp.get() = self.last_wasm_entry_sp;
-            *(*self.vm_store_context).last_wasm_entry_trap_handler.get() =
-                self.last_wasm_entry_trap_handler;
-            *(*self.vm_store_context).stack_chain.get() = self.stack_chain.clone();
-        }
-    }
-}
-
-impl Drop for EntryStoreContext {
-    #[inline]
-    fn drop(&mut self) {
-        self.exit_wasm();
-    }
-}
-
-#[cfg(feature = "rr")]
-impl EntryStoreContext {
-    /// The saved state of a record/replay activation that has not entered
-    /// Wasm yet. The replay driver exchanges it with the store's state around
-    /// each resumption using `rr_swap`, rather than restoring it on drop, so
-    /// it must never be dropped.
-    pub(crate) fn rr_initial(
-        store: &StoreOpaque,
-        stack_limit: usize,
-        stack: NonNull<VMCommonStackInformation>,
-    ) -> mem::ManuallyDrop<Self> {
-        mem::ManuallyDrop::new(Self {
-            stack_limit: Some(stack_limit),
+    /// Creates the state that an activation installs in a store's
+    /// `VMStoreContext` when it enters Wasm, which [`Self::swap`] exchanges
+    /// with the store's current state.
+    ///
+    /// The stack limit is replaced only if `stack_limit` is `Some`. The
+    /// `last_wasm_*` registers start out zeroed, rather than leaving the
+    /// previous activation's values behind, so that if we call into a host
+    /// function callee (which never runs an entry trampoline to overwrite
+    /// them) and it walks the stack, we don't see these values both while
+    /// walking activations and in the saved state.
+    pub(crate) fn new(
+        vm_store_context: &VMStoreContext,
+        stack_limit: Option<usize>,
+        stack_chain: VMStackChain,
+    ) -> Self {
+        Self {
+            stack_limit,
             last_wasm_exit_pc: 0,
             last_wasm_exit_trampoline_fp: 0,
             last_wasm_entry_fp: 0,
             last_wasm_entry_sp: 0,
             last_wasm_entry_trap_handler: 0,
-            stack_chain: VMStackChain::InitialStack(VmPtr::from(stack)),
-            vm_store_context: store.vm_store_context(),
-        })
+            stack_chain,
+            vm_store_context,
+        }
     }
 
-    /// Exchanges this saved state with the store's current state.
-    pub(crate) fn rr_swap(&mut self) {
-        fn swap<T>(a: &core::cell::UnsafeCell<T>, b: &mut T) {
-            // SAFETY: the replay driver exclusively borrows the store, so
-            // nothing else accesses these fields.
-            unsafe { mem::swap(&mut *a.get(), b) }
-        }
-        // SAFETY: the store outlives the activation this state belongs to.
+    /// Exchanges this state with the corresponding state in the store's
+    /// `VMStoreContext`.
+    ///
+    /// Entering Wasm swaps the activation's initial state into the store,
+    /// leaving the store's previous state here, and dropping this swaps it
+    /// back.
+    ///
+    /// # Safety
+    ///
+    /// The `VMStoreContext` that this was created with must still be valid,
+    /// and nothing else may be accessing these fields of it.
+    #[inline]
+    pub(crate) unsafe fn swap(&mut self) {
+        // SAFETY: the caller guarantees that the `VMStoreContext` is valid
+        // and that nothing else accesses it.
         let cx = unsafe { &*self.vm_store_context };
+        let swap = |a: &core::cell::UnsafeCell<usize>, b: &mut usize| {
+            // SAFETY: as above.
+            unsafe { mem::swap(&mut *a.get(), b) }
+        };
         if let Some(limit) = &mut self.stack_limit {
             swap(&cx.stack_limit, limit);
         }
@@ -1722,7 +1695,21 @@ impl EntryStoreContext {
             &cx.last_wasm_entry_trap_handler,
             &mut self.last_wasm_entry_trap_handler,
         );
-        swap(&cx.stack_chain, &mut self.stack_chain);
+        // SAFETY: as above.
+        unsafe { mem::swap(&mut *cx.stack_chain.get(), &mut self.stack_chain) };
+    }
+}
+
+impl Drop for EntryStoreContext {
+    /// Restores the state saved by [`EntryStoreContext::enter_wasm`]. Doing so
+    /// on drop ensures that we restore it even if we unwind the stack (e.g.,
+    /// because we are panicking out of a Wasm execution).
+    #[inline]
+    fn drop(&mut self) {
+        // SAFETY: the `EntryStoreContext::enter_wasm` contract ensures that
+        // this does not outlive the store, and the store's exclusive borrow
+        // has ended, or is held by whatever is dropping this.
+        unsafe { self.swap() };
     }
 }
 
@@ -2326,7 +2313,9 @@ pub struct HostFunc {
 
 // State stored inside a `VMArrayCallHostFuncContext`.
 struct HostFuncState<F> {
-    // The actual host function.
+    // The actual host function, or for host functions whose array-call entry
+    // point is not `array_call_trampoline`, whatever state that entry point
+    // needs.
     func: F,
 
     // NB: We have to keep our `VMSharedTypeIndex` registered in the engine for
@@ -2340,39 +2329,6 @@ impl core::fmt::Debug for HostFunc {
     }
 }
 
-#[cfg(feature = "rr")]
-impl Func {
-    /// Creates a host function whose array-call entry point is `array_call`,
-    /// with `host_state` owned by its context. This is used for replay stubs
-    /// implemented by generated code.
-    ///
-    /// # Safety
-    ///
-    /// `array_call` must implement `ty`'s signature with the array calling
-    /// convention and must remain valid while `host_state` is alive.
-    pub(crate) unsafe fn rr_replay_stub(
-        store: &mut StoreOpaque,
-        ty: FuncType,
-        array_call: vm::VMArrayCallNative,
-        host_state: Box<dyn core::any::Any + Send + Sync>,
-    ) -> Result<Func> {
-        let engine = store.engine().clone();
-        assert!(ty.comes_from_same_engine(&engine));
-        // SAFETY: the caller guarantees `array_call`'s validity; the context
-        // keeps the function's type registered.
-        let ctx = unsafe {
-            VMArrayCallHostFuncContext::new(
-                array_call,
-                ty.type_index(),
-                try_new::<Box<_>>((ty.into_registered_type(), host_state))?,
-            )?
-        };
-        let func = HostFunc::new_raw(&engine, ctx, Asyncness::No);
-        // SAFETY: the stub never accesses the store's `T`.
-        Ok(unsafe { func.into_func(store)? })
-    }
-}
-
 impl HostFunc {
     /// Requires that the signature in `ctx` is already registered
     /// within `Engine`, which is done by [`Self::vmctx_sync`] and
@@ -2380,7 +2336,7 @@ impl HostFunc {
     ///
     /// This is an internal private constructor for this type intended to only
     /// be used by other constructors of this type below.
-    fn new_raw(
+    pub(crate) fn new_raw(
         engine: &Engine,
         ctx: StoreBox<VMArrayCallHostFuncContext>,
         asyncness: Asyncness,
@@ -2405,14 +2361,42 @@ impl HostFunc {
         F: Fn(Caller<'_, T>, &mut [MaybeUninit<ValRaw>]) -> Result<()> + Send + Sync + 'static,
         T: 'static,
     {
+        // SAFETY: `array_call_trampoline::<T, F>` implements every signature
+        // with the array calling convention, given a `HostFuncState<F>`.
+        unsafe { Self::vmctx_array_call(engine, ty, Self::array_call_trampoline::<T, F>, func) }
+    }
+
+    /// Constructor of a host function's `VMContext` whose array-call entry
+    /// point is `array_call`, and whose host state is a `HostFuncState` of
+    /// `state`.
+    ///
+    /// This creates a `VMArrayCallHostFuncContext` which under the hood will
+    /// be viewed as `VMContext` in the eventually created `VMFuncRef`.
+    ///
+    /// # Safety
+    ///
+    /// `array_call` must implement `ty`'s signature with the array calling
+    /// convention, given a context whose host state is a
+    /// `HostFuncState<S>`.
+    pub(crate) unsafe fn vmctx_array_call<S>(
+        engine: &Engine,
+        ty: FuncType,
+        array_call: vm::VMArrayCallNative,
+        state: S,
+    ) -> Result<StoreBox<VMArrayCallHostFuncContext>, OutOfMemory>
+    where
+        S: Send + Sync + 'static,
+    {
         assert!(ty.comes_from_same_engine(engine));
 
+        // SAFETY: the caller guarantees that `array_call` is valid for `ty`
+        // and this host state, which keeps `ty` registered.
         unsafe {
             VMArrayCallHostFuncContext::new(
-                Self::array_call_trampoline::<T, F>,
+                array_call,
                 ty.type_index(),
                 try_new::<Box<_>>(HostFuncState {
-                    func,
+                    func: state,
                     _ty: ty.into_registered_type(),
                 })?,
             )
@@ -2870,7 +2854,7 @@ impl HostFunc {
     }
 
     /// Same as [`HostFunc::to_func`], different ownership.
-    unsafe fn into_func(self, store: &mut StoreOpaque) -> Result<Func, OutOfMemory> {
+    pub(crate) unsafe fn into_func(self, store: &mut StoreOpaque) -> Result<Func, OutOfMemory> {
         self.validate_store(store);
 
         let (funcrefs, modules) = store.func_refs_and_modules();

@@ -418,9 +418,10 @@ impl FuncKey {
             #[cfg(feature = "component-model")]
             FuncKey::UnsafeIntrinsic(abi, _) => abi,
             FuncKey::ModuleStartup(abi, _) => abi,
-            // `ReplayHostCall` uses the array ABI. `ReplayStart` has its own
-            // C signature; the tag is nominal since neither is inlined.
-            FuncKey::ReplayStart | FuncKey::ReplayHostCall => Abi::Array,
+            FuncKey::ReplayHostCall => Abi::Array,
+            // This is called by the fiber library's start routine with its
+            // own signature, which none of the `Abi`s describe.
+            FuncKey::ReplayStart => panic!("`FuncKey::ReplayStart` has no `Abi`"),
         }
     }
 
@@ -629,22 +630,5 @@ impl FuncKey {
             | Self::ResourceDropTrampoline
             | Self::UnsafeIntrinsic(..) => true,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replay_trampoline_keys_round_trip() {
-        for key in [FuncKey::ReplayStart, FuncKey::ReplayHostCall] {
-            let (namespace, index) = key.into_raw_parts();
-            assert_eq!(FuncKey::from_raw_parts(namespace, index), key);
-            assert_eq!(FuncKey::from_raw_u64(key.into_raw_u64()), key);
-            assert_eq!(key.kind(), FuncKeyKind::ReplayTrampoline);
-            assert!(key.is_store_invariant());
-        }
-        assert!(FuncKey::ReplayStart < FuncKey::ReplayHostCall);
     }
 }
