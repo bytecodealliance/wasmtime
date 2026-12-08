@@ -53,7 +53,16 @@ mod piped_tests;
 mod pooling_allocator;
 mod profiling;
 mod pulley;
-#[cfg(feature = "rr")]
+// Replay requires a native compiler backend for use of raw fibers.
+#[cfg(all(
+    feature = "rr",
+    any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "s390x"
+    )
+))]
 mod record_replay;
 mod relocs;
 mod stack_creator;

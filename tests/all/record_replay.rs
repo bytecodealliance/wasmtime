@@ -567,7 +567,11 @@ async fn trapping_and_failing_activations_finish_by_yielding() -> Result<()> {
 #[tokio::test]
 async fn pulley_recordings_replay_natively() -> Result<()> {
     let mut config = Config::new();
-    config.target("pulley64")?.rr(Some(RrConfig::Recording));
+    config
+        .target(
+            &<target_lexicon::Triple as wasmtime_environ::TripleExt>::pulley_host().to_string(),
+        )?
+        .rr(Some(RrConfig::Recording));
     trapping_and_failing_activations(Engine::new(&config)?).await
 }
 
@@ -606,7 +610,11 @@ async fn trapping_and_failing_activations(recording: Engine) -> Result<()> {
 #[cfg(feature = "pulley")]
 fn replay_requires_a_native_target() -> Result<()> {
     let mut config = Config::new();
-    config.target("pulley64")?.rr(Some(RrConfig::Replaying));
+    config
+        .target(
+            &<target_lexicon::Triple as wasmtime_environ::TripleExt>::pulley_host().to_string(),
+        )?
+        .rr(Some(RrConfig::Replaying));
     let error = Engine::new(&config).unwrap_err();
     assert!(error.to_string().contains("native"), "{error:?}");
     Ok(())

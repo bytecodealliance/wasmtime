@@ -1686,29 +1686,45 @@ impl EntryStoreContext {
     /// and nothing else may be accessing these fields of it.
     #[inline]
     pub(crate) unsafe fn swap(&mut self) {
-        // SAFETY: the caller guarantees that the `VMStoreContext` is valid
-        // and that nothing else accesses it.
-        let cx = unsafe { &*self.vm_store_context };
-        let swap = |a: &core::cell::UnsafeCell<usize>, b: &mut usize| {
-            // SAFETY: as above.
-            unsafe { mem::swap(&mut *a.get(), b) }
+        use core::cell::UnsafeCell;
+        // For provenance reasons, access the fields through raw
+        // pointers.
+        let cx = self.vm_store_context;
+        let swap = |a: *const UnsafeCell<usize>, b: &mut usize| {
+            // SAFETY: the caller guarantees that the `VMStoreContext` is valid
+            // and that nothing else accesses it.
+            unsafe { mem::swap(&mut *UnsafeCell::raw_get(a), b) }
         };
-        if let Some(limit) = &mut self.stack_limit {
-            swap(&cx.stack_limit, limit);
+        // SAFETY: as above, for the field projections here.
+        unsafe {
+            if let Some(limit) = &mut self.stack_limit {
+                swap(&raw const (*cx).stack_limit, limit);
+            }
+            swap(
+                &raw const (*cx).last_wasm_exit_pc,
+                &mut self.last_wasm_exit_pc,
+            );
+            swap(
+                &raw const (*cx).last_wasm_exit_trampoline_fp,
+                &mut self.last_wasm_exit_trampoline_fp,
+            );
+            swap(
+                &raw const (*cx).last_wasm_entry_fp,
+                &mut self.last_wasm_entry_fp,
+            );
+            swap(
+                &raw const (*cx).last_wasm_entry_sp,
+                &mut self.last_wasm_entry_sp,
+            );
+            swap(
+                &raw const (*cx).last_wasm_entry_trap_handler,
+                &mut self.last_wasm_entry_trap_handler,
+            );
+            mem::swap(
+                &mut *UnsafeCell::raw_get(&raw const (*cx).stack_chain),
+                &mut self.stack_chain,
+            );
         }
-        swap(&cx.last_wasm_exit_pc, &mut self.last_wasm_exit_pc);
-        swap(
-            &cx.last_wasm_exit_trampoline_fp,
-            &mut self.last_wasm_exit_trampoline_fp,
-        );
-        swap(&cx.last_wasm_entry_fp, &mut self.last_wasm_entry_fp);
-        swap(&cx.last_wasm_entry_sp, &mut self.last_wasm_entry_sp);
-        swap(
-            &cx.last_wasm_entry_trap_handler,
-            &mut self.last_wasm_entry_trap_handler,
-        );
-        // SAFETY: as above.
-        unsafe { mem::swap(&mut *cx.stack_chain.get(), &mut self.stack_chain) };
     }
 }
 
