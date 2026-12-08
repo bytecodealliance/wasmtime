@@ -4,7 +4,108 @@ Unreleased.
 
 ### Added
 
+* Guest debugging now has support for memory watchpoints.
+  [#14775](https://github.com/bytecodealliance/wasmtime/pull/14775)
+
+* Initial work to implement record/replay for Wasmtime has started to land.
+  While not complete yet a good amount of infrastructure is landing.
+  [#15183](https://github.com/bytecodealliance/wasmtime/pull/15183)
+  [#15187](https://github.com/bytecodealliance/wasmtime/pull/15187)
+  [#15412](https://github.com/bytecodealliance/wasmtime/pull/15412)
+
+* Wasmtime's compilation of component-to-component adapters with `borrow<T>`
+  resources has been optimized.
+  [#15208](https://github.com/bytecodealliance/wasmtime/pull/15208)
+  [#15217](https://github.com/bytecodealliance/wasmtime/pull/15217)
+  [#15224](https://github.com/bytecodealliance/wasmtime/pull/15224)
+  [#15241](https://github.com/bytecodealliance/wasmtime/pull/15241)
+
+* The `http::Extensions` type is now exposed on wasip3 `Request` and `Response`
+  types.
+  [#15225](https://github.com/bytecodealliance/wasmtime/pull/15225)
+
+* The `wasmtime-wasi-io` crate now supports a `Pollable::type_name` API for
+  assistance when debugging.
+  [#15286](https://github.com/bytecodealliance/wasmtime/pull/15286)
+
+* Wasmtime now has an `Unrooted<T>` type for working with GC references on a
+  read-only `Store`.
+  [#15191](https://github.com/bytecodealliance/wasmtime/pull/15191)
+
+* Wasmtime now supports the component model and WIT `map<K, V>` type by default.
+  [#14801](https://github.com/bytecodealliance/wasmtime/pull/14801)
+
+* Cranelift now has an option to place constant pools in data sections instead
+  of next to functions.
+  [#15344](https://github.com/bytecodealliance/wasmtime/pull/15344)
+
+* Wasmtime has initial support for `async` and fibers on PowerPC (ELFv2).
+  [#15465](https://github.com/bytecodealliance/wasmtime/pull/15465)
+
+* Cranelift now allows tail calls with matching signatures in non-`tail` calling
+  conventions.
+  [#15470](https://github.com/bytecodealliance/wasmtime/pull/15470)
+
+* The `wasmtime-wasi-http` crate now has a
+  `default_send_request_with_tls_config` function to configure TLS parameters
+  per-embedding.
+  [#15524](https://github.com/bytecodealliance/wasmtime/pull/15524)
+
 ### Changed
+
+* Cranelift now groups basic blocks belonging to the same loop during lowering
+  to assist with live range splits.
+  [#15161](https://github.com/bytecodealliance/wasmtime/pull/15161)
+
+* Breakpoints are now managed through an adjusted API to assist with upcoming
+  work related to record/replay of wasm.
+  [#15185](https://github.com/bytecodealliance/wasmtime/pull/15185)
+
+* The Pulley compilation backend is no longer implicitly enabled on all
+  platforms and must be explicitly enabled on platforms that have a native
+  backend in Cranelift.
+  [#15226](https://github.com/bytecodealliance/wasmtime/pull/15226)
+
+* Wasmtime now requires Rust 1.98.0 to compile.
+  [#15252](https://github.com/bytecodealliance/wasmtime/pull/15252)
+
+* Cranelift code generation on x64 for branching on the results whether an
+  arithmetic operation is nonzero has been improved.
+  [#15220](https://github.com/bytecodealliance/wasmtime/pull/15220)
+
+* Wasmtime's `Val` and `Ref` representations of core wasm values now uses
+  `MaybeRooted<T>` for GC references.
+  [#15228](https://github.com/bytecodealliance/wasmtime/pull/15228)
+
+* Wasmtime no longer promises `*.cwasm` compatibility across patch releases.
+  [#15390](https://github.com/bytecodealliance/wasmtime/pull/15390)
+
+* The `Linker::resource_concurrent` API has been removed.
+  [#15399](https://github.com/bytecodealliance/wasmtime/pull/15399)
+
+* Wasmtime's stack limit check for `signals-based-traps=n` mode has improved.
+  [#15392](https://github.com/bytecodealliance/wasmtime/pull/15392)
+
+* Support for wasi-nn is deprecated and will be removed in the next release.
+  [#15448](https://github.com/bytecodealliance/wasmtime/pull/15448)
+
+* The out-of-gas block, used when fuel is enabled, is now marked as `cold` which
+  helps improve register allocation and performance of fuel.
+  [#15537](https://github.com/bytecodealliance/wasmtime/pull/15537)
+
+### Fixed
+
+* Trapping active element segments are now evaluated before tables are written
+  to ensure that table initialization atomically succeeds or fails.
+  [#15130](https://github.com/bytecodealliance/wasmtime/pull/15130)
+
+* Components now retain breakpoints when single-stepping ends with guest
+  debugging.
+  [#15182](https://github.com/bytecodealliance/wasmtime/pull/15182)
+
+* Subtype checking now uses an improved hashing algorithm which avoids pitfalls
+  of the previous implementation commonly having hash collisions.
+  [#15255](https://github.com/bytecodealliance/wasmtime/pull/15255)
 
 --------------------------------------------------------------------------------
 
