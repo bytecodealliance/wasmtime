@@ -128,6 +128,31 @@ class Module {
     return Module(ret);
   }
 
+#if defined(__unix__) || defined(__APPLE__)
+  /**
+   * \brief Deserializes a module from an open Unix file descriptor.
+   *
+   * Ownership of `fd` is unconditionally transferred to Wasmtime (closed on
+   * failure as well as when the returned module is dropped).
+   *
+   * It is not safe to pass arbitrary input to this function; it is only safe to
+   * pass output from previous calls to `serialize`, and the underlying file
+   * must not be modified for the lifetime of the returned `Module` because its
+   * contents are memory-mapped. For more information see the Rust
+   * documentation:
+   * https://docs.wasmtime.dev/api/wasmtime/struct.Module.html#method.deserialize_open_file
+   */
+  static Result<Module> deserialize_open_file(Engine &engine, int fd) {
+    wasmtime_module_t *ret = nullptr;
+    auto *error =
+        wasmtime_module_deserialize_open_file(engine.capi(), fd, &ret);
+    if (error != nullptr) {
+      return Error(error);
+    }
+    return Module(ret);
+  }
+#endif // defined(__unix__) || defined(__APPLE__)
+
   /// Returns the list of types imported by this module.
   ImportType::List imports() const {
     ImportType::List list;

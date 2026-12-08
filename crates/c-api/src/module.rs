@@ -229,3 +229,43 @@ pub unsafe extern "C" fn wasmtime_module_deserialize_file(
         *out = Box::into_raw(Box::new(wasmtime_module_t { module }));
     })
 }
+
+/// Deserializes a module from an open Unix file descriptor.
+///
+/// Takes ownership of `fd` unconditionally (closing it on failure as well).
+///
+/// # Safety
+///
+/// - When `fd >= 0`, `fd` must be a valid, open file descriptor exclusively
+///   owned by the caller; ownership is transferred to Wasmtime.
+/// - The file contents must be unmodified output produced by Wasmtime (for
+///   example via `wasmtime_module_serialize`), and the underlying file must
+///   not be modified for the lifetime of the returned `wasmtime_module_t` and
+///   any clones of it.
+/// - `out` must be a valid, properly aligned pointer to writable storage for a
+///   `*mut wasmtime_module_t` (which may be uninitialized; it is only written
+///   on success).
+#[unsafe(no_mangle)]
+#[cfg(unix)]
+pub unsafe extern "C" fn wasmtime_module_deserialize_open_file(
+    engine: &wasm_engine_t,
+    fd: std::os::fd::RawFd,
+    out: &mut *mut wasmtime_module_t,
+) -> Option<Box<wasmtime_error_t>> {
+    let result = if fd < 0 {
+        Err(wasmtime::format_err!("invalid file descriptor: {fd}"))
+    } else {
+        // SAFETY: `fd >= 0` rules out negative sentinel values such as `-1`,
+        // and the caller guarantees `fd` is a valid, open, exclusively owned
+        // file descriptor whose ownership is transferred here.
+        let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        // SAFETY: The caller guarantees the file contains trusted Wasmtime
+        // serialized output and remains unmodified for the lifetime of the
+        // returned `Module`. `file` is moved by value so `fd` is closed on
+        // error or once the module is dropped.
+        unsafe { Module::deserialize_open_file(&engine.engine, file) }
+    };
+    handle_result(result, |module| {
+        *out = Box::into_raw(Box::new(wasmtime_module_t { module }));
+    })
+}
