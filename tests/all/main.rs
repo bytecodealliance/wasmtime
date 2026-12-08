@@ -53,9 +53,11 @@ mod piped_tests;
 mod pooling_allocator;
 mod profiling;
 mod pulley;
-// Replay requires a native compiler backend for use of raw fibers.
+// Replay requires a native compiler backend for use of raw fibers, and
+// also raw fibers don't support asan.
 #[cfg(all(
     feature = "rr",
+    not(asan),
     any(
         target_arch = "x86_64",
         target_arch = "aarch64",
