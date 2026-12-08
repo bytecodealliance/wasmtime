@@ -225,6 +225,19 @@ pub unsafe trait VMStore: 'static {
         &mut self,
     ) -> &mut dyn crate::runtime::component::VMComponentAsyncStore;
 
+    /// Calls `func` from the host, as `Func::call_unchecked_raw` does.
+    ///
+    /// # Safety
+    ///
+    /// As for `Func::call_unchecked_raw`.
+    #[cfg(feature = "component-model")]
+    unsafe fn call_unchecked_raw(
+        &mut self,
+        func: NonNull<VMFuncRef>,
+        params_and_returns: NonNull<[crate::ValRaw]>,
+        call_kind: CallKind,
+    ) -> Result<()>;
+
     /// Invoke a debug handler, if present, at a debug event.
     #[cfg(feature = "debug")]
     fn block_on_debug_handler(&mut self, event: crate::DebugEvent) -> crate::Result<()>;

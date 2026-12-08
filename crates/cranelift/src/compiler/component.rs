@@ -16,8 +16,8 @@ use cranelift_frontend::FunctionBuilder;
 use wasmtime_environ::error::{Result, bail};
 use wasmtime_environ::{
     Abi, BuiltinFunctionIndex, CompiledFunctionBody, EntityRef, FuncKey, GetPtrSize, HostCall,
-    PanicOnOom as _, TrapSentinel, Tunables, WasmFuncType, WasmValType, component::*,
-    fact::PREPARE_CALL_FIXED_PARAMS,
+    PanicOnOom as _, RrCallKind, RrConfig, TrapSentinel, Tunables, WasmFuncType, WasmValType,
+    component::*, fact::PREPARE_CALL_FIXED_PARAMS,
 };
 
 struct TrampolineCompiler<'a> {
@@ -30,6 +30,8 @@ struct TrampolineCompiler<'a> {
     signature: &'a WasmFuncType,
     builtins: BuiltinFunctions,
     alias_regions: AliasRegions<VMComponentOffsets<u8>>,
+    /// The ID of the call being recorded, in record/replay engines.
+    rr_call: Option<ir::Value>,
 }
 
 /// What host functions can be called, used in `translate_hostcall` below.
@@ -127,6 +129,7 @@ impl<'a> TrampolineCompiler<'a> {
             signature,
             builtins: BuiltinFunctions::new(compiler),
             alias_regions: AliasRegions::new(offsets),
+            rr_call: None,
         }
     }
 
@@ -1167,7 +1170,21 @@ impl<'a> TrampolineCompiler<'a> {
 
         // Conditionally emit destructor-execution code based on whether we
         // statically know that a destructor exists or not.
-        if has_destructor {
+        if has_destructor && self.compiler.tunables.rr == Some(RrConfig::Recording) {
+            // When recording for R/R, we record destructor calls as
+            // calls to the host then back into Wasm; so we do a
+            // libcall here.
+            let rep = self.builder.ins().ushr_imm_u(should_run_destructor, 1);
+            let rep = self.builder.ins().ireduce(ir::types::I32, rep);
+            let index = self.types[resource].unwrap_concrete_ty();
+            let index = self
+                .builder
+                .ins()
+                .iconst(ir::types::I32, i64::from(index.as_u32()));
+            let call = self.call_libcall(vmctx, host::resource_call_dtor, &[vmctx, index, rep]);
+            let succeeded = self.builder.func.dfg.inst_results(call)[0];
+            self.raise_if_host_trapped(succeeded);
+        } else if has_destructor {
             let rep = self.builder.ins().ushr_imm_u(should_run_destructor, 1);
             let rep = self.builder.ins().ireduce(ir::types::I32, rep);
             let index = self.types[resource].unwrap_concrete_ty();
@@ -1388,7 +1405,62 @@ impl<'a> TrampolineCompiler<'a> {
 
     /// Emit code to return the given result values, regardless of the ABI in use.
     fn abi_store_results(&mut self, results: &[ir::Value]) {
+        if let Some(call) = self.rr_call {
+            let ty = WasmFuncType::new(self.signature.results().iter().copied(), []).panic_on_oom();
+            let (values, _) = self.compiler.allocate_stack_array_and_spill_args(
+                &mut self.alias_regions,
+                &ty,
+                &mut self.builder,
+                results,
+            );
+            let caller_vmctx = self.caller_vmctx();
+            let succeeded = self.builder.ins().iconst(ir::types::I8, 1);
+            let recorded = self.compiler.rr_leave(
+                &mut self.builder,
+                &mut self.alias_regions,
+                caller_vmctx,
+                call,
+                values,
+                RrCallKind::WasmToHost,
+                succeeded,
+            );
+            self.compiler.raise_if_host_trapped(
+                &mut self.builder,
+                &mut self.alias_regions,
+                caller_vmctx,
+                recorded,
+            );
+        }
         self.builder.ins().return_(results);
+    }
+
+    /// Records the start of this trampoline's call by core Wasm, while the
+    /// store records. `func_ref_offset` is the offset of this trampoline's
+    /// `VMFuncRef` in the `VMComponentContext`.
+    ///
+    /// Every exit of the trampoline then records the call's outcome: returns
+    /// in `abi_store_results`, and errors and traps just before they are
+    /// raised.
+    fn rr_enter(&mut self, func_ref_offset: u32) {
+        let params = self.abi_load_params();
+        let (vmctx, caller_vmctx) = (params[0], params[1]);
+        let (values, _) = self.store_wasm_arguments(&params[2..]);
+        let vm_store_context = self.load_vm_store_context();
+        let func = self
+            .builder
+            .ins()
+            .iadd_imm_s(vmctx, i64::from(func_ref_offset));
+        let (call, recorded) = self.compiler.rr_enter(
+            &mut self.builder,
+            &mut self.alias_regions,
+            caller_vmctx,
+            vm_store_context,
+            func,
+            values,
+            RrCallKind::WasmToHost,
+        );
+        self.raise_if_host_trapped(recorded);
+        self.rr_call = Some(call);
     }
 
     fn caller_vmctx(&self) -> ir::Value {
@@ -1397,12 +1469,42 @@ impl<'a> TrampolineCompiler<'a> {
 
     fn raise_if_host_trapped(&mut self, succeeded: ir::Value) {
         let caller_vmctx = self.caller_vmctx();
+        let Some(call) = self.rr_call else {
+            self.compiler.raise_if_host_trapped(
+                &mut self.builder,
+                &mut self.alias_regions,
+                caller_vmctx,
+                succeeded,
+            );
+            return;
+        };
+
+        // Record the failure before raising it.
+        let trapped_block = self.builder.create_block();
+        self.builder.set_cold_block(trapped_block);
+        let continuation_block = self.builder.create_block();
+        self.builder
+            .ins()
+            .brif(succeeded, continuation_block, &[], trapped_block, &[]);
+        self.builder.seal_block(trapped_block);
+        self.builder.switch_to_block(trapped_block);
+        rr_leave_failed(
+            self.compiler,
+            &mut self.builder,
+            &mut self.alias_regions,
+            caller_vmctx,
+            Some(call),
+        );
+        let failed = self.builder.ins().iconst(ir::types::I8, 0);
         self.compiler.raise_if_host_trapped(
             &mut self.builder,
             &mut self.alias_regions,
             caller_vmctx,
-            succeeded,
+            failed,
         );
+        self.builder.ins().jump(continuation_block, &[]);
+        self.builder.seal_block(continuation_block);
+        self.builder.switch_to_block(continuation_block);
     }
 
     fn raise_if_transcode_trapped(&mut self, amount_copied: ir::Value) {
@@ -1531,6 +1633,7 @@ impl<'a> TrampolineCompiler<'a> {
                 vmctx: self.caller_vmctx(),
                 builtins: &mut self.builtins,
                 alias_regions: &mut self.alias_regions,
+                rr_call: self.rr_call,
             },
             &mut self.builder,
         )
@@ -1562,11 +1665,27 @@ struct TrapTranslator<'a, O: GetPtrSize> {
     vmctx: ir::Value,
     alias_regions: &'a mut AliasRegions<O>,
     builtins: &'a mut BuiltinFunctions,
+    rr_call: Option<ir::Value>,
 }
 
 impl<O: GetPtrSize> TranslateTrap<O> for TrapTranslator<'_, O> {
     fn compiler(&self) -> &Compiler {
         self.compiler
+    }
+
+    // A recorded call records its traps before raising them.
+    fn intercepts_traps(&self) -> bool {
+        self.rr_call.is_some()
+    }
+
+    fn before_raise(&mut self, builder: &mut FunctionBuilder<'_>) {
+        rr_leave_failed(
+            self.compiler,
+            builder,
+            self.alias_regions,
+            self.vmctx,
+            self.rr_call,
+        );
     }
 
     fn vmctx_val(&mut self, _: &mut FuncCursor<'_>) -> ir::Value {
@@ -1583,6 +1702,30 @@ impl<O: GetPtrSize> TranslateTrap<O> for TrapTranslator<'_, O> {
         index: BuiltinFunctionIndex,
     ) -> ir::FuncRef {
         self.builtins.load_builtin(builder.func, index)
+    }
+}
+
+/// Records the failure of the call being recorded, if any, with the error
+/// that is about to be raised.
+fn rr_leave_failed<O: GetPtrSize>(
+    compiler: &Compiler,
+    builder: &mut FunctionBuilder<'_>,
+    alias_regions: &mut AliasRegions<O>,
+    caller_vmctx: ir::Value,
+    rr_call: Option<ir::Value>,
+) {
+    if let Some(call) = rr_call {
+        let values = builder.ins().iconst(compiler.isa.pointer_type(), 0);
+        let succeeded = builder.ins().iconst(ir::types::I8, 0);
+        compiler.rr_leave(
+            builder,
+            alias_regions,
+            caller_vmctx,
+            call,
+            values,
+            RrCallKind::WasmToHost,
+            succeeded,
+        );
     }
 }
 
@@ -1704,6 +1847,14 @@ impl ComponentCompiler for Compiler {
             vm_store_context,
         );
 
+        if self.tunables.rr == Some(RrConfig::Recording) {
+            let offset = c
+                .alias_regions
+                .offsets()
+                .trampoline_func_refs()
+                .at(trampoline_index);
+            c.rr_enter(offset);
+        }
         c.translate(&component.trampolines[trampoline_index]);
         c.builder.finalize(c.isa.frontend_config());
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
@@ -1777,6 +1928,14 @@ impl ComponentCompiler for Compiler {
         // it over this standalone trampoline's body: we load the trampoline's
         // parameters, hand them to the intrinsic compiler, and return whatever
         // value (if any) it produces.
+        if self.tunables.rr == Some(RrConfig::Recording) {
+            let offset = c
+                .alias_regions
+                .offsets()
+                .intrinsic_func_refs()
+                .at(intrinsic);
+            c.rr_enter(offset);
+        }
         let params = c.abi_load_params();
         let isa = c.isa;
         let (mut traps, builder) = c.traps();
@@ -1865,9 +2024,14 @@ impl TrampolineCompiler<'_> {
             Transcode::Utf8ToUtf16 => host::utf8_to_utf16,
         };
 
-        // Load the base pointers for the from/to linear memories.
-        let from_base = self.load_runtime_memory_base(vmctx, from);
-        let to_base = self.load_runtime_memory_base(vmctx, to);
+        let from = self
+            .builder
+            .ins()
+            .iconst(ir::types::I32, i64::from(from.as_u32()));
+        let to = self
+            .builder
+            .ins()
+            .iconst(ir::types::I32, i64::from(to.as_u32()));
 
         let mut args = Vec::new();
         args.push(vmctx);
@@ -1890,24 +2054,30 @@ impl TrampolineCompiler<'_> {
             | Transcode::Utf8ToLatin1
             | Transcode::Utf16ToLatin1
             | Transcode::Utf8ToUtf16 => {
-                args.push(self.ptr_param(0, from64, from_base));
+                args.push(from);
+                args.push(self.len_param(0, from64));
                 args.push(self.len_param(1, from64));
-                args.push(self.ptr_param(2, to64, to_base));
+                args.push(to);
+                args.push(self.len_param(2, to64));
             }
 
             Transcode::Utf16ToUtf8 | Transcode::Latin1ToUtf8 => {
-                args.push(self.ptr_param(0, from64, from_base));
+                args.push(from);
+                args.push(self.len_param(0, from64));
                 args.push(self.len_param(1, from64));
-                args.push(self.ptr_param(2, to64, to_base));
+                args.push(to);
+                args.push(self.len_param(2, to64));
                 args.push(self.len_param(3, to64));
                 let first_pass = self.builder.func.dfg.block_params(self.block0)[6];
                 args.push(first_pass);
             }
 
             Transcode::Utf8ToCompactUtf16 | Transcode::Utf16ToCompactUtf16 => {
-                args.push(self.ptr_param(0, from64, from_base));
+                args.push(from);
+                args.push(self.len_param(0, from64));
                 args.push(self.len_param(1, from64));
-                args.push(self.ptr_param(2, to64, to_base));
+                args.push(to);
+                args.push(self.len_param(2, to64));
                 args.push(self.len_param(3, to64));
                 args.push(self.len_param(4, to64));
             }
@@ -1982,24 +2152,13 @@ impl TrampolineCompiler<'_> {
             }
         };
 
-        self.builder.ins().return_(&raw_results);
+        self.abi_store_results(&raw_results);
     }
 
     // Helper function to cast an input parameter to the host pointer type.
     fn len_param(&mut self, param: usize, is64: bool) -> ir::Value {
         let val = self.builder.func.dfg.block_params(self.block0)[2 + param];
         self.cast_to_pointer(val, is64)
-    }
-
-    // Helper function to interpret an input parameter as a pointer into
-    // linear memory. This will cast the input parameter to the host integer
-    // type and then add that value to the base.
-    //
-    // Note that bounds-checking happens in adapter modules, and this
-    // trampoline is simply calling the host libcall.
-    fn ptr_param(&mut self, param: usize, is64: bool, base: ir::Value) -> ir::Value {
-        let val = self.len_param(param, is64);
-        self.builder.ins().iadd(base, val)
     }
 
     // Helper function to cast a core wasm input to a host pointer type
@@ -2020,14 +2179,6 @@ impl TrampolineCompiler<'_> {
             assert!(!host64);
             self.builder.ins().uextend(ir::types::I64, val)
         }
-    }
-
-    fn load_runtime_memory_base(&mut self, vmctx: ir::Value, mem: RuntimeMemoryIndex) -> ir::Value {
-        let from_vmmemory_definition = self.load_memory(vmctx, mem);
-        self.alias_regions
-            .vm_memory_definition()
-            .base()
-            .load(&mut self.builder.cursor(), from_vmmemory_definition)
     }
 }
 
@@ -2421,7 +2572,6 @@ mod host {
 
         (@ty $ptr:ident size) => ($ptr);
         (@ty $ptr:ident ptr_u8) => ($ptr);
-        (@ty $ptr:ident ptr_u16) => ($ptr);
         (@ty $ptr:ident ptr_size) => ($ptr);
         (@ty $ptr:ident bool) => (ir::types::I8);
         (@ty $ptr:ident u8) => (ir::types::I8);

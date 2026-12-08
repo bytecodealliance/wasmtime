@@ -14,7 +14,7 @@ impl PendingGrowth {
     }
 }
 use crate::runtime::vm::VMFuncRef;
-use crate::store::StoreOpaque;
+use crate::store::{InstanceId, StoreOpaque};
 use crate::{Global, Instance, Memory, Module, Ref, Table, ValRaw, bail_bug};
 use core::ops::Range;
 use core::ptr::NonNull;
@@ -41,6 +41,14 @@ impl StoreOpaque {
 
     #[inline]
     pub(crate) fn rr_track_memory(&mut self, _memory: Memory, _range: Range<usize>) {}
+
+    #[inline]
+    #[cfg(feature = "component-model")]
+    pub(crate) fn rr_flags_written(
+        &mut self,
+        _flags: NonNull<crate::runtime::vm::VMGlobalDefinition>,
+    ) {
+    }
 
     #[inline]
     pub(crate) fn rr_memory_grown(&mut self, _memory: Memory) -> Result<()> {
@@ -97,6 +105,7 @@ impl StoreOpaque {
     /// See the enabled version's safety contract.
     pub(crate) unsafe fn rr_enter(
         &mut self,
+        _caller: InstanceId,
         _func: NonNull<VMFuncRef>,
         _raw: *const ValRaw,
         _kind: RrCallKind,

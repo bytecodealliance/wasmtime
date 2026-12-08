@@ -107,6 +107,10 @@ macro_rules! foreach_builtin_component_function {
             // is encoded as a 64-bit integer where the low bit is Some/None
             // and bits 1-33 are the payload.
             resource_drop(vmctx: vmctx, caller_instance: u32, resource: u32, idx: u32) -> u64;
+            // Calls the destructor of `resource` on `rep` through the host.
+            // Needed to make destructor calls "normal" host->Wasm calls
+            // when R/R is recording.
+            resource_call_dtor(vmctx: vmctx, resource: u32, rep: u32) -> bool;
 
             resource_transfer_own(vmctx: vmctx, src_idx: u32, src_table: u32, dst_table: u32) -> u64;
             resource_transfer_borrow(vmctx: vmctx, src_idx: u32, src_table: u32, dst_table: u32) -> u64;
@@ -233,18 +237,20 @@ macro_rules! foreach_builtin_component_function {
             #[cfg(feature = "component-model-async")]
             thread_yield_then_promote(vmctx: vmctx, caller_instance: u32, thread_idx: u32) -> u32;
 
-            utf8_to_utf8(vmctx: vmctx, src: ptr_u8, len: size, dst: ptr_u8) -> bool;
-            utf16_to_utf16(vmctx: vmctx, src: ptr_u16, len: size, dst: ptr_u16) -> bool;
-            latin1_to_latin1(vmctx: vmctx, src: ptr_u8, len: size, dst: ptr_u8) -> bool;
-            latin1_to_utf16(vmctx: vmctx, src: ptr_u8, len: size, dst: ptr_u16) -> bool;
-            utf8_to_utf16(vmctx: vmctx, src: ptr_u8, len: size, dst: ptr_u16) -> size;
-            utf16_to_utf8(vmctx: vmctx, src: ptr_u16, src_len: size, dst: ptr_u8, dst_len: size, first_pass: u32, ret2: ptr_size) -> size;
-            latin1_to_utf8(vmctx: vmctx, src: ptr_u8, src_len: size, dst: ptr_u8, dst_len: size, first_pass: u32, ret2: ptr_size) -> size;
-            utf16_to_compact_probably_utf16(vmctx: vmctx, src: ptr_u16, len: size, dst: ptr_u16) -> size;
-            utf8_to_latin1(vmctx: vmctx, src: ptr_u8, len: size, dst: ptr_u8, ret2: ptr_size) -> size;
-            utf16_to_latin1(vmctx: vmctx, src: ptr_u16, len: size, dst: ptr_u8, ret2: ptr_size) -> size;
-            utf8_to_compact_utf16(vmctx: vmctx, src: ptr_u8, src_len: size, dst: ptr_u16, dst_len: size, bytes_so_far: size) -> size;
-            utf16_to_compact_utf16(vmctx: vmctx, src: ptr_u16, src_len: size, dst: ptr_u16, dst_len: size, bytes_so_far: size) -> size;
+            // Transcoders take a memory index `from` and offset
+            // `src`, and a memory index `to` and offset `dst`.
+            utf8_to_utf8(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> bool;
+            utf16_to_utf16(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> bool;
+            latin1_to_latin1(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> bool;
+            latin1_to_utf16(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> bool;
+            utf8_to_utf16(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> size;
+            utf16_to_utf8(vmctx: vmctx, from: u32, src: size, src_len: size, to: u32, dst: size, dst_len: size, first_pass: u32, ret2: ptr_size) -> size;
+            latin1_to_utf8(vmctx: vmctx, from: u32, src: size, src_len: size, to: u32, dst: size, dst_len: size, first_pass: u32, ret2: ptr_size) -> size;
+            utf16_to_compact_probably_utf16(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size) -> size;
+            utf8_to_latin1(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size, ret2: ptr_size) -> size;
+            utf16_to_latin1(vmctx: vmctx, from: u32, src: size, len: size, to: u32, dst: size, ret2: ptr_size) -> size;
+            utf8_to_compact_utf16(vmctx: vmctx, from: u32, src: size, src_len: size, to: u32, dst: size, dst_len: size, bytes_so_far: size) -> size;
+            utf16_to_compact_utf16(vmctx: vmctx, from: u32, src: size, src_len: size, to: u32, dst: size, dst_len: size, bytes_so_far: size) -> size;
         }
     };
 }

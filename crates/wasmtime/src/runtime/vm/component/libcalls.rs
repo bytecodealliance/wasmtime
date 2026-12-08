@@ -20,7 +20,6 @@ const UTF16_TAG: usize = Transcode::UTF16_TO_COMPACT_PROBABLY_UTF16_TAG as usize
 macro_rules! signature {
     (@ty size) => (usize);
     (@ty ptr_u8) => (*mut u8);
-    (@ty ptr_u16) => (*mut u16);
     (@ty ptr_size) => (*mut usize);
     (@ty u8) => (u8);
     (@ty u32) => (u32);
@@ -136,12 +135,6 @@ mod trampolines {
             shims!(@convert_ret $ret $($rest)*)
         );
 
-        (@validate_param $arg:ident ptr_u16) => ({
-            // This should already be guaranteed by the canonical ABI and our
-            // adapter modules, but double-check here to be extra-sure. If this
-            // is a perf concern it can become a `debug_assert!`.
-            assert!(($arg as usize) % 2 == 0, "unaligned 16-bit pointer");
-        });
         (@validate_param $arg:ident $ty:ident) => ();
 
         // Helper macro to invoke `$m` with all of the tokens passed except for
@@ -160,6 +153,48 @@ mod trampolines {
     }
 
     wasmtime_environ::foreach_builtin_component_function!(shims);
+}
+
+/// The source and destination of a transcode: `src.2` units at the byte offset
+/// `src.1` of the runtime memory `src.0`, and `dst.2` units at the byte offset
+/// `dst.1` of the runtime memory `dst.0`, which the transcode writes.
+fn buffers<'a, S, D>(
+    store: &'a mut dyn VMStore,
+    instance: Instance,
+    (from, src, src_len): (u32, usize, usize),
+    (to, dst, dst_len): (u32, usize, usize),
+) -> Result<(&'a [S], &'a mut [D])> {
+    let range = |offset: usize, len: usize, size: usize| {
+        Some(offset..offset.checked_add(len.checked_mul(size)?)?)
+    };
+    let from = RuntimeMemoryIndex::from_u32(from);
+    let to = RuntimeMemoryIndex::from_u32(to);
+    // Bounds and alignment should already be guaranteed by the canonical ABI
+    // and our adapter modules, but double-check here to be extra-sure.
+    let src = range(src, src_len, size_of::<S>())
+        .and_then(|range| instance.runtime_memory_data(store, from).get(range));
+    let Some(src) = src.map(|src| src.as_ptr().cast::<S>()) else {
+        crate::bail_bug!("out-of-bounds transcode source");
+    };
+    let dst = range(dst, dst_len, size_of::<D>())
+        .and_then(|range| instance.runtime_memory_range_mut(store, to, range));
+    let Some(dst) = dst.map(|dst| dst.as_mut_ptr().cast::<D>()) else {
+        crate::bail_bug!("out-of-bounds transcode destination");
+    };
+    assert!(
+        src.is_aligned() && dst.is_aligned(),
+        "unaligned transcode buffer"
+    );
+    // SAFETY: both ranges are in bounds of memories that the store owns, which
+    // it borrows for `'a`, and are aligned, as checked above.
+    let (src, dst) = unsafe {
+        (
+            slice::from_raw_parts(src, src_len),
+            slice::from_raw_parts_mut(dst, dst_len),
+        )
+    };
+    assert_no_overlap(src, dst);
+    Ok((src, dst))
 }
 
 /// This property should already be guaranteed by construction in the component
@@ -183,16 +218,16 @@ fn assert_no_overlap<T, U>(a: &[T], b: &[U]) {
 /// The length provided is length of both the source and the destination
 /// buffers. No value is returned other than whether an invalid string was
 /// found.
-unsafe fn utf8_to_utf8(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn utf8_to_utf8(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
 ) -> Result<()> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
     log::trace!("utf8-to-utf8 {len}");
     let src = core::str::from_utf8(src).map_err(|_| format_err!("invalid utf8 encoding"))?;
     dst.copy_from_slice(src.as_bytes());
@@ -204,16 +239,16 @@ unsafe fn utf8_to_utf8(
 /// The length provided is length of both the source and the destination
 /// buffers. No value is returned other than whether an invalid string was
 /// found.
-unsafe fn utf16_to_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u16,
+fn utf16_to_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
 ) -> Result<()> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len))?;
     log::trace!("utf16-to-utf16 {len}");
     run_utf16_to_utf16(src, dst)?;
     Ok(())
@@ -240,16 +275,16 @@ fn run_utf16_to_utf16(src: &[u16], mut dst: &mut [u16]) -> Result<bool> {
 ///
 /// Given that all byte sequences are valid latin1 strings this is simply a
 /// memory copy.
-unsafe fn latin1_to_latin1(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn latin1_to_latin1(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
 ) -> Result<()> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
     log::trace!("latin1-to-latin1 {len}");
     dst.copy_from_slice(src);
     Ok(())
@@ -259,16 +294,16 @@ unsafe fn latin1_to_latin1(
 ///
 /// This simply inflates the latin1 characters to the u16 code points. The
 /// length provided is the same length of the source and destination buffers.
-unsafe fn latin1_to_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn latin1_to_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
 ) -> Result<()> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len))?;
     for (src, dst) in src.iter().zip(dst) {
         *dst = u16::from(*src).to_le();
     }
@@ -290,16 +325,16 @@ unsafe impl HostResultHasUnwindSentinel for CopySizeReturn {
 ///
 /// The length provided is the same unit length of both buffers, and the
 /// returned value from this function is how many u16 units were written.
-unsafe fn utf8_to_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn utf8_to_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
 ) -> Result<CopySizeReturn> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len))?;
 
     let result = run_utf8_to_utf16(src, dst)?;
     log::trace!("utf8-to-utf16 {len} => {result}");
@@ -335,18 +370,19 @@ unsafe impl HostResultHasUnwindSentinel for SizePair {
 /// of the number of code units read and code units written. This might perform
 /// a partial transcode if the destination buffer is not large enough to hold
 /// the entire contents.
-unsafe fn utf16_to_utf8(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u16,
+fn utf16_to_utf8(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     src_len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
     dst_len: usize,
     first_pass: u32,
 ) -> Result<SizePair> {
-    let src = unsafe { slice::from_raw_parts(src, src_len) };
-    let mut dst = unsafe { slice::from_raw_parts_mut(dst, dst_len) };
-    assert_no_overlap(src, dst);
+    let (src, mut dst) =
+        buffers::<u16, u8>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
 
     // This iterator will convert to native endianness and additionally count
     // how many items have been read from the iterator so far. This
@@ -397,18 +433,18 @@ unsafe fn utf16_to_utf8(
 /// units read and code units written (both bytes in this case).
 ///
 /// This may perform a partial encoding if the destination is not large enough.
-unsafe fn latin1_to_utf8(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn latin1_to_utf8(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     src_len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
     dst_len: usize,
     first_pass: u32,
 ) -> Result<SizePair> {
-    let src = unsafe { slice::from_raw_parts(src, src_len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, dst_len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
     // The spec mandates that this transcoding in the first pass halts when a
     // multi-byte utf8 code point is encountered, so handle that here.
     let stop = if first_pass != 0 {
@@ -431,16 +467,16 @@ unsafe fn latin1_to_utf8(
 /// latin1 code space (0xff and below) then a utf16-tagged length will be
 /// returned. Otherwise the string is "deflated" from a utf16 string to a latin1
 /// string and the latin1 length is returned.
-unsafe fn utf16_to_compact_probably_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u16,
+fn utf16_to_compact_probably_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
 ) -> Result<CopySizeReturn> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len))?;
     let all_latin1 = run_utf16_to_utf16(src, dst)?;
     if all_latin1 {
         let (left, dst, right) = unsafe { dst.align_to_mut::<u8>() };
@@ -467,16 +503,16 @@ unsafe fn utf16_to_compact_probably_utf16(
 ///
 /// Note that this may not convert the entire source into the destination if the
 /// original utf8 string has usvs not representable in latin1.
-unsafe fn utf8_to_latin1(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn utf8_to_latin1(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
 ) -> Result<SizePair> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
     let read = encoding_rs::mem::utf8_latin1_up_to(src);
     let written = encoding_rs::mem::convert_utf8_to_latin1_lossy(&src[..read], dst);
     log::trace!("utf8-to-latin1 {len} => ({read}, {written})");
@@ -489,16 +525,16 @@ unsafe fn utf8_to_latin1(
 /// Converts a utf16 string to latin1
 ///
 /// This is the same as `utf8_to_latin1` in terms of parameters/results.
-unsafe fn utf16_to_latin1(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u16,
+fn utf16_to_latin1(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     len: usize,
-    dst: *mut u8,
+    to: u32,
+    dst: usize,
 ) -> Result<SizePair> {
-    let src = unsafe { slice::from_raw_parts(src, len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u16, u8>(store, instance, (from, src, len), (to, dst, len))?;
 
     let mut size = 0;
     for (src, dst) in src.iter().zip(dst) {
@@ -531,18 +567,18 @@ unsafe fn utf16_to_latin1(
 ///
 /// After the initial latin1 code units have been inflated the entirety of `src`
 /// is then transcoded into the remaining space within `dst`.
-unsafe fn utf8_to_compact_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u8,
+fn utf8_to_compact_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     src_len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
     dst_len: usize,
     latin1_bytes_so_far: usize,
 ) -> Result<CopySizeReturn> {
-    let src = unsafe { slice::from_raw_parts(src, src_len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, dst_len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
 
     let dst = inflate_latin1_bytes(dst, latin1_bytes_so_far);
     let result = run_utf8_to_utf16(src, dst)?;
@@ -551,18 +587,19 @@ unsafe fn utf8_to_compact_utf16(
 }
 
 /// Same as `utf8_to_compact_utf16` but for utf16 source strings.
-unsafe fn utf16_to_compact_utf16(
-    _: &mut dyn VMStore,
-    _: Instance,
-    src: *mut u16,
+fn utf16_to_compact_utf16(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    from: u32,
+    src: usize,
     src_len: usize,
-    dst: *mut u16,
+    to: u32,
+    dst: usize,
     dst_len: usize,
     latin1_bytes_so_far: usize,
 ) -> Result<CopySizeReturn> {
-    let src = unsafe { slice::from_raw_parts(src, src_len) };
-    let dst = unsafe { slice::from_raw_parts_mut(dst, dst_len) };
-    assert_no_overlap(src, dst);
+    let (src, dst) =
+        buffers::<u16, u16>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
 
     let dst = inflate_latin1_bytes(dst, latin1_bytes_so_far);
     run_utf16_to_utf16(src, dst)?;
@@ -629,6 +666,28 @@ fn resource_drop(
     Ok(ResourceDropRet(
         instance.resource_drop(store, resource, idx)?,
     ))
+}
+
+fn resource_call_dtor(
+    store: &mut dyn VMStore,
+    instance: Instance,
+    resource: u32,
+    rep: u32,
+) -> Result<()> {
+    let resource = ResourceIndex::from_u32(resource);
+    let Some(dtor) = instance.id().get(store).resource_destructor(resource) else {
+        crate::bail_bug!("resource without a destructor");
+    };
+    let mut args = [crate::ValRaw::u32(rep)];
+    // SAFETY: destructors belong to the store, and have been type-checked to
+    // take one `i32` and return nothing.
+    unsafe {
+        store.call_unchecked_raw(
+            dtor,
+            NonNull::from(&mut args[..]),
+            crate::runtime::vm::CallKind::Component,
+        )
+    }
 }
 
 struct ResourceDropRet(Option<u32>);

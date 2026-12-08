@@ -334,6 +334,10 @@ impl Objects {
         let host = match magic {
             wasmtime_environ::VMCONTEXT_MAGIC => false,
             wasmtime_environ::VM_ARRAY_CALL_HOST_FUNC_MAGIC => true,
+            // Component trampolines and intrinsics are host functions to the
+            // core Wasm that imports them.
+            #[cfg(feature = "component-model")]
+            wasmtime_environ::component::VMCOMPONENT_MAGIC => true,
             _ => bail!("unsupported function context in record/replay"),
         };
         ensure!(
@@ -398,6 +402,14 @@ impl Objects {
 
     pub fn find_memory(&self, store: &StoreOpaque, memory: Memory) -> Option<MemoryId> {
         self.memories.find(&memory.hash_key(store))
+    }
+
+    #[cfg(feature = "component-model")]
+    pub fn find_global_definition(
+        &self,
+        definition: NonNull<crate::runtime::vm::VMGlobalDefinition>,
+    ) -> Option<GlobalId> {
+        self.globals.find(&GlobalHashKey::new(definition))
     }
 
     /// Registers a table that the host created.

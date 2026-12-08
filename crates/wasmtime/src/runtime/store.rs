@@ -1886,6 +1886,11 @@ impl StoreOpaque {
         )
     }
 
+    #[cfg(feature = "rr")]
+    pub(crate) fn instance_is_dummy(&self, id: InstanceId) -> bool {
+        matches!(self.instances[id].kind, StoreInstanceKind::Dummy)
+    }
+
     /// Get all instances (ignoring dummy instances) within this store.
     pub fn all_instances<'a>(&'a self) -> impl ExactSizeIterator<Item = Instance> + 'a {
         let instances = self
@@ -2587,6 +2592,24 @@ unsafe impl<T> VMStore for StoreInner<T> {
         &mut self,
     ) -> &mut dyn crate::runtime::component::VMComponentAsyncStore {
         self
+    }
+
+    #[cfg(feature = "component-model")]
+    unsafe fn call_unchecked_raw(
+        &mut self,
+        func: NonNull<VMFuncRef>,
+        params_and_returns: NonNull<[ValRaw]>,
+        call_kind: crate::runtime::vm::CallKind,
+    ) -> Result<()> {
+        // SAFETY: inherited from this function's contract.
+        unsafe {
+            crate::Func::call_unchecked_raw(
+                &mut StoreContextMut(self),
+                func,
+                params_and_returns,
+                call_kind,
+            )
+        }
     }
 
     #[cfg(feature = "call-hook")]

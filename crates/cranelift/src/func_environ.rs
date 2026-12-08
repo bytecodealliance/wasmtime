@@ -40,10 +40,10 @@ use wasmtime_environ::{
     FrameStateSlotBuilder, FrameValType, FuncIndex, FuncKey, GlobalConstValue, GlobalIndex,
     IndexType, KnownFunc, KnownGlobal, Memory, MemoryIndex, MemoryInit, MemorySegmentOffset,
     MemoryTunables, Module, ModuleInternedTypeIndex, ModuleTranslation, ModuleTypesBuilder,
-    PassiveElemIndex, RuntimeDataIndex, Table, TableIndex, TableInitialValue, TableSegment,
-    TableSegmentElements, TableSegmentInit, TagIndex, Tunables, TypeConvert, TypeIndex, VMOffsets,
-    WasmCompositeInnerType, WasmFuncType, WasmHeapTopType, WasmHeapType, WasmRefType, WasmResult,
-    WasmStorageType, WasmValType,
+    PassiveElemIndex, RrConfig, RuntimeDataIndex, Table, TableIndex, TableInitialValue,
+    TableSegment, TableSegmentElements, TableSegmentInit, TagIndex, Tunables, TypeConvert,
+    TypeIndex, VMOffsets, WasmCompositeInnerType, WasmFuncType, WasmHeapTopType, WasmHeapType,
+    WasmRefType, WasmResult, WasmStorageType, WasmValType,
 };
 use wasmtime_environ::{FUNCREF_INIT_BIT, FUNCREF_MASK};
 
@@ -2361,11 +2361,12 @@ impl<'a, 'func, 'module_env> Call<'a, 'func, 'module_env> {
         // If we statically know the imported function (e.g. this is a
         // component-to-component call where we statically know both components)
         // then we can avoid doing an indirect call.
+        let recording = self.env.tunables.rr == Some(RrConfig::Recording);
         match self.env.translation.known_imported_functions[callee_index].as_ref() {
             // The import is always a compile-time builtin intrinsic. Make a
             // direct call to that function (presumably it will eventually be
             // inlined).
-            Some(KnownFunc::FuncKey(FuncKey::UnsafeIntrinsic(abi, intrinsic))) => {
+            Some(KnownFunc::FuncKey(FuncKey::UnsafeIntrinsic(abi, intrinsic))) if !recording => {
                 let callee = self
                     .env
                     .get_or_create_imported_func_ref(self.builder.func, callee_index);
@@ -2404,7 +2405,7 @@ impl<'a, 'func, 'module_env> Call<'a, 'func, 'module_env> {
 
             // Fused adapter intrinsics that are lowered inline rather than
             // called.
-            Some(KnownFunc::FactIntrinsic(intrinsic)) => {
+            Some(KnownFunc::FactIntrinsic(intrinsic)) if !recording => {
                 match intrinsic {
                     FactInlineIntrinsic::Trap(trap) => {
                         self.env
@@ -2455,16 +2456,23 @@ impl<'a, 'func, 'module_env> Call<'a, 'func, 'module_env> {
                 )))
             }
 
-            Some(key) => panic!("unexpected kind of known-import function: {key:?}"),
-
             // Unknown import function or this module is instantiated many times
             // and with different functions. Either way, we have to do the
             // indirect call.
-            None => Ok(Reachability::Reachable(self.imported_call_inst(
+            //
+            // When recording, builtins are called indirectly too: they record
+            // their calls in their trampolines, which lowering them here would
+            // bypass.
+            None
+            | Some(
+                KnownFunc::FuncKey(FuncKey::UnsafeIntrinsic(..)) | KnownFunc::FactIntrinsic(_),
+            ) => Ok(Reachability::Reachable(self.imported_call_inst(
                 callee_index,
                 sig_ref,
                 &real_call_args,
             ))),
+
+            Some(key) => panic!("unexpected kind of known-import function: {key:?}"),
         }
     }
 

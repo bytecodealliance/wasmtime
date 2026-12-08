@@ -16,6 +16,7 @@ use crate::store::{AsStoreOpaque, Asyncness, StoreOpaque};
 use crate::{AsContext, AsContextMut, Engine, Module, StoreContextMut};
 use alloc::sync::Arc;
 use core::marker;
+use core::ops::Range;
 use core::pin::Pin;
 use core::ptr::NonNull;
 use wasmtime_environ::{EngineOrModuleTypeIndex, component::*};
@@ -466,22 +467,17 @@ impl Instance {
         &self.id.get(store).component().env_component().options[options]
     }
 
-    fn options_memory_raw(
+    fn options_memory_index(
         &self,
         store: &StoreOpaque,
         options: OptionsIndex,
-    ) -> Option<NonNull<vm::VMMemoryDefinition>> {
+    ) -> Option<RuntimeMemoryIndex> {
         let instance = self.id.get(store);
         let options = &instance.component().env_component().options[options];
-        let memory = match options.data_model {
-            CanonicalOptionsDataModel::Gc { .. } => return None,
-            CanonicalOptionsDataModel::LinearMemory(o) => match o.memory {
-                Some(m) => m,
-                None => return None,
-            },
-        };
-
-        Some(instance.runtime_memory(memory))
+        match options.data_model {
+            CanonicalOptionsDataModel::Gc { .. } => None,
+            CanonicalOptionsDataModel::LinearMemory(o) => o.memory,
+        }
     }
 
     pub(crate) fn options_memory<'a>(
@@ -489,17 +485,9 @@ impl Instance {
         store: &'a StoreOpaque,
         options: OptionsIndex,
     ) -> &'a [u8] {
-        let memory = match self.options_memory_raw(store, options) {
-            Some(m) => m,
-            None => return &[],
-        };
-        // SAFETY: we're borrowing the entire `StoreOpaque` which owns the
-        // memory allocation to return the result of memory. That means that the
-        // lifetime connection here should be safe and the actual ptr/length are
-        // trusted parts of the runtime here.
-        unsafe {
-            let memory = memory.as_ref();
-            core::slice::from_raw_parts(memory.base.as_ptr(), memory.current_length())
+        match self.options_memory_index(store, options) {
+            Some(memory) => self.runtime_memory_data(store, memory),
+            None => &[],
         }
     }
 
@@ -508,15 +496,9 @@ impl Instance {
         store: &'a mut StoreOpaque,
         options: OptionsIndex,
     ) -> &'a mut [u8] {
-        let memory = match self.options_memory_raw(store, options) {
-            Some(m) => m,
-            None => return &mut [],
-        };
-        // SAFETY: See `options_memory` comment above, and note that this is
-        // taking `&mut StoreOpaque` to thread the lifetime through instead.
-        unsafe {
-            let memory = memory.as_ref();
-            core::slice::from_raw_parts_mut(memory.base.as_ptr(), memory.current_length())
+        match self.options_memory_index(store, options) {
+            Some(memory) => self.runtime_memory_data_mut(store, memory),
+            None => &mut [],
         }
     }
 
@@ -528,8 +510,104 @@ impl Instance {
         offset: usize,
         len: usize,
     ) -> Option<&'a mut [u8]> {
-        let end = offset.checked_add(len)?;
-        self.options_memory_mut(store, options).get_mut(offset..end)
+        let range = offset..offset.checked_add(len)?;
+        match self.options_memory_index(store, options) {
+            Some(memory) => self.runtime_memory_range_mut(store, memory, range),
+            None => <&mut [u8]>::default().get_mut(range),
+        }
+    }
+
+    /// Copies the bytes of the options' memory in `src` to the offset
+    /// `dst`, or returns `None` if either range is out of bounds.
+    #[cfg(feature = "component-model-async")]
+    pub(crate) fn options_memory_copy_within(
+        &self,
+        store: &mut StoreOpaque,
+        options: OptionsIndex,
+        src: Range<usize>,
+        dst: usize,
+    ) -> Option<()> {
+        match self.options_memory_index(store, options) {
+            Some(memory) => self.runtime_memory_copy_within(store, memory, src, dst),
+            None => copy_within(&mut [], src, dst),
+        }
+    }
+
+    /// The contents of the runtime memory `memory`.
+    pub(crate) fn runtime_memory_data<'a>(
+        &self,
+        store: &'a StoreOpaque,
+        memory: RuntimeMemoryIndex,
+    ) -> &'a [u8] {
+        let memory = self.id.get(store).runtime_memory(memory);
+        // SAFETY: we're borrowing the entire `StoreOpaque` which owns the
+        // memory allocation to return the result of memory. That means that the
+        // lifetime connection here should be safe and the actual ptr/length are
+        // trusted parts of the runtime here.
+        unsafe {
+            let memory = memory.as_ref();
+            core::slice::from_raw_parts(memory.base.as_ptr(), memory.current_length())
+        }
+    }
+
+    /// The contents of the runtime memory `memory`, for modification.
+    ///
+    /// Like [`crate::Memory::data_mut`], all of the memory is considered
+    /// modified: prefer [`Instance::runtime_memory_range_mut`].
+    pub(crate) fn runtime_memory_data_mut<'a>(
+        &self,
+        store: &'a mut StoreOpaque,
+        memory: RuntimeMemoryIndex,
+    ) -> &'a mut [u8] {
+        let instance = self.id.get(store);
+        if let Some(memory) = instance.runtime_memory_handle(memory) {
+            return memory.internal_data_mut(store);
+        }
+        // A shared memory, which has no `Memory` handle.
+        let memory = instance.runtime_memory(memory);
+        // SAFETY: See `runtime_memory_data` comment above, and note that this
+        // is taking `&mut StoreOpaque` to thread the lifetime through instead.
+        unsafe {
+            let memory = memory.as_ref();
+            core::slice::from_raw_parts_mut(memory.base.as_ptr(), memory.current_length())
+        }
+    }
+
+    /// `range` of the runtime memory `memory`, for modification, or `None` if
+    /// it is out of bounds.
+    ///
+    /// Like [`crate::Memory::data_range_mut`], only `range` is considered
+    /// modified.
+    pub(crate) fn runtime_memory_range_mut<'a>(
+        &self,
+        store: &'a mut StoreOpaque,
+        memory: RuntimeMemoryIndex,
+        range: Range<usize>,
+    ) -> Option<&'a mut [u8]> {
+        match self.id.get(store).runtime_memory_handle(memory) {
+            Some(memory) => memory.internal_data_range_mut(store, range).ok(),
+            None => self.runtime_memory_data_mut(store, memory).get_mut(range),
+        }
+    }
+
+    /// Copies the bytes of the runtime memory `memory` in `src` to the offset
+    /// `dst`, as with `<[u8]>::copy_within`, or returns `None` if either range
+    /// is out of bounds.
+    ///
+    /// Like [`Instance::runtime_memory_range_mut`], only the destination range
+    /// is considered modified.
+    #[cfg(feature = "component-model-async")]
+    pub(crate) fn runtime_memory_copy_within(
+        &self,
+        store: &mut StoreOpaque,
+        memory: RuntimeMemoryIndex,
+        src: Range<usize>,
+        dst: usize,
+    ) -> Option<()> {
+        match self.id.get(store).runtime_memory_handle(memory) {
+            Some(memory) => memory.internal_copy_within(store, src, dst).ok(),
+            None => copy_within(self.runtime_memory_data_mut(store, memory), src, dst),
+        }
     }
 
     /// Helper function to simultaneously get a borrow to this instance's
@@ -713,9 +791,6 @@ impl<'a> Instantiator<'a> {
         imports: &'a Arc<PrimaryMap<RuntimeImportIndex, RuntimeImport>>,
     ) -> Result<Instantiator<'a>> {
         let env_component = component.env_component();
-        // The trace does not yet represent component instantiation, or calls
-        // across the component boundary.
-        store.rr.reject("components")?;
         let (modules, engine, breakpoints) = store.modules_and_engine_and_breakpoints_mut();
         modules.register_component(component, engine, breakpoints)?;
         let imported_resources: ImportedResources =
@@ -957,13 +1032,16 @@ impl<'a> Instantiator<'a> {
     }
 
     fn extract_memory(&mut self, store: &mut StoreOpaque, memory: &ExtractMemory) {
-        let import = match lookup_vmexport(store, self.id, &memory.export) {
-            crate::runtime::vm::Export::Memory(memory) => memory.vmimport(store),
-            crate::runtime::vm::Export::SharedMemory(_, import) => import,
+        let (import, handle) = match lookup_vmexport(store, self.id, &memory.export) {
+            crate::runtime::vm::Export::Memory(memory) => (memory.vmimport(store), Some(memory)),
+            crate::runtime::vm::Export::SharedMemory(_, import) => (import, None),
             _ => unreachable!(),
         };
-        self.instance_mut(store)
-            .set_runtime_memory(memory.index, import.from.as_non_null());
+        self.instance_mut(store).set_runtime_memory(
+            memory.index,
+            import.from.as_non_null(),
+            handle,
+        );
     }
 
     fn extract_realloc(&mut self, store: &mut StoreOpaque, realloc: &ExtractRealloc) {
@@ -1281,4 +1359,15 @@ impl<T: 'static> InstancePre<T> {
             }
         }
     }
+}
+
+/// `data.copy_within(src, dst)`, or `None` if either range is out of bounds.
+#[cfg(feature = "component-model-async")]
+fn copy_within(data: &mut [u8], src: Range<usize>, dst: usize) -> Option<()> {
+    let len = src.end.checked_sub(src.start)?;
+    if src.end > data.len() || dst.checked_add(len)? > data.len() {
+        return None;
+    }
+    data.copy_within(src, dst);
+    Some(())
 }

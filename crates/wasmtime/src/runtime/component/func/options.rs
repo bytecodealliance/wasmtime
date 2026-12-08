@@ -213,7 +213,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         // so it can't call imports or intrinsics.
         let result = unsafe {
             let prev_may_leave = flags.may_leave();
-            flags.set_may_leave(false);
+            flags.set_may_leave(store, false);
             let result = ReallocFunc::call_raw(
                 &mut StoreContextMut(store),
                 &realloc_ty,
@@ -221,7 +221,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
                 params,
                 CallKind::Component,
             );
-            flags.set_may_leave(prev_may_leave);
+            flags.set_may_leave(store, prev_may_leave);
             result?
         };
 

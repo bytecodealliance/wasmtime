@@ -48,6 +48,14 @@ const _: () = {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct GlobalHashKey(usize);
 
+#[cfg(any(feature = "coredump", feature = "rr"))]
+impl GlobalHashKey {
+    /// The key of the global that `definition` defines.
+    pub(crate) fn new(definition: NonNull<VMGlobalDefinition>) -> Self {
+        GlobalHashKey(definition.as_ptr().addr())
+    }
+}
+
 impl Global {
     /// Creates a new WebAssembly `global` value with the provide type `ty` and
     /// initial value `val`.
@@ -457,7 +465,7 @@ impl Global {
     /// this hash key will be consistent across all of these globals.
     #[cfg(any(feature = "coredump", feature = "rr"))]
     pub(crate) fn hash_key(&self, store: &StoreOpaque) -> GlobalHashKey {
-        GlobalHashKey(self.definition(store).as_ptr().addr())
+        GlobalHashKey::new(self.definition(store))
     }
 
     fn definition(&self, store: &StoreOpaque) -> NonNull<VMGlobalDefinition> {

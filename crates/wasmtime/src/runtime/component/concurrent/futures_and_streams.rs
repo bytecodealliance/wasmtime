@@ -3566,11 +3566,14 @@ impl Instance {
                             .options_memory(store_opaque, write_options)
                             .as_ptr()
                     {
-                        let memory = read_instance.options_memory_mut(store_opaque, read_options);
-                        memory.copy_within(
-                            write_address..write_address + write_length_in_bytes,
-                            read_address,
-                        );
+                        read_instance
+                            .options_memory_copy_within(
+                                store_opaque,
+                                read_options,
+                                write_address..write_address + write_length_in_bytes,
+                                read_address,
+                            )
+                            .unwrap();
                     } else {
                         let src = write_instance.options_memory(store_opaque, write_options)
                             [write_address..][..write_length_in_bytes]
