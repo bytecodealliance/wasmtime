@@ -218,11 +218,16 @@ impl Activation {
         // The activation's state is exchanged with the store's around each
         // resumption (see `Activation::resume`) rather than restored on drop,
         // so it must never be dropped.
-        let context = SendEntryStoreContext(core::mem::ManuallyDrop::new(EntryStoreContext::new(
-            store.vm_store_context(),
-            Some(stack_limit),
-            VMStackChain::InitialStack(VmPtr::from(NonNull::from(&mut *stack_info))),
-        )));
+        //
+        // SAFETY: it is never dropped, as above.
+        let context = unsafe {
+            EntryStoreContext::new(
+                store.vm_store_context(),
+                Some(stack_limit),
+                VMStackChain::InitialStack(VmPtr::from(NonNull::from(&mut *stack_info))),
+            )
+        };
+        let context = SendEntryStoreContext(core::mem::ManuallyDrop::new(context));
         Ok(Activation {
             fiber,
             control,
@@ -347,9 +352,9 @@ impl Activation {
             (*control).host_succeeded = u8::from(pending.is_none());
         }
 
-        // Install this activation's runtime state. Everything installed here
-        // is restored before returning, so nothing refers to the fiber while
-        // it is suspended.
+        // Install this activation's runtime state. The guard restores
+        // everything installed here, even if this unwinds, so that nothing
+        // refers to the fiber while it is suspended.
         let guard_range = self
             .fiber
             .stack()
@@ -366,6 +371,13 @@ impl Activation {
         // SAFETY: the store, which owns the `VMStoreContext`, is exclusively
         // borrowed and outlives the activation.
         unsafe { self.context.0.swap() };
+        let installed = Installed {
+            store,
+            context: &mut self.context.0,
+            mpk: &mut self.mpk,
+            store_mpk: mpk,
+            guard_range,
+        };
         // Run the activation as an ordinary call into Wasm runs, except that
         // the entry trampoline is on the fiber rather than beneath this frame.
         // A trap unwinds to it, and the fiber's start trampoline then yields
@@ -373,8 +385,8 @@ impl Activation {
         let fiber = &mut self.fiber;
         let mut pending = pending;
         let result = crate::runtime::vm::catch_traps(
-            store,
-            &mut self.context.0,
+            installed.store,
+            installed.context,
             UncaughtException::Propagate,
             |_caller, _interpreter| {
                 // A replayed host call that failed records its error, as a
@@ -395,15 +407,7 @@ impl Activation {
                 unsafe { (*control).reason != RrYield::Trapped as u32 }
             },
         );
-        // SAFETY: as above.
-        unsafe { self.context.0.swap() };
-        if let Some(mask) = mpk {
-            self.mpk = Some(mpk::current_mask());
-            mpk::allow(mask);
-        }
-        let cx = store.vm_store_context_mut();
-        cx.async_guard_range = guard_range;
-        cx.replay_control = None;
+        drop(installed);
         assert_store_does_not_refer_to(store, &self.fiber);
         if cfg!(debug_assertions) {
             assert_only_generated_code(&self.fiber);
@@ -451,6 +455,38 @@ impl Activation {
                 control.reason
             ),
         }
+    }
+}
+
+/// The runtime state of an activation that is running, which this restores
+/// when dropped.
+struct Installed<'a> {
+    store: &'a mut StoreOpaque,
+    /// The activation's saved state, which holds the store's while it runs.
+    context: &'a mut EntryStoreContext,
+    /// The activation's protection mask, which is updated when it yields.
+    mpk: &'a mut Option<ProtectionMask>,
+    /// The store's protection mask, if the activation has its own.
+    store_mpk: Option<ProtectionMask>,
+    /// The store's async guard range.
+    guard_range: core::ops::Range<*mut u8>,
+}
+
+impl Drop for Installed<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the store, which owns the `VMStoreContext`, is exclusively
+        // borrowed, and the activation's state is installed in it.
+        unsafe { self.context.swap() };
+        if let Some(mask) = self.store_mpk {
+            *self.mpk = Some(mpk::current_mask());
+            mpk::allow(mask);
+        }
+        let cx = self.store.vm_store_context_mut();
+        cx.async_guard_range = core::mem::replace(
+            &mut self.guard_range,
+            core::ptr::null_mut()..core::ptr::null_mut(),
+        );
+        cx.replay_control = None;
     }
 }
 

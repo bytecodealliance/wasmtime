@@ -12,7 +12,7 @@ impl Session {
     /// defining it as the next host function if it is a host function that
     /// has not been registered yet.
     pub(super) fn import_func(&mut self, store: &StoreOpaque, func: Func) -> Result<FuncId> {
-        if let Ok(id) = self.objects.find_func(store, func) {
+        if let Some(id) = self.objects.lookup_func(store, func) {
             return Ok(id);
         }
         let n = self.objects.add_host_func(store, func)?;
@@ -147,7 +147,7 @@ impl StoreOpaque {
         let mut session = self.rr.session.take().unwrap();
         let result = f(self, &mut session);
         if let Err(e) = &result {
-            session.fail(format_err!("failed to record object construction: {e}"));
+            session.fail_because("failed to record object construction", e);
         }
         self.rr.session = Some(session);
         result

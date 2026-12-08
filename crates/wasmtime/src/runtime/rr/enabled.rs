@@ -5,6 +5,7 @@ use crate::{AsContextMut, Engine, Func, Memory, Store, Val, ValRaw};
 use alloc::sync::Arc;
 use core::ops::Range;
 use core::ptr::NonNull;
+use wasmtime_core::undo::Undo;
 use wasmtime_environ::RrCallKind;
 
 mod codec;
@@ -221,6 +222,20 @@ impl Session {
         self.failure.get_or_insert(error);
     }
 
+    /// Fails the session because of `error`, described with `context`.
+    ///
+    /// Running out of memory is kept as it is, without allocating anything.
+    fn fail_because(&mut self, context: &str, error: &Error) {
+        if self.failure.is_some() {
+            return;
+        }
+        self.failure = Some(match error.downcast_ref::<OutOfMemory>() {
+            Some(oom) => OutOfMemory::new(oom.requested_allocation_size()).into(),
+            None if context.is_empty() => format_err!("{error:#}"),
+            None => format_err!("{context}: {error}"),
+        });
+    }
+
     /// Appends a record, whose payload `body` writes, when recording.
     fn record(
         &mut self,
@@ -332,7 +347,7 @@ impl StoreOpaque {
     /// guest, from where the replayer cannot tell them apart from guest traps.
     fn rr_fail_on_err<R>(&mut self, result: Result<R>) -> Result<R> {
         if let Err(e) = &result {
-            self.rr_session().fail(format_err!("{e:#}"));
+            self.rr_session().fail_because("", e);
         }
         result
     }
@@ -341,7 +356,7 @@ impl StoreOpaque {
     /// never be finalized with a partial record or a missing effect.
     fn rr_poison_on_err<R>(&mut self, result: Result<R>) -> Result<R> {
         if let (Err(e), Some(session)) = (&result, &mut self.rr.session) {
-            session.fail(format_err!("failed to record execution: {e}"));
+            session.fail_because("failed to record execution", e);
         }
         result
     }
@@ -522,9 +537,17 @@ impl StoreOpaque {
         &mut self,
         f: impl FnOnce(&mut Self, &mut Session) -> Result<R>,
     ) -> Result<R> {
-        let mut session = self.rr.session.take().unwrap();
-        let result = f(self, &mut session);
-        self.rr.session = Some(session);
+        let session = self.rr.session.take().unwrap();
+        // If `f` panics then the session may be inconsistent, so it is put
+        // back failed.
+        let mut guard = Undo::new((self, session), |(store, mut session)| {
+            session.fail(format_err!("record/replay panicked"));
+            store.rr.session = Some(session);
+        });
+        let (store, session) = &mut *guard;
+        let result = f(store, session);
+        let (store, session) = Undo::commit(guard);
+        store.rr.session = Some(session);
         result
     }
 

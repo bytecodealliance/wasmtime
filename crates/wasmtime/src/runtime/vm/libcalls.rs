@@ -260,7 +260,7 @@ fn memory_grow(
         // Replay fails the growth without attempting it, as it failed when
         // recorded.
         Some(growth) if growth.replays_failure() => {
-            store.rr_growth_end(growth, false)?;
+            store.rr_growth_failed(growth)?;
             return Ok(None);
         }
         growth => growth,
@@ -281,10 +281,10 @@ fn memory_grow(
 }
 
 /// Finishes a guest growth for record/replay; see
-/// `StoreOpaque::rr_growth_end`.
+/// `StoreOpaque::rr_growth_succeeded` and `StoreOpaque::rr_growth_failed`.
 ///
-/// This fails only if `result` is an error, or the growth did not succeed;
-/// never after a growth that succeeded.
+/// This fails only if `result` is an error, or the growth failed; never after
+/// a growth that succeeded.
 fn finish_growth<T>(
     store: &mut StoreOpaque,
     growth: Option<rr::PendingGrowth>,
@@ -294,7 +294,8 @@ fn finish_growth<T>(
         return result;
     };
     match &result {
-        Ok(size) => store.rr_growth_end(growth, size.is_some())?,
+        Ok(Some(_)) => store.rr_growth_succeeded(growth),
+        Ok(None) => store.rr_growth_failed(growth)?,
         // The host stops the guest, by trapping or by being cancelled, at a
         // point between two of its calls to or returns from the host, which
         // the trace cannot represent.
@@ -368,7 +369,7 @@ unsafe fn table_grow(
         // Replay fails the growth without attempting it, as it failed when
         // recorded.
         Some(growth) if growth.replays_failure() => {
-            store.rr_growth_end(growth, false)?;
+            store.rr_growth_failed(growth)?;
             return Ok(TableGrowResult(None));
         }
         growth => growth,
@@ -421,7 +422,8 @@ unsafe fn table_grow(
         })
     })();
 
-    // This only fails if the growth itself failed, before the table grew.
+    // This only fails if the growth itself failed, before the table grew: see
+    // `finish_growth`.
     let result = finish_growth(store, growth, result)?;
 
     // NB: from this point onwards this function must return successfully and

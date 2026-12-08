@@ -377,10 +377,18 @@ impl Objects {
     }
 
     pub fn find_func_ref(&self, func: &VMFuncRef) -> Result<FuncId> {
-        self.funcs_by_key
-            .get(&func.hash_key())
-            .copied()
+        self.lookup_func_ref(func)
             .ok_or_else(|| format_err!("unregistered function crossed the record/replay boundary"))
+    }
+
+    /// Like `find_func`, for a function that may not be registered.
+    pub fn lookup_func(&self, store: &StoreOpaque, func: Func) -> Option<FuncId> {
+        // SAFETY: the store owns the function.
+        self.lookup_func_ref(unsafe { func.vm_func_ref(store).as_ref() })
+    }
+
+    fn lookup_func_ref(&self, func: &VMFuncRef) -> Option<FuncId> {
+        self.funcs_by_key.get(&func.hash_key()).copied()
     }
 
     /// Registers a memory that the host created.

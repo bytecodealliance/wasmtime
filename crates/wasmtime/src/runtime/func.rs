@@ -1633,11 +1633,15 @@ impl EntryStoreContext {
         let initial_stack_information = VmPtr::from(
             NonNull::new(initial_stack_information).expect("expected non-null stack information"),
         );
-        let mut state = Self::new(
-            store.0.vm_store_context(),
-            stack_limit,
-            VMStackChain::InitialStack(initial_stack_information),
-        );
+        // SAFETY: the caller guarantees that the returned value does not
+        // outlive the store, which owns its `VMStoreContext`.
+        let mut state = unsafe {
+            Self::new(
+                store.0.vm_store_context(),
+                stack_limit,
+                VMStackChain::InitialStack(initial_stack_information),
+            )
+        };
         // SAFETY: the store's `VMStoreContext` is valid, and the store is
         // exclusively borrowed, so nothing else is accessing it.
         unsafe { state.swap() };
@@ -1654,7 +1658,14 @@ impl EntryStoreContext {
     /// function callee (which never runs an entry trampoline to overwrite
     /// them) and it walks the stack, we don't see these values both while
     /// walking activations and in the saved state.
-    pub(crate) fn new(
+    ///
+    /// # Safety
+    ///
+    /// Dropping the returned value calls [`Self::swap`], so its requirements
+    /// must hold whenever that happens: `vm_store_context` must outlive the
+    /// returned value, and nothing else may be accessing it when it is
+    /// dropped.
+    pub(crate) unsafe fn new(
         vm_store_context: &VMStoreContext,
         stack_limit: Option<usize>,
         stack_chain: VMStackChain,
@@ -1711,9 +1722,6 @@ impl EntryStoreContext {
 }
 
 impl Drop for EntryStoreContext {
-    /// Restores the state saved by [`EntryStoreContext::enter_wasm`]. Doing so
-    /// on drop ensures that we restore it even if we unwind the stack (e.g.,
-    /// because we are panicking out of a Wasm execution).
     #[inline]
     fn drop(&mut self) {
         // SAFETY: the `EntryStoreContext::enter_wasm` contract ensures that

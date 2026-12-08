@@ -86,7 +86,11 @@ impl StoreOpaque {
         Ok(None)
     }
 
-    pub(crate) fn rr_growth_end(&mut self, growth: PendingGrowth, _succeeded: bool) -> Result<()> {
+    pub(crate) fn rr_growth_succeeded(&mut self, growth: PendingGrowth) {
+        match growth {}
+    }
+
+    pub(crate) fn rr_growth_failed(&mut self, growth: PendingGrowth) -> Result<()> {
         match growth {}
     }
 

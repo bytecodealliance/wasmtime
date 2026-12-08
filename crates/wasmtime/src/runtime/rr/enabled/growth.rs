@@ -119,7 +119,8 @@ impl StoreOpaque {
     /// succeed or fail.
     ///
     /// Returns `None` if the store neither records nor replays. Otherwise the
-    /// growth must be finished with [`StoreOpaque::rr_growth_end`].
+    /// growth must be finished with [`StoreOpaque::rr_growth_succeeded`] or
+    /// [`StoreOpaque::rr_growth_failed`].
     pub(crate) fn rr_growth_begin(
         &mut self,
         object: Growable,
@@ -157,36 +158,58 @@ impl StoreOpaque {
         Ok(succeeded)
     }
 
-    /// Finishes a guest growth from [`StoreOpaque::rr_growth_begin`], which
-    /// `succeeded` or not. When recording, this records it; when replaying, it
-    /// checks that it had the outcome that was recorded.
+    /// Finishes a guest growth from [`StoreOpaque::rr_growth_begin`] that
+    /// succeeded, recording it when recording.
     ///
-    /// This only fails when replaying a growth that failed but succeeded when
-    /// recorded, so it never fails after a growth that succeeded, which some
-    /// callers rely on. A failure to record poisons the recording, which
-    /// reports it when it finishes, rather than failing the growth.
-    pub(crate) fn rr_growth_end(&mut self, growth: PendingGrowth, succeeded: bool) -> Result<()> {
+    /// This cannot fail, because the guest relies on a growth that succeeded
+    /// returning, for example to fill in the new elements of a non-nullable
+    /// table. A failure to record poisons the recording, which reports it
+    /// when it finishes. When replaying, the growth succeeded when recorded,
+    /// as replay fails one that failed then without attempting it (see
+    /// [`PendingGrowth::replays_failure`]).
+    pub(crate) fn rr_growth_succeeded(&mut self, growth: PendingGrowth) {
+        match growth.recorded {
+            None => self.rr_record_growth(&growth.growth, true),
+            Some(true) => {}
+            // Callers check `replays_failure` first, but if one did not then
+            // replay fails later rather than failing this growth.
+            Some(false) => self.rr_session().fail(format_err!(
+                "the guest diverged from the trace: growth of {:?} succeeded that \
+                 failed when recorded",
+                growth.growth.object
+            )),
+        }
+    }
+
+    /// Finishes a guest growth from [`StoreOpaque::rr_growth_begin`] that
+    /// failed, without growing anything, recording it when recording.
+    ///
+    /// When replaying, this fails if the growth succeeded when recorded.
+    pub(crate) fn rr_growth_failed(&mut self, growth: PendingGrowth) -> Result<()> {
         match growth.recorded {
             None => {
-                let result = self.rr_session().record(codec::GUEST_GROWTH, |w, _| {
-                    w.encode(&growth.growth)?;
-                    w.bool(succeeded)
-                });
-                let _ = self.rr_poison_on_err(result);
+                self.rr_record_growth(&growth.growth, false);
                 Ok(())
             }
-            Some(recorded) => {
-                let result = if recorded == succeeded {
-                    Ok(())
-                } else {
-                    Err(format_err!(
-                        "the guest diverged from the trace: growth of {:?} failed that \
-                         succeeded when recorded",
-                        growth.growth.object
-                    ))
-                };
+            Some(true) => {
+                let result = Err(format_err!(
+                    "the guest diverged from the trace: growth of {:?} failed that \
+                     succeeded when recorded",
+                    growth.growth.object
+                ));
                 self.rr_fail_on_err(result)
             }
+            Some(false) => Ok(()),
         }
+    }
+
+    /// Records the outcome of a guest growth, poisoning the recording if that
+    /// fails.
+    fn rr_record_growth(&mut self, growth: &Growth, succeeded: bool) {
+        let result = self.rr_session().record(codec::GUEST_GROWTH, |w, _| {
+            w.encode(growth)?;
+            w.bool(succeeded)
+        });
+        let _ = self.rr_poison_on_err(result);
     }
 }
