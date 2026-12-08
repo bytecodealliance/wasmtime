@@ -118,14 +118,31 @@ impl Instance {
         imports: &[Extern],
     ) -> Result<Instance> {
         let mut store = store.as_context_mut();
+        let (instance, needs_startup) = Instance::new_unstarted(&mut store, module, imports)?;
+        if needs_startup {
+            instance.start_raw(&mut store, CallKind::Core)?;
+        }
+        Ok(instance)
+    }
+
+    /// Like [`Instance::new`], but without finishing the instance's
+    /// initialization by running its startup function (see
+    /// [`Instance::startup_func`]), if it needs one, which the returned flag
+    /// indicates.
+    ///
+    /// The startup function must run before anything else uses the instance.
+    /// Record/replay uses this to run it as it runs any other call.
+    pub(crate) fn new_unstarted<T>(
+        store: &mut StoreContextMut<'_, T>,
+        module: &Module,
+        imports: &[Extern],
+    ) -> Result<(Instance, bool)> {
         store.0.validate_sync_call()?;
         let imports = Instance::typecheck_externs(store.0, module, imports)?;
         // Note that the unsafety here should be satisfied by the call to
         // `typecheck_externs` above which satisfies the condition that all
         // the imports are valid for this module.
-        vm::assert_ready(unsafe {
-            Instance::new_started(&mut store, module, imports.as_ref(), Asyncness::No)
-        })
+        vm::assert_ready(unsafe { Instance::new_unstarted_raw(store, module, imports.as_ref()) })
     }
 
     /// Same as [`Instance::new`], except for usage in [asynchronous stores].
@@ -254,12 +271,10 @@ impl Instance {
         imports: Imports<'_>,
         asyncness: Asyncness,
     ) -> Result<Instance> {
-        let (instance, needs_startup) = {
-            let (mut limiter, store) = store.0.resource_limiter_and_store_opaque();
-            // SAFETY: the safety contract of `new_raw` is the same as this
-            // function.
-            unsafe { Instance::new_raw(store, limiter.as_mut(), module, imports).await? }
-        };
+        // SAFETY: the safety contract of `new_unstarted_raw` is the same as
+        // this function.
+        let (instance, needs_startup) =
+            unsafe { Instance::new_unstarted_raw(store, module, imports).await? };
 
         // If this instance requires startup, which is a dynamic decision made
         // at this point in conjunction with analysis at compile time, the
@@ -282,6 +297,20 @@ impl Instance {
             }
         }
         Ok(instance)
+    }
+
+    /// Same as `Instance::new_raw`, with the store's resource limiter.
+    ///
+    /// This function's unsafety is the same as `Instance::new_raw`.
+    async unsafe fn new_unstarted_raw<T>(
+        store: &mut StoreContextMut<'_, T>,
+        module: &Module,
+        imports: Imports<'_>,
+    ) -> Result<(Instance, bool)> {
+        let (mut limiter, store) = store.0.resource_limiter_and_store_opaque();
+        // SAFETY: the safety contract of `new_raw` is the same as this
+        // function.
+        unsafe { Instance::new_raw(store, limiter.as_mut(), module, imports).await }
     }
 
     /// Internal function to create an instance which doesn't have its `start`
@@ -365,17 +394,10 @@ impl Instance {
     ) -> Result<()> {
         // If a start function is present, invoke it. Make sure we use all the
         // trap-handling configuration in `store` as well.
-        let store_id = store.0.id();
-        let (mut instance, registry) = self.id.get_mut_and_module_registry(store.0);
-        // SAFETY: the `store_id` is the id of the store that owns this
-        // instance and any function stored within the instance.
-        let f = unsafe {
-            instance
-                .as_mut()
-                .get_startup_func(registry, store_id)
-                .expect("should have a startup function")
-        };
-        let caller_vmctx = instance.vmctx();
+        let f = self
+            .startup_func(store.0)
+            .expect("should have a startup function");
+        let caller_vmctx = self.id.get_mut(store.0).vmctx();
         unsafe {
             let funcref = f.vm_func_ref(store.0);
             super::func::invoke_wasm_and_catch_traps(store, call_kind, |_default_caller, vm| {
@@ -383,6 +405,17 @@ impl Instance {
             })?;
         }
         Ok(())
+    }
+
+    /// The function that finishes this instance's initialization, such as by
+    /// initializing complicated globals and running the module's `start`
+    /// function, if it has one.
+    pub(crate) fn startup_func(&self, store: &mut StoreOpaque) -> Option<Func> {
+        let store_id = store.id();
+        let (mut instance, registry) = self.id.get_mut_and_module_registry(store);
+        // SAFETY: the `store_id` is the id of the store that owns this
+        // instance and any function stored within the instance.
+        unsafe { instance.as_mut().get_startup_func(registry, store_id) }
     }
 
     /// Get this instance's module.

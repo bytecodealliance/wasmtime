@@ -22,13 +22,13 @@ pub use self::signals::*;
 
 #[cfg(feature = "gc")]
 use crate::ThrownException;
+use crate::WasmBacktrace;
 #[cfg(has_native_signals)]
 use crate::runtime::module::lookup_code;
 use crate::runtime::store::{ExecutorRef, StoreOpaque};
 use crate::runtime::vm::sys::traphandlers;
 use crate::runtime::vm::{InterpreterRef, VMContext, VMStore, VMStoreContext, f32x4, f64x2, i8x16};
 use crate::{EntryStoreContext, prelude::*};
-use crate::{StoreContextMut, WasmBacktrace};
 use core::cell::Cell;
 use core::num::NonZeroU32;
 use core::ptr::{self, NonNull};
@@ -167,10 +167,16 @@ where
     // function's unsafety requirement.
     let (ret, unwind) = unsafe { R::maybe_catch_unwind(store, call_kind, |store| f(store)) };
     if let Some(unwind) = unwind {
-        tls::with(|info| info.unwrap().record_unwind(unwind));
+        record_host_unwind(unwind);
     }
 
     ret
+}
+
+/// Records the unwind that a host call that Wasm called is about to return
+/// with, which the Wasm-to-host trampoline then raises.
+pub(crate) fn record_host_unwind(unwind: UnwindReason) {
+    tls::with(|info| info.unwrap().record_unwind(unwind));
 }
 
 /// A trait used in conjunction with `catch_unwind_and_record_trap` to convert a
@@ -600,8 +606,8 @@ impl CallKind {
 
 /// Catches any wasm traps that happen within the execution of `closure`,
 /// returning them as a `Result`.
-pub fn catch_traps<T, F>(
-    store: &mut StoreContextMut<'_, T>,
+pub fn catch_traps<F>(
+    store: &mut StoreOpaque,
     old_state: &mut EntryStoreContext,
     call_kind: CallKind,
     mut closure: F,
@@ -609,21 +615,21 @@ pub fn catch_traps<T, F>(
 where
     F: FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 {
-    let caller = store.0.default_caller();
+    let caller = store.default_caller();
 
     let result =
-        CallThreadState::new(store.0, old_state, call_kind).with(|_cx| match store.0.executor() {
+        CallThreadState::new(store, old_state, call_kind).with(|_cx| match store.executor() {
             ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
             #[cfg(has_host_compiler_backend)]
             ExecutorRef::Native => closure(caller, None),
         });
 
     // Wasm has returned, unwound or trapped back to the host.
-    store.0.on_wasm_to_host_transition();
+    store.on_wasm_to_host_transition();
 
     match result {
         Ok(x) => Ok(x),
-        Err(UnwindReason::Trap(reason)) => Err(crate::trap::from_runtime_box(store.0, reason?)),
+        Err(UnwindReason::Trap(reason)) => Err(crate::trap::from_runtime_box(store, reason?)),
         #[cfg(all(feature = "std", panic = "unwind"))]
         Err(UnwindReason::Panic(panic)) => std::panic::resume_unwind(panic),
     }

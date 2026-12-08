@@ -500,3 +500,36 @@ impl RrCallKind {
         }
     }
 }
+
+/// Why a replay activation yielded, in `VMReplayControl::reason`.
+///
+/// The discriminants start at 1 because the replay driver clears `reason` to
+/// 0 before each resumption, so that a yield that fails to set it is detected
+/// as invalid rather than mistaken for one of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum RrYield {
+    /// It called a host function.
+    HostCall = 1,
+    /// Its entry function returned.
+    Returned = 2,
+    /// Its entry function trapped.
+    Trapped = 3,
+    /// It stopped where a builtin requested it to, such as at an epoch check
+    /// to let replay yield to the async executor. It continues from there
+    /// when resumed.
+    Stopped = 4,
+}
+
+impl RrYield {
+    /// Returns the variant with the given discriminant, if any.
+    pub fn from_u32(value: u32) -> Option<Self> {
+        match value {
+            1 => Some(Self::HostCall),
+            2 => Some(Self::Returned),
+            3 => Some(Self::Trapped),
+            4 => Some(Self::Stopped),
+            _ => None,
+        }
+    }
+}

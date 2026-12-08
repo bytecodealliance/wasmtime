@@ -29,6 +29,7 @@ mod memory;
 mod module;
 mod module_read;
 mod primary_map;
+mod record;
 mod secondary_map;
 mod shared_memory;
 mod smoke;

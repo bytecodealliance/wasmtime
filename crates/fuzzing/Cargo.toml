@@ -71,6 +71,8 @@ v8 = { workspace = true, optional = true }
 v8 = { workspace = true, optional = true }
 
 [dev-dependencies]
+# For the OOM tests of record/replay.
+wasmtime = { workspace = true, features = ["rr"] }
 rand = { workspace = true }
 wasmtime-environ = { workspace = true }
 cranelift-bforest = { workspace = true }

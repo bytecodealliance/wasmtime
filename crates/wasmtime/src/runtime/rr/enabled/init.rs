@@ -1,34 +1,34 @@
-//! Core object construction. Modules are recorded as the checksums of their
+//! Recording core object construction. Modules are recorded as the checksums of their
 //! Wasm bytecode, and host functions as their signatures.
 
 use super::*;
 use crate::{Global, Instance, Module};
-use objects::RecordedGlobal;
+use objects::{EntityId, GlobalId, MemoryId, TableId};
 use wasmtime_environ::packed_option::ReservedValue;
 use wasmtime_environ::{DefinedGlobalIndex, DefinedMemoryIndex, DefinedTableIndex, EntityIndex};
 
 impl Session {
-    fn import_func(&mut self, store: &StoreOpaque, func: Func) -> Result<RecordedFunc> {
-        if let Ok(id) = self.objects.find_func(store, func) {
+    /// The ID of a function that a host import or reference introduces,
+    /// defining it as the next host function if it is a host function that
+    /// has not been registered yet.
+    pub(super) fn import_func(&mut self, store: &StoreOpaque, func: Func) -> Result<FuncId> {
+        if let Some(id) = self.objects.lookup_func(store, func) {
             return Ok(id);
         }
-        let id = self.objects.add_func(store, func)?;
-        let f = &self.objects.funcs[id];
-        ensure!(f.host, "unregistered guest function in instance imports");
-        let mut body = TryVec::new();
-        body.extend_from_slice(&id.as_u32().to_le_bytes())?;
-        for kinds in [&f.params, &f.results] {
-            let mut encoded = TryVec::new();
-            for kind in kinds {
-                kind.encode(&mut encoded)?;
-            }
-            codec::blob(&mut body, &encoded)?;
-        }
-        self.append(codec::HOST, &body)?;
+        let n = self.objects.add_host_func(store, func)?;
+        let id = FuncId::Host(n);
+        self.record(codec::HOST, |w, objects| {
+            let f = &objects.funcs[id];
+            w.u32(n)?;
+            w.kinds(&f.params)?;
+            w.kinds(&f.results)
+        })?;
         Ok(id)
     }
 
-    fn import_global(&mut self, store: &mut StoreOpaque, global: Global) -> Result<RecordedGlobal> {
+    /// The ID of a global that a host import introduces, defining it as the
+    /// next host global if it has not been registered yet.
+    fn import_global(&mut self, store: &mut StoreOpaque, global: Global) -> Result<GlobalId> {
         if let Some(id) = self.objects.find_global(store, global) {
             return Ok(id);
         }
@@ -38,31 +38,16 @@ impl Session {
             kind != Kind::Unsupported,
             "record/replay does not support globals of GC or typed references"
         );
-        let raw = match global._get(store) {
-            crate::Val::I32(v) => ValRaw::i32(v),
-            crate::Val::I64(v) => ValRaw::i64(v),
-            crate::Val::F32(v) => ValRaw::f32(v),
-            crate::Val::F64(v) => ValRaw::f64(v),
-            crate::Val::V128(v) => ValRaw::v128(v.as_u128()),
-            crate::Val::FuncRef(None) => ValRaw::funcref(core::ptr::null_mut()),
-            crate::Val::FuncRef(Some(func)) => {
-                self.import_func(store, func)?;
-                ValRaw::funcref(func.vm_func_ref(store).as_ptr().cast())
-            }
-            _ => unreachable!(),
-        };
-        let id = self.objects.add_global(store, global)?;
-        let mut body = TryVec::new();
-        body.extend_from_slice(&id.as_u32().to_le_bytes())?;
-        kind.encode(&mut body)?;
-        body.push(u8::from(ty.mutability() == crate::Mutability::Var))?;
-        // SAFETY: kind and raw both came from the global's checked type, and
-        // the store owns any function that raw refers to.
-        unsafe {
-            codec::values(&mut body, &[kind], &raw, |ptr| self.objects.encode_ref(ptr))?;
-        }
-        self.append(codec::GLOBAL, &body)?;
-        Ok(id)
+        let value = global._get(store);
+        self.import_refs(store, core::slice::from_ref(&value))?;
+        let n = self.objects.add_host_global(store, global)?;
+        self.record(codec::GLOBAL, |w, objects| {
+            w.u32(n)?;
+            w.encode(&kind)?;
+            w.bool(ty.mutability() == crate::Mutability::Var)?;
+            w.value(&value, store, objects)
+        })?;
+        Ok(EntityId::Host(n))
     }
 
     /// Records the construction of `instance` from `module`: the checksum of
@@ -83,52 +68,72 @@ impl Session {
             Some((id, _)) => id,
             None => {
                 let id = self.objects.modules.push(module.clone())?;
-                let mut body = TryVec::new();
-                body.extend_from_slice(&id.as_u32().to_le_bytes())?;
-                body.extend_from_slice(&**module.checksum())?;
-                self.append(codec::MODULE, &body)?;
+                self.record(codec::MODULE, |w, _| {
+                    w.encode(&id)?;
+                    w.encode(&**module.checksum())
+                })?;
                 id
             }
         };
-        let mut body = TryVec::new();
-        body.extend_from_slice(&module_id.as_u32().to_le_bytes())?;
+        // Register the imports first, which may record their definitions.
+        let mut imports = TryVec::new();
         for initializer in &module.env_module().initializers {
             let wasmtime_environ::Initializer::Import { index: ty, .. } = *initializer;
-            let object = match ty {
+            imports.push(match ty {
                 EntityIndex::Function(index) => {
                     let store_id = store.id();
                     let (inst, registry) = instance.id.get_mut_and_module_registry(store);
                     // SAFETY: the new instance and its imports belong to store.
                     let func = unsafe { inst.get_exported_func(registry, store_id, index) };
-                    self.import_func(store, func)?.as_u32()
+                    Import::Func(self.import_func(store, func)?)
                 }
                 EntityIndex::Memory(index) => {
                     let memory = store[instance.id]
                         .get_exported_memory(store.id(), index)
                         .unshared()
                         .ok_or_else(|| format_err!("shared memory import in recording"))?;
-                    self.objects
-                        .find_memory(store, memory)
-                        .ok_or_else(|| format_err!("unregistered imported memory"))?
-                        .as_u32()
+                    Import::Memory(
+                        self.objects
+                            .find_memory(store, memory)
+                            .ok_or_else(|| format_err!("unregistered imported memory"))?,
+                    )
                 }
                 EntityIndex::Table(index) => {
                     let table = store[instance.id].get_exported_table(store.id(), index);
-                    self.objects
-                        .find_table(store, table)
-                        .ok_or_else(|| format_err!("unregistered imported table"))?
-                        .as_u32()
+                    Import::Table(
+                        self.objects
+                            .find_table(store, table)
+                            .ok_or_else(|| format_err!("unregistered imported table"))?,
+                    )
                 }
                 EntityIndex::Global(index) => {
                     let global = store[instance.id].get_exported_global(store.id(), index);
-                    self.import_global(store, global)?.as_u32()
+                    Import::Global(self.import_global(store, global)?)
                 }
-                _ => bail!("unsupported record/replay import"),
-            };
-            body.extend_from_slice(&object.to_le_bytes())?;
+                EntityIndex::Tag(_) => bail!("record/replay does not support importing tags"),
+            })?;
         }
-        self.append(codec::INSTANCE, &body)
+        // The instance's ID, which `Objects::register_instance` assigns next.
+        let id = self.objects.instances.next_key();
+        self.record(codec::INSTANCE, |w, _| {
+            w.encode(&id)?;
+            w.encode(&module_id)?;
+            imports.iter().try_for_each(|import| match import {
+                Import::Func(id) => w.encode(id),
+                Import::Memory(id) => w.encode(id),
+                Import::Table(id) => w.encode(id),
+                Import::Global(id) => w.encode(id),
+            })
+        })
     }
+}
+
+/// The ID of an instance's import.
+enum Import {
+    Func(FuncId),
+    Memory(MemoryId),
+    Table(TableId),
+    Global(GlobalId),
 }
 
 impl StoreOpaque {
@@ -141,33 +146,11 @@ impl StoreOpaque {
         self.rr_flush()?;
         let mut session = self.rr.session.take().unwrap();
         let result = f(self, &mut session);
-        if result.is_err() {
-            session.fail(format_err!("failed to record object construction"));
+        if let Err(e) = &result {
+            session.fail_because("failed to record object construction", e);
         }
         self.rr.session = Some(session);
         result
-    }
-
-    /// Register a reference supplied by the host before recording its value.
-    ///
-    /// # Safety
-    ///
-    /// `raw` must be a valid function reference that this store owns.
-    pub(super) unsafe fn rr_register_func_reference(
-        &mut self,
-        raw: NonNull<VMFuncRef>,
-    ) -> Result<()> {
-        // SAFETY: inherited from this function's contract.
-        let func_ref = unsafe { raw.as_ref() };
-        if self.rr_session().objects.find_func_ref(func_ref).is_ok() {
-            return Ok(());
-        }
-        self.rr_register(|store, session| {
-            // SAFETY: inherited from this function's contract.
-            let func = unsafe { Func::from_vm_func_ref(store.id(), raw) };
-            session.import_func(store, func)?;
-            Ok(())
-        })
     }
 
     pub(crate) fn rr_created_global(&mut self, global: Global) -> Result<()> {
@@ -180,15 +163,13 @@ impl StoreOpaque {
     pub(crate) fn rr_created_memory(&mut self, memory: Memory) -> Result<()> {
         self.rr_register(|store, session| {
             let ty = memory.wasmtime_ty(store);
-            let id = session.objects.add_memory(store, memory)?;
-            let mut body = TryVec::new();
-            body.extend_from_slice(&id.as_u32().to_le_bytes())?;
-            body.push(u8::from(ty.idx_type == wasmtime_environ::IndexType::I64))?;
-            body.push(ty.page_size_log2)?;
-            body.extend_from_slice(&ty.limits.min.to_le_bytes())?;
-            body.push(u8::from(ty.limits.max.is_some()))?;
-            body.extend_from_slice(&ty.limits.max.unwrap_or_default().to_le_bytes())?;
-            session.append(codec::MEMORY, &body)
+            let n = session.objects.add_host_memory(store, memory)?;
+            session.record(codec::MEMORY, |w, _| {
+                w.u32(n)?;
+                w.bool(ty.idx_type == wasmtime_environ::IndexType::I64)?;
+                w.u8(ty.page_size_log2)?;
+                w.limits(ty.limits.min, ty.limits.max)
+            })
         })
     }
 
@@ -198,23 +179,22 @@ impl StoreOpaque {
             let kind = Kind::new(&crate::ValType::Ref(ty.element().clone()));
             ensure!(
                 matches!(kind, Kind::FuncRef { .. }),
-                "record/replay requires a function table"
+                "record/replay does not support tables of GC or typed references"
             );
-            let func = match init {
-                crate::Ref::Func(None) => 0,
-                crate::Ref::Func(Some(func)) => 1 + session.import_func(store, func)?.as_u32(),
-                _ => bail!("unsupported initial table element"),
+            let crate::Ref::Func(init) = init else {
+                bail!("record/replay does not support tables of GC or typed references");
             };
-            let id = session.objects.add_table(store, table)?;
-            let mut body = TryVec::new();
-            body.extend_from_slice(&id.as_u32().to_le_bytes())?;
-            kind.encode(&mut body)?;
-            body.push(u8::from(ty.is_64()))?;
-            body.extend_from_slice(&ty.minimum().to_le_bytes())?;
-            body.push(u8::from(ty.maximum().is_some()))?;
-            body.extend_from_slice(&ty.maximum().unwrap_or_default().to_le_bytes())?;
-            body.extend_from_slice(&func.to_le_bytes())?;
-            session.append(codec::TABLE, &body)
+            let init = init
+                .map(|func| session.import_func(store, func))
+                .transpose()?;
+            let n = session.objects.add_host_table(store, table)?;
+            session.record(codec::TABLE, |w, _| {
+                w.u32(n)?;
+                w.encode(&kind)?;
+                w.bool(ty.is_64())?;
+                w.limits(ty.minimum(), ty.maximum())?;
+                w.encode(&init)
+            })
         })
     }
 
@@ -224,7 +204,9 @@ impl StoreOpaque {
         module: &Module,
     ) -> Result<()> {
         self.rr_register(|store, session| {
-            session.record_instance(store, instance, module)?;
+            if matches!(session.mode, Mode::Recording(_)) {
+                session.record_instance(store, instance, module)?;
+            }
             session.objects.register_instance(store, instance)?;
             Ok(())
         })
@@ -232,44 +214,57 @@ impl StoreOpaque {
 }
 
 impl Objects {
+    /// Registers a new instance and the objects that it defines, which are
+    /// identified by the instance and their defined indices.
+    ///
+    /// Only functions that have a `VMFuncRef` are registered, which every
+    /// function that can cross the record/replay boundary has, and their IDs
+    /// do not depend on which other functions have one.
     fn register_instance(&mut self, store: &mut StoreOpaque, instance: Instance) -> Result<()> {
+        let recorded = self.instances.push(instance)?;
         let id = instance.id;
         let mut functions = TryVec::new();
-        for (index, _) in store[id].env_module().functions.iter().filter(|(i, f)| {
-            !store[id].env_module().is_imported_function(*i) && !f.func_ref.is_reserved_value()
-        }) {
-            functions.push(index)?;
+        let module = store[id].env_module();
+        for (index, _) in module
+            .functions
+            .iter()
+            .filter(|(_, f)| !f.func_ref.is_reserved_value())
+        {
+            if let Some(defined) = module.defined_func_index(index) {
+                functions.push((index, defined))?;
+            }
         }
-        for index in functions {
+        for (index, defined) in functions {
             let store_id = store.id();
             let (inst, registry) = id.get_mut_and_module_registry(store);
             // SAFETY: this instance belongs to store.
             let func = unsafe { inst.get_exported_func(registry, store_id, index) };
-            self.add_func(store, func)?;
+            self.add_func(store, func, FuncId::Defined(recorded, defined))?;
         }
-        let store_id = store.id();
-        let (inst, registry) = id.get_mut_and_module_registry(store);
-        // SAFETY: this instance belongs to store.
-        if let Some(startup) = unsafe { inst.get_startup_func(registry, store_id) } {
-            self.add_func(store, startup)?;
+        if let Some(startup) = instance.startup_func(store) {
+            self.add_func(store, startup, FuncId::Startup(recorded))?;
         }
         for i in 0..store[id].env_module().num_defined_memories() {
+            let index = DefinedMemoryIndex::from_u32(u32::try_from(i)?);
             // SAFETY: shared memories have been rejected before allocation.
-            let memory =
-                unsafe { Memory::from_raw(id, DefinedMemoryIndex::from_u32(u32::try_from(i)?)) };
-            self.add_memory(store, memory)?;
+            let memory = unsafe { Memory::from_raw(id, index) };
+            let key = memory.hash_key(store);
+            self.memories
+                .add(EntityId::Defined(recorded, index), key, memory)?;
         }
         for i in 0..store[id].env_module().num_defined_tables() {
-            let table = crate::Table::from_raw(id, DefinedTableIndex::from_u32(u32::try_from(i)?));
-            self.add_table(store, table)?;
+            let index = DefinedTableIndex::from_u32(u32::try_from(i)?);
+            let table = crate::Table::from_raw(id, index);
+            let key = table.hash_key(store);
+            self.tables
+                .add(EntityId::Defined(recorded, index), key, table)?;
         }
         for i in 0..store[id].env_module().num_defined_globals() {
-            let global = Global::new_instance(
-                store,
-                id.instance(),
-                DefinedGlobalIndex::from_u32(u32::try_from(i)?),
-            );
-            self.add_global(store, global)?;
+            let index = DefinedGlobalIndex::from_u32(u32::try_from(i)?);
+            let global = Global::new_instance(store, id.instance(), index);
+            let key = global.hash_key(store);
+            self.globals
+                .add(EntityId::Defined(recorded, index), key, global)?;
         }
         Ok(())
     }

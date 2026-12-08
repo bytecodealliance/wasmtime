@@ -712,6 +712,7 @@ impl ComponentInstance {
                 instance.get_defined_table_with_lazy_init(registry, table.index, [func_idx]);
             let func = table
                 .get_func(func_idx)?
+                .expect("table element should have been initialized")
                 .map(|funcref| Func::from_vm_func_ref(store.id(), funcref));
             Ok(func)
         }

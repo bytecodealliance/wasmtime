@@ -56,6 +56,7 @@
 
 use crate::bail_bug;
 use crate::prelude::*;
+use crate::rr::{self, Growable};
 use crate::runtime::store::{Asyncness, InstanceId, StoreOpaque};
 #[cfg(feature = "gc")]
 use crate::runtime::vm::VMGcRef;
@@ -252,9 +253,19 @@ fn memory_grow(
     memory_index: u32,
 ) -> Result<Option<AllocationSize>> {
     let memory_index = DefinedMemoryIndex::from_u32(memory_index);
+    let object = Growable::Memory(instance, memory_index);
     let (mut limiter, store) = store.resource_limiter_and_store_opaque();
     let limiter = limiter.as_mut();
-    block_on!(store, async |store, _| {
+    let growth = match store.rr_growth_begin(object, delta)? {
+        // Replay fails the growth without attempting it, as it failed when
+        // recorded.
+        Some(growth) if growth.replays_failure() => {
+            store.rr_growth_failed(growth)?;
+            return Ok(None);
+        }
+        growth => growth,
+    };
+    let result = block_on!(store, async |store, _| {
         let instance = store.instance_mut(instance);
         let module = instance.env_module();
         let page_size_log2 = module.memories[module.memory_index(memory_index)].page_size_log2;
@@ -264,14 +275,33 @@ fn memory_grow(
             .await?
             .map(|size_in_bytes| AllocationSize(size_in_bytes >> page_size_log2));
 
-        // Whether growth fails depends on the host, so replay must reproduce
-        // the failure, but the trace does not represent it yet.
-        if result.is_none() {
-            store.rr.poison("failed guest memory growth");
-        }
-
         Ok(result)
-    })?
+    });
+    finish_growth(store, growth, result.and_then(|r| r))
+}
+
+/// Finishes a guest growth for record/replay; see
+/// `StoreOpaque::rr_growth_succeeded` and `StoreOpaque::rr_growth_failed`.
+///
+/// This fails only if `result` is an error, or the growth failed; never after
+/// a growth that succeeded.
+fn finish_growth<T>(
+    store: &mut StoreOpaque,
+    growth: Option<rr::PendingGrowth>,
+    result: Result<Option<T>>,
+) -> Result<Option<T>> {
+    let Some(growth) = growth else {
+        return result;
+    };
+    match &result {
+        Ok(Some(_)) => store.rr_growth_succeeded(growth),
+        Ok(None) => store.rr_growth_failed(growth)?,
+        // The host stops the guest, by trapping or by being cancelled, at a
+        // point between two of its calls to or returns from the host, which
+        // the trace cannot represent.
+        Err(_) => store.rr.poison("guest execution stopping at growth"),
+    }
+    result
 }
 
 /// A helper structure to represent the return value of a memory or table growth
@@ -334,60 +364,71 @@ unsafe fn table_grow(
     delta: u64,
 ) -> Result<TableGrowResult> {
     let defined_table_index = DefinedTableIndex::from_u32(defined_table_index);
-
-    // Note that call hooks are manually managed here as the `TableGrowResult`
-    // return value disables auto management. This is done because after growth
-    // succeeds below it's required that wasm executes to actually fill in
-    // tables (e.g. in the case of non-nullable tables). Note that call hooks
-    // are required here because an async resource limiter might `await` here
-    // and the `block_on!` will yield back to the host meaning hooks need
-    // running for hosts to have a consistent view.
-    //
-    // Here this just checks that table growth is allowed to happen an proceed
-    // before actually performing it below.
-    //
-    // SAFETY: all local variables are `Send` and this function as a libcall is
-    // prepared to be suspended here (see the `block_on!` macro and usage in
-    // this file too).
-    let new_size = unsafe {
-        with_call_hooks(store, |store| {
-            let (mut limiter, store) = store.resource_limiter_and_store_opaque();
-            let limiter = limiter.as_mut();
-            block_on!(store, async |store, _| {
-                store
-                    .instance_mut(instance)
-                    .defined_table_grow_check(defined_table_index, limiter, delta)
-                    .await
-            })?
-        })?
-    };
-
-    // Next actually resize the table.
-    let result = match new_size {
-        Some(new_size) => {
-            let (mut limiter, store) = store.resource_limiter_and_store_opaque();
-            // SAFETY: compiled code fills in the new elements after this
-            // libcall returns.
-            unsafe {
-                store.instance_mut(instance).defined_table_grow_unchecked(
-                    defined_table_index,
-                    limiter.as_mut(),
-                    new_size,
-                )?
-            }
+    let object = Growable::Table(instance, defined_table_index);
+    let growth = match store.rr_growth_begin(object, delta)? {
+        // Replay fails the growth without attempting it, as it failed when
+        // recorded.
+        Some(growth) if growth.replays_failure() => {
+            store.rr_growth_failed(growth)?;
+            return Ok(TableGrowResult(None));
         }
-        None => None,
+        growth => growth,
     };
+
+    let result = (|| {
+        // Note that call hooks are manually managed here as the
+        // `TableGrowResult` return value disables auto management. This is
+        // done because after growth succeeds below it's required that wasm
+        // executes to actually fill in tables (e.g. in the case of non-nullable
+        // tables). Note that call hooks are required here because an async
+        // resource limiter might `await` here and the `block_on!` will yield
+        // back to the host meaning hooks need running for hosts to have a
+        // consistent view.
+        //
+        // Here this just checks that table growth is allowed to happen an
+        // proceed before actually performing it below.
+        //
+        // SAFETY: all local variables are `Send` and this function as a
+        // libcall is prepared to be suspended here (see the `block_on!` macro
+        // and usage in this file too).
+        let new_size = unsafe {
+            with_call_hooks(store, |store| {
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+                let limiter = limiter.as_mut();
+                block_on!(store, async |store, _| {
+                    store
+                        .instance_mut(instance)
+                        .defined_table_grow_check(defined_table_index, limiter, delta)
+                        .await
+                })?
+            })?
+        };
+
+        // Next actually resize the table.
+        Ok(match new_size {
+            Some(new_size) => {
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+                // SAFETY: compiled code fills in the new elements after this
+                // libcall returns.
+                unsafe {
+                    store.instance_mut(instance).defined_table_grow_unchecked(
+                        defined_table_index,
+                        limiter.as_mut(),
+                        new_size,
+                    )?
+                }
+            }
+            None => None,
+        })
+    })();
+
+    // This only fails if the growth itself failed, before the table grew: see
+    // `finish_growth`.
+    let result = finish_growth(store, growth, result)?;
 
     // NB: from this point onwards this function must return successfully and
     // cannot fail. Call hooks being explicitly disabled as part of
     // `TableGrowResult` is part of that.
-
-    // Whether growth fails depends on the host, so replay must reproduce the
-    // failure, but the trace does not represent it yet.
-    if result.is_none() {
-        store.rr.poison("failed guest table growth");
-    }
     Ok(TableGrowResult(result.map(AllocationSize)))
 }
 
@@ -475,7 +516,8 @@ fn table_get_lazy_init_func_ref(
     let table = instance.get_table_with_lazy_init(registry, table_index, core::iter::once(index));
     let elem = table
         .get_func(index)
-        .expect("table access already bounds-checked");
+        .expect("table access already bounds-checked")
+        .expect("table element should have been initialized");
 
     match elem {
         Some(ptr) => ptr.as_ptr().cast(),
@@ -823,6 +865,11 @@ fn out_of_gas(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
 #[cfg(target_has_atomic = "64")]
 fn new_epoch(store: &mut dyn VMStore, _instance: InstanceId) -> Result<NextEpoch> {
     use crate::UpdateDeadline;
+
+    // Replay handles epoch deadlines itself; see `rr_replay_epoch`.
+    if let Some(deadline) = store.rr_replay_epoch() {
+        return Ok(NextEpoch(deadline));
+    }
 
     #[cfg(feature = "debug")]
     {
