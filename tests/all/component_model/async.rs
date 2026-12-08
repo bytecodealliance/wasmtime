@@ -66,6 +66,8 @@ async fn run_concurrent_yields_during_high_priority_work() -> Result<()> {
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(miri, ignore)]
 async fn guest_cancellation_loop_does_not_starve_tokio() -> Result<()> {
+    _ = env_logger::try_init();
+
     let mut config = Config::new();
     config.wasm_component_model_async(true);
     config.wasm_component_model_more_async_builtins(true);
@@ -100,7 +102,7 @@ async fn guest_cancellation_loop_does_not_starve_tokio() -> Result<()> {
 
             (func $start-pending
               (global.set $pending-handle (call $start (call $pending)))
-              (if (i32.ne (call $cancel (global.get $pending-handle)) (i32.const -1))
+              (if (i32.ne (call $cancel (global.get $pending-handle)) (i32.const 4)) ;; RETURN_CANCELLED
                 (then unreachable))
               (call $join (global.get $pending-handle) (global.get $set)))
 
@@ -669,16 +671,9 @@ async fn async_cancel_host_task_does_not_leak() -> Result<()> {
     test_cancel_host_task(HostTaskCancelMode::Async).await
 }
 
-#[tokio::test]
-#[cfg_attr(miri, ignore)]
-async fn async_cancel_host_task_drop_before_completion_traps() -> Result<()> {
-    test_cancel_host_task(HostTaskCancelMode::DropDuringAsyncCancel).await
-}
-
 enum HostTaskCancelMode {
     Sync,
     Async,
-    DropDuringAsyncCancel,
 }
 
 async fn test_cancel_host_task(mode: HostTaskCancelMode) -> Result<()> {
@@ -690,19 +685,7 @@ async fn test_cancel_host_task(mode: HostTaskCancelMode) -> Result<()> {
 
     let mut store = Store::new(&engine, ());
     let async_cancel = !matches!(mode, HostTaskCancelMode::Sync);
-    let drop_early = matches!(mode, HostTaskCancelMode::DropDuringAsyncCancel);
     let cancel_option = if async_cancel { "async" } else { "" };
-    let expected_cancel_status = if async_cancel { -1 } else { 4 };
-    let early_drop = if drop_early {
-        r#"
-                    ;; Cancellation returned BLOCKED, so dropping must trap.
-                    (call $drop (local.get $task))
-                    ;; Stop here if the drop was incorrectly accepted.
-                    unreachable
-        "#
-    } else {
-        ""
-    };
     let component = Component::new(
         &engine,
         format!(
@@ -740,18 +723,6 @@ async fn test_cancel_host_task(mode: HostTaskCancelMode) -> Result<()> {
 
                     ;; Request cancellation and check its status.
                     (local.set $status (call $cancel (local.get $task)))
-                    (if (i32.ne (local.get $status) (i32.const {expected_cancel_status}))
-                        (then unreachable))
-                    {early_drop}
-                    (if (i32.eq (local.get $status) (i32.const -1))
-                        (then
-                            (local.set $set (call $new-set))
-                            (call $join (local.get $task) (local.get $set))
-                            (if (i32.ne (call $wait (local.get $set) (i32.const 0)) (i32.const 1))
-                                (then unreachable))
-                            (if (i32.ne (i32.load (i32.const 0)) (local.get $task))
-                                (then unreachable))
-                            (local.set $status (i32.load (i32.const 4)))))
                     (if (i32.ne (local.get $status) (i32.const 4)) ;; RETURN_CANCELLED
                         (then unreachable))
 
@@ -810,14 +781,9 @@ async fn test_cancel_host_task(mode: HostTaskCancelMode) -> Result<()> {
         .await
         .and_then(std::convert::identity);
 
-    if drop_early {
-        let err = result.unwrap_err();
-        assert_eq!(err.downcast::<Trap>()?, Trap::SubtaskDropNotResolved);
-    } else {
-        result?;
-        // The host task was cancelled, nothing should remain.
-        store.assert_concurrent_state_empty();
-    }
+    result?;
+    // The host task was cancelled, nothing should remain.
+    store.assert_concurrent_state_empty();
 
     Ok(())
 }

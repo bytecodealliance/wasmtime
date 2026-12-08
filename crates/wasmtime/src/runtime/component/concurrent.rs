@@ -734,9 +734,15 @@ enum SuspendReason {
         set: TableId<WaitableSet>,
         thread: QualifiedThreadId,
     },
-    /// The fiber is waiting for a subtask to suspend or exit, e.g. for a
+    /// The fiber is waiting for a guest subtask to suspend or exit, e.g. for a
     /// guest-to-guest call or a `subtask.cancel`.
-    YieldingToSubtask { thread: QualifiedThreadId },
+    YieldingToGuestSubtask { thread: QualifiedThreadId },
+    /// The fiber is waiting for a host subtask to complete in response to a
+    /// `subtask.cancel`.
+    YieldingToHostSubtask {
+        thread: QualifiedThreadId,
+        task: TableId<HostTask>,
+    },
     /// The fiber has finished handling its most recent work item and is waiting
     /// for another (or to be dropped if it is no longer needed).
     NeedWork,
@@ -884,7 +890,10 @@ enum WorkerItem {
 /// component instance.
 enum WorkItem {
     /// A host task to be pushed to `ConcurrentState::futures`.
-    PushFuture(AlwaysMut<HostTaskFuture>),
+    PushFuture {
+        task: Option<TableId<HostTask>>,
+        future: AlwaysMut<HostTaskFuture>,
+    },
     /// A fiber to resume.
     ResumeFiber {
         instance: RuntimeInstance,
@@ -926,7 +935,9 @@ impl Drop for ResumingFiber<'_> {
 impl fmt::Debug for WorkItem {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::PushFuture(_) => f.debug_tuple("PushFuture").finish(),
+            Self::PushFuture { task, .. } => {
+                f.debug_struct("PushFuture").field("task", task).finish()
+            }
             Self::ResumeFiber {
                 instance, thread, ..
             } => f
@@ -1024,7 +1035,7 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
             store.switch_or_trap_if_may_not_suspend(caller_instance)?;
 
             let state = store.concurrent_state_mut()?;
-            state.push_future(future);
+            state.push_future(Some(task), future);
 
             let set = state.get_mut(caller.thread)?.sync_call_set;
             Waitable::Host(task).join(state, Some(set))?;
@@ -1268,9 +1279,10 @@ impl<T> StoreContextMut<'_, T> {
         // hook calls to poll and possibly spawn more background tasks on each
         // iteration.
         let (handle, future) = JoinHandle::run(async move { task.run(&accessor).await });
-        self.0
-            .concurrent_state_mut()?
-            .push_future(Box::pin(async move { future.await.unwrap_or(Ok(())) }));
+        self.0.concurrent_state_mut()?.push_future(
+            None,
+            Box::pin(async move { future.await.unwrap_or(Ok(())) }),
+        );
         Ok(handle)
     }
 
@@ -1698,7 +1710,7 @@ impl<T> StoreContextMut<'_, T> {
         futures::future::Either::Right(async move {
             log::trace!("handle work item {item:?}");
             match item {
-                WorkItem::PushFuture(future) => {
+                WorkItem::PushFuture { future, .. } => {
                     self.0
                         .concurrent_state_mut()?
                         .futures_mut()?
@@ -2598,7 +2610,7 @@ impl StoreOpaque {
                             }
                         }
                     }
-                    SuspendReason::YieldingToSubtask { thread } => {
+                    SuspendReason::YieldingToGuestSubtask { thread } => {
                         // In this case, the thread has either invoked or sent a
                         // cancel request to a subtask, and is now yielding to that
                         // subtask.  According to the CM spec, that subtask may only
@@ -2622,6 +2634,15 @@ impl StoreOpaque {
                             fiber: resuming.fiber.take().unwrap(),
                         });
                         log::trace!("set next switch item to {item:?}");
+                    }
+                    SuspendReason::YieldingToHostSubtask { thread, task } => {
+                        let instance = state.get_mut(thread.task)?.instance;
+                        state.get_mut(task)?.state =
+                            HostTaskState::CalleeCancelling(Some(WorkItem::ResumeFiber {
+                                instance,
+                                thread,
+                                fiber: resuming.fiber.take().unwrap(),
+                            }));
                     }
                 };
             } else {
@@ -2666,7 +2687,8 @@ impl StoreOpaque {
 
                 (true, false)
             }
-            SuspendReason::YieldingToSubtask { .. } => (true, true),
+            SuspendReason::YieldingToGuestSubtask { .. } => (true, true),
+            SuspendReason::YieldingToHostSubtask { .. } => (true, true),
             SuspendReason::NeedWork => (false, false),
         };
 
@@ -3887,7 +3909,7 @@ impl Instance {
                 }
             } else {
                 yielded = true;
-                SuspendReason::YieldingToSubtask { thread: caller }
+                SuspendReason::YieldingToGuestSubtask { thread: caller }
             })?;
 
             if let Some(old_do_not_suspend) = old_do_not_suspend {
@@ -4052,6 +4074,7 @@ impl Instance {
                 Some(result) => Some(result?),
                 None => None,
             };
+            let result_is_some = result.is_some();
             let on_complete = move |store: &mut dyn VMStore| {
                 // Restore the `current_thread` to be the host so `lower` knows
                 // how to manipulate borrows and knows which scope of borrows
@@ -4067,16 +4090,29 @@ impl Instance {
 
                 lower(store.as_context_mut(), result, false, Some(task))?;
                 let state = store.0.concurrent_state_mut()?;
-                match &mut state.get_mut(task)?.state {
+                let resume_item = match &mut state.get_mut(task)?.state {
                     // Cancellation is only complete once lowering has finished
                     // and the terminal event can be published.
-                    pending @ HostTaskState::CalleeCancelling => {
-                        *pending = HostTaskState::CalleeDone { cancelled: true };
+                    pending @ HostTaskState::CalleeCancelling(_) => {
+                        let HostTaskState::CalleeCancelling(resume_item) =
+                            mem::replace(pending, HostTaskState::CalleeDone { cancelled: true })
+                        else {
+                            unreachable!()
+                        };
+                        resume_item
                     }
 
                     // Otherwise transition this task to the done state.
-                    other => *other = HostTaskState::CalleeDone { cancelled: false },
+                    other => {
+                        *other = HostTaskState::CalleeDone { cancelled: false };
+                        None
+                    }
+                };
+
+                if let Some(resume_item) = resume_item {
+                    state.set_switch_item(resume_item)?;
                 }
+
                 Waitable::Host(task).set_event(state, Some(Event::Subtask { status }))?;
 
                 store.0.set_thread(old)?;
@@ -4084,7 +4120,7 @@ impl Instance {
             };
 
             tls::get(move |store| {
-                if result_may_require_realloc {
+                if result_is_some && result_may_require_realloc {
                     // Lowering may call the guest's realloc function, so run
                     // it on a worker fiber. This is required because the guest
                     // might try to suspend the fiber which is unsound when it's
@@ -4110,7 +4146,7 @@ impl Instance {
             None => bail_bug!("host task wasn't created but should have been"),
         };
         let state = store.0.concurrent_state_mut()?;
-        state.push_future(future);
+        state.push_future(Some(task), future);
         let instance = state.get_mut(caller.task)?.instance;
         let handle = store
             .0
@@ -4343,7 +4379,7 @@ impl Instance {
             let id = TableId::<HostTask>::new(rep);
             let task = concurrent_state.get_mut(id)?;
             match &task.state {
-                HostTaskState::CalleeRunning(_) | HostTaskState::CalleeCancelling => {
+                HostTaskState::CalleeRunning(_) | HostTaskState::CalleeCancelling(_) => {
                     bail!(Trap::SubtaskDropNotResolved)
                 }
                 HostTaskState::CalleeDone { .. } => {}
@@ -4587,7 +4623,7 @@ impl Instance {
                                 }
                         }
 
-                        WorkItem::PushFuture(_) | WorkItem::WorkerFunction(_) => false,
+                        WorkItem::PushFuture { .. } | WorkItem::WorkerFunction(_) => false,
                     },
                 );
             }
@@ -4799,8 +4835,9 @@ impl Instance {
         async_: bool,
         task_id: u32,
     ) -> Result<u32> {
+        let caller_instance = self.runtime_instance(caller_instance);
         let (rep, is_host) = store
-            .instance_state(self.runtime_instance(caller_instance))
+            .instance_state(caller_instance)
             .handle_table()
             .subtask_rep(task_id)?;
         let waitable = if is_host {
@@ -4814,6 +4851,25 @@ impl Instance {
 
         waitable.trap_if_in_waitable_set(concurrent_state)?;
 
+        let yield_with_reason = |store: &mut StoreOpaque, reason: SuspendReason| {
+            let caller = store.current_guest_thread()?;
+
+            // Temporarily add the waitable to the caller's
+            // `sync_call_set` to ensure that (1) it isn't already
+            // part of a different set and (2) it can't be added to
+            // a different set while we yield to the subtask.
+            let state = store.concurrent_state_mut()?;
+            let set = state.get_mut(caller.thread)?.sync_call_set;
+            waitable.join(state, Some(set))?;
+
+            store.suspend(reason)?;
+
+            let state = store.concurrent_state_mut()?;
+            waitable.join(state, None)?;
+
+            Ok::<(), crate::Error>(())
+        };
+
         let needs_block;
         if let Waitable::Host(host_task) = waitable {
             let state = &mut concurrent_state.get_mut(host_task)?.state;
@@ -4826,13 +4882,43 @@ impl Instance {
                 // with the task actually getting cancelled or finishing.
                 HostTaskState::CalleeRunning(handle) => {
                     handle.abort();
-                    *state = HostTaskState::CalleeCancelling;
-                    needs_block = true;
+                    *state = HostTaskState::CalleeCancelling(None);
+
+                    // If we're being called on a fiber from the guest, yield to
+                    // the subtask to give it a chance to finish; otherwise,
+                    // block.
+                    if store.current_thread()?.guest().is_some() {
+                        // If the host task is queued as a
+                        // `WorkItem::PushFuture`, ensure it runs now:
+                        store.concurrent_state_mut()?.promote_host_task(host_task)?;
+
+                        // Yield to the subtask, which will resume this thread
+                        // once the `on_complete` closure in
+                        // `Instance::first_poll` has run.
+                        let caller = store.current_guest_thread()?;
+                        yield_with_reason(
+                            store,
+                            SuspendReason::YieldingToHostSubtask {
+                                thread: caller,
+                                task: host_task,
+                            },
+                        )?;
+
+                        match &store.concurrent_state_mut()?.get_mut(host_task)?.state {
+                            HostTaskState::CalleeDone { .. } => {}
+                            state => bail_bug!("unexpected host task state: {state:?}"),
+                        }
+
+                        needs_block = false;
+                    } else {
+                        needs_block = true;
+                    }
                 }
 
                 // Cancellation was already requested, so fail as the task can't
                 // be cancelled twice.
-                HostTaskState::CalleeCancelling | HostTaskState::CalleeDone { cancelled: true } => {
+                HostTaskState::CalleeCancelling(_)
+                | HostTaskState::CalleeDone { cancelled: true } => {
                     bail!(Trap::SubtaskCancelAfterTerminal);
                 }
                 HostTaskState::CalleeDone { cancelled: false } => {
@@ -4859,10 +4945,8 @@ impl Instance {
             }
 
             if !task.already_lowered_parameters() {
-                store.cancel_guest_subtask_without_lowered_parameters(
-                    self.runtime_instance(caller_instance),
-                    guest_task,
-                )?;
+                store
+                    .cancel_guest_subtask_without_lowered_parameters(caller_instance, guest_task)?;
                 return Ok(Status::StartCancelled as u32);
             } else if !task.returned_or_cancelled() {
                 // Started, but not yet returned or cancelled; send the
@@ -4892,19 +4976,10 @@ impl Instance {
                         state.do_not_suspend = false;
 
                         let caller = store.current_guest_thread()?;
-
-                        // Temporarily add the waitable to the caller's
-                        // `sync_call_set` to ensure that (1) it isn't already
-                        // part of a different set and (2) it can't be added to
-                        // a different set while we yield to the subtask.
-                        let state = store.concurrent_state_mut()?;
-                        let set = state.get_mut(caller.thread)?.sync_call_set;
-                        waitable.join(state, Some(set))?;
-
-                        store.suspend(SuspendReason::YieldingToSubtask { thread: caller })?;
-
-                        let state = store.concurrent_state_mut()?;
-                        waitable.join(state, None)?;
+                        yield_with_reason(
+                            store,
+                            SuspendReason::YieldingToGuestSubtask { thread: caller },
+                        )?;
 
                         store
                             .instance_state(runtime_instance)
@@ -5001,7 +5076,7 @@ impl Instance {
 
             // Wait for this waitable to get signaled with its terminal
             // status. Once that's done fall through to the shared code.
-            store.wait_for_event(self.runtime_instance(caller_instance), waitable)?;
+            store.wait_for_event(caller_instance, waitable)?;
 
             if let Some(item) = old_next_switch_item {
                 let state = store.concurrent_state_mut()?;
@@ -5522,7 +5597,7 @@ enum HostTaskState {
     /// Cancellation was requested, but the completion worker has not finished
     /// lowering the result and publishing the terminal event. The task must
     /// remain in the table until that worker completes.
-    CalleeCancelling,
+    CalleeCancelling(Option<WorkItem>),
 
     /// Terminal state used for tasks in `poll_and_block` to store the result of
     /// their computation. Note that this state is not used for tasks in
@@ -5532,6 +5607,21 @@ enum HostTaskState {
     /// Terminal state for host tasks meaning that the task was cancelled or the
     /// result was taken.
     CalleeDone { cancelled: bool },
+}
+
+impl fmt::Debug for HostTaskState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CalleeStarted => f.debug_tuple("CalleeStarted").finish(),
+            Self::CalleeRunning(_) => f.debug_tuple("CalleeRunning").finish(),
+            Self::CalleeCancelling(_) => f.debug_tuple("CalleeCancelling").finish(),
+            Self::CalleeFinished(_) => f.debug_tuple("CalleeFinished").finish(),
+            Self::CalleeDone { cancelled } => f
+                .debug_struct("CalleeDone")
+                .field("cancelled", cancelled)
+                .finish(),
+        }
+    }
 }
 
 impl HostTask {
@@ -6432,6 +6522,18 @@ impl ConcurrentState {
                 if let Some(item) = item.take() {
                     items.push(item);
                 }
+            } else if let Some(task) = entry.downcast_mut::<HostTask>() {
+                match mem::replace(
+                    &mut task.state,
+                    HostTaskState::CalleeDone { cancelled: true },
+                ) {
+                    HostTaskState::CalleeCancelling(Some(item)) => items.push(item),
+                    HostTaskState::CalleeStarted
+                    | HostTaskState::CalleeRunning(_)
+                    | HostTaskState::CalleeCancelling(_)
+                    | HostTaskState::CalleeFinished(_)
+                    | HostTaskState::CalleeDone { .. } => {}
+                }
             }
         }
 
@@ -6443,7 +6545,7 @@ impl ConcurrentState {
             WorkItem::ResumeFiber { fiber, .. } => {
                 fibers.push(fiber);
             }
-            WorkItem::PushFuture(future) => {
+            WorkItem::PushFuture { future, .. } => {
                 pending_futures
                     .get_mut()
                     .as_mut()
@@ -6555,7 +6657,7 @@ impl ConcurrentState {
             WorkItem::ResumeFiber { fiber, .. } => {
                 fiber.trace_gc_roots(modules, unwind, gc_roots_list);
             }
-            WorkItem::PushFuture(_future) => {
+            WorkItem::PushFuture { .. } => {
                 // TODO(cm-gc): once futures can contain GC roots, we will need
                 // to trace them.
             }
@@ -6688,14 +6790,17 @@ impl ConcurrentState {
         self.table.get_mut().delete(Resource::from(id))
     }
 
-    fn push_future(&mut self, future: HostTaskFuture) {
+    fn push_future(&mut self, task: Option<TableId<HostTask>>, future: HostTaskFuture) {
         // Note that we can't directly push to `ConcurrentState::futures` here
         // since this may be called from a future that's being polled inside
         // `Self::poll_until`, which temporarily removes the `FuturesUnordered`
         // so it has exclusive access while polling it.  Therefore, we push a
         // work item to the "high priority" queue, which will actually push to
         // `ConcurrentState::futures` later.
-        self.push_high_priority(WorkItem::PushFuture(AlwaysMut::new(future)));
+        self.push_high_priority(WorkItem::PushFuture {
+            task,
+            future: AlwaysMut::new(future),
+        });
     }
 
     fn set_switch_item(&mut self, item: WorkItem) -> Result<()> {
@@ -6815,6 +6920,16 @@ impl ConcurrentState {
                     },
                 ..
             } => *item_thread == thread,
+            _ => false,
+        })
+    }
+
+    fn promote_host_task(&mut self, task: TableId<HostTask>) -> Result<bool> {
+        self.promote_work_item_matching(|item: &WorkItem| match item {
+            WorkItem::PushFuture {
+                task: Some(item_task),
+                ..
+            } => *item_task == task,
             _ => false,
         })
     }

@@ -2461,7 +2461,7 @@ impl StoreOpaque {
         };
 
         self.concurrent_state_mut_already_forced_current_thread()
-            .push_future(future.boxed());
+            .push_future(None, future.boxed());
     }
 
     fn pipe_to_guest(
@@ -2487,7 +2487,7 @@ impl StoreOpaque {
         };
 
         self.concurrent_state_mut_already_forced_current_thread()
-            .push_future(future.boxed());
+            .push_future(None, future.boxed());
     }
 
     /// Drop the read end of a stream or future read from the host.
@@ -3117,7 +3117,7 @@ impl<T> StoreContextMut<'_, T> {
                     result
                 });
 
-                state.push_future(Box::pin(future));
+                state.push_future(None, Box::pin(future));
             }
             WriteState::Dropped => {
                 let reader = transmit.read_handle;

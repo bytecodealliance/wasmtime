@@ -528,7 +528,7 @@ where
             entered_host_task,
             Self::RESULT_MAY_REQUIRE_REALLOC,
             move |store, ret, immediate, materialized_host_task| {
-                let mut lower = if Self::RESULT_MAY_REQUIRE_REALLOC {
+                let mut lower = if ret.is_some() && Self::RESULT_MAY_REQUIRE_REALLOC {
                     LowerContext::new(store, options, instance)
                 } else {
                     LowerContext::new_without_realloc(store, options, instance)
