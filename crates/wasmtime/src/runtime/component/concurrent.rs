@@ -2752,10 +2752,6 @@ impl StoreOpaque {
     ///
     /// * This will perform conditional cleanup of the `GuestTask` that owns
     ///   this thread if `cleanup_task` is `CleanupTask::Yes`.
-    /// * If there are no more threads in the `GuestTask` that this thread is
-    ///   associated with, and if the task hasn't produced a result (e.g. it's not
-    ///   returned or cancelled), then a trap will be raised that a result
-    ///   wasn't ever produced.
     /// * If this task is finished, meaning the top-level thread exited and
     ///   additionally it's been returned or cancelled, then this will handle
     ///   management of the store's "active interesting tasks" counter.
@@ -2795,8 +2791,18 @@ impl StoreOpaque {
         let task = state.get_mut(guest_thread.task)?;
         task.threads.remove(&guest_thread.thread);
 
+        // Intentionally leak the task into the store upon all threads exiting
+        // without having returned or cancelled. In such a situation it's
+        // possible that there are still pending tasks that this one started
+        // which could point back to this one, for example to track active
+        // borrows in `CallContext` and such. The guest never completed this
+        // anyway so having a leaked thing isn't so bad.
+        //
+        // Note that this notably skips the interesting-task-related bits below
+        // too intentionally. This isn't resolved so it's permanently left in th
+        // instance.
         if task.threads.is_empty() && !task.returned_or_cancelled() {
-            bail!(Trap::NoAsyncResult);
+            return Ok(());
         }
 
         if !task.decremented_interesting_task_count && task.exited && task.returned_or_cancelled() {
@@ -7251,7 +7257,7 @@ where
                 Ok(r) => Ok(*r),
                 Err(_) => bail_bug!("wrong type of value produced"),
             },
-            Err(oneshot::Canceled) => bail_bug!("channel erroneously dropped"),
+            Err(oneshot::Canceled) => Err(Trap::NoAsyncResult.into()),
         })
     }
 }

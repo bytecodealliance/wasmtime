@@ -284,8 +284,9 @@ fn component_test_config(test: &Path) -> TestConfig {
     ret.component_model_map = Some(true);
     ret.component_model_fixed_length_lists = Some(true);
 
-    if test.ends_with("memory64.wast") {
+    if test.ends_with("memory64.wast") || test.ends_with("transcode-memory64.wast") {
         ret.component_model_memory64 = Some(true);
+        ret.memory64 = Some(true);
     }
 
     if let Some(parent) = test.parent() {
@@ -632,8 +633,6 @@ impl WastTest {
             // Wasmtime doesn't implement `assert_{invalid,malformed}_custom`
             "spec_testsuite/proposals/extended-name-section/custom/name_annot.wast",
             "spec_testsuite/proposals/extended-name-section/custom/name.wast",
-            // Waiting on WebAssembly/component-model#776
-            "component-model/test/validation/outer-alias.wast",
         ];
         if unsupported.iter().any(|part| self.path.ends_with(part)) {
             return true;
@@ -792,14 +791,6 @@ impl WastTest {
         if self
             .path
             .ends_with("component-model/test/async/cancel-instance-wide-resume.wast")
-        {
-            return true;
-        }
-
-        // Temporarily disabled pending https://github.com/WebAssembly/component-model/pull/770
-        if self
-            .path
-            .ends_with("component-model/test/async/during-sync-call-no-sibling-resume.wast")
         {
             return true;
         }
