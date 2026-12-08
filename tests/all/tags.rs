@@ -221,3 +221,20 @@ fn issue_13474_create_tag_without_gc_runtime_configured() -> Result<()> {
         .assert_contains("cannot define `ExnType`s without a GC runtime enabled");
     Ok(())
 }
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn gc_support_disabled_disables_exceptions() -> Result<()> {
+    let module = "(module (tag $t) (func (block $h (try_table (catch $t $h)))))";
+    assert!(Module::new(&Engine::default(), module).is_ok());
+
+    let mut config = Config::new();
+    config.gc_support(false);
+    let engine = Engine::new(&config)?;
+    assert!(Module::new(&engine, module).is_err());
+
+    config.wasm_exceptions(true);
+    assert!(Engine::new(&config).is_err());
+
+    Ok(())
+}
