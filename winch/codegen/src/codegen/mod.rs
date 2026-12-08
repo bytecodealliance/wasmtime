@@ -939,6 +939,9 @@ where
             .stack
             .push(TypedReg::new(result.ty, tmp_result).into());
 
+        // Save any live values before entering the inline loop for table.fill.
+        self.context.spill(self.masm)?;
+
         // Test if the result of growth is -1. If it is, then we're done.
         // Otherwise fall through to `table.fill`.
         let done = self.masm.get_label()?;
@@ -977,6 +980,13 @@ where
 
     /// Emit the `table.fill` operation.
     pub fn emit_table_fill(&mut self, table_index: TableIndex) -> Result<()> {
+        // Spill everything else on the value stack before the loop below. The
+        // loop body allocates registers, and a spill triggered inside the loop
+        // would push any register- or local-held entry beneath the operands
+        // once per iteration while the stack model records it once, desyncing
+        // the stack pointer. Spilling here, once, prevents that.
+        self.context.spill(self.masm)?;
+
         // Put all of this opcode's arguments into registers.
         let len = self.context.pop_to_reg(self.masm, None)?;
         let init = self.context.pop_to_reg(self.masm, None)?;
@@ -1105,6 +1115,15 @@ where
     pub fn emit_table_copy(&mut self, dst_table: TableIndex, src_table: TableIndex) -> Result<()> {
         let dst_data = self.env.resolve_table_data(dst_table);
         let src_data = self.env.resolve_table_data(src_table);
+
+        // Spill everything else on the value stack before building the loop
+        // below. The loop body spills (e.g. in `emit_table_get`), and that
+        // spill pushes any register- or local-held entry that sits beneath
+        // this operation's operands. Inside a run-time loop such a push runs
+        // once per iteration, but the stack model records it once, so the
+        // stack pointer desyncs. Spilling here, once, leaves nothing for the
+        // in-loop spill to push.
+        self.context.spill(self.masm)?;
 
         // The value stack contains `[dst, src, len]` (top is `len`).
         let len = self.context.pop_to_reg(self.masm, None)?;
@@ -2088,6 +2107,13 @@ where
         elem_index: ElemIndex,
         table_index: TableIndex,
     ) -> Result<()> {
+        // Spill everything else on the value stack before the loop below. The
+        // loop body allocates registers, and a spill triggered inside the loop
+        // would push any register- or local-held entry beneath the operands
+        // once per iteration while the stack model records it once, desyncing
+        // the stack pointer. Spilling here, once, prevents that.
+        self.context.spill(self.masm)?;
+
         let builtin_base = self.env.builtins.passive_elem_segment_base::<M::ABI>()?;
         let builtin_len = self.env.builtins.passive_elem_segment_len::<M::ABI>()?;
 
