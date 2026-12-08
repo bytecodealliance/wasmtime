@@ -1,12 +1,10 @@
 //! Execute instrumented cooperative-threading components and independently replay their traces.
 
-use crate::generators::{CoopThreading, OpKind};
+use crate::generators::{self, CoopThreading, OpKind};
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Config, Engine, Result, Store, StoreContextMut, Trap, format_err};
+use wasmtime::{Engine, Result, Store, StoreContextMut, format_err};
 
 mod validate;
-
-const EXECUTION_FUEL: u64 = 100_000;
 
 /// An observation made by an intrinsic shim or a thread entry/exit hook.
 #[derive(Debug, Clone, Copy)]
@@ -30,24 +28,6 @@ pub enum Event {
     After { handle: u32, result: Option<u32> },
     /// A thread's entry function returned.
     Finish { handle: u32 },
-}
-
-/// Why execution stopped.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    /// The root and all workers returned.
-    Completed,
-    /// The store exhausted its instruction budget.
-    FuelCutoff,
-}
-
-/// The trace and outcome of a cooperative-threading execution.
-#[derive(Debug)]
-pub struct Execution {
-    /// Events in observed execution order, including a partial trace on cutoff.
-    pub events: Vec<Event>,
-    /// Whether execution completed or reached a resource limit.
-    pub outcome: Outcome,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,19 +193,19 @@ impl Host {
 
 /// Run a generated component and independently validate its intrinsic observations.
 ///
-/// Fuel exhaustion permits an unfinished trace; other traps and validation failures
-/// are returned as errors with the recorded events.
-pub fn run(program: CoopThreading) -> Result<Execution> {
+/// Traps and validation failures are returned as errors alongside the recorded events.
+pub fn run(mut config: generators::Config, program: CoopThreading) -> Result<Vec<Event>> {
     crate::init_fuzzing();
 
-    let mut config = Config::new();
-    config.wasm_component_model_async(true);
-    config.wasm_component_model_async_stackful(true);
-    config.wasm_component_model_more_async_builtins(true);
-    config.wasm_component_model_threading(true);
-    config.consume_fuel(true);
+    config.module_config.component_model_async = true;
+    config.module_config.component_model_threading = true;
+    config.module_config.config.bulk_memory_enabled = true;
+    config.module_config.config.reference_types_enabled = true;
+    if config.wasmtime.compiler_strategy == generators::CompilerStrategy::Winch {
+        config.wasmtime.compiler_strategy = generators::CompilerStrategy::CraneliftNative;
+    }
 
-    let engine = Engine::new(&config)?;
+    let engine = Engine::new(&config.to_wasmtime())?;
     let wasm = program.wasm();
     crate::oracles::log_wasm(&wasm);
 
@@ -267,31 +247,22 @@ pub fn run(program: CoopThreading) -> Result<Execution> {
         })?;
 
     let mut store = Store::new(&engine, Host::new(program.threads.len()));
-    store.set_fuel(EXECUTION_FUEL)?;
 
     let instance = crate::block_on(linker.instantiate_async(&mut store, &component))?;
     let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
     let result = crate::block_on(run.call_async(&mut store, ()));
 
     let events = store.into_data().events;
-    let outcome = match result {
-        Ok(()) => Outcome::Completed,
-        Err(error) if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) => Outcome::FuelCutoff,
-        Err(error) => {
-            return Err(error.context(format!("cooperative threading trace:\n{events:#?}")));
-        }
-    };
-    log::debug!("cooperative threading {outcome:?}:\n{events:#?}");
+    if let Err(error) = result {
+        return Err(error.context(format!("cooperative threading trace:\n{events:#?}")));
+    }
+    log::debug!("cooperative threading trace:\n{events:#?}");
 
-    let execution = Execution { events, outcome };
-    validate::validate(program.threads.len(), &execution).map_err(|error| {
-        error.context(format!(
-            "invalid cooperative threading trace:\n{:#?}",
-            execution.events
-        ))
+    validate::validate(program.threads.len(), &events).map_err(|error| {
+        error.context(format!("invalid cooperative threading trace:\n{events:#?}"))
     })?;
 
-    Ok(execution)
+    Ok(events)
 }
 
 #[cfg(test)]
@@ -301,8 +272,8 @@ mod tests {
 
     #[test]
     fn smoke_test() {
-        test_n_times(50, |program: CoopThreading, _u| {
-            run(program).unwrap();
+        test_n_times(50, |program: CoopThreading, u| {
+            run(u.arbitrary()?, program).unwrap();
             Ok(())
         });
     }

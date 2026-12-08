@@ -281,9 +281,13 @@ impl CoopThreading {
         .unwrap();
         for op in thread {
             match *op {
+                // Trap if the intrinsic reports failure instead of a valid handle.
                 Op::Spawn { child } => writeln!(
                     wat,
-                    "(drop (call $thread.new-indirect (i32.const {child}) (i32.const {child})))"
+                    "(if (i32.lt_s
+                        (call $thread.new-indirect (i32.const {child}) (i32.const {child}))
+                        (i32.const 0))
+                        (then unreachable))"
                 )
                 .unwrap(),
                 Op::Yield => wat.push_str("(drop (call $thread.yield))\n"),
@@ -511,7 +515,6 @@ mod tests {
         crate::test::test_n_times(10, |program: CoopThreading, _u| {
             let wasm = program.wasm();
             validate(&wasm);
-            std::fs::write("/tmp/coop-threading.wasm", &wasm).unwrap();
             Ok(())
         });
     }

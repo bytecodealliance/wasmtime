@@ -1,6 +1,6 @@
 //! Replay actual intrinsic observations without reproducing workload selection or drain policy.
 
-use super::{Event, Execution, Outcome};
+use super::Event;
 use crate::generators::OpKind;
 use wasmtime::{Result, ensure, format_err};
 
@@ -39,7 +39,7 @@ struct Replay {
     next: Option<usize>,
 }
 
-pub(super) fn validate(n_threads: usize, execution: &Execution) -> Result<()> {
+pub(super) fn validate(n_threads: usize, events: &[Event]) -> Result<()> {
     ensure!(n_threads > 0, "program has no root thread");
     let mut replay = Replay {
         threads: vec![
@@ -56,20 +56,18 @@ pub(super) fn validate(n_threads: usize, execution: &Execution) -> Result<()> {
         next: Some(0),
     };
     replay.threads[0].state = ThreadState::Ready;
-    for (index, event) in execution.events.iter().enumerate() {
+    for (index, event) in events.iter().enumerate() {
         replay
             .event(*event)
             .map_err(|error| error.context(format!("event {index}: {event:?}")))?;
     }
-    if execution.outcome == Outcome::Completed {
-        ensure!(
-            replay
-                .threads
-                .iter()
-                .all(|t| t.state == ThreadState::Finished),
-            "execution completed with unfinished threads"
-        );
-    }
+    ensure!(
+        replay
+            .threads
+            .iter()
+            .all(|t| t.state == ThreadState::Finished),
+        "execution completed with unfinished threads"
+    );
     Ok(())
 }
 
@@ -315,44 +313,13 @@ mod tests {
         Event::Finish { handle }
     }
 
-    fn check(events: &[Event], outcome: Outcome) -> Result<()> {
-        validate(
-            2,
-            &Execution {
-                events: events.to_vec(),
-                outcome,
-            },
-        )
+    fn check(events: &[Event]) -> Result<()> {
+        validate(2, events)
     }
 
     fn check_error(events: &[Event], message: &str) {
-        let error = check(events, Outcome::FuelCutoff).unwrap_err();
+        let error = check(events).unwrap_err();
         assert!(format!("{error:#}").contains(message), "{error:#}");
-    }
-
-    #[test]
-    fn accepts_a_complete_trace_and_its_cutoff_prefixes() {
-        let events = [
-            start(0, 1, 0),
-            before(1, OpKind::Spawn, 1, 1),
-            after(1, Some(2)),
-            before(1, OpKind::YieldThenResume, 2, 0),
-            start(1, 2, 1),
-            before(2, OpKind::Yield, 0, 0),
-            after(1, Some(0)),
-            before(1, OpKind::Yield, 0, 0),
-            after(2, Some(0)),
-            finish(2),
-            after(1, Some(0)),
-            finish(1),
-        ];
-        check(&events, Outcome::Completed).unwrap();
-        // A fuel cutoff may interrupt the trace anywhere, but a completed
-        // execution must finish every thread.
-        for end in 0..events.len() {
-            check(&events[..end], Outcome::FuelCutoff).unwrap();
-            assert!(check(&events[..end], Outcome::Completed).is_err());
-        }
     }
 
     #[test]
@@ -370,7 +337,7 @@ mod tests {
             after(1, Some(0)),
             finish(1),
         ];
-        check(&events, Outcome::Completed).unwrap();
+        check(&events).unwrap();
     }
 
     #[test]

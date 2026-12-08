@@ -110,12 +110,6 @@ test = false
 doc = false
 
 [[bin]]
-name = "coop_threading"
-path = "fuzz_targets/coop_threading.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "misc"
 path = "fuzz_targets/misc.rs"
 test = false

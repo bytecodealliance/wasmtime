@@ -70,6 +70,7 @@ run_fuzzers! {
     dominator_tree
     gc_access
     assembler_roundtrip_xed
+    coop_threading
 }
 
 fn pulley_roundtrip(u: Unstructured<'_>) -> Result<()> {
@@ -207,5 +208,12 @@ fn gc_access(mut u: Unstructured<'_>) -> Result<()> {
     let config: wasmtime_fuzzing::generators::Config = u.arbitrary()?;
     let input: wasmtime_fuzzing::generators::GcAccess = u.arbitrary()?;
     wasmtime_fuzzing::oracles::gc_access(config, input);
+    Ok(())
+}
+
+fn coop_threading(mut u: Unstructured<'_>) -> Result<()> {
+    let config: wasmtime_fuzzing::generators::Config = u.arbitrary()?;
+    let program = Arbitrary::arbitrary_take_rest(u)?;
+    wasmtime_fuzzing::oracles::coop_threading::run(config, program).unwrap();
     Ok(())
 }
