@@ -7,7 +7,7 @@
 use super::*;
 use crate::rr::Growable;
 use crate::store::StoreInstanceId;
-use objects::{ENCODED_ID_SIZE, TableId};
+use objects::TableId;
 
 /// A failed guest growth.
 #[derive(Debug, PartialEq, Eq)]
@@ -31,11 +31,13 @@ impl GrowthFailure {
         let objects = store.rr_objects();
         let (id, size) = match object {
             Growable::Memory(instance, index) => {
-                // SAFETY: guest code grows memories through `memory.grow`,
-                // which shared memories do not use in a recording as they are
-                // rejected.
-                let memory =
-                    unsafe { Memory::from_raw(StoreInstanceId::new(store.id(), instance), index) };
+                // This should not fail: instantiating a module with shared
+                // memories in a store that records or replays is rejected.
+                let instance = StoreInstanceId::new(store.id(), instance);
+                let module = store[instance].env_module();
+                assert!(!module.memories[module.memory_index(index)].shared);
+                // SAFETY: the memory is not shared, as asserted above.
+                let memory = unsafe { Memory::from_raw(instance, index) };
                 (
                     objects
                         .find_memory(store, memory)
@@ -60,34 +62,37 @@ impl GrowthFailure {
             delta,
         })
     }
+}
 
-    /// Encodes a failure as `[kind, object ID, size, delta]`, where `kind` is
-    /// 0 for a memory and 1 for a table.
-    fn encode(&self) -> [u8; 1 + ENCODED_ID_SIZE + 16] {
-        let (kind, id) = match self.object {
-            RecordedGrowable::Memory(id) => (0, id.encode()),
-            RecordedGrowable::Table(id) => (1, id.encode()),
-        };
-        let mut body = [0; 1 + ENCODED_ID_SIZE + 16];
-        body[0] = kind;
-        body[1..][..ENCODED_ID_SIZE].copy_from_slice(&id);
-        body[1 + ENCODED_ID_SIZE..][..8].copy_from_slice(&self.size.to_le_bytes());
-        body[1 + ENCODED_ID_SIZE + 8..].copy_from_slice(&self.delta.to_le_bytes());
-        body
+/// A failure is encoded as `[kind, object ID, size, delta]`, where `kind` is
+/// 0 for a memory and 1 for a table.
+impl Codec for GrowthFailure {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+        match &self.object {
+            RecordedGrowable::Memory(id) => {
+                writer.u8(0)?;
+                writer.encode(id)?;
+            }
+            RecordedGrowable::Table(id) => {
+                writer.u8(1)?;
+                writer.encode(id)?;
+            }
+        }
+        writer.u64(self.size)?;
+        writer.u64(self.delta)
     }
 
-    pub fn decode(body: &mut Reader<'_>) -> Result<Self> {
-        let failure = GrowthFailure {
-            object: match body.u8()? {
-                0 => RecordedGrowable::Memory(MemoryId::decode(body)?),
-                1 => RecordedGrowable::Table(TableId::decode(body)?),
-                _ => bail!("invalid kind of growth in trace"),
-            },
-            size: body.u64()?,
-            delta: body.u64()?,
+    fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+        let object = match reader.u8()? {
+            0 => RecordedGrowable::Memory(reader.decode()?),
+            1 => RecordedGrowable::Table(reader.decode()?),
+            _ => bail!("invalid kind of growth in trace"),
         };
-        body.end()?;
-        Ok(failure)
+        Ok(GrowthFailure {
+            object,
+            size: reader.u64()?,
+            delta: reader.u64()?,
+        })
     }
 }
 
@@ -118,8 +123,10 @@ impl StoreOpaque {
         if !self.rr.recording() {
             return Ok(());
         }
-        let result = GrowthFailure::new(self, object, delta)
-            .and_then(|f| self.rr_session().append(codec::GROWTH_FAILED, &f.encode()));
+        let result = GrowthFailure::new(self, object, delta).and_then(|failure| {
+            self.rr_session()
+                .record(codec::GROWTH_FAILED, |w, _| w.encode(&failure))
+        });
         self.rr_poison_on_err(result)
     }
 }

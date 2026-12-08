@@ -1,7 +1,7 @@
 use crate::prelude::*;
 use crate::runtime::vm::VMFuncRef;
-use crate::store::{StoreInner, StoreOpaque};
-use crate::{AsContextMut, Engine, Func, Memory, Store, ValRaw};
+use crate::store::{AutoAssertNoGc, StoreOpaque};
+use crate::{AsContextMut, Engine, Func, Memory, Store, Val, ValRaw};
 use alloc::sync::Arc;
 use core::ops::Range;
 use core::ptr::NonNull;
@@ -13,9 +13,9 @@ mod init;
 mod objects;
 mod replay;
 
-use codec::{Kind, Reader};
+use codec::{Codec, Kind, Reader, Writer};
 use growth::GrowthFailure;
-use objects::{ENCODED_ID_SIZE, FuncId, MemoryId, Objects, RecordedCall};
+use objects::{FuncId, MemoryId, Objects, RecordedCall};
 pub use replay::{ReplayStop, Replayer};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
@@ -95,7 +95,7 @@ impl Trace {
                 }
                 codec::MODULE => {
                     body.u32()?;
-                    let checksum = body.checksum()?;
+                    let checksum = body.decode()?;
                     if !checksums.contains(&checksum) {
                         checksums.push(checksum);
                     }
@@ -211,13 +211,28 @@ impl Session {
         self.failure.get_or_insert(error);
     }
 
-    /// Appends a complete record when recording.
-    fn append(&mut self, tag: u8, body: &[u8]) -> Result<()> {
+    /// Appends a record, whose payload `body` writes, when recording.
+    fn record(
+        &mut self,
+        tag: u8,
+        body: impl FnOnce(&mut Writer<'_>, &Objects) -> Result<()>,
+    ) -> Result<()> {
         let Mode::Recording(recording) = &mut self.mode else {
             return Ok(());
         };
-        codec::record(&mut recording.bytes, tag, body.len())?;
-        recording.bytes.extend_from_slice(body)?;
+        let objects = &self.objects;
+        Writer::new(&mut recording.bytes).record(tag, |w| body(w, objects))
+    }
+
+    /// Registers the host functions that function references among `values`
+    /// refer to, if they have not been registered yet, so that they can be
+    /// encoded.
+    fn import_refs(&mut self, store: &StoreOpaque, values: &[Val]) -> Result<()> {
+        for value in values {
+            if let Val::FuncRef(Some(func)) = value {
+                self.import_func(store, *func)?;
+            }
+        }
         Ok(())
     }
 }
@@ -286,7 +301,7 @@ impl<T: 'static> Store<T> {
         }
         flushed?;
         let mut bytes = core::mem::take(&mut session.mode.recording().bytes);
-        codec::record(&mut bytes, codec::END, 0)?;
+        Writer::new(&mut bytes).record(codec::END, |_| Ok(()))?;
         Ok(Trace {
             bytes: bytes.into(),
         })
@@ -337,10 +352,11 @@ impl StoreOpaque {
         };
         let new_size = memory.internal_data_size(self);
         let result = (|| {
-            let mut body = [0; ENCODED_ID_SIZE + 8];
-            body[..ENCODED_ID_SIZE].copy_from_slice(&id.encode());
-            body[ENCODED_ID_SIZE..].copy_from_slice(&u64::try_from(new_size)?.to_le_bytes());
-            self.rr_session().append(codec::RESIZE, &body)
+            let new_size = u64::try_from(new_size)?;
+            self.rr_session().record(codec::MEMORY_RESIZE, |w, _| {
+                w.encode(&id)?;
+                w.u64(new_size)
+            })
         })();
         self.rr_poison_on_err(result)
     }
@@ -398,13 +414,12 @@ impl StoreOpaque {
                     .data_in_store(self)
                     .get(range.clone())
                     .ok_or_else(|| format_err!("tracked memory range is no longer valid"))?;
-                let len = (ENCODED_ID_SIZE + 8)
-                    .checked_add(data.len())
-                    .ok_or_else(|| format_err!("memory record too large"))?;
-                codec::record(&mut bytes, codec::WRITE, len)?;
-                bytes.extend_from_slice(&id.encode())?;
-                bytes.extend_from_slice(&u64::try_from(range.start)?.to_le_bytes())?;
-                bytes.extend_from_slice(data)?;
+                let offset = u64::try_from(range.start)?;
+                Writer::new(&mut bytes).record(codec::MEMORY_WRITE, |w| {
+                    w.encode(id)?;
+                    w.u64(offset)?;
+                    w.bytes(data)
+                })?;
             }
             Ok(())
         })();
@@ -442,41 +457,55 @@ impl StoreOpaque {
         }
     }
 
-    /// Registers the function references among a call's parameters or
-    /// `results`, so that they can be encoded.
+    /// Reads the values of a call to or return from `func`: its parameters,
+    /// or if `results` its results.
+    ///
+    /// This is how record/replay reads every value that crosses the boundary
+    /// between the host and Wasm from the array calling convention's storage.
     ///
     /// # Safety
     ///
     /// `raw` must point to initialized slots of the parameter or result types
     /// of `func`, whose function references this store owns.
-    unsafe fn rr_boundary_refs(
+    unsafe fn rr_values_from_raw(
         &mut self,
         func: FuncId,
         raw: *const ValRaw,
         results: bool,
-    ) -> Result<()> {
-        let bound = &self.rr_session().objects.funcs[func];
+    ) -> Result<TryVec<Val>> {
+        let info = &self.rr_objects().funcs[func];
         let count = if results {
-            bound.results.len()
+            info.results.len()
         } else {
-            bound.params.len()
+            info.params.len()
         };
+        let mut values = TryVec::with_capacity(count)?;
         for i in 0..count {
-            let bound = &self.rr_session().objects.funcs[func];
-            let kind = if results {
-                bound.results[i]
+            let info = &self.rr_objects().funcs[func];
+            let ty = if results {
+                info.results[i]
             } else {
-                bound.params[i]
-            };
-            if let Kind::FuncRef { .. } = kind {
-                // SAFETY: the slot is initialized and has funcref type.
-                if let Some(ptr) = NonNull::new(unsafe { (*raw.add(i)).get_funcref() }) {
-                    // SAFETY: this store owns the reference.
-                    unsafe { self.rr_register_func_reference(ptr.cast())? };
-                }
+                info.params[i]
             }
+            .ty()?;
+            let mut store = AutoAssertNoGc::new(self);
+            // SAFETY: the caller guarantees that this slot is initialized
+            // with a value of this type that this store owns.
+            values.push(unsafe { Val::_from_raw(&mut store, *raw.add(i), &ty) })?;
         }
-        Ok(())
+        Ok(values)
+    }
+
+    /// Runs `f` with the session detached from the store, so that it can
+    /// encode values, which requires shared access to both.
+    fn rr_with_session<R>(
+        &mut self,
+        f: impl FnOnce(&mut Self, &mut Session) -> Result<R>,
+    ) -> Result<R> {
+        let mut session = self.rr.session.take().unwrap();
+        let result = f(self, &mut session);
+        self.rr.session = Some(session);
+        result
     }
 
     /// The `rr_enter` builtin, which the trampolines of record/replay engines
@@ -516,39 +545,28 @@ impl StoreOpaque {
         let func = unsafe { func.as_ref() };
         let id = self.rr_session().objects.find_func_ref(func)?;
         // SAFETY: inherited from this function's contract.
-        unsafe {
-            self.rr_boundary_refs(id, raw, false)?;
-        }
-        let session = self.rr_session();
-        let bound = &session.objects.funcs[id];
-        let recording = session.mode.recording();
-        let call = recording.next_call;
-        recording.next_call = call
-            .checked_add(1)
-            .filter(|c| *c != NOT_RECORDED)
-            .ok_or_else(|| format_err!("too many recorded calls"))?;
-        let tag = match kind {
-            RrCallKind::WasmToHost => codec::ENTER_HOST,
-            RrCallKind::HostToWasm => codec::ENTER_WASM,
-        };
-        let bytes = &mut recording.bytes;
-        codec::record(
-            bytes,
-            tag,
-            ENCODED_ID_SIZE + 4 + codec::values_len(&bound.params),
-        )?;
-        bytes.extend_from_slice(&FuncId::encode(Some(id)))?;
-        bytes.extend_from_slice(&call.to_le_bytes())?;
-        // SAFETY: inherited from this function's contract.
-        unsafe {
-            codec::values(bytes, &bound.params, raw, |ptr| {
-                session.objects.encode_ref(ptr)
-            })?
-        };
-        recording
-            .outstanding
-            .push((RecordedCall::from_u32(call), id))?;
-        Ok(call)
+        let args = unsafe { self.rr_values_from_raw(id, raw, false)? };
+        self.rr_with_session(|store, session| {
+            session.import_refs(store, &args)?;
+            let recording = session.mode.recording();
+            let call = recording.next_call;
+            recording.next_call = call
+                .checked_add(1)
+                .filter(|c| *c != NOT_RECORDED)
+                .ok_or_else(|| format_err!("too many recorded calls"))?;
+            let call = RecordedCall::from_u32(call);
+            let tag = match kind {
+                RrCallKind::WasmToHost => codec::ENTER_HOST,
+                RrCallKind::HostToWasm => codec::ENTER_WASM,
+            };
+            session.record(tag, |w, objects| {
+                w.encode(&id)?;
+                w.encode(&call)?;
+                w.values(&args, store, objects)
+            })?;
+            session.mode.recording().outstanding.push((call, id))?;
+            Ok(call.as_u32())
+        })
     }
 
     /// The `rr_leave` builtin, which records the return of `call` from
@@ -612,33 +630,26 @@ impl StoreOpaque {
             .position(|(c, _)| *c == call)
             .ok_or_else(|| format_err!("return without recorded call"))?;
         let func = outstanding[position].1;
-        if result.is_ok() {
+        let results = match result {
             // SAFETY: inherited from this function's contract, as `func` is
             // the function that was passed to `rr_enter`.
-            unsafe {
-                self.rr_boundary_refs(func, raw, true)?;
-            }
-        }
-        let session = self.rr_session();
-        let recording = session.mode.recording();
-        let tag = match kind {
-            RrCallKind::WasmToHost => codec::LEAVE_HOST,
-            RrCallKind::HostToWasm => codec::LEAVE_WASM,
+            Ok(()) => Ok(unsafe { self.rr_values_from_raw(func, raw, true)? }),
+            Err(e) => Err(e),
         };
-        let results = &session.objects.funcs[func].results;
-        // SAFETY: inherited from this function's contract.
-        unsafe {
-            codec::outcome(
-                &mut recording.bytes,
-                tag,
-                call,
-                result,
-                results,
-                raw,
-                |ptr| session.objects.encode_ref(ptr),
-            )?;
-        }
-        recording.outstanding.swap_remove(position);
-        Ok(())
+        self.rr_with_session(|store, session| {
+            if let Ok(results) = &results {
+                session.import_refs(store, results)?;
+            }
+            let tag = match kind {
+                RrCallKind::WasmToHost => codec::LEAVE_HOST,
+                RrCallKind::HostToWasm => codec::LEAVE_WASM,
+            };
+            session.record(tag, |w, objects| {
+                w.encode(&call)?;
+                w.outcome(results.as_deref().map_err(|e| *e), store, objects)
+            })?;
+            session.mode.recording().outstanding.swap_remove(position);
+            Ok(())
+        })
     }
 }

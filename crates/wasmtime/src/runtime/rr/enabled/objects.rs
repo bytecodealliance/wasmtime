@@ -33,6 +33,16 @@ macro_rules! define_ids {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
             pub(super) struct $name(u32);
             wasmtime_environ::entity_impl!($name);
+
+            impl Codec for $name {
+                fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+                    writer.u32(self.as_u32())
+                }
+
+                fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+                    Ok(Self::from_u32(reader.u32()?))
+                }
+            }
         )*
     };
 }
@@ -47,20 +57,16 @@ define_ids! {
     RecordedCall;
 }
 
-/// The size of an object ID in a trace: a tag byte and two little-endian
-/// `u32`s. See [`FuncId::encode`] and [`EntityId::encode`].
-pub(super) const ENCODED_ID_SIZE: usize = 9;
-
-fn encode_id(tag: u8, a: u32, b: u32) -> [u8; ENCODED_ID_SIZE] {
-    let mut bytes = [0; ENCODED_ID_SIZE];
-    bytes[0] = tag;
-    bytes[1..5].copy_from_slice(&a.to_le_bytes());
-    bytes[5..].copy_from_slice(&b.to_le_bytes());
-    bytes
+/// Writes an object ID as a tag byte and two `u32`s.
+fn encode_id(writer: &mut Writer<'_>, tag: u8, a: u32, b: u32) -> Result<()> {
+    writer.u8(tag)?;
+    writer.u32(a)?;
+    writer.u32(b)
 }
 
-fn decode_id(body: &mut Reader<'_>) -> Result<(u8, u32, u32)> {
-    Ok((body.u8()?, body.u32()?, body.u32()?))
+/// Reads [`encode_id`].
+fn decode_id(reader: &mut Reader<'_>) -> Result<(u8, u32, u32)> {
+    Ok((reader.u8()?, reader.u32()?, reader.u32()?))
 }
 
 /// The canonical identity of a memory, table, or global in a trace, where
@@ -81,24 +87,23 @@ pub(super) type TableId = EntityId<DefinedTableIndex>;
 /// The ID of a global in a trace.
 pub(super) type GlobalId = EntityId<DefinedGlobalIndex>;
 
-impl<I: EntityRef> EntityId<I> {
-    /// Encodes an ID as a tag byte and two little-endian `u32`s:
-    ///
-    /// * `1, n, 0`: `Host(n)`.
-    /// * `2, instance, index`: `Defined(instance, index)`.
-    pub fn encode(self) -> [u8; ENCODED_ID_SIZE] {
+/// IDs are encoded as a tag byte and two `u32`s:
+///
+/// * `1, n, 0`: `Host(n)`.
+/// * `2, instance, index`: `Defined(instance, index)`.
+impl<I: EntityRef> Codec for EntityId<I> {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
         match self {
-            Self::Host(n) => encode_id(1, n, 0),
+            Self::Host(n) => encode_id(writer, 1, *n, 0),
             Self::Defined(instance, index) => {
-                let index = u32::try_from(index.index()).expect("defined indices are `u32`s");
-                encode_id(2, instance.as_u32(), index)
+                let index = u32::try_from(index.index())?;
+                encode_id(writer, 2, instance.as_u32(), index)
             }
         }
     }
 
-    /// Decodes [`EntityId::encode`].
-    pub fn decode(body: &mut Reader<'_>) -> Result<Self> {
-        Ok(match decode_id(body)? {
+    fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+        Ok(match decode_id(reader)? {
             (1, n, 0) => Self::Host(n),
             (2, instance, index) => Self::Defined(
                 RecordedInstance::from_u32(instance),
@@ -124,37 +129,52 @@ pub(super) enum FuncId {
     Startup(RecordedInstance),
 }
 
-impl FuncId {
-    /// Encodes a nullable function reference as a tag byte and two
-    /// little-endian `u32`s:
-    ///
-    /// * `0, 0, 0`: null.
-    /// * `1, n, 0`: `Host(n)`.
-    /// * `2, instance, index`: `Defined(instance, index)`.
-    /// * `3, instance, 0`: `Startup(instance)`.
-    pub fn encode(id: Option<Self>) -> [u8; ENCODED_ID_SIZE] {
-        match id {
-            None => encode_id(0, 0, 0),
-            Some(Self::Host(n)) => encode_id(1, n, 0),
-            Some(Self::Defined(instance, index)) => encode_id(2, instance.as_u32(), index.as_u32()),
-            Some(Self::Startup(instance)) => encode_id(3, instance.as_u32(), 0),
+/// Nullable function references are encoded as a tag byte and two `u32`s:
+///
+/// * `0, 0, 0`: null.
+/// * `1, n, 0`: `Host(n)`.
+/// * `2, instance, index`: `Defined(instance, index)`.
+/// * `3, instance, 0`: `Startup(instance)`.
+impl Codec for Option<FuncId> {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+        match self {
+            None => encode_id(writer, 0, 0, 0),
+            Some(FuncId::Host(n)) => encode_id(writer, 1, *n, 0),
+            Some(FuncId::Defined(instance, index)) => {
+                encode_id(writer, 2, instance.as_u32(), index.as_u32())
+            }
+            Some(FuncId::Startup(instance)) => encode_id(writer, 3, instance.as_u32(), 0),
         }
     }
 
-    /// Decodes [`FuncId::encode`].
-    pub fn decode(body: &mut Reader<'_>) -> Result<Option<Self>> {
-        Ok(match decode_id(body)? {
+    fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+        Ok(match decode_id(reader)? {
             (0, 0, 0) => None,
-            (1, n, 0) => Some(Self::Host(n)),
-            (2, instance, index) => Some(Self::Defined(
+            (1, n, 0) => Some(FuncId::Host(n)),
+            (2, instance, index) => Some(FuncId::Defined(
                 RecordedInstance::from_u32(instance),
                 DefinedFuncIndex::from_u32(index),
             )),
-            (3, instance, 0) => Some(Self::Startup(RecordedInstance::from_u32(instance))),
+            (3, instance, 0) => Some(FuncId::Startup(RecordedInstance::from_u32(instance))),
             _ => bail!("invalid function reference in trace"),
         })
     }
+}
 
+/// Non-null function references are encoded as nullable ones are.
+impl Codec for FuncId {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+        writer.encode(&Some(*self))
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+        reader
+            .decode::<Option<Self>>()?
+            .ok_or_else(|| format_err!("null function in trace"))
+    }
+}
+
+impl FuncId {
     pub fn is_host(self) -> bool {
         matches!(self, Self::Host(_))
     }
@@ -233,16 +253,15 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
     }
 
     /// Registers a host object, which must not be registered yet, with the
-    /// next host ID.
-    pub fn add_host(&mut self, key: K, object: T) -> Result<EntityId<I>> {
-        let id = self.next_host();
-        let hosts = self
-            .hosts
+    /// next host ID, returning its `n` (see [`EntityId::Host`]).
+    pub fn add_host(&mut self, key: K, object: T) -> Result<u32> {
+        let n = self.hosts;
+        let hosts = n
             .checked_add(1)
             .ok_or_else(|| format_err!("too many host objects"))?;
-        self.add(id, key, object)?;
+        self.add(EntityId::Host(n), key, object)?;
         self.hosts = hosts;
-        Ok(id)
+        Ok(n)
     }
 }
 
@@ -269,20 +288,6 @@ pub(super) struct Objects {
 }
 
 impl Objects {
-    /// The ID of a function reference, or `None` if it is null.
-    ///
-    /// # Safety
-    ///
-    /// `ptr` must be null or a valid pointer to a `VMFuncRef`.
-    pub unsafe fn encode_ref(&self, ptr: *mut core::ffi::c_void) -> Result<Option<FuncId>> {
-        let Some(ptr) = NonNull::new(ptr.cast::<VMFuncRef>()) else {
-            return Ok(None);
-        };
-        // SAFETY: inherited from this function's contract.
-        let func = unsafe { ptr.as_ref() };
-        Ok(Some(self.find_func_ref(func)?))
-    }
-
     /// The function that `id` refers to in a trace.
     pub fn referable_func(&self, id: FuncId) -> Result<Func> {
         ensure!(
@@ -296,7 +301,7 @@ impl Objects {
         Ok(func.func)
     }
 
-    /// The function that a reference from [`Objects::encode_ref`] refers to.
+    /// The function that a decoded function reference refers to.
     pub fn decode_ref(&self, id: Option<FuncId>) -> Result<Option<Func>> {
         id.map(|id| self.referable_func(id)).transpose()
     }
@@ -307,16 +312,15 @@ impl Objects {
     }
 
     /// Registers a host function, which must not be registered yet, with the
-    /// next host function ID.
-    pub fn add_host_func(&mut self, store: &StoreOpaque, func: Func) -> Result<FuncId> {
-        let id = self.next_host();
-        let hosts = self
-            .hosts
+    /// next host function ID, returning its `n` (see [`FuncId::Host`]).
+    pub fn add_host_func(&mut self, store: &StoreOpaque, func: Func) -> Result<u32> {
+        let n = self.hosts;
+        let hosts = n
             .checked_add(1)
             .ok_or_else(|| format_err!("too many host functions"))?;
-        self.add_func(store, func, id)?;
+        self.add_func(store, func, FuncId::Host(n))?;
         self.hosts = hosts;
-        Ok(id)
+        Ok(n)
     }
 
     /// Registers `func`, which must not be registered yet, as `id`.
@@ -380,7 +384,7 @@ impl Objects {
     }
 
     /// Registers a memory that the host created.
-    pub fn add_host_memory(&mut self, store: &StoreOpaque, memory: Memory) -> Result<MemoryId> {
+    pub fn add_host_memory(&mut self, store: &StoreOpaque, memory: Memory) -> Result<u32> {
         self.memories.add_host(memory.hash_key(store), memory)
     }
 
@@ -389,7 +393,7 @@ impl Objects {
     }
 
     /// Registers a table that the host created.
-    pub fn add_host_table(&mut self, store: &StoreOpaque, table: crate::Table) -> Result<TableId> {
+    pub fn add_host_table(&mut self, store: &StoreOpaque, table: crate::Table) -> Result<u32> {
         self.tables.add_host(table.hash_key(store), table)
     }
 
@@ -398,11 +402,7 @@ impl Objects {
     }
 
     /// Registers a global that the host created.
-    pub fn add_host_global(
-        &mut self,
-        store: &StoreOpaque,
-        global: crate::Global,
-    ) -> Result<GlobalId> {
+    pub fn add_host_global(&mut self, store: &StoreOpaque, global: crate::Global) -> Result<u32> {
         self.globals.add_host(global.hash_key(store), global)
     }
 

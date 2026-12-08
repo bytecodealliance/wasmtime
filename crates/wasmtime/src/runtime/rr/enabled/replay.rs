@@ -5,14 +5,15 @@
 //! beneath a host function. Activations may complete in any order.
 
 use super::*;
-use crate::{AsContext, Extern, Instance, StoreContext, StoreContextMut};
+use crate::{AsContext, Extern, Instance, StoreContext};
 use alloc::collections::BTreeMap;
 use core::task::Poll;
 
 mod activation;
 mod init;
 
-use activation::{Activation, HostCall, HostValues, Trampolines, Yield};
+use activation::{Activation, Trampolines, Yield};
+use objects::MemoryId;
 
 /// Replays a trace, one stop at a time, without calling the original host
 /// functions.
@@ -45,6 +46,16 @@ pub struct Replayer {
     failed: bool,
 }
 
+/// The number of trace records that [`Replayer::run`] replays between yields
+/// to the async executor.
+///
+/// Guest code cannot yield to the executor itself: replay does not use fuel or
+/// epochs, and nothing else in guest code yields. Instead, replay yields
+/// between records, so that a long replay can be cancelled by dropping its
+/// future. A record whose guest code runs for a long time (without calling
+/// the host) is not interrupted.
+const RECORDS_PER_YIELD: usize = 256;
+
 /// Why [`Replayer::run`] returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -58,7 +69,6 @@ enum Observed {
     Host {
         activation: RecordedCall,
         func: FuncId,
-        values: HostValues,
     },
     /// An activation finished.
     Complete {
@@ -145,12 +155,13 @@ impl Replayer {
 
     /// Replays until the next stop.
     ///
-    /// This yields to the async executor periodically, so a long replay can
-    /// be cancelled by dropping the future, and then resumed by calling this
-    /// again. After an error, replay cannot be resumed.
+    /// This yields to the async executor periodically (see
+    /// [`RECORDS_PER_YIELD`]), so a long replay can be cancelled by dropping
+    /// the future, and then resumed by calling this again. After an error,
+    /// replay cannot be resumed.
     pub async fn run(&mut self) -> Result<ReplayStop> {
         core::future::poll_fn(|cx| {
-            for _ in 0..256 {
+            for _ in 0..RECORDS_PER_YIELD {
                 if self.finished {
                     return Poll::Ready(Ok(ReplayStop::Finished));
                 }
@@ -174,7 +185,8 @@ impl Replayer {
     /// The store being replayed into, for inspection.
     ///
     /// Only the replay may change the store's state, so this gives only shared
-    /// access to it.
+    /// access to it. A `Replayer` can also be used directly as an
+    /// [`AsContext`].
     pub fn store(&self) -> StoreContext<'_, ()> {
         self.store.as_context()
     }
@@ -192,7 +204,7 @@ impl Replayer {
     /// host call that has been matched with the trace.
     fn require_idle(&self) -> Result<()> {
         ensure!(
-            self.observed.is_none() && self.activations.iter().all(|a| a.host.is_some()),
+            self.observed.is_none() && self.activations.iter().all(|a| a.host_call().is_some()),
             "the guest diverged from the trace: it should not have reached a host boundary"
         );
         Ok(())
@@ -214,51 +226,63 @@ impl Replayer {
         Ok(())
     }
 
+    /// The handler of records of object construction.
+    fn init(&mut self) -> init::Init<'_> {
+        init::Init {
+            store: self.store.as_context_mut(),
+            trampolines: &self.trampolines,
+            bytecode: &self.bytecode,
+        }
+    }
+
     fn replay_record(&mut self, tag: u8, body: &mut Reader<'_>) -> Result<()> {
         ensure!(
-            self.pending_startup.is_none() || matches!(tag, codec::ENTER_WASM | codec::WRITE),
+            self.pending_startup.is_none()
+                || matches!(tag, codec::ENTER_WASM | codec::MEMORY_WRITE),
             "instance startup missing from trace"
         );
+        // Guest code that ran last must be checked against the trace, by one of
+        // these records, before anything else happens.
+        if !matches!(tag, codec::ENTER_HOST | codec::LEAVE_WASM) {
+            self.require_idle()?;
+        }
         match tag {
             codec::ENTER_WASM => self.enter_wasm(body),
             codec::ENTER_HOST => self.enter_host(body),
             codec::LEAVE_HOST => self.leave_host(body),
             codec::LEAVE_WASM => self.leave_wasm(body),
-            codec::GROWTH_FAILED => bail!("growth failure outside of guest execution in trace"),
-            _ => {
-                self.require_idle()?;
-                match tag {
-                    codec::HOST | codec::MODULE | codec::GLOBAL | codec::MEMORY | codec::TABLE => {
-                        let store = self.store.as_context_mut().0;
-                        init::replay_object(store, &self.trampolines, &self.bytecode, tag, body)
-                    }
-                    codec::INSTANCE => {
-                        let store = self.store.as_context_mut().0;
-                        let (instance, startup) = init::replay_instance(store, body)?;
-                        self.instances.push(instance)?;
-                        self.pending_startup = startup;
-                        Ok(())
-                    }
-                    codec::WRITE => self.write(body),
-                    codec::RESIZE => self.resize(body),
-                    codec::END => {
-                        // Activations may remain parked at host calls if the
-                        // recording ended while they were unfinished.
-                        body.end()?;
-                        self.finished = true;
-                        Ok(())
-                    }
-                    _ => bail!("unknown trace record {tag}"),
-                }
+            codec::HOST => self.init().host(body),
+            codec::MODULE => self.init().module(body),
+            codec::GLOBAL => self.init().global(body),
+            codec::MEMORY => self.init().memory(body),
+            codec::TABLE => self.init().table(body),
+            codec::INSTANCE => {
+                let (instance, startup) = self.init().instance(body)?;
+                self.instances.push(instance)?;
+                self.pending_startup = startup;
+                Ok(())
             }
+            codec::MEMORY_WRITE => self.memory_write(body),
+            codec::MEMORY_RESIZE => self.memory_resize(body),
+            // Growth failures follow the record that resumes the guest code
+            // that grows, which reads them (see `read_growth_failures`), so
+            // one anywhere else is out of place.
+            codec::GROWTH_FAILED => bail!("growth failure outside of guest execution in trace"),
+            codec::END => {
+                // Activations may remain parked at host calls if the
+                // recording ended while they were unfinished.
+                body.end()?;
+                self.finished = true;
+                Ok(())
+            }
+            _ => bail!("unknown trace record {tag}"),
         }
     }
 
     /// Starts a recorded call into Wasm.
     fn enter_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        self.require_idle()?;
-        let func = body.non_null_func()?;
-        let call = RecordedCall::from_u32(body.u32()?);
+        let func: FuncId = body.decode()?;
+        let call: RecordedCall = body.decode()?;
         ensure!(
             self.activations.iter().all(|a| a.call != call),
             "duplicate call ID in trace"
@@ -277,28 +301,21 @@ impl Replayer {
                 "repeated instance startup in trace"
             ),
         }
-        let mut values = TryVec::new();
-        values.resize_with(info.params.len().max(info.results.len()), || {
-            ValRaw::v128(0)
-        })?;
-        for (kind, slot) in info.params.iter().zip(values.iter_mut()) {
-            *slot = body.value(*kind, store, objects)?;
-        }
+        let args = body.values(&info.params, objects)?;
         body.end()?;
         self.activations.reserve(1)?;
-        let activation = Activation::new(store, &self.trampolines, func, call, values)?;
+        let activation = Activation::new(store, &self.trampolines, func, call, &args)?;
         self.activations.push(activation)?;
         self.resume(self.activations.len() - 1, None)
     }
 
     /// Checks a guest's call to a host function.
     fn enter_host(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let func = body.non_null_func()?;
-        let call = RecordedCall::from_u32(body.u32()?);
+        let func: FuncId = body.decode()?;
+        let call: RecordedCall = body.decode()?;
         let Some(Observed::Host {
             activation,
             func: observed,
-            values,
         }) = self.observed.take()
         else {
             bail!("the guest diverged from the trace: it should have called the host");
@@ -308,49 +325,50 @@ impl Replayer {
             "the guest diverged from the trace: it should have called host function \
              {func:?}, but called {observed:?}",
         );
-        let hosts = self.activations.iter().filter_map(|a| a.host.as_ref());
         ensure!(
-            hosts.clone().all(|h| h.call != call),
+            self.activations.iter().all(|a| a.host_call() != Some(call)),
             "duplicate call ID in trace"
         );
-        let objects = self.store.as_context().0.rr_objects();
+        let activation = self
+            .activations
+            .iter_mut()
+            .find(|a| a.call == activation)
+            .ok_or_else(|| format_err!("unknown activation"))?;
+        let store = self.store.as_context_mut().0;
+        let args = activation.host_args(store)?;
         self.scratch.clear();
-        // SAFETY: the activation is parked at the call, for which it
-        // initialized the parameter slots with this store's values.
-        unsafe {
-            codec::values(
-                &mut self.scratch,
-                &objects.funcs[func].params,
-                values.as_ptr(),
-                |ptr| objects.encode_ref(ptr),
-            )?
-        };
+        Writer::new(&mut self.scratch).values(&args, store, store.rr_objects())?;
         ensure!(
             body.rest() == &self.scratch[..],
             "the guest diverged from the trace: it called host function {func:?} with \
              different arguments",
         );
-        let activation = self.activations.iter_mut().find(|a| a.call == activation);
-        activation.unwrap().host = Some(HostCall { call, func, values });
+        activation.match_host_call(call);
         Ok(())
     }
 
     /// Returns from a host call with the recorded results.
     fn leave_host(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        self.require_idle()?;
-        let call = RecordedCall::from_u32(body.u32()?);
-        let (index, mut host) = self
+        let call: RecordedCall = body.decode()?;
+        let index = self
             .activations
             .iter()
-            .enumerate()
-            .find_map(|(i, a)| Some((i, a.host.filter(|h| h.call == call)?)))
+            .position(|a| a.host_call() == Some(call))
             .ok_or_else(|| format_err!("invalid call ID in trace"))?;
-        let store = self.store.as_context().0;
+        let activation = &mut self.activations[index];
+        let store = self.store.as_context_mut().0;
         let objects = store.rr_objects();
-        // SAFETY: the activation is parked at this call.
-        let values = unsafe { host.values.as_mut() };
-        let outcome = body.outcome(&objects.funcs[host.func].results, values, store, objects)?;
-        self.resume(index, outcome.err())
+        let func = activation
+            .host_func()
+            .ok_or_else(|| format_err!("activation is not at a host call"))?;
+        let pending = match body.outcome(&objects.funcs[func].results, objects)? {
+            Ok(results) => {
+                activation.set_host_results(store, &results)?;
+                None
+            }
+            Err(e) => Some(e),
+        };
+        self.resume(index, pending)
     }
 
     /// Checks how a call into Wasm returned.
@@ -362,26 +380,23 @@ impl Replayer {
             .activations
             .iter()
             .position(|a| a.call == activation)
-            .unwrap();
+            .ok_or_else(|| format_err!("unknown activation"))?;
         let activation = &self.activations[index];
-        let objects = self.store.as_context().0.rr_objects();
+        let store = self.store.as_context_mut().0;
+        let results = match &result {
+            Ok(()) => Ok(activation.results(store)?),
+            Err(e) => Err(e),
+        };
         self.scratch.clear();
-        // SAFETY: if the call succeeded then the activation holds its results,
-        // which are this store's values.
-        unsafe {
-            codec::outcome(
-                &mut self.scratch,
-                codec::LEAVE_WASM,
-                activation.call,
-                &result,
-                &objects.funcs[activation.func].results,
-                activation.results(),
-                |ptr| objects.encode_ref(ptr),
-            )?;
-        }
-        let (_, observed) = Reader::new(&self.scratch).record()?;
+        let mut writer = Writer::new(&mut self.scratch);
+        writer.encode(&activation.call)?;
+        writer.outcome(
+            results.as_deref().map_err(|e| *e),
+            store,
+            store.rr_objects(),
+        )?;
         ensure!(
-            body.bytes() == observed.bytes(),
+            body.bytes() == &self.scratch[..],
             "the guest diverged from the trace: it returned different results{}",
             match &result {
                 Ok(()) => String::new(),
@@ -393,35 +408,37 @@ impl Replayer {
         Ok(())
     }
 
+    /// The memory that a trace refers to.
+    fn memory(&self, id: MemoryId) -> Result<Memory> {
+        self.store
+            .as_context()
+            .0
+            .rr_objects()
+            .memories
+            .get_recorded(id)
+    }
+
     /// Replays a write to a memory by the host.
-    fn write(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let id = MemoryId::decode(body)?;
+    fn memory_write(&mut self, body: &mut Reader<'_>) -> Result<()> {
+        let memory = self.memory(body.decode()?)?;
         let offset = usize::try_from(body.u64()?)?;
-        let bytes = body.rest();
-        let store = self.store.as_context_mut().0;
-        let memory = store.rr_replayed_memory(id)?;
-        offset
-            .checked_add(bytes.len())
-            .and_then(|end| memory.data_mut_untracked(store).get_mut(offset..end))
-            .ok_or_else(|| format_err!("out-of-bounds memory write in trace"))?
-            .copy_from_slice(bytes);
-        Ok(())
+        memory
+            .write(&mut self.store, offset, body.rest())
+            .map_err(|_| format_err!("out-of-bounds memory write in trace"))
     }
 
     /// Replays a memory's growth by the host.
-    fn resize(&mut self, body: &mut Reader<'_>) -> Result<()> {
-        let id = MemoryId::decode(body)?;
+    fn memory_resize(&mut self, body: &mut Reader<'_>) -> Result<()> {
+        let memory = self.memory(body.decode()?)?;
         let new_size = body.u64()?;
         body.end()?;
-        let store = self.store.as_context_mut().0;
-        let memory = store.rr_replayed_memory(id)?;
-        let old_size = u64::try_from(memory.internal_data_size(store))?;
-        let page_size = memory.wasmtime_ty(store).page_size();
+        let old_size = u64::try_from(memory.data_size(&self.store))?;
+        let page_size = memory.page_size(&self.store);
         let delta = new_size
             .checked_sub(old_size)
             .filter(|delta| delta % page_size == 0)
             .ok_or_else(|| format_err!("invalid memory size in trace"))?;
-        memory.grow(StoreContextMut(store), delta / page_size)?;
+        memory.grow(&mut self.store, delta / page_size)?;
         Ok(())
     }
 
@@ -451,11 +468,7 @@ impl Replayer {
         );
         let activation = activation.call;
         self.observed = Some(match yielded {
-            Yield::Host(func, values) => Observed::Host {
-                activation,
-                func,
-                values,
-            },
+            Yield::Host(func) => Observed::Host { activation, func },
             Yield::Complete(result) => Observed::Complete { activation, result },
         });
         Ok(())
@@ -468,10 +481,26 @@ impl Replayer {
         let mut failures = TryVec::new();
         while reader.peek_tag() == Some(codec::GROWTH_FAILED) {
             let (_, mut body) = reader.record()?;
-            failures.push(GrowthFailure::decode(&mut body)?)?;
+            failures.push(body.decode()?)?;
+            body.end()?;
         }
         self.offset = reader.position();
         Ok(failures)
+    }
+}
+
+// Replays can run on any thread, for example as tasks of a multithreaded
+// async executor.
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<Replayer>();
+};
+
+impl AsContext for Replayer {
+    type Data = ();
+
+    fn as_context(&self) -> StoreContext<'_, ()> {
+        self.store.as_context()
     }
 }
 
@@ -480,11 +509,5 @@ impl Drop for Replayer {
         while let Some(activation) = self.activations.pop() {
             activation.dispose(self.store.as_context_mut().0);
         }
-    }
-}
-
-impl StoreOpaque {
-    fn rr_replayed_memory(&self, id: MemoryId) -> Result<Memory> {
-        self.rr_objects().memories.get_recorded(id)
     }
 }

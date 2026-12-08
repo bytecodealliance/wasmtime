@@ -18,8 +18,9 @@
 //! each resumption instead.
 
 use super::super::*;
+use crate::Val;
 use crate::runtime::func::{EntryStoreContext, HostFunc};
-use crate::runtime::store::Asyncness;
+use crate::runtime::store::{Asyncness, AutoAssertNoGc};
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
     SendSyncPtr, UncaughtException, UnwindReason, VMArrayCallHostFuncContext, VMArrayCallNative,
@@ -27,7 +28,7 @@ use crate::runtime::vm::{
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
-use wasmtime_fiber::{RawFiber, RawFiberEntry};
+use wasmtime_fiber::{RawFiber, RawFiberEntry, RawFiberState};
 
 /// The generated code that activations run.
 pub(super) struct Trampolines {
@@ -81,42 +82,37 @@ impl Trampolines {
 /// Why an activation yielded.
 pub(super) enum Yield {
     /// It called a host function.
-    Host(FuncId, HostValues),
+    Host(FuncId),
     /// It finished.
     Complete(Result<()>),
 }
 
 /// The argument and result storage of a host call, on the stack of an
 /// activation that is parked at it.
-#[derive(Clone, Copy)]
-pub(super) struct HostValues(SendSyncPtr<[MaybeUninit<ValRaw>]>);
+struct HostValues(SendSyncPtr<[MaybeUninit<ValRaw>]>);
 
-impl HostValues {
-    pub fn as_ptr(&self) -> *const ValRaw {
-        self.0.as_ptr().cast()
-    }
-
-    /// # Safety
-    ///
-    /// The activation must be parked at this host call, and nothing else may
-    /// refer to the storage while the result is in use.
-    pub unsafe fn as_mut(&mut self) -> &mut [MaybeUninit<ValRaw>] {
-        // SAFETY: inherited from this function's contract.
-        unsafe { self.0.as_mut() }
-    }
+/// The host call that an activation is parked at.
+struct Parked {
+    func: FuncId,
+    values: HostValues,
+    /// The recorded call that it has been matched with, if it has been.
+    call: Option<RecordedCall>,
 }
 
 /// A guest activation and everything its suspended fiber refers to, which has a
 /// stable address until [`Activation::dispose`].
+///
+/// This owns all access to the values that the activation's generated code
+/// passes through the array calling convention's storage.
 pub(super) struct Activation {
     fiber: RawFiber,
-    /// An owned allocation (from `Box`). The fiber's generated code writes to
-    /// it while running, so it is only accessed through raw pointers, and no
-    /// reference to it is live across a resumption.
+    /// An owned allocation (from `Box::into_raw`). The fiber's generated code
+    /// writes to it while running, so it is only accessed through raw
+    /// pointers, and no reference to it is live across a resumption.
     control: SendSyncPtr<VMReplayControl>,
     /// The activation's `VMStoreContext` state while it is not running, and
     /// the store's while it is.
-    context: core::mem::ManuallyDrop<EntryStoreContext>,
+    context: SendEntryStoreContext,
     /// The stack-switching information `context.stack_chain` points to.
     _stack: Box<VMCommonStackInformation>,
     mpk: Option<ProtectionMask>,
@@ -124,39 +120,45 @@ pub(super) struct Activation {
     pub func: FuncId,
     /// The recorded call of the entry function.
     pub call: RecordedCall,
-    /// The recorded host call that this is parked at, if any.
-    pub host: Option<HostCall>,
+    /// The host call that this is parked at, if any.
+    parked: Option<Parked>,
+    /// Whether the entry function returned, rather than trapped.
+    returned: bool,
     /// The arguments, and then results, of the entry function. The fiber
     /// refers to this, so it is never resized.
     values: TryVec<ValRaw>,
 }
 
-/// A host call that has been matched with the trace.
-#[derive(Clone, Copy)]
-pub(super) struct HostCall {
-    pub call: RecordedCall,
-    pub func: FuncId,
-    pub values: HostValues,
-}
+/// An activation's saved `VMStoreContext` state, which refers to its fiber's
+/// stack and to the store's `VMStoreContext`.
+struct SendEntryStoreContext(core::mem::ManuallyDrop<EntryStoreContext>);
 
-// SAFETY: the raw pointers in an activation only refer to its own boxed
-// storage, its fiber stack, and code and contexts rooted in the store that
-// the replayer owns. No thread-local state refers to the fiber while it is
-// suspended, and only the replayer resumes it.
-unsafe impl Send for Activation {}
+// SAFETY: this is only used while the replayer, which owns the store and the
+// fiber that it refers to, is exclusively borrowed, on whichever thread that
+// is: it is swapped into the store around each resumption, and no thread-local
+// state refers to it while the activation is suspended.
+unsafe impl Send for SendEntryStoreContext {}
 
 impl Activation {
-    /// Creates an activation that will call `func` with the arguments at the
-    /// start of `values`, which must have room for its arguments and for its
-    /// results.
+    /// Creates an activation that will call `func` with `args`.
     pub fn new(
         store: &mut StoreOpaque,
         trampolines: &Trampolines,
         func: FuncId,
         call: RecordedCall,
-        mut values: TryVec<ValRaw>,
+        args: &[Val],
     ) -> Result<Self> {
-        let entry = store.rr_objects().funcs[func].func.vm_func_ref(store);
+        let info = &store.rr_objects().funcs[func];
+        let (entry_func, len) = (info.func, info.params.len().max(info.results.len()));
+        let mut values = TryVec::with_capacity(len)?;
+        {
+            let mut no_gc = AutoAssertNoGc::new(store);
+            for arg in args {
+                values.push(arg.to_raw_(&mut no_gc)?)?;
+            }
+        }
+        values.resize_with(len, || ValRaw::v128(0))?;
+        let entry = entry_func.vm_func_ref(store);
         let mut stack_info = try_new::<Box<_>>(VMCommonStackInformation::running_default())?;
         let control = try_new::<Box<_>>(VMReplayControl {
             switch: VmPtr::from(NonNull::new(RawFiber::switch_routine() as *mut u8).unwrap()),
@@ -171,7 +173,7 @@ impl Activation {
             host_values: None,
             host_values_len: 0,
         })?;
-        let control = SendSyncPtr::new(NonNull::from(Box::leak(control)));
+        let control = SendSyncPtr::new(NonNull::new(Box::into_raw(control)).unwrap());
         let fiber = match Self::new_fiber(store, trampolines, control) {
             Ok(fiber) => fiber,
             Err(e) => {
@@ -195,11 +197,11 @@ impl Activation {
         // The activation's state is exchanged with the store's around each
         // resumption (see `Activation::resume`) rather than restored on drop,
         // so it must never be dropped.
-        let context = core::mem::ManuallyDrop::new(EntryStoreContext::new(
+        let context = SendEntryStoreContext(core::mem::ManuallyDrop::new(EntryStoreContext::new(
             store.vm_store_context(),
             Some(stack_limit),
             VMStackChain::InitialStack(VmPtr::from(NonNull::from(&mut *stack_info))),
-        ));
+        )));
         Ok(Activation {
             fiber,
             control,
@@ -208,7 +210,8 @@ impl Activation {
             mpk: store.has_pkey().then(ProtectionMask::all),
             func,
             call,
-            host: None,
+            parked: None,
+            returned: false,
             values,
         })
     }
@@ -234,24 +237,87 @@ impl Activation {
         })
     }
 
-    /// Frees an activation. Nothing on its fiber runs or is unwound.
+    /// Frees an activation, which has finished or is parked at a host call.
+    ///
+    /// An unfinished activation is abandoned without running or unwinding
+    /// anything on its fiber. That is sound because only generated code, which
+    /// has nothing to clean up, is on its stack whenever it is suspended (see
+    /// `assert_only_generated_code`), and because its runtime state is
+    /// installed in the store only while it runs, so nothing else refers to
+    /// its stack.
     pub fn dispose(self, store: &mut StoreOpaque) {
+        assert!(matches!(
+            self.fiber.state(),
+            RawFiberState::Suspended | RawFiberState::Terminal
+        ));
+        assert_store_does_not_refer_to(store, &self.fiber);
         store.deallocate_fiber_stack(self.fiber.into_stack());
-        // SAFETY: the fiber that referred to the control block is gone.
+        // SAFETY: this came from `Box::into_raw`, and the fiber that referred
+        // to it is gone.
         drop(unsafe { Box::from_raw(self.control.as_ptr()) });
     }
 
-    /// The results of the entry function, once the activation has finished
-    /// successfully.
-    pub fn results(&self) -> *const ValRaw {
-        self.values.as_ptr()
+    /// The recorded host call that this is parked at, if it has been matched
+    /// with one.
+    pub fn host_call(&self) -> Option<RecordedCall> {
+        self.parked.as_ref()?.call
+    }
+
+    /// The host function that this is parked at a call to, if any.
+    pub fn host_func(&self) -> Option<FuncId> {
+        Some(self.parked.as_ref()?.func)
+    }
+
+    /// Matches the host call that this is parked at with a recorded call.
+    pub fn match_host_call(&mut self, call: RecordedCall) {
+        self.parked.as_mut().unwrap().call = Some(call);
+    }
+
+    /// The arguments of the host call that this is parked at.
+    pub fn host_args(&self, store: &mut StoreOpaque) -> Result<TryVec<Val>> {
+        let parked = self
+            .parked
+            .as_ref()
+            .ok_or_else(|| format_err!("activation is not at a host call"))?;
+        // SAFETY: the activation is parked at a call to `parked.func`, whose
+        // Wasm-to-array trampoline initialized the parameter slots of its
+        // storage with this store's values, and it checked the storage's
+        // length when the activation yielded.
+        unsafe { store.rr_values_from_raw(parked.func, parked.values.0.as_ptr().cast(), false) }
+    }
+
+    /// Writes the results of the host call that this is parked at, which
+    /// it then returns when resumed.
+    pub fn set_host_results(&mut self, store: &mut StoreOpaque, results: &[Val]) -> Result<()> {
+        let parked = self
+            .parked
+            .as_mut()
+            .ok_or_else(|| format_err!("activation is not at a host call"))?;
+        // SAFETY: the activation is parked at this host call, so nothing else
+        // refers to its storage, which is on the fiber's stack, until it is
+        // resumed.
+        let slots = unsafe { parked.values.0.as_mut() };
+        ensure!(slots.len() >= results.len(), "too many host results");
+        let mut no_gc = AutoAssertNoGc::new(store);
+        for (slot, result) in slots.iter_mut().zip(results) {
+            slot.write(result.to_raw_(&mut no_gc)?);
+        }
+        Ok(())
+    }
+
+    /// The results of the entry function, once it has returned.
+    pub fn results(&self, store: &mut StoreOpaque) -> Result<TryVec<Val>> {
+        ensure!(self.returned, "activation has not returned");
+        // SAFETY: the entry function returned, so its array-to-Wasm trampoline
+        // wrote its results, which are this store's values, to the storage.
+        unsafe { store.rr_values_from_raw(self.func, self.values.as_ptr(), true) }
     }
 
     /// Runs this activation until its next yield. A `pending` error makes the
     /// host call that it is parked at fail; its results must otherwise have
     /// been written.
     pub fn resume(&mut self, store: &mut StoreOpaque, pending: Option<Error>) -> Result<Yield> {
-        self.host = None;
+        self.parked = None;
         let control = self.control.as_ptr();
         // SAFETY: the activation is not running.
         unsafe {
@@ -277,7 +343,7 @@ impl Activation {
         });
         // SAFETY: the store, which owns the `VMStoreContext`, is exclusively
         // borrowed and outlives the activation.
-        unsafe { self.context.swap() };
+        unsafe { self.context.0.swap() };
         // Run the activation as an ordinary call into Wasm runs, except that
         // the entry trampoline is on the fiber rather than beneath this frame.
         // A trap unwinds to it, and the fiber's start trampoline then yields
@@ -286,7 +352,7 @@ impl Activation {
         let mut pending = pending;
         let result = crate::runtime::vm::catch_traps(
             store,
-            &mut self.context,
+            &mut self.context.0,
             UncaughtException::Propagate,
             |_caller, _interpreter| {
                 // A replayed host call that failed records its error, as a
@@ -308,7 +374,7 @@ impl Activation {
             },
         );
         // SAFETY: as above.
-        unsafe { self.context.swap() };
+        unsafe { self.context.0.swap() };
         if let Some(mask) = mpk {
             self.mpk = Some(mpk::current_mask());
             mpk::allow(mask);
@@ -316,10 +382,7 @@ impl Activation {
         let cx = store.vm_store_context_mut();
         cx.async_guard_range = guard_range;
         cx.replay_control = None;
-        #[cfg(feature = "std")]
-        crate::runtime::vm::AsyncWasmCallState::assert_current_state_not_in_range(
-            self.fiber.stack().range().unwrap(),
-        );
+        assert_store_does_not_refer_to(store, &self.fiber);
         if cfg!(debug_assertions) {
             assert_only_generated_code(&self.fiber);
         }
@@ -348,10 +411,16 @@ impl Activation {
                     control.host_values.unwrap().as_non_null().cast(),
                     control.host_values_len,
                 );
-                Ok(Yield::Host(id, HostValues(SendSyncPtr::from(values))))
+                self.parked = Some(Parked {
+                    func: id,
+                    values: HostValues(SendSyncPtr::from(values)),
+                    call: None,
+                });
+                Ok(Yield::Host(id))
             }
-            Some(RrYield::Returned | RrYield::Trapped) => {
+            Some(reason @ (RrYield::Returned | RrYield::Trapped)) => {
                 self.fiber.finish()?;
+                self.returned = reason == RrYield::Returned;
                 Ok(Yield::Complete(result))
             }
             None => bail!(
@@ -359,6 +428,35 @@ impl Activation {
                 control.reason
             ),
         }
+    }
+}
+
+/// Asserts that nothing in the store's runtime state refers to the stack of
+/// an activation that is not running.
+///
+/// The thread-local state is always checked, as the async fiber path does,
+/// since a pointer left in it would make moving the replayer to another thread
+/// unsound. The store's entry/exit registers are checked only in debug builds:
+/// `EntryStoreContext::swap` restores them after every resumption by
+/// construction.
+fn assert_store_does_not_refer_to(store: &StoreOpaque, fiber: &RawFiber) {
+    let range = fiber.stack().range().unwrap();
+    #[cfg(feature = "std")]
+    crate::runtime::vm::AsyncWasmCallState::assert_current_state_not_in_range(range.clone());
+    if cfg!(debug_assertions) {
+        let cx = store.vm_store_context();
+        // SAFETY: the store is borrowed, so nothing writes to these.
+        let registers = unsafe {
+            [
+                *cx.last_wasm_entry_fp.get(),
+                *cx.last_wasm_entry_sp.get(),
+                *cx.last_wasm_exit_trampoline_fp.get(),
+            ]
+        };
+        debug_assert!(
+            registers.iter().all(|r| !range.contains(r)),
+            "the store refers to a suspended replay activation"
+        );
     }
 }
 
