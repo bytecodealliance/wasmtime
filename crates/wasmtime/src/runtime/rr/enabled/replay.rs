@@ -28,9 +28,6 @@ pub struct Replayer {
     store: Store<()>,
     trampolines: Trampolines,
     bytecode: Bytecode,
-    trace: Arc<Trace>,
-    /// The offset of the next record in the trace.
-    offset: usize,
     activations: TryVec<Activation>,
     /// The activation that stopped at a point that isn't in the trace, which
     /// continues before anything else.
@@ -111,7 +108,11 @@ impl Replayer {
         let mut store = Store::try_new(engine, ())?;
         store.as_context_mut().0.rr.session = Some(try_new::<Box<_>>(Session {
             objects: Objects::default(),
-            mode: Mode::Replaying(Replaying::default()),
+            mode: Mode::Replaying(Replaying {
+                trace: trace.into(),
+                // `Trace` checks the magic.
+                offset: codec::MAGIC.len(),
+            }),
             failure: None,
         })?);
         // Guest code yields at every epoch, as with
@@ -124,9 +125,6 @@ impl Replayer {
             store,
             trampolines,
             bytecode: Bytecode::default(),
-            trace: trace.into(),
-            // `Trace` checks the magic.
-            offset: codec::MAGIC.len(),
             activations: TryVec::new(),
             paused: None,
             yield_now: false,
@@ -175,7 +173,7 @@ impl Replayer {
                 if self.finished && self.paused.is_none() {
                     return Poll::Ready(Ok(ReplayStop::Finished));
                 }
-                let offset = self.offset;
+                let offset = self.replaying().offset;
                 if let Err(e) = self.step() {
                     let e = e.context(format!("replaying the trace record at byte {offset}"));
                     return Poll::Ready(Err(e));
@@ -232,14 +230,16 @@ impl Replayer {
                 .iter()
                 .position(|a| a.call == paused)
                 .ok_or_else(|| format_err!("unknown activation"))?;
-            self.resume_running(index, None)?;
+            self.resume(index, None)?;
             self.failed = false;
             return Ok(());
         }
-        let trace = self.trace.clone();
-        let mut reader = Reader::at(&trace.bytes, self.offset);
+        // Guest code that this record resumes reads its own records, such as
+        // those of its growth, after this one.
+        let trace = self.replaying().trace.clone();
+        let mut reader = Reader::at(&trace.bytes, self.replaying().offset);
         let (tag, mut body) = reader.record()?;
-        self.offset = reader.position();
+        self.replaying().offset = reader.position();
         self.replay_record(tag, &mut body)?;
         if tag == codec::END {
             reader.end()?;
@@ -286,10 +286,11 @@ impl Replayer {
             }
             codec::MEMORY_WRITE => self.memory_write(body),
             codec::MEMORY_RESIZE => self.memory_resize(body),
-            // Growth failures follow the record that resumes the guest code
-            // that grows, which reads them (see `read_growth_failures`), so
-            // one anywhere else is out of place.
-            codec::GROWTH_FAILED => bail!("growth failure outside of guest execution in trace"),
+            // The guest code that grows reads these records itself (see
+            // `StoreOpaque::rr_growth_begin`), so this growth did not happen.
+            codec::GUEST_GROWTH => {
+                bail!("the guest diverged from the trace: it should have grown a memory or table")
+            }
             codec::END => {
                 // Activations may remain parked at host calls if the
                 // recording ended while they were unfinished.
@@ -464,19 +465,9 @@ impl Replayer {
         Ok(())
     }
 
-    /// Runs the activation at `index`, which is new or parked at a host call,
-    /// until its next yield; see [`Activation::resume`].
+    /// Runs the activation at `index`, which is new, parked at a host call, or
+    /// stopped, until its next yield; see [`Activation::resume`].
     fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
-        let mut growth_failures = self.read_growth_failures()?;
-        growth_failures.reverse();
-        self.replaying().growth_failures = growth_failures;
-        self.resume_running(index, pending)
-    }
-
-    /// Like `resume`, but the activation may also have stopped, in which case
-    /// it still has to reproduce the growth failures of the record that
-    /// resumed it before it stopped.
-    fn resume_running(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
         let yielded = activation.resume(store, pending)?;
@@ -486,7 +477,7 @@ impl Replayer {
             return Err(e);
         }
         let activation = activation.call;
-        let observed = match yielded {
+        self.observed = Some(match yielded {
             Yield::Host(func) => Observed::Host { activation, func },
             Yield::Complete(result) => Observed::Complete { activation, result },
             // Only epoch checks stop activations, to yield.
@@ -495,27 +486,8 @@ impl Replayer {
                 self.yield_now = true;
                 return Ok(());
             }
-        };
-        ensure!(
-            self.replaying().growth_failures.is_empty(),
-            "the guest diverged from the trace: its memory or table growth should have failed"
-        );
-        self.observed = Some(observed);
+        });
         Ok(())
-    }
-
-    /// Reads the records of growth that fails while guest code runs, which
-    /// follow the record that resumes it.
-    fn read_growth_failures(&mut self) -> Result<TryVec<GrowthFailure>> {
-        let mut reader = Reader::at(&self.trace.bytes, self.offset);
-        let mut failures = TryVec::new();
-        while reader.peek_tag() == Some(codec::GROWTH_FAILED) {
-            let (_, mut body) = reader.record()?;
-            failures.push(body.decode()?)?;
-            body.end()?;
-        }
-        self.offset = reader.position();
-        Ok(failures)
     }
 }
 

@@ -3,6 +3,16 @@
 
 use crate::prelude::*;
 use crate::rr::Growable;
+
+/// A guest growth that a store that records or replays is carrying out, of
+/// which there are none without record/replay.
+pub(crate) enum PendingGrowth {}
+
+impl PendingGrowth {
+    pub(crate) fn replays_failure(&self) -> bool {
+        match *self {}
+    }
+}
 use crate::runtime::vm::VMFuncRef;
 use crate::store::StoreOpaque;
 use crate::{Global, Instance, Memory, Module, Ref, Table, ValRaw, bail_bug};
@@ -68,17 +78,16 @@ impl StoreOpaque {
     }
 
     #[inline]
-    pub(crate) fn rr_replay_growth_fails(
+    pub(crate) fn rr_growth_begin(
         &mut self,
         _object: Growable,
         _delta: u64,
-    ) -> Result<bool> {
-        Ok(false)
+    ) -> Result<Option<PendingGrowth>> {
+        Ok(None)
     }
 
-    #[inline]
-    pub(crate) fn rr_growth_failed(&mut self, _object: Growable, _delta: u64) -> Result<()> {
-        Ok(())
+    pub(crate) fn rr_growth_end(&mut self, growth: PendingGrowth, _succeeded: bool) -> Result<()> {
+        match growth {}
     }
 
     /// See the enabled version's safety contract.

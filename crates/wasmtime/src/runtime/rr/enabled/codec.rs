@@ -47,8 +47,10 @@ pub(super) const MEMORY: u8 = 11;
 /// A table that the host created: `[n, type, initial element]`. Like `HOST`,
 /// this defines `EntityId::Host(n)` among tables.
 pub(super) const TABLE: u8 = 12;
-/// A guest's failed `memory.grow` or `table.grow`; see `GrowthFailure`.
-pub(super) const GROWTH_FAILED: u8 = 13;
+/// A guest's `memory.grow` or `table.grow`: `[growth, succeeded]`; see
+/// `growth::Growth`. These come between the records of the guest's calls to
+/// and returns from the host, where the guest grew.
+pub(super) const GUEST_GROWTH: u8 = 13;
 
 pub(super) const UNSUPPORTED: &str =
     "record/replay does not support GC or typed reference boundaries";
@@ -303,11 +305,6 @@ impl<'a> Reader<'a> {
         let rest = &self.bytes[self.position..];
         self.position = self.bytes.len();
         rest
-    }
-
-    /// The tag of the next record, if any.
-    pub fn peek_tag(&self) -> Option<u8> {
-        self.bytes.get(self.position).copied()
     }
 
     pub fn take(&mut self, len: usize) -> Result<&'a [u8]> {

@@ -14,7 +14,7 @@ mod objects;
 mod replay;
 
 use codec::{Codec, Kind, Reader, Writer};
-use growth::GrowthFailure;
+pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
 pub use replay::{ReplayStop, Replayer};
 
@@ -148,11 +148,21 @@ struct Recording {
 
 /// The state of a store that is replaying that the rest of the runtime needs;
 /// the [`Replayer`] owns everything else.
-#[derive(Default)]
 struct Replaying {
-    /// The guest growth failures that the running activation has yet to
-    /// reproduce, last first.
-    growth_failures: TryVec<GrowthFailure>,
+    trace: Arc<Trace>,
+    /// The offset of the next record in the trace, which both the replayer
+    /// and guest code that is running read records from.
+    offset: usize,
+}
+
+impl Replaying {
+    /// Reads the next record of the trace.
+    fn next_record(&mut self) -> Result<(u8, Reader<'_>)> {
+        let mut reader = Reader::at(&self.trace.bytes, self.offset);
+        let record = reader.record()?;
+        self.offset = reader.position();
+        Ok(record)
+    }
 }
 
 impl Mode {
@@ -315,6 +325,16 @@ impl StoreOpaque {
 
     fn rr_objects(&self) -> &Objects {
         &self.rr.session.as_deref().unwrap().objects
+    }
+
+    /// Fails replay if a replayed operation failed. This is for operations
+    /// in code that runs on an activation, whose errors are raised in the
+    /// guest, from where the replayer cannot tell them apart from guest traps.
+    fn rr_fail_on_err<R>(&mut self, result: Result<R>) -> Result<R> {
+        if let Err(e) = &result {
+            self.rr_session().fail(format_err!("{e:#}"));
+        }
+        result
     }
 
     /// Poisons an active session if recording failed, so that the trace can

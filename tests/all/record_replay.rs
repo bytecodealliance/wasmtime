@@ -1348,6 +1348,43 @@ async fn failed_guest_growth_is_replayed() -> Result<()> {
 }
 
 #[tokio::test]
+async fn successful_guest_growth_must_succeed_in_replay() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (memory (export "memory") 1)
+        (func (export "run") (result i32)
+            (memory.grow (i32.const 8))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, ())?, 1);
+    let trace = store.finish_recording()?;
+    modules.replay_all(&trace).await?;
+
+    // Growth beyond a small, immovable reservation fails, so a replaying
+    // engine configured that way diverges from the recording.
+    let mut config = Config::new();
+    config
+        .rr(Some(RrConfig::Replaying))
+        .memory_reservation(1 << 18)
+        .memory_reservation_for_growth(0)
+        .memory_may_move(false)
+        .memory_guard_size(0)
+        .signals_based_traps(false);
+    let mut replayer = modules.replayer_with(&Engine::new(&config)?, &trace)?;
+    let error = replayer.run().await.unwrap_err();
+    assert!(
+        format!("{error:#}").contains("failed that succeeded when recorded"),
+        "{error:#}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn replays_read_function_tables_and_look_up_functions() -> Result<()> {
     let mut modules = Modules::default();
     let recording = engine(RrConfig::Recording)?;

@@ -56,7 +56,7 @@
 
 use crate::bail_bug;
 use crate::prelude::*;
-use crate::rr::Growable;
+use crate::rr::{self, Growable};
 use crate::runtime::store::{Asyncness, InstanceId, StoreOpaque};
 #[cfg(feature = "gc")]
 use crate::runtime::vm::VMGcRef;
@@ -254,9 +254,15 @@ fn memory_grow(
     let object = Growable::Memory(instance, memory_index);
     let (mut limiter, store) = store.resource_limiter_and_store_opaque();
     let limiter = limiter.as_mut();
-    if store.rr_replay_growth_fails(object, delta)? {
-        return Ok(None);
-    }
+    let growth = match store.rr_growth_begin(object, delta)? {
+        // Replay fails the growth without attempting it, as it failed when
+        // recorded.
+        Some(growth) if growth.replays_failure() => {
+            store.rr_growth_end(growth, false)?;
+            return Ok(None);
+        }
+        growth => growth,
+    };
     let result = block_on!(store, async |store, _| {
         let instance = store.instance_mut(instance);
         let module = instance.env_module();
@@ -269,19 +275,21 @@ fn memory_grow(
 
         Ok(result)
     });
-    record_growth(store, object, delta, result.and_then(|r| r))
+    finish_growth(store, growth, result.and_then(|r| r))
 }
 
-/// Records the result of guest growth, if it did not succeed.
-fn record_growth(
+/// Finishes a guest growth for record/replay; see
+/// `StoreOpaque::rr_growth_end`.
+fn finish_growth(
     store: &mut StoreOpaque,
-    object: Growable,
-    delta: u64,
+    growth: Option<rr::PendingGrowth>,
     result: Result<Option<AllocationSize>>,
 ) -> Result<Option<AllocationSize>> {
-    match result {
-        Ok(Some(_)) => {}
-        Ok(None) => store.rr_growth_failed(object, delta)?,
+    let Some(growth) = growth else {
+        return result;
+    };
+    match &result {
+        Ok(size) => store.rr_growth_end(growth, size.is_some())?,
         // The host stops the guest, by trapping or by being cancelled, at a
         // point between two of its calls to or returns from the host, which
         // the trace cannot represent.
@@ -338,9 +346,15 @@ unsafe fn table_grow(
     let object = Growable::Table(instance, defined_table_index);
     let (mut limiter, store) = store.resource_limiter_and_store_opaque();
     let limiter = limiter.as_mut();
-    if store.rr_replay_growth_fails(object, delta)? {
-        return Ok(None);
-    }
+    let growth = match store.rr_growth_begin(object, delta)? {
+        // Replay fails the growth without attempting it, as it failed when
+        // recorded.
+        Some(growth) if growth.replays_failure() => {
+            store.rr_growth_end(growth, false)?;
+            return Ok(None);
+        }
+        growth => growth,
+    };
     let result = block_on!(store, async |store, _| unsafe {
         let result = store
             .instance_mut(instance)
@@ -349,7 +363,7 @@ unsafe fn table_grow(
             .map(AllocationSize);
         Ok(result)
     });
-    record_growth(store, object, delta, result.and_then(|r| r))
+    finish_growth(store, growth, result.and_then(|r| r))
 }
 
 fn passive_elem_segment_len(
