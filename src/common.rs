@@ -58,6 +58,10 @@ pub struct RunCommon {
     #[arg(long = "allow-precompiled")]
     pub allow_precompiled: bool,
 
+    /// Load newly compiled core modules from a temporary file so instances can share pages.
+    #[arg(long)]
+    pub file_backed: bool,
+
     /// Profiling strategy (valid options are: perfmap, jitdump, vtune, guest)
     ///
     /// The perfmap, jitdump, and vtune profiling strategies integrate Wasmtime
@@ -135,6 +139,9 @@ impl std::fmt::Display for RunCommon {
         write!(f, "{}", self.common)?;
         if self.allow_precompiled {
             write!(f, "--allow-precompiled ")?;
+        }
+        if self.file_backed {
+            write!(f, "--file-backed ")?;
         }
         if let Some(profile) = &self.profile {
             write!(f, "--profile={profile} ")?;
@@ -302,15 +309,11 @@ impl RunCommon {
                         }
                     }
                     Some(wasmtime::CodeHint::Module) | None => {
-                        // Compile normally so guest debugging can still use the compilation cache.
-                        let module = code.compile_module()?;
-                        #[cfg(all(target_os = "linux", feature = "debug"))]
-                        if engine.get_guest_debug() {
-                            match load_debug_module_from_memfd(&module) {
-                                Ok(mapped) => return Ok(RunTarget::Core(mapped)),
-                                Err(e) => log::debug!("guest debug memfd unavailable: {e:#}"),
-                            }
-                        }
+                        let module = if self.file_backed {
+                            load_file_backed_module(engine, &code)?
+                        } else {
+                            code.compile_module()?
+                        };
                         RunTarget::Core(module)
                     }
                 }
@@ -542,37 +545,65 @@ impl RunCommon {
     }
 }
 
-// A file-backed image lets the store map the whole module copy-on-write.
-// Setting a breakpoint then copies only the page it modifies.
-#[cfg(all(
-    target_os = "linux",
-    feature = "debug",
-    any(feature = "cranelift", feature = "winch")
-))]
-fn load_debug_module_from_memfd(module: &Module) -> Result<Module> {
+#[cfg(any(feature = "cranelift", feature = "winch"))]
+fn load_file_backed_module(engine: &Engine, code: &wasmtime::CodeBuilder<'_>) -> Result<Module> {
+    use std::io::Write;
+    #[cfg(not(windows))]
+    use tempfile::tempfile as module_tempfile;
+
+    // compile_module uses the compilation cache when enabled.
+    let image = code.compile_module()?.serialize()?;
+    // SAFETY: we write only the image we just compiled and give Wasmtime
+    // the only handle to the private file.
+    let load = |file| unsafe { Module::deserialize_open_file(engine, file) };
+    #[cfg(target_os = "linux")]
+    if let Ok(module) = sealed_memfd(&image).and_then(load) {
+        return Ok(module);
+    }
+
+    let mut file = module_tempfile().context("failed to create a temporary module file")?;
+    file.write_all(&image)?;
+    load(file).context("failed to map the temporary module file")
+}
+
+#[cfg(all(target_os = "linux", any(feature = "cranelift", feature = "winch")))]
+fn sealed_memfd(image: &[u8]) -> Result<File> {
     use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
     use std::io::Write;
 
     let fd = memfd_create(
-        c"wasmtime-guest-debug",
+        c"wasmtime-module",
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
     )?;
     let mut file = File::from(fd);
-    let bytes = module.serialize()?;
-    file.write_all(&bytes)?;
+    file.write_all(image)?;
     fcntl_add_seals(
         &file,
         SealFlags::WRITE | SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL,
     )?;
-    // Check the final contents after sealing and before loading native code.
-    if wasmtime::_internal::MmapVec::from_file(file.try_clone()?)?[..] != bytes[..] {
-        bail!("sealed guest debug image differs from the compiled module");
-    }
-    drop(bytes);
+    Ok(file)
+}
 
-    // SAFETY: the sealed file matches the module serialized by this engine
-    // and its contents and length can no longer change.
-    unsafe { Module::deserialize_open_file(module.engine(), file) }
+#[cfg(all(windows, any(feature = "cranelift", feature = "winch")))]
+fn module_tempfile() -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_DELETE_ON_CLOSE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    };
+
+    // An executable view on Windows needs execute access on the file handle.
+    let file = tempfile::Builder::new()
+        .disable_cleanup(true)
+        .make(|path| {
+            File::options()
+                .create_new(true)
+                .write(true)
+                .access_mode(FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE)
+                .share_mode(0)
+                .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+                .open(path)
+        })?;
+    Ok(file.into_file())
 }
 
 #[derive(Clone, PartialEq)]

@@ -34,6 +34,9 @@ single instruction stepping at the Wasm bytecode level.
    This will start a "debug server" waiting on local TCP port 1234 for
    a debugger to connect. Execution will not start until the debugger
    connects and issues a "continue" command.
+
+   When debugging a core module, `--file-backed` lets the engine and the
+   guest store share the unmodified pages of the compiled image.
    
 4. Run LLDB, connect and debug.
 

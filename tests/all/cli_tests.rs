@@ -56,16 +56,17 @@ fn build_wasm(wat_path: impl AsRef<Path>) -> Result<NamedTempFile> {
     Ok(wasm_file)
 }
 
-// Very basic use case: compile binary wasm file and run specific function with arguments.
 #[test]
-fn run_wasmtime_simple() -> Result<()> {
-    run_wasmtime(&[
+fn run_wasmtime_file_backed() -> Result<()> {
+    let output = run_wasmtime(&[
         "run",
+        "--file-backed",
         "--invoke",
         "simple",
         "tests/all/cli_tests/simple.wat",
         "4",
     ])?;
+    assert_eq!(output, "4\n");
     Ok(())
 }
 

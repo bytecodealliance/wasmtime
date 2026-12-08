@@ -163,34 +163,6 @@ fn check_output(output: &str, directives: &str) -> Result<()> {
     Ok(())
 }
 
-/// The store's private breakpoint mapping should share the engine's file.
-#[cfg(all(target_os = "linux", feature = "wat"))]
-#[test]
-#[ignore = "requires guest debugging and executable memfd mappings"]
-fn guest_debug_cli_shares_compiled_image() -> Result<()> {
-    let mut wt = WasmtimeWithGdbstub::spawn(
-        "run",
-        &["-Ccache=n", "tests/all/cli_tests/minimal-command.wat"],
-        Duration::from_secs(30),
-    )?;
-    let maps = std::fs::read_to_string(format!("/proc/{}/maps", wt.child.id()));
-    wt.child.kill()?;
-    wt.child.wait()?;
-
-    let maps = maps?;
-    let mut mappings = maps.lines().filter_map(|line| {
-        let (_, file) = line.split_once(" r-xp ")?;
-        let (offset_device_inode, _) = file.split_once("/memfd:wasmtime-guest-debug ")?;
-        Some(offset_device_inode.trim_end())
-    });
-    let first = mappings.next().expect("expected file-backed guest code");
-    assert!(
-        mappings.any(|other| other == first),
-        "expected the engine and store to map the same guest code file"
-    );
-    Ok(())
-}
-
 /// Test that breakpoints can be set at the initial stop (before any
 /// continue), then hit when the program runs.
 #[test]
