@@ -37,6 +37,7 @@ async fn run_with_workspace_setup(
 
 foreach_p1!(assert_test_exists);
 foreach_p2!(assert_test_exists);
+foreach_p2adapted!(assert_test_exists);
 
 // Below here is mechanical: there should be one test for every binary in
 // wasi-tests.
@@ -154,6 +155,10 @@ async fn p2_sleep() {
     run(P2_SLEEP_COMPONENT, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2adapted_random() {
+    run(P2ADAPTED_RANDOM_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p2_random() {
     run(P2_RANDOM_COMPONENT, |_| {}).await.unwrap()
 }
@@ -263,8 +268,10 @@ async fn p2_pollable_traps() {
     )
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p2_adapter_badfd() {
-    run(P2_ADAPTER_BADFD_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_adapter_badfd() {
+    run(P2ADAPTED_ADAPTER_BADFD_COMPONENT, |_| {})
+        .await
+        .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p2_file_read_write() {

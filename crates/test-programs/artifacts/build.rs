@@ -83,11 +83,14 @@ impl Artifacts {
             let kind = match test.name.as_str() {
                 s if s.starts_with("p1_cli_")
                     || s.starts_with("p2_cli_")
+                    || s.starts_with("p2adapted_cli_")
                     || s.starts_with("p3_cli_") =>
                 {
                     "cli"
                 }
                 s if s.starts_with("p1_") => "p1",
+                // p2 tests that depend on the wasip1 adapter itself.
+                s if s.starts_with("p2adapted_") => "p2adapted",
                 s if s.starts_with("p2_http_") => "p2_http",
                 s if s.starts_with("p2_api_") => "p2_api",
                 s if s.starts_with("p2_tls_") => "p2_tls",
