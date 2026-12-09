@@ -716,9 +716,11 @@ when = "2026-10-30"
 trusted-publisher = "github:rust-lang/log"
 
 [[publisher.mach2]]
-version = "0.6.0"
-when = "2025-11-16"
-trusted-publisher = "github:JohnTitor/mach2"
+version = "0.4.3"
+when = "2025-06-22"
+user-id = 51017
+user-login = "JohnTitor"
+user-name = "Yuki Okushi"
 
 [[publisher.mach2]]
 version = "0.8.1"
