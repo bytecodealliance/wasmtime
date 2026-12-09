@@ -157,6 +157,9 @@ impl DrcCompiler {
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
     ) {
+        if !func_env.allowed_to_gc() {
+            return;
+        }
         let current_block = builder.current_block().unwrap();
         let gc_block = builder.create_block();
         let continue_block = builder.create_block();
@@ -627,6 +630,14 @@ impl GcCompiler for DrcCompiler {
                 self.write_uninitialized_gc_reference(func_env, builder, ty, dst, new_val, flags)
             }
         }
+    }
+
+    fn translate_deferred_maybe_gc(
+        &self,
+        func_env: &mut FuncEnvironment<'_>,
+        builder: &mut FunctionBuilder<'_>,
+    ) {
+        self.emit_maybe_force_gc(func_env, builder)
     }
 }
 

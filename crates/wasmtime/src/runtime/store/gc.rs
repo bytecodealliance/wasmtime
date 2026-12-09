@@ -1,6 +1,7 @@
 //! GC-related methods for stores.
 
 use crate::RootSet;
+use crate::bail_bug;
 use crate::error::{Context, ensure};
 use crate::module::ModuleRegistry;
 use crate::store::{
@@ -439,11 +440,7 @@ impl StoreOpaque {
     /// Attempt an allocation, if it fails due to GC OOM, apply the
     /// grow-or-collect heuristic and retry.
     ///
-    /// The heuristic is:
-    /// - If the last post-collection heap usage is less than half the current
-    ///   capacity, collect first, then retry. If that still fails, grow and
-    ///   retry one final time.
-    /// - Otherwise, grow first and retry.
+    /// See [`GcAlloc`] for more information.
     pub(crate) async fn retry_after_gc_async<T, U>(
         &mut self,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
@@ -454,72 +451,14 @@ impl StoreOpaque {
     where
         T: Send + Sync + 'static,
     {
-        self.ensure_gc_store(limiter.as_deref_mut()).await?;
-
-        match alloc_func(self, value) {
-            Ok(x) => Ok(x),
-            Err(e) => match e.downcast::<crate::GcHeapOutOfMemory<T>>() {
-                Ok(oom) => {
-                    log::trace!("Got GC heap OOM: {oom}");
-
-                    let (value, oom) = oom.take_inner();
-                    let bytes_needed = oom.bytes_needed();
-
-                    let mut store = WithoutGcZealAllocCounter::new(self);
-
-                    let allocatable_bytes = store
-                        .gc_store
-                        .as_ref()
-                        .map_or(0, |gc_store| gc_store.gc_heap_allocatable_bytes());
-                    let last_gc_heap_usage = store.gc_store.as_ref().map_or(0, |gc_store| {
-                        gc_store.last_post_gc_allocated_bytes.unwrap_or(0)
-                    });
-
-                    if should_collect_first(bytes_needed, allocatable_bytes, last_gc_heap_usage) {
-                        log::trace!(
-                            "Collecting first, then retrying; growing GC heap if collecting didn't \
-                             free up enough space, then retrying again"
-                        );
-                        store
-                            .gc(limiter.as_deref_mut(), None, None, asyncness)
-                            .await?;
-
-                        match alloc_func(&mut store, value) {
-                            Ok(x) => Ok(x),
-                            Err(e) => match e.downcast::<crate::GcHeapOutOfMemory<T>>() {
-                                Ok(oom2) => {
-                                    // Collection wasn't enough; grow and try
-                                    // one final time.
-                                    let (value, _) = oom2.take_inner();
-                                    // Ignore error; we'll get one from
-                                    // `alloc_func` below if growth failed and
-                                    // failure to grow was fatal.
-                                    let _ =
-                                        store.grow_gc_heap(limiter, bytes_needed, asyncness).await;
-
-                                    alloc_func(&mut store, value)
-                                }
-                                Err(e) => Err(e),
-                            },
-                        }
-                    } else {
-                        log::trace!(
-                            "Grow GC heap first, collecting if growth failed, then retrying"
-                        );
-
-                        if let Err(e) = store
-                            .grow_gc_heap(limiter.as_deref_mut(), bytes_needed.max(1), asyncness)
-                            .await
-                        {
-                            log::trace!("growing GC heap failed: {e}");
-                            store.gc(limiter, None, None, asyncness).await?;
-                        }
-
-                        alloc_func(&mut store, value)
-                    }
-                }
-                Err(e) => Err(e),
-            },
+        let mut alloc = GcAlloc::new(value, alloc_func);
+        loop {
+            if let Some(x) = alloc.try_alloc(self)? {
+                return Ok(x);
+            }
+            alloc
+                .make_room(self, limiter.as_deref_mut(), asyncness)
+                .await?;
         }
     }
 
@@ -1098,6 +1037,195 @@ impl<'a> WithoutGcZealAllocCounter<'a> {
     pub fn new(store: &'a mut StoreOpaque) -> Self {
         let counter = store.replace_gc_zeal_alloc_counter(None);
         WithoutGcZealAllocCounter { store, counter }
+    }
+}
+
+/// State machine for a GC allocation which applies various heuristics around
+/// collection and growing the heap on failure.
+///
+/// This structure is intended to be a low-level source of truth of how to
+/// manage GC allocations on the heap from both the host and core wasm. This is
+/// called from manual host-side allocations as well as the `gc_alloc_raw`
+/// libcall for example.
+///
+/// The `F` type parameter is the actual allocation closure itself which
+/// receives both the store and `T`, and `T` is arbitrary user-provided state as
+/// needed. The `F` closure should fail with `GcHeapOutOfMemory<T>` if the
+/// allocation did not fail in a fatal manner.
+///
+/// The general structure of this type is to, in a loop, call `try_alloc` and on
+/// failure call `make_room`. Any error returned from these functions is fatal
+/// so `?` can be used to propagate errors.
+pub(crate) struct GcAlloc<T, F> {
+    value: Option<T>,
+    alloc: F,
+    bytes_needed: u64,
+    step: GcAllocStep,
+}
+
+/// Possible states in a [`GcAlloc`].
+///
+/// Note that the state machine here is intertwined with the expected protocol
+/// of `GcAlloc` itself which is a loop around `try_alloc` then `make_room` on
+/// failure. Consequently invocation of `make_room` implies an allocation
+/// failure, and success from `try_alloc` terminates the state machine
+/// because the `GcAlloc` is going to be thrown away. On allocation success
+/// the internal state isn't updated to say so, it's just assumed callers won't
+/// keep going.
+#[derive(Clone, Copy)]
+enum GcAllocStep {
+    /// Initial state: no allocation attempt has failed yet.
+    ///
+    /// On `try_alloc` failure, transitions to `Failed`.
+    ///
+    /// When following protocol `make_room` will never see this state, but for
+    /// completeness it works the same as `Failed` when `make_room` is called.
+    Initial,
+
+    /// An allocation attempt failed.
+    ///
+    /// On `try_alloc` failure, nothing state change.
+    ///
+    /// On `make_room` the heap has not been collected or grown yet, so a
+    /// heuristic is applied and the state transitions to either `Collected` or
+    /// `Done`.
+    Failed,
+
+    /// The GC heap has been collected.
+    ///
+    /// On `try_alloc` failure, nothing state change.
+    ///
+    /// On `make_room` this represents that the GC heap has already been
+    /// collected, so a growth is attempted and if so transitions to the `Done`
+    /// state.
+    Collected,
+
+    /// All steps to make room have been taken.
+    ///
+    /// On `try_alloc` failure, nothing state change.
+    ///
+    /// On `make_room` this represents that the GC heap has both been collected
+    /// and a growth was attempted, so there's no further possibility of
+    /// progress and a fatal error is unconditionally returned.
+    Done,
+}
+
+impl<T, U, F> GcAlloc<T, F>
+where
+    T: Send + Sync + 'static,
+    F: Fn(&mut StoreOpaque, T) -> Result<U>,
+{
+    /// Creates the state machine for allocating with `alloc`.
+    pub(crate) fn new(value: T, alloc: F) -> Self {
+        GcAlloc {
+            value: Some(value),
+            alloc,
+            bytes_needed: 0,
+            step: GcAllocStep::Initial,
+        }
+    }
+
+    /// Attempts the allocation, returning `None` if room must be made for it
+    /// with `make_room` first.
+    pub(crate) fn try_alloc(&mut self, store: &mut StoreOpaque) -> Result<Option<U>> {
+        if store.gc_store.is_none() {
+            return Ok(None);
+        }
+        let Some(value) = self.value.take() else {
+            bail_bug!("GC allocation retried after it finished");
+        };
+
+        // Don't let the GC zeal allocation counter force retries to fail.
+        let result = match self.step {
+            GcAllocStep::Initial => (self.alloc)(store, value),
+            _ => (self.alloc)(&mut WithoutGcZealAllocCounter::new(store), value),
+        };
+
+        match result {
+            Ok(x) => Ok(Some(x)),
+            Err(e) => match e.downcast::<GcHeapOutOfMemory<T>>() {
+                Ok(oom) => {
+                    log::trace!("Got GC heap OOM: {oom}");
+                    let (value, oom) = oom.take_inner();
+                    self.value = Some(value);
+                    self.bytes_needed = oom.bytes_needed();
+                    if let GcAllocStep::Initial = self.step {
+                        self.step = GcAllocStep::Failed;
+                    }
+                    Ok(None)
+                }
+                Err(e) => Err(e),
+            },
+        }
+    }
+
+    /// Takes the next step to make room for the allocation, failing with
+    /// `GcHeapOutOfMemory<T>` once all steps have been taken.
+    ///
+    /// Upon successful return from this function `try_alloc` should be called
+    /// again.
+    pub(crate) async fn make_room(
+        &mut self,
+        store: &mut StoreOpaque,
+        mut limiter: Option<&mut StoreResourceLimiter<'_>>,
+        asyncness: Asyncness,
+    ) -> Result<()> {
+        if store.gc_store.is_none() {
+            return store.ensure_gc_store(limiter).await.map(drop);
+        }
+
+        let bytes_needed = self.bytes_needed;
+        match self.step {
+            // If the heap hasn't been grown or collected yet then apply the
+            // `should_collect_first` first heuristic to figure out what should
+            // happen.
+            GcAllocStep::Initial | GcAllocStep::Failed => {
+                let gc_store = store.unwrap_gc_store();
+                let allocatable_bytes = gc_store.gc_heap_allocatable_bytes();
+                let last_gc_heap_usage = gc_store.last_post_gc_allocated_bytes.unwrap_or(0);
+
+                if should_collect_first(bytes_needed, allocatable_bytes, last_gc_heap_usage) {
+                    log::trace!(
+                        "Collecting first, then retrying; growing GC heap if collecting didn't \
+                         free up enough space, then retrying again"
+                    );
+                    store.gc(limiter, None, None, asyncness).await?;
+                    self.step = GcAllocStep::Collected;
+                } else {
+                    log::trace!("Grow GC heap first, collecting if growth failed, then retrying");
+                    if let Err(e) = store
+                        .grow_gc_heap(limiter.as_deref_mut(), bytes_needed.max(1), asyncness)
+                        .await
+                    {
+                        log::trace!("growing GC heap failed: {e}");
+                        store.gc(limiter, None, None, asyncness).await?;
+                    }
+                    self.step = GcAllocStep::Done;
+                }
+                Ok(())
+            }
+
+            // In this case the GC heap was previously collected, but allocation
+            // still failed, so grow the heap.
+            //
+            // Note that errors are ignored here because the final allocation
+            // attempt will fail if growth failed and failure to grow was
+            // fatal.
+            GcAllocStep::Collected => {
+                let _ = store.grow_gc_heap(limiter, bytes_needed, asyncness).await;
+                self.step = GcAllocStep::Done;
+                Ok(())
+            }
+
+            // Nothing further can be done for this allocation, so just return
+            // an error.
+            GcAllocStep::Done => {
+                let Some(value) = self.value.take() else {
+                    bail_bug!("GC allocation retried after it finished");
+                };
+                Err(GcHeapOutOfMemory::new(value, bytes_needed).into())
+            }
+        }
     }
 }
 
