@@ -26,11 +26,12 @@ impl UnwindRegistration {
         let unit_len = mem::size_of::<Entry>();
         assert!(unwind_len % unit_len == 0);
         unsafe {
-            if !RtlAddFunctionTable(
+            if RtlAddFunctionTable(
                 unwind_info as *mut Entry,
                 (unwind_len / unit_len).try_into().unwrap(),
                 base_address as _,
-            ) {
+            ) != 1
+            {
                 bail!("failed to register function table");
             }
         }
