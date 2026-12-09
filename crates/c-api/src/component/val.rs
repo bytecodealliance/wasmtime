@@ -7,7 +7,7 @@ use std::mem::{ManuallyDrop, MaybeUninit};
 use std::ptr;
 use std::slice;
 use wasmtime::component::{ResourceAny, ResourceDynamic, Val};
-use wasmtime::{Error, Result, format_err};
+use wasmtime::{Error, Result, bail, format_err};
 
 crate::declare_vecs! {
     (
@@ -64,13 +64,14 @@ impl TryFrom<&wasmtime_component_vallist_t> for Vec<Val> {
     }
 }
 
-impl From<&[Val]> for wasmtime_component_vallist_t {
-    fn from(value: &[Val]) -> Self {
-        value
+impl TryFrom<&[Val]> for wasmtime_component_vallist_t {
+    type Error = Error;
+    fn try_from(value: &[Val]) -> Result<Self> {
+        Ok(value
             .iter()
-            .map(wasmtime_component_val_t::from)
-            .collect::<Vec<_>>()
-            .into()
+            .map(wasmtime_component_val_t::try_from)
+            .collect::<Result<Vec<_>>>()?
+            .into())
     }
 }
 
@@ -85,16 +86,19 @@ impl TryFrom<&wasmtime_component_valmap_t> for Vec<(Val, Val)> {
     }
 }
 
-impl From<&[(Val, Val)]> for wasmtime_component_valmap_t {
-    fn from(value: &[(Val, Val)]) -> Self {
-        value
+impl TryFrom<&[(Val, Val)]> for wasmtime_component_valmap_t {
+    type Error = Error;
+    fn try_from(value: &[(Val, Val)]) -> Result<Self> {
+        Ok(value
             .iter()
-            .map(|(k, v)| wasmtime_component_valmap_entry_t {
-                key: wasmtime_component_val_t::from(k),
-                value: wasmtime_component_val_t::from(v),
+            .map(|(k, v)| {
+                Ok(wasmtime_component_valmap_entry_t {
+                    key: wasmtime_component_val_t::try_from(k)?,
+                    value: wasmtime_component_val_t::try_from(v)?,
+                })
             })
-            .collect::<Vec<_>>()
-            .into()
+            .collect::<Result<Vec<_>>>()?
+            .into())
     }
 }
 
@@ -128,12 +132,13 @@ impl TryFrom<&wasmtime_component_valrecord_entry_t> for (String, Val) {
     }
 }
 
-impl From<&(String, Val)> for wasmtime_component_valrecord_entry_t {
-    fn from((name, val): &(String, Val)) -> Self {
-        Self {
+impl TryFrom<&(String, Val)> for wasmtime_component_valrecord_entry_t {
+    type Error = Error;
+    fn try_from((name, val): &(String, Val)) -> Result<Self> {
+        Ok(Self {
             name: wasm_name_t::from_name(name.clone()),
-            val: wasmtime_component_val_t::from(val),
-        }
+            val: wasmtime_component_val_t::try_from(val)?,
+        })
     }
 }
 
@@ -144,13 +149,14 @@ impl TryFrom<&wasmtime_component_valrecord_t> for Vec<(String, Val)> {
     }
 }
 
-impl From<&[(String, Val)]> for wasmtime_component_valrecord_t {
-    fn from(value: &[(String, Val)]) -> Self {
-        value
+impl TryFrom<&[(String, Val)]> for wasmtime_component_valrecord_t {
+    type Error = Error;
+    fn try_from(value: &[(String, Val)]) -> Result<Self> {
+        Ok(value
             .iter()
-            .map(wasmtime_component_valrecord_entry_t::from)
-            .collect::<Vec<_>>()
-            .into()
+            .map(wasmtime_component_valrecord_entry_t::try_from)
+            .collect::<Result<Vec<_>>>()?
+            .into())
     }
 }
 
@@ -161,13 +167,14 @@ impl TryFrom<&wasmtime_component_valtuple_t> for Vec<Val> {
     }
 }
 
-impl From<&[Val]> for wasmtime_component_valtuple_t {
-    fn from(value: &[Val]) -> Self {
-        value
+impl TryFrom<&[Val]> for wasmtime_component_valtuple_t {
+    type Error = Error;
+    fn try_from(value: &[Val]) -> Result<Self> {
+        Ok(value
             .iter()
-            .map(wasmtime_component_val_t::from)
-            .collect::<Vec<_>>()
-            .into()
+            .map(wasmtime_component_val_t::try_from)
+            .collect::<Result<Vec<_>>>()?
+            .into())
     }
 }
 
@@ -195,14 +202,13 @@ pub struct wasmtime_component_valvariant_t {
     val: Option<Box<wasmtime_component_val_t>>,
 }
 
-impl From<(&String, &Option<Box<Val>>)> for wasmtime_component_valvariant_t {
-    fn from((discriminant, value): (&String, &Option<Box<Val>>)) -> Self {
-        Self {
+impl TryFrom<(&String, &Option<Box<Val>>)> for wasmtime_component_valvariant_t {
+    type Error = Error;
+    fn try_from((discriminant, value): (&String, &Option<Box<Val>>)) -> Result<Self> {
+        Ok(Self {
             discriminant: wasm_name_t::from_name(discriminant.clone()),
-            val: value
-                .as_ref()
-                .map(|x| Box::new(wasmtime_component_val_t::from(x.as_ref()))),
-        }
+            val: option_box_from_val(value)?,
+        })
     }
 }
 
@@ -237,18 +243,17 @@ impl TryFrom<&wasmtime_component_valresult_t>
     }
 }
 
-impl From<&core::result::Result<Option<Box<Val>>, Option<Box<Val>>>>
+impl TryFrom<&core::result::Result<Option<Box<Val>>, Option<Box<Val>>>>
     for wasmtime_component_valresult_t
 {
-    fn from(value: &core::result::Result<Option<Box<Val>>, Option<Box<Val>>>) -> Self {
+    type Error = Error;
+    fn try_from(value: &core::result::Result<Option<Box<Val>>, Option<Box<Val>>>) -> Result<Self> {
         let (Ok(x) | Err(x)) = value;
 
-        Self {
+        Ok(Self {
             is_ok: value.is_ok(),
-            val: x
-                .as_ref()
-                .map(|x| Box::new(wasmtime_component_val_t::from(x.as_ref()))),
-        }
+            val: option_box_from_val(x)?,
+        })
     }
 }
 
@@ -295,6 +300,12 @@ fn name_to_string(name: &wasm_name_t) -> Result<String> {
     Ok(String::from_utf8(name.clone().take())?)
 }
 
+fn option_box_from_val(val: &Option<Box<Val>>) -> Result<Option<Box<wasmtime_component_val_t>>> {
+    val.as_ref()
+        .map(|x| wasmtime_component_val_t::try_from(x.as_ref()).map(Box::new))
+        .transpose()
+}
+
 fn option_box_try_from(val: &Option<Box<wasmtime_component_val_t>>) -> Result<Option<Box<Val>>> {
     val.as_ref()
         .map(|x| Val::try_from(x.as_ref()).map(Box::new))
@@ -338,9 +349,10 @@ impl TryFrom<&wasmtime_component_val_t> for Val {
     }
 }
 
-impl From<&Val> for wasmtime_component_val_t {
-    fn from(value: &Val) -> Self {
-        match value {
+impl TryFrom<&Val> for wasmtime_component_val_t {
+    type Error = Error;
+    fn try_from(value: &Val) -> Result<Self> {
+        Ok(match value {
             Val::Bool(x) => wasmtime_component_val_t::Bool(*x),
             Val::S8(x) => wasmtime_component_val_t::S8(*x),
             Val::U8(x) => wasmtime_component_val_t::U8(*x),
@@ -354,32 +366,32 @@ impl From<&Val> for wasmtime_component_val_t {
             Val::Float64(x) => wasmtime_component_val_t::F64(*x),
             Val::Char(x) => wasmtime_component_val_t::Char(*x as _),
             Val::String(x) => wasmtime_component_val_t::String(wasm_name_t::from_name(x.clone())),
-            Val::List(x) => wasmtime_component_val_t::List(x.as_slice().into()),
-            Val::Record(x) => wasmtime_component_val_t::Record(x.as_slice().into()),
-            Val::Tuple(x) => wasmtime_component_val_t::Tuple(x.as_slice().into()),
+            Val::List(x) => wasmtime_component_val_t::List(x.as_slice().try_into()?),
+            Val::Record(x) => wasmtime_component_val_t::Record(x.as_slice().try_into()?),
+            Val::Tuple(x) => wasmtime_component_val_t::Tuple(x.as_slice().try_into()?),
             Val::Variant(discriminant, val) => {
-                wasmtime_component_val_t::Variant((discriminant, val).into())
+                wasmtime_component_val_t::Variant((discriminant, val).try_into()?)
             }
             Val::Enum(x) => wasmtime_component_val_t::Enum(wasm_name_t::from_name(x.clone())),
-            Val::Option(x) => wasmtime_component_val_t::Option(
-                x.as_ref()
-                    .map(|x| Box::new(wasmtime_component_val_t::from(x.as_ref()))),
-            ),
-            Val::Result(x) => wasmtime_component_val_t::Result(x.into()),
+            Val::Option(x) => wasmtime_component_val_t::Option(option_box_from_val(x)?),
+            Val::Result(x) => wasmtime_component_val_t::Result(x.try_into()?),
             Val::Flags(x) => wasmtime_component_val_t::Flags(x.as_slice().into()),
-            Val::Map(x) => wasmtime_component_val_t::Map(x.as_slice().into()),
+            Val::Map(x) => wasmtime_component_val_t::Map(x.as_slice().try_into()?),
             Val::Resource(resource_any) => {
                 wasmtime_component_val_t::Resource(Box::new(wasmtime_component_resource_any_t {
                     resource: *resource_any,
                 }))
             }
-            Val::Future(_) => todo!(),
-            Val::Stream(_) => todo!(),
-            Val::ErrorContext(_) => todo!(),
+            // FIXME: these types are not yet representable in the C API.
+            Val::Future(_) => bail!("`future` values are not supported in the C API"),
+            Val::Stream(_) => bail!("`stream` values are not supported in the C API"),
+            Val::ErrorContext(_) => {
+                bail!("`error-context` values are not supported in the C API")
+            }
             Val::FixedLengthList(ty) => wasmtime_component_val_t::FixedLengthList(
-                wasmtime_component_vallist_t::from(ty.as_ref()),
+                wasmtime_component_vallist_t::try_from(ty.as_ref())?,
             ),
-        }
+        })
     }
 }
 

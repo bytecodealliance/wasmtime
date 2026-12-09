@@ -129,8 +129,8 @@ pub unsafe extern "C" fn wasmtime_component_linker_instance_add_func(
 
             let mut args = args
                 .iter()
-                .map(|x| wasmtime_component_val_t::from(x))
-                .collect::<Vec<_>>();
+                .map(wasmtime_component_val_t::try_from)
+                .collect::<wasmtime::Result<Vec<_>>>()?;
 
             let mut c_rets = vec![wasmtime_component_val_t::Bool(false); rets.len()];
 
@@ -194,10 +194,14 @@ pub unsafe extern "C" fn wasmtime_component_linker_instance_add_func_async(
             .func_new_async(&name, move |ctx, ty, args, rets| {
                 let _ = &foreign;
 
-                let mut c_args = args
+                let mut c_args = match args
                     .iter()
-                    .map(|x| wasmtime_component_val_t::from(x))
-                    .collect::<Vec<_>>();
+                    .map(wasmtime_component_val_t::try_from)
+                    .collect::<wasmtime::Result<Vec<_>>>()
+                {
+                    Ok(args) => args,
+                    Err(e) => return Box::new(async { Err(e) }),
+                };
 
                 let mut c_rets = vec![wasmtime_component_val_t::Bool(false); rets.len()];
                 let c_ty = Box::new(wasmtime_component_func_type_t::from(ty));
