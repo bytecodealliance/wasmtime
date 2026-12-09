@@ -149,20 +149,17 @@ wasmtime_module_deserialize_file(wasm_engine_t *engine, const char *path,
  * \brief Deserialize a module from an open Unix file descriptor.
  *
  * This function is the same as #wasmtime_module_deserialize_file except that
- * it takes ownership of an already-open file descriptor instead of opening a
- * path from the filesystem. This is useful in sandboxed processes where
- * `open`/`openat` is blocked.
+ * it takes ownership of an already-open file descriptor. This is useful in
+ * sandboxed processes where `open`/`openat` is blocked.
  *
- * Ownership of `fd` is unconditionally transferred to Wasmtime (it is closed
- * on failure as well as when the returned module is dropped). The returned
- * error and module are owned by the caller.
+ * Ownership of `fd` is unconditionally transferred to Wasmtime. It is closed
+ * on failure or when the returned module is dropped. The returned error and
+ * module are owned by the caller.
  *
- * This function is not safe to receive arbitrary user input; it is only safe
- * to pass output from previous calls to #wasmtime_module_serialize, and the
- * underlying file must not be modified for the lifetime of the returned module
- * because its contents are memory-mapped. See the Rust documentation for more
- * information:
- * https://docs.wasmtime.dev/api/wasmtime/struct.Module.html#method.deserialize_open_file
+ * This function is not safe to receive arbitrary user input. See the Rust
+ * documentation for more information on what inputs are safe to pass in here
+ * (e.g. only that of `wasmtime_module_serialize`). The underlying file must
+ * not be modified for the lifetime of the returned module.
  */
 WASM_API_EXTERN wasmtime_error_t *
 wasmtime_module_deserialize_open_file(wasm_engine_t *engine, int fd,
