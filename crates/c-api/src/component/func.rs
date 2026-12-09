@@ -19,11 +19,17 @@ pub unsafe extern "C" fn wasmtime_component_func_call(
         .iter()
         .map(Val::try_from)
         .collect::<wasmtime::Result<Vec<_>>>()
-        .and_then(|args| func.call(&mut context, &args, &mut results));
+        .and_then(|args| func.call(&mut context, &args, &mut results))
+        .and_then(|()| {
+            results
+                .iter()
+                .map(wasmtime_component_val_t::try_from)
+                .collect::<wasmtime::Result<Vec<_>>>()
+        });
 
-    crate::handle_result(result, |_| {
-        for (c_val, rust_val) in std::iter::zip(c_results, results) {
-            *c_val = wasmtime_component_val_t::from(&rust_val);
+    crate::handle_result(result, |rets| {
+        for (c_val, rust_val) in std::iter::zip(c_results, rets) {
+            *c_val = rust_val;
         }
     })
 }
@@ -55,10 +61,19 @@ pub unsafe extern "C" fn wasmtime_component_func_call_async<'a>(
         };
         let mut results = vec![Val::Bool(false); c_results.len()];
 
-        match func.call_async(&mut context, &args, &mut results).await {
-            Ok(()) => {
-                for (c_val, rust_val) in std::iter::zip(c_results.iter_mut(), results) {
-                    *c_val = wasmtime_component_val_t::from(&rust_val);
+        let result = func
+            .call_async(&mut context, &args, &mut results)
+            .await
+            .and_then(|()| {
+                results
+                    .iter()
+                    .map(wasmtime_component_val_t::try_from)
+                    .collect::<wasmtime::Result<Vec<_>>>()
+            });
+        match result {
+            Ok(rets) => {
+                for (c_val, rust_val) in std::iter::zip(c_results.iter_mut(), rets) {
+                    *c_val = rust_val;
                 }
             }
             Err(err) => {
