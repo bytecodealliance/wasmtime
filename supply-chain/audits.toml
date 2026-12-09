@@ -2189,6 +2189,12 @@ who = "Andrew Brown <andrew.brown@intel.com>"
 criteria = "safe-to-deploy"
 delta = "0.21.3 -> 0.22.1"
 
+[[audits.base64]]
+who = "Alex Crichton <alex@alexcrichton.com>"
+criteria = "safe-to-deploy"
+delta = "0.22.1 -> 0.23.1"
+notes = "Simd acceleration added, dependency updates, API updates, but nothing awry."
+
 [[audits.beef]]
 who = "Pat Hickey <pat@moreproductive.org>"
 criteria = "safe-to-deploy"
@@ -2783,6 +2789,12 @@ who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
 delta = "0.4.3 -> 0.5.1"
 notes = "API refactors, support for new symbols, nothing awry."
+
+[[audits.cpp_demangle]]
+who = "Alex Crichton <alex@alexcrichton.com>"
+criteria = "safe-to-deploy"
+delta = "0.5.1 -> 0.6.0"
+notes = "More demangling, more tests, etc. Nothing awry."
 
 [[audits.cpufeatures]]
 who = "Alex Crichton <alex@alexcrichton.com>"
@@ -4646,6 +4658,12 @@ notes = """
 A bunch of updates to existing unsafe code, mostly to use newer methods that are
 now available after an MSRV bump. Looks fine.
 """
+
+[[audits.region]]
+who = "Alex Crichton <alex@alexcrichton.com>"
+criteria = "safe-to-deploy"
+delta = "4.0.0 -> 4.0.2"
+notes = "Mostly docs, examples, and modernizations, nothing awry."
 
 [[audits.rustc-demangle]]
 who = "Alex Crichton <alex@alexcrichton.com>"
@@ -7869,6 +7887,12 @@ criteria = "safe-to-deploy"
 user-id = 189 # Andrew Gallant (BurntSushi)
 start = "2019-06-09"
 end = "2024-07-15"
+
+[[trusted.walkdir]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:BurntSushi/walkdir"
+start = "2026-12-08"
+end = "2027-12-09"
 
 [[trusted.wasi]]
 criteria = "safe-to-deploy"
