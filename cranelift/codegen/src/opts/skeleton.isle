@@ -18,6 +18,15 @@
 (rule (simplify_skeleton (uadd_overflow_trap a @ (uextend ty _) b @ (uextend ty _) _))
       (iadd ty a b))
 
+;; Adding a constant `k` to a zero-extended value cannot overflow when even the
+;; largest extended value fits: `umax(narrow) + k <= umax(ty)`.
+(rule (simplify_skeleton (uadd_overflow_trap a @ (uextend ty (value_type narrow)) b @ (iconst_u ty k) _))
+      (if-let _ (checked_add_with_type ty (ty_umax narrow) k))
+      (iadd ty a b))
+(rule (simplify_skeleton (uadd_overflow_trap b @ (iconst_u ty k) a @ (uextend ty (value_type narrow)) _))
+      (if-let _ (checked_add_with_type ty (ty_umax narrow) k))
+      (iadd ty b a))
+
 ;; Conditional branches with known-true condition.
 (rule (simplify_skeleton (brif (iconst_u _ (u64_when_non_zero)) then_dest _))
       (jump then_dest))

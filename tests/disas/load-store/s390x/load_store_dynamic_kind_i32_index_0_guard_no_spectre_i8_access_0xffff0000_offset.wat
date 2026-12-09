@@ -27,13 +27,12 @@
 ;;       lgr     %r1, %r15
 ;;       aghi    %r15, -0xa0
 ;;       stg     %r1, 0(%r15)
+;;       lg      %r3, 0x40(%r2)
 ;;       llgfr   %r6, %r4
-;;       llilf   %r3, 0xffff0001
-;;       algfr   %r3, %r4
-;;       jgnle   0x38
-;;       lg      %r4, 0x40(%r2)
-;;       clgr    %r3, %r4
-;;       jgh     0x48
+;;       llilf   %r4, 0xffff0001
+;;       agrk    %r4, %r6, %r4
+;;       clgr    %r4, %r3
+;;       jgh     0x42
 ;;       ag      %r6, 0x38(%r2)
 ;;       llilh   %r2, 0xffff
 ;;       stc     %r5, 0(%r2, %r6)
@@ -49,15 +48,14 @@
 ;;       lgr     %r1, %r15
 ;;       aghi    %r15, -0xa0
 ;;       stg     %r1, 0(%r15)
-;;       llgfr   %r5, %r4
-;;       llilf   %r3, 0xffff0001
-;;       algfr   %r3, %r4
-;;       jgnle   0x9c
-;;       lg      %r4, 0x40(%r2)
-;;       clgr    %r3, %r4
-;;       jgh     0xac
-;;       ag      %r5, 0x38(%r2)
+;;       lg      %r3, 0x40(%r2)
+;;       llgfr   %r6, %r4
+;;       llilf   %r4, 0xffff0001
+;;       agrk    %r4, %r6, %r4
+;;       clgr    %r4, %r3
+;;       jgh     0x9e
+;;       ag      %r6, 0x38(%r2)
 ;;       llilh   %r2, 0xffff
-;;       llc     %r2, 0(%r2, %r5)
+;;       llc     %r2, 0(%r2, %r6)
 ;;       lmg     %r14, %r15, 0x110(%r15)
 ;;       br      %r14

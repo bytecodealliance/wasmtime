@@ -56,8 +56,8 @@
 ;; @004c                               v19 = select_spectre_guard v5, v8, v17  ; v8 = 0
 ;; @004c                               v20 = load.i32 little region4 v19
 ;; @0051                               v22 = iconst.i64 0x0010_0003
-;; @0051                               v23 = uadd_overflow_trap v3, v22, heap_oob  ; v22 = 0x0010_0003
-;; @0051                               v25 = icmp ugt v23, v4
+;;                                     v33 = iadd v3, v22  ; v22 = 0x0010_0003
+;; @0051                               v25 = icmp ugt v33, v4
 ;; @0051                               v28 = iconst.i64 0x000f_ffff
 ;; @0051                               v29 = iadd v7, v28  ; v28 = 0x000f_ffff
 ;; @0051                               v31 = select_spectre_guard v25, v8, v29  ; v8 = 0
@@ -93,8 +93,8 @@
 ;; @0064                               v21 = select_spectre_guard v8, v11, v19  ; v11 = 0
 ;; @0064                               store little region4 v4, v21
 ;; @006b                               v23 = iconst.i64 0x0010_0003
-;; @006b                               v24 = uadd_overflow_trap v6, v23, heap_oob  ; v23 = 0x0010_0003
-;; @006b                               v26 = icmp ugt v24, v7
+;;                                     v33 = iadd v6, v23  ; v23 = 0x0010_0003
+;; @006b                               v26 = icmp ugt v33, v7
 ;; @006b                               v29 = iconst.i64 0x000f_ffff
 ;; @006b                               v30 = iadd v10, v29  ; v29 = 0x000f_ffff
 ;; @006b                               v32 = select_spectre_guard v26, v11, v30  ; v11 = 0
