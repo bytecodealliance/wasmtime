@@ -230,19 +230,24 @@ pub unsafe extern "C" fn wasmtime_module_deserialize_file(
     })
 }
 
+#[cfg(windows)]
+#[allow(non_camel_case_types)]
+pub type wasmtime_open_file_t = std::os::windows::io::RawHandle;
+#[cfg(not(windows))]
+#[allow(non_camel_case_types)]
+pub type wasmtime_open_file_t = std::os::fd::RawFd;
+
 #[unsafe(no_mangle)]
-#[cfg(unix)]
 pub unsafe extern "C" fn wasmtime_module_deserialize_open_file(
     engine: &wasm_engine_t,
-    fd: std::os::fd::RawFd,
+    file: wasmtime_open_file_t,
     out: &mut *mut wasmtime_module_t,
 ) -> Option<Box<wasmtime_error_t>> {
-    let result = if fd < 0 {
-        Err(wasmtime::format_err!("invalid file descriptor: {fd}"))
-    } else {
-        let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
-        unsafe { Module::deserialize_open_file(&engine.engine, file) }
-    };
+    #[cfg(windows)]
+    let file = unsafe { std::os::windows::io::FromRawHandle::from_raw_handle(file) };
+    #[cfg(not(windows))]
+    let file = unsafe { std::os::fd::FromRawFd::from_raw_fd(file) };
+    let result = unsafe { Module::deserialize_open_file(&engine.engine, file) };
     handle_result(result, |module| {
         *out = Box::into_raw(Box::new(wasmtime_module_t { module }));
     })

@@ -64,9 +64,6 @@ TEST(Module, DeserializeOpenFile) {
   Module m = Module::compile(engine, "(module (func (export \"f\")))").unwrap();
   auto serialized = m.serialize().unwrap();
 
-  // Negative file descriptors are rejected.
-  EXPECT_FALSE(Module::deserialize_open_file(engine, -1));
-
   // Invalid contents return an error and still close the transferred fd.
   int bad_fd = create_temp_fd(nullptr, 0);
   ASSERT_GE(bad_fd, 0);

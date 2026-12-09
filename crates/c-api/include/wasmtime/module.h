@@ -11,6 +11,10 @@
 #include <wasmtime/conf.h>
 #include <wasmtime/error.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -144,17 +148,34 @@ WASM_API_EXTERN wasmtime_error_t *
 wasmtime_module_deserialize_file(wasm_engine_t *engine, const char *path,
                                  wasmtime_module_t **ret);
 
-#if defined(__unix__) || defined(__APPLE__)
 /**
- * \brief Deserialize a module from an open Unix file descriptor.
+ * \typedef wasmtime_open_file_t
+ * \brief A platform-specific handle to an open file.
+ *
+ * On Windows this is a `HANDLE`. On all other platforms this is an `int` file
+ * descriptor.
+ */
+#ifdef _WIN32
+typedef HANDLE wasmtime_open_file_t;
+#else
+typedef int wasmtime_open_file_t;
+#endif
+
+/**
+ * \brief Deserialize a module from an already-open file.
  *
  * This function is the same as #wasmtime_module_deserialize_file except that
- * it takes ownership of an already-open file descriptor. This is useful in
- * sandboxed processes where `open`/`openat` is blocked.
+ * it takes ownership of an already-open file. This is useful in sandboxed
+ * processes where opening files by path is not permitted.
  *
- * Ownership of `fd` is unconditionally transferred to Wasmtime. It is closed
+ * Ownership of `file` is unconditionally transferred to Wasmtime. It is closed
  * on failure or when the returned module is dropped. The returned error and
- * module are owned by the caller.
+ * module are owned by the caller. It is the caller's responsibility to ensure
+ * that `file` is a valid, open file which it owns.
+ *
+ * On Windows the handle must have been opened with at least
+ * `GENERIC_READ | GENERIC_EXECUTE` access since the file is mapped into memory
+ * as copy-on-write and executable.
  *
  * This function is not safe to receive arbitrary user input. See the Rust
  * documentation for more information on what inputs are safe to pass in here
@@ -162,9 +183,9 @@ wasmtime_module_deserialize_file(wasm_engine_t *engine, const char *path,
  * not be modified for the lifetime of the returned module.
  */
 WASM_API_EXTERN wasmtime_error_t *
-wasmtime_module_deserialize_open_file(wasm_engine_t *engine, int fd,
+wasmtime_module_deserialize_open_file(wasm_engine_t *engine,
+                                      wasmtime_open_file_t file,
                                       wasmtime_module_t **ret);
-#endif // defined(__unix__) || defined(__APPLE__)
 
 /**
  * \brief Returns the range of bytes in memory where this module’s compilation
