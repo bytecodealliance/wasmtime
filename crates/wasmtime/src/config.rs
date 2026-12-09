@@ -1436,11 +1436,8 @@ impl Config {
 
     /// This corresponds to the 🧵 emoji in the component model specification.
     ///
-    /// Please note that Wasmtime's support for this feature is _very_
-    /// incomplete.
-    ///
-    /// [proposal]:
-    ///     https://github.com/WebAssembly/component-model/pull/557
+    /// This has the same default as [`Config::wasm_component_model_async`]
+    /// (generally `true`).
     #[cfg(feature = "component-model-async")]
     pub fn wasm_component_model_threading(&mut self, enable: bool) -> &mut Self {
         self.wasm_features(WasmFeatures::CM_THREADING, enable);
@@ -2744,16 +2741,11 @@ impl Config {
         // these are pretty much exclusively runtime-related features so there's
         // no differentiation here between compilers.
         features.set(
-            WasmFeatures::COMPONENT_MODEL,
-            cfg!(feature = "component-model"),
-        );
-        features.set(WasmFeatures::CM_MAP, cfg!(feature = "component-model"));
-        features.set(
-            WasmFeatures::CM_IMPLEMENTS,
+            WasmFeatures::COMPONENT_MODEL | WasmFeatures::CM_MAP | WasmFeatures::CM_IMPLEMENTS,
             cfg!(feature = "component-model"),
         );
         features.set(
-            WasmFeatures::CM_ASYNC,
+            WasmFeatures::CM_ASYNC | WasmFeatures::CM_THREADING,
             self.tunables
                 .concurrency_support
                 .unwrap_or(cfg!(feature = "component-model-async")),
