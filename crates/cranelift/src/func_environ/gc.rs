@@ -27,7 +27,7 @@ use wasmtime_environ::{
 /// A trait for different collectors to emit any GC barriers they might require.
 pub trait GcCompiler {
     /// Get the GC type layouts for this GC compiler.
-    fn layouts(&self) -> &dyn GcTypeLayouts;
+    fn layouts(&self) -> &'static dyn GcTypeLayouts;
 
     /// Whether or not this `GcCompiler`'s collector can move objects.
     fn is_moving_collector(&self) -> bool;
@@ -37,7 +37,7 @@ pub trait GcCompiler {
     /// The array should be of the given type and its elements initialized as
     /// described by the given `ArrayInit`.
     fn alloc_uninit_array(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         array_type_index: TypeIndex,
@@ -49,7 +49,7 @@ pub trait GcCompiler {
     /// The struct should be of the given type and its fields initialized to the
     /// given values.
     fn alloc_struct(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         struct_type_index: TypeIndex,
@@ -64,7 +64,7 @@ pub trait GcCompiler {
     /// fill in. `tag_index` is used only to look up the appropriate
     /// exception object type.
     fn alloc_exn(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         tag_index: TagIndex,
@@ -106,7 +106,7 @@ pub trait GcCompiler {
     /// This method should return the cloned GC reference (an instance of
     /// `VMGcRef`) of type `i32`.
     fn translate_read_gc_reference(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
@@ -146,42 +146,19 @@ pub trait GcCompiler {
     ///   `VMGcRef` of Cranelift type `i32`; not a `*mut VMGcRef`.
     ///
     /// * `flags`: The memory flags that should be used when accessing `dst`.
+    ///
+    /// * `initialized`: Whether `dst` points to initialized memory (e.g. a
+    ///   valid previous value). If not initialized then write barriers are
+    ///   skipped for example.
     fn translate_write_gc_reference(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
         dst: ir::Value,
         new_val: ir::Value,
         flags: ir::MemFlagsData,
-    ) -> WasmResult<()>;
-
-    /// Same as [`Self::translate_write_gc_reference`] except that the
-    /// destination address has not been previously initialized.
-    ///
-    /// This will, for example, skip barriers on the destination address.
-    fn translate_init_gc_reference(
-        &mut self,
-        func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder,
-        ty: WasmRefType,
-        dst: ir::Value,
-        new_val: ir::Value,
-        flags: ir::MemFlagsData,
-    ) -> WasmResult<()>;
-
-    /// Stores `val` into `addr` with the `ty` specified.
-    ///
-    /// This initializes a previously-uninitialized field, so barriers on the
-    /// value previously stored at `addr`, if necessary, should not be executed.
-    fn init_field(
-        &mut self,
-        func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder,
-        ty: WasmStorageType,
-        addr: ir::Value,
-        access: GcAccess,
-        val: ir::Value,
+        initialized: Initialized,
     ) -> WasmResult<()>;
 }
 
@@ -189,19 +166,16 @@ mod copying;
 mod drc;
 mod null;
 
-/// Get the default GC compiler.
-pub fn gc_compiler(func_env: &mut FuncEnvironment<'_>) -> WasmResult<Box<dyn GcCompiler>> {
+/// Get the GC compiler for the configured collector.
+pub fn gc_compiler(func_env: &mut FuncEnvironment<'_>) -> WasmResult<&'static dyn GcCompiler> {
     // If this function requires a GC compiler, that is not too bad of an
     // over-approximation for it requiring a GC heap.
     func_env.needs_gc_heap = true;
 
     match func_env.tunables.collector {
-        Some(Collector::DeferredReferenceCounting) => Ok(Box::new(drc::DrcCompiler::default())),
-
-        Some(Collector::Null) => Ok(Box::new(null::NullCompiler::default())),
-
-        Some(Collector::Copying) => Ok(Box::new(copying::CopyingCompiler::default())),
-
+        Some(Collector::DeferredReferenceCounting) => Ok(&drc::DrcCompiler),
+        Some(Collector::Null) => Ok(&null::NullCompiler),
+        Some(Collector::Copying) => Ok(&copying::CopyingCompiler),
         None => Err(wasm_unsupported!(
             "support for GC types disabled at configuration time"
         )),
@@ -509,47 +483,14 @@ fn read_cont_ref_at_addr(
     ))
 }
 
-fn write_cont_ref_at_addr(
-    func_env: &mut FuncEnvironment<'_>,
-    builder: &mut FunctionBuilder<'_>,
-    ref_type: WasmRefType,
-    flags: ir::MemFlagsData,
-    field_addr: ir::Value,
-    contobj: ir::Value,
-) {
-    let id = intern_cont_ref(func_env, builder, ref_type, contobj);
-    builder.ins().store(flags, id, field_addr, 0);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Initialized {
+    Yes,
+    No,
 }
 
-fn write_func_ref_at_addr(
-    func_env: &mut FuncEnvironment<'_>,
-    builder: &mut FunctionBuilder<'_>,
-    ref_type: WasmRefType,
-    flags: ir::MemFlagsData,
-    field_addr: ir::Value,
-    func_ref: ir::Value,
-) -> WasmResult<()> {
-    // Convert the raw `funcref` into a `FuncRefTableId` for use in the
-    // GC heap.
-    let func_ref_id = intern_func_ref(func_env, builder, ref_type, func_ref)?;
-
-    // Store the id in the field.
-    builder.ins().store(flags, func_ref_id, field_addr, 0);
-
-    Ok(())
-}
-
-pub fn init_field_at_addr(
-    func_env: &mut FuncEnvironment<'_>,
-    builder: &mut FunctionBuilder<'_>,
-    field_ty: WasmStorageType,
-    field_addr: ir::Value,
-    access: GcAccess,
-    new_val: ir::Value,
-) -> WasmResult<()> {
-    gc_compiler(func_env)?.init_field(func_env, builder, field_ty, field_addr, access, new_val)
-}
-
+/// Stores `new_val` into the field at `field_addr`, using the write barrier
+/// that `initialized` calls for.
 pub fn write_field_at_addr(
     func_env: &mut FuncEnvironment<'_>,
     builder: &mut FunctionBuilder<'_>,
@@ -557,6 +498,7 @@ pub fn write_field_at_addr(
     field_addr: ir::Value,
     access: GcAccess,
     new_val: ir::Value,
+    initialized: Initialized,
 ) -> WasmResult<()> {
     // Data inside GC objects is always little endian.
     let flags = func_env
@@ -565,22 +507,34 @@ pub fn write_field_at_addr(
 
     match field_ty {
         WasmStorageType::I8 => {
+            assert_eq!(builder.func.dfg.value_type(new_val), ir::types::I32);
             builder.ins().istore8(flags, new_val, field_addr, 0);
         }
         WasmStorageType::I16 => {
+            assert_eq!(builder.func.dfg.value_type(new_val), ir::types::I32);
             builder.ins().istore16(flags, new_val, field_addr, 0);
         }
         WasmStorageType::Val(WasmValType::Ref(r)) => match r.heap_type.top() {
             WasmHeapTopType::Func => {
-                write_func_ref_at_addr(func_env, builder, r, flags, field_addr, new_val)?
+                // Convert the raw `funcref` into a `FuncRefTableId` for use in
+                // the GC heap and store the id in the field.
+                let func_ref_id = intern_func_ref(func_env, builder, r, new_val)?;
+                builder.ins().store(flags, func_ref_id, field_addr, 0);
             }
             WasmHeapTopType::Extern | WasmHeapTopType::Any | WasmHeapTopType::Exn => {
                 gc_compiler(func_env)?.translate_write_gc_reference(
-                    func_env, builder, r, field_addr, new_val, flags,
+                    func_env,
+                    builder,
+                    r,
+                    field_addr,
+                    new_val,
+                    flags,
+                    initialized,
                 )?;
             }
             WasmHeapTopType::Cont => {
-                write_cont_ref_at_addr(func_env, builder, r, flags, field_addr, new_val)
+                let id = intern_cont_ref(func_env, builder, r, new_val);
+                builder.ins().store(flags, id, field_addr, 0);
             }
         },
         WasmStorageType::Val(_) => {
@@ -592,15 +546,6 @@ pub fn write_field_at_addr(
         }
     }
     Ok(())
-}
-
-pub fn translate_struct_new(
-    func_env: &mut FuncEnvironment<'_>,
-    builder: &mut FunctionBuilder<'_>,
-    struct_type_index: TypeIndex,
-    fields: &[ir::Value],
-) -> WasmResult<ir::Value> {
-    gc_compiler(func_env)?.alloc_struct(func_env, builder, struct_type_index, &fields)
 }
 
 fn default_value(
@@ -754,6 +699,7 @@ pub fn translate_struct_set(
             field: u32::try_from(field_index).unwrap(),
         },
         new_val,
+        Initialized::Yes,
     )?;
 
     log::trace!("translate_struct_set: finished");
@@ -955,7 +901,7 @@ pub fn translate_array_new(
         CheckedEntity::Array {
             array: result,
             ty,
-            initialized: false,
+            initialized: Initialized::No,
         },
         zero,
         elem,
@@ -992,7 +938,7 @@ pub fn translate_array_new_default(
         CheckedEntity::Array {
             array: result,
             ty: interned_ty,
-            initialized: false,
+            initialized: Initialized::No,
         },
         zero,
         elem,
@@ -1023,13 +969,14 @@ pub fn translate_array_new_fixed(
             .ins()
             .iconst(ir::types::I32, i64::try_from(i).unwrap());
         let addr = array_elem_addr(func_env, builder, ty, result, index)?;
-        gc_compiler(func_env)?.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             array_ty.0.element_type,
             addr,
             GcAccess::ArrayElements { ty },
             *elem,
+            Initialized::No,
         )?;
     }
     Ok(result)
@@ -1248,6 +1195,7 @@ pub fn translate_array_set(
             ty: array_type_index,
         },
         value,
+        Initialized::Yes,
     )?;
 
     log::trace!("translate_array_set: finished");
@@ -1628,13 +1576,14 @@ fn initialize_struct_fields(
                 field,
             }
         };
-        gc_compiler(func_env)?.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             ty.element_type,
             field_addr,
             access,
             *val,
+            Initialized::No,
         )?;
     }
 
@@ -2015,7 +1964,7 @@ pub fn translate_array_new_entity(
         CheckedEntity::Array {
             array,
             ty: interned_type_index,
-            initialized: false,
+            initialized: Initialized::No,
         },
         entity,
         dst,

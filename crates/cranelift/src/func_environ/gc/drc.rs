@@ -16,16 +16,14 @@ use wasmtime_environ::{
 };
 
 #[derive(Default)]
-pub struct DrcCompiler {
-    layouts: DrcTypeLayouts,
-}
+pub struct DrcCompiler;
 
 impl DrcCompiler {
     /// Generate code to load the given GC reference's ref count.
     ///
     /// Assumes that the given `gc_ref` is a non-null, non-i31 GC reference.
     fn load_ref_count(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         gc_ref: ir::Value,
@@ -48,7 +46,7 @@ impl DrcCompiler {
     ///
     /// Assumes that the given `gc_ref` is a non-null, non-i31 GC reference.
     fn store_ref_count(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         gc_ref: ir::Value,
@@ -74,7 +72,7 @@ impl DrcCompiler {
     ///
     /// Assumes that the given `gc_ref` is a non-null, non-i31 GC reference.
     fn mutate_ref_count(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         gc_ref: ir::Value,
@@ -93,7 +91,7 @@ impl DrcCompiler {
     ///
     /// `reserved` must be the current reserved bits for this `gc_ref`.
     fn push_onto_over_approximated_stack_roots(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         gc_ref: ir::Value,
@@ -155,7 +153,7 @@ impl DrcCompiler {
     /// Trigger a GC when the over-approximated-stack-roots list has doubled
     /// since the last collection, subject to a minimum threshold.
     fn emit_maybe_force_gc(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
     ) {
@@ -213,7 +211,7 @@ impl DrcCompiler {
 
     /// Set the `VMDrcHeader::next_over_approximated_stack_root` field.
     fn set_next_over_approximated_stack_root(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         gc_ref: ir::Value,
@@ -245,7 +243,7 @@ impl DrcCompiler {
     /// Set the in-over-approximated-stack-roots list bit in a `VMDrcHeader`'s
     /// reserved bits.
     fn set_in_over_approximated_stack_roots_bit(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         gc_ref: ir::Value,
@@ -261,7 +259,7 @@ impl DrcCompiler {
 
     /// Update the reserved bits in a `VMDrcHeader`.
     fn set_reserved_bits(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         gc_ref: ir::Value,
@@ -281,8 +279,8 @@ impl DrcCompiler {
 }
 
 impl GcCompiler for DrcCompiler {
-    fn layouts(&self) -> &dyn GcTypeLayouts {
-        &self.layouts
+    fn layouts(&self) -> &'static dyn GcTypeLayouts {
+        &DrcTypeLayouts
     }
 
     fn is_moving_collector(&self) -> bool {
@@ -290,7 +288,7 @@ impl GcCompiler for DrcCompiler {
     }
 
     fn alloc_uninit_array(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         array_type_index: TypeIndex,
@@ -299,7 +297,7 @@ impl GcCompiler for DrcCompiler {
         let interned_type_index =
             func_env.module.types[array_type_index].unwrap_module_type_index();
 
-        let len_offset = gc_compiler(func_env)?.layouts().array_length_field_offset();
+        let len_offset = self.layouts().array_length_field_offset();
         let array_layout = func_env.array_layout(interned_type_index)?.clone();
         let align = array_layout.align;
 
@@ -334,7 +332,7 @@ impl GcCompiler for DrcCompiler {
     }
 
     fn alloc_struct(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         struct_type_index: TypeIndex,
@@ -382,7 +380,7 @@ impl GcCompiler for DrcCompiler {
     }
 
     fn alloc_exn(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         tag_index: TagIndex,
@@ -434,31 +432,33 @@ impl GcCompiler for DrcCompiler {
         let instance_id_addr = builder
             .ins()
             .iadd_imm_s(raw_ptr_to_exn, i64::from(EXCEPTION_TAG_INSTANCE_OFFSET));
-        self.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             WasmStorageType::Val(WasmValType::I32),
             instance_id_addr,
             GcAccess::ExnTagInstance,
             instance_id,
+            Initialized::No,
         )?;
         let tag_addr = builder
             .ins()
             .iadd_imm_s(raw_ptr_to_exn, i64::from(EXCEPTION_TAG_DEFINED_OFFSET));
-        self.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             WasmStorageType::Val(WasmValType::I32),
             tag_addr,
             GcAccess::ExnTagDefined,
             tag,
+            Initialized::No,
         )?;
 
         Ok(exn_ref)
     }
 
     fn translate_read_gc_reference(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
@@ -610,7 +610,37 @@ impl GcCompiler for DrcCompiler {
     }
 
     fn translate_write_gc_reference(
-        &mut self,
+        &self,
+        func_env: &mut FuncEnvironment<'_>,
+        builder: &mut FunctionBuilder,
+        ty: WasmRefType,
+        dst: ir::Value,
+        new_val: ir::Value,
+        flags: ir::MemFlagsData,
+        initialized: Initialized,
+    ) -> WasmResult<()> {
+        match initialized {
+            Initialized::Yes => {
+                self.write_initialized_gc_reference(func_env, builder, ty, dst, new_val, flags)
+            }
+            Initialized::No => {
+                self.write_uninitialized_gc_reference(func_env, builder, ty, dst, new_val, flags)
+            }
+        }
+    }
+}
+
+impl DrcCompiler {
+    /// Write to an initialized GC reference field, overwriting its old value.
+    ///
+    /// ```text
+    /// *dst = new_val
+    /// ```
+    ///
+    /// This is a full write barrier: the new reference's ref count is
+    /// incremented and the old reference's ref count is decremented.
+    fn write_initialized_gc_reference(
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
@@ -817,8 +847,8 @@ impl GcCompiler for DrcCompiler {
     /// Doesn't need to do a full write barrier: we don't have an old reference
     /// that is being overwritten and needs its refcount decremented, just a new
     /// reference whose count should be incremented.
-    fn translate_init_gc_reference(
-        &mut self,
+    fn write_uninitialized_gc_reference(
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
@@ -829,7 +859,7 @@ impl GcCompiler for DrcCompiler {
         let (ref_ty, _) = func_env.reference_type(ty.heap_type);
 
         // Special case for references to uninhabited bottom types: see
-        // `translate_write_gc_reference` for details.
+        // `write_initialized_gc_reference` for details.
         if let WasmHeapType::None = ty.heap_type {
             if ty.nullable {
                 let null = builder.ins().iconst(ref_ty, 0);
@@ -846,9 +876,7 @@ impl GcCompiler for DrcCompiler {
             return unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags);
         }
 
-        // Our initialization barrier for GC references being copied out of the
-        // stack and initializing a table/global/struct field/etc... is roughly
-        // equivalent to the following pseudo-CLIF:
+        // Generate roughly this pseudo-CLIF:
         //
         // ```
         // current_block:
@@ -881,7 +909,7 @@ impl GcCompiler for DrcCompiler {
 
         // Current block: check whether the new value is non-null and
         // non-i31. If so, branch to the `inc_ref_block`.
-        log::trace!("DRC initialization barrier: check if the value is null or i31");
+        log::trace!("DRC uninitialized write barrier: check if the value is null or i31");
         let new_val_is_null_or_i31 = func_env.gc_ref_is_null_or_i31(builder, ty, new_val);
         builder.ins().brif(
             new_val_is_null_or_i31,
@@ -895,7 +923,9 @@ impl GcCompiler for DrcCompiler {
         // and non-i31.
         builder.switch_to_block(inc_ref_block);
         builder.seal_block(inc_ref_block);
-        log::trace!("DRC initialization barrier: increment the ref count of the initial value");
+        log::trace!(
+            "DRC uninitialized write barrier: increment the ref count of the initial value"
+        );
         self.mutate_ref_count(func_env, builder, new_val, 1);
         builder.ins().jump(continue_block, &[]);
 
@@ -904,34 +934,9 @@ impl GcCompiler for DrcCompiler {
         builder.switch_to_block(continue_block);
         builder.seal_block(continue_block);
         log::trace!(
-            "DRC initialization barrier: finally, store into {dst:?} to initialize the field"
+            "DRC uninitialized write barrier: finally, store into {dst:?} to initialize the field"
         );
         unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags)?;
-
-        Ok(())
-    }
-
-    /// Write to an uninitialized field or element inside a GC object.
-    fn init_field(
-        &mut self,
-        func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder<'_>,
-        ty: WasmStorageType,
-        field_addr: ir::Value,
-        access: GcAccess,
-        val: ir::Value,
-    ) -> WasmResult<()> {
-        if let WasmStorageType::Val(WasmValType::Ref(r)) = ty
-            && r.is_vmgcref_type_and_not_i31()
-        {
-            // Data inside GC objects is always little endian.
-            let flags = func_env
-                .gc_memflags(&mut builder.func, access)
-                .with_endianness(ir::Endianness::Little);
-            return self.translate_init_gc_reference(func_env, builder, r, field_addr, val, flags);
-        }
-
-        write_field_at_addr(func_env, builder, ty, field_addr, access, val)?;
 
         Ok(())
     }
