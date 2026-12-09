@@ -32,7 +32,7 @@ serde_derive = { workspace = true }
 log = { workspace = true }
 gimli = { workspace = true, optional = true }
 object = { workspace = true }
-rustc-demangle = { version = "0.1.16", default-features = false, optional = true }
+rustc-demangle = { version = "0.1.24", default-features = false, optional = true }
 target-lexicon = { workspace = true }
 wasm-encoder = { workspace = true, optional = true }
 wasmprinter = { workspace = true, optional = true }

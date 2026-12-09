@@ -16,7 +16,7 @@ publish = false
 workspace = true
 
 [dependencies]
-proptest = "1.0.0"
+proptest = { workspace = true }
 wiggle = { path = "..", features = ["tracing_log"] }
 
 [dev-dependencies]

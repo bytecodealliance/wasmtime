@@ -37,13 +37,11 @@ wildcards = "allow"
 deny = []
 skip = [
     { name = "cpufeatures", reason = "requires an update to `sha2` which pulls in a lot of other dependencies which doesn't seem worth it" },
-    { name = "hashbrown", reason = "waiting on lots of crates to update" },
-    { name = "gimli", reason = "waiting on a few crates to update" },
     { name = "itertools", reason = "`criterion` and `bindgen`, which `wasmtime-bench-util` depends on, need an older version" },
+    { name = "windows-sys", reason = "takes forever for all crates to update" },
 ]
 skip-tree = [
-    { name = "rand", reason = "waiting on `proptest` to update" },
     { name = "witx", depth = 20, reason = "dep will never update again" },
-    { name = "file-per-thread-logger", reason = "unmaintained dep not updating" },
     { name = "region", reason = "unmaintained dep not updating" },
+    { name = "backtrace", reason = "waiting to update windows-sys dep" },
 ]
