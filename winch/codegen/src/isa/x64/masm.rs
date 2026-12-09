@@ -511,9 +511,9 @@ impl Masm for MacroAssembler {
                     .xmm_vpmov_mr(&src, dst, ext.into(), UNTRUSTED_FLAGS)
             }
             LoadKind::Splat(_) => {
-                self.ensure_has_avx()?;
-
                 if size == OperandSize::S64 {
+                    self.ensure_has_avx()?;
+
                     self.asm
                         .xmm_mov_mr(&src, dst, OperandSize::S64, UNTRUSTED_FLAGS);
                     self.asm.xmm_vpshuf_rr(
@@ -523,6 +523,8 @@ impl Masm for MacroAssembler {
                         OperandSize::S32,
                     );
                 } else {
+                    self.ensure_has_avx2()?;
+
                     self.asm
                         .xmm_vpbroadcast_mr(&src, dst, size, UNTRUSTED_FLAGS);
                 }
