@@ -144,6 +144,28 @@ WASM_API_EXTERN wasmtime_error_t *
 wasmtime_module_deserialize_file(wasm_engine_t *engine, const char *path,
                                  wasmtime_module_t **ret);
 
+#if defined(__unix__) || defined(__APPLE__)
+/**
+ * \brief Deserialize a module from an open Unix file descriptor.
+ *
+ * This function is the same as #wasmtime_module_deserialize_file except that
+ * it takes ownership of an already-open file descriptor. This is useful in
+ * sandboxed processes where `open`/`openat` is blocked.
+ *
+ * Ownership of `fd` is unconditionally transferred to Wasmtime. It is closed
+ * on failure or when the returned module is dropped. The returned error and
+ * module are owned by the caller.
+ *
+ * This function is not safe to receive arbitrary user input. See the Rust
+ * documentation for more information on what inputs are safe to pass in here
+ * (e.g. only that of `wasmtime_module_serialize`). The underlying file must
+ * not be modified for the lifetime of the returned module.
+ */
+WASM_API_EXTERN wasmtime_error_t *
+wasmtime_module_deserialize_open_file(wasm_engine_t *engine, int fd,
+                                      wasmtime_module_t **ret);
+#endif // defined(__unix__) || defined(__APPLE__)
+
 /**
  * \brief Returns the range of bytes in memory where this module’s compilation
  * image resides.

@@ -229,3 +229,21 @@ pub unsafe extern "C" fn wasmtime_module_deserialize_file(
         *out = Box::into_raw(Box::new(wasmtime_module_t { module }));
     })
 }
+
+#[unsafe(no_mangle)]
+#[cfg(unix)]
+pub unsafe extern "C" fn wasmtime_module_deserialize_open_file(
+    engine: &wasm_engine_t,
+    fd: std::os::fd::RawFd,
+    out: &mut *mut wasmtime_module_t,
+) -> Option<Box<wasmtime_error_t>> {
+    let result = if fd < 0 {
+        Err(wasmtime::format_err!("invalid file descriptor: {fd}"))
+    } else {
+        let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        unsafe { Module::deserialize_open_file(&engine.engine, file) }
+    };
+    handle_result(result, |module| {
+        *out = Box::into_raw(Box::new(wasmtime_module_t { module }));
+    })
+}
