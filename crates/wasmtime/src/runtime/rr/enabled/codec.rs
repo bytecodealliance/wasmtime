@@ -12,7 +12,7 @@ use crate::prelude::*;
 use crate::store::StoreOpaque;
 use crate::{Func, HeapType, RefType, Trap, Val, ValType};
 
-pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0c";
+pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0d";
 /// The end of the trace.
 pub(super) const END: u8 = 0;
 /// A call from the host into Wasm: `[function ID, call ID, arguments]`.
@@ -250,10 +250,12 @@ impl<'a> Writer<'a> {
             .try_for_each(|value| self.value(value, store, objects))
     }
 
-    /// Writes how a call returned: its results, or the error that it raised.
+    /// Writes how a call returned: its results, or the error or
+    /// exception that it raised.
     pub fn outcome(
         &mut self,
         outcome: Result<&[Val], &Error>,
+        returns_to_host: bool,
         store: &StoreOpaque,
         objects: &Objects,
     ) -> Result<()> {
@@ -263,7 +265,9 @@ impl<'a> Writer<'a> {
                 self.values(results, store, objects)
             }
             Err(e) => {
-                if let Some(trap) = e.downcast_ref::<Trap>() {
+                if returns_to_host && is_exception(e) {
+                    self.u8(3)
+                } else if let Some(trap) = e.downcast_ref::<Trap>() {
                     self.u8(1)?;
                     self.u8(*trap as u8)
                 } else {
@@ -276,6 +280,12 @@ impl<'a> Writer<'a> {
             }
         }
     }
+}
+
+/// Whether a call into Wasm failed as the guest threw an exception. How the host
+/// sees that, as an exception or a trap, depends on how it called the guest.
+fn is_exception(e: &Error) -> bool {
+    e.is::<crate::ThrownException>() || e.downcast_ref() == Some(&Trap::UncaughtException)
 }
 
 /// A cursor over the bytes of a trace or of a record.

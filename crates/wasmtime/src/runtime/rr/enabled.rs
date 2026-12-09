@@ -172,6 +172,8 @@ struct Replaying {
     /// The offset of the next record in the trace, which both the replayer
     /// and guest code that is running read records from.
     offset: usize,
+    /// The activations, other than the running one, that are suspended.
+    parked: TryVec<ExitState>,
 }
 
 impl Replaying {
@@ -182,6 +184,15 @@ impl Replaying {
         self.offset = reader.position();
         Ok(record)
     }
+}
+
+/// The Wasm frames of a suspended activation, from its `VMStoreContext` state.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "gc"), expect(dead_code, reason = "only for GC roots"))]
+struct ExitState {
+    pc: usize,
+    trampoline_fp: usize,
+    entry_fp: usize,
 }
 
 impl Mode {
@@ -665,6 +676,16 @@ impl StoreOpaque {
                 None => return Ok(()),
             }
         };
+        // We can't replay host-to-Wasm exception throws.
+        #[cfg(feature = "gc")]
+        if kind == RrCallKind::WasmToHost
+            && self.has_pending_exception()
+            && result
+                .as_ref()
+                .is_err_and(|e| e.is::<crate::ThrownException>())
+        {
+            self.rr.poison("host functions throwing exceptions");
+        }
         // SAFETY: inherited from this function's contract.
         let recorded =
             unsafe { self.rr_record_leave(RecordedCall::from_u32(call), raw, &result, kind) };
@@ -712,7 +733,13 @@ impl StoreOpaque {
             };
             session.record(tag, |w, objects| {
                 w.encode(&call)?;
-                w.outcome(results.as_deref().map_err(|e| *e), store, objects)
+                let returns_to_host = kind == RrCallKind::HostToWasm;
+                w.outcome(
+                    results.as_deref().map_err(|e| *e),
+                    returns_to_host,
+                    store,
+                    objects,
+                )
             })?;
             session.mode.recording().outstanding.swap_remove(position);
             Ok(())
