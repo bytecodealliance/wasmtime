@@ -55,6 +55,7 @@ rustix = { workspace = true, features = ["event", "net"] }
 [target.'cfg(windows)'.dependencies.windows-sys]
 workspace = true
 features = [
+  "Wdk_Foundation",
   "Wdk_Storage_FileSystem",
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
@@ -62,6 +63,7 @@ features = [
   "Win32_System_Ioctl",
   "Win32_System_Performance",
   "Win32_System_SystemServices",
+  "Win32_System_WindowsProgramming",
 ]
 
 [features]

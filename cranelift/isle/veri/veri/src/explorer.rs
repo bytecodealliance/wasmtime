@@ -69,6 +69,7 @@ impl<'a> ExplorerWriter<'a> {
 
     fn write_assets(&mut self) -> Result<()> {
         // In development mode, setup a symlink.
+        #[cfg(unix)]
         if self.dev {
             let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             // TODO(mbm): platform-independent symlink
@@ -77,6 +78,8 @@ impl<'a> ExplorerWriter<'a> {
             std::os::unix::fs::symlink(original, link_path)?;
             return Ok(());
         }
+        #[cfg(not(unix))]
+        let _ = self.dev;
 
         // CSS.
         let style_css = include_bytes!("./assets/style.css");

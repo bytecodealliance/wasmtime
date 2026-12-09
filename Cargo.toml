@@ -393,16 +393,16 @@ wasip2 = "1.0"
 # Non-Bytecode Alliance maintained dependencies:
 # --------------------------
 arbitrary = "1.4.2"
-backtrace = "0.3.76"
+backtrace = "0.3.77"
 bumpalo = "3.20.4"
 mutatis = { version = "0.5.2", features = ["alloc", "derive", "check"] }
 cc = "1.2.0" # intentionally smaller-than-latest to accommodate rust-lang/rust
-object = { version = "0.40.0", default-features = false, features = ['read_core', 'elf'] }
-gimli = { version = "0.33.0", default-features = false, features = ['read'] }
-addr2line = { version = "0.26.0", default-features = false }
+object = { version = "0.41.1", default-features = false, features = ['read_core', 'elf'] }
+gimli = { version = "0.34.0", default-features = false, features = ['read'] }
+addr2line = { version = "0.27.1", default-features = false }
 anyhow = { version = "1.0.103", default-features = false }
 anyhow-for-testing = { package = "anyhow", version = "1.0.100", default-features = false }
-windows-sys = "0.61.2"
+windows-sys = "0.101.0"
 env_logger = "0.11.5"
 log = { version = "0.4.28", default-features = false }
 clap = { version = "4.6.8", default-features = false, features = ["std", "derive"] }
@@ -421,7 +421,7 @@ similar = "3.1.1"
 toml = "1.1.4"
 mach2 = "0.6"
 memfd = "0.6.5"
-proptest = "1.11.0"
+proptest = { version = "1.12.0", default-features = false, features = ['std'] }
 rand = { version = "0.10.1", default-features = false }
 # serde and serde_derive must have the same version
 serde = { version = "1.0.228", default-features = false, features = ['alloc'] }
@@ -456,14 +456,14 @@ libtest-mimic = "0.8.1"
 semver = { version = "1.0.27", default-features = false }
 ittapi = "0.4.0"
 libm = "0.2.16"
-tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12", "logging"] }
-rustls = { version = "0.23.45", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["tls12", "logging"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 tokio-native-tls = "0.3.1"
 native-tls = "0.2.11"
 tokio-openssl = "0.6.5"
 openssl = "0.10.80"
 webpki-roots = "1.0.11"
-itertools = "0.14.0"
+itertools = "0.15.0"
 base64 = "0.22.1"
 termcolor = "1.4.1"
 flate2 = "1.1.4"
