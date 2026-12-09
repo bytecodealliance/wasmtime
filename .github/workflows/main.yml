@@ -621,8 +621,8 @@ jobs:
         include:
         - target: x86_64-unknown-freebsd
           os: ubuntu-latest
-          test: cargo check
-        # Use `cross` for NetBSD to have a C compiler available.
+          cross: true
+          test: cross check
         - target: x86_64-unknown-netbsd
           os: ubuntu-latest
           cross: true
