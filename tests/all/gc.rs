@@ -1,9 +1,9 @@
 use super::{async_functions::CountPending, gc_store, ref_types_module};
 use std::num::NonZeroU32;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use wasmtime::*;
 use wasmtime_test_macros::wasmtime_test;
@@ -4084,4 +4084,136 @@ fn unrooted_anyref_as_eqref() -> Result<()> {
     assert!(ext.as_eqref(&store)?.is_none());
 
     Ok(())
+}
+
+/// Instantiates `wat` with each collector and calls its `run` export, which
+/// collects garbage while Wasm frames on some thread's stack hold the only
+/// references to externrefs made with the `make` import.
+///
+/// Checks that none of them were collected by the time `run` returns, and that
+/// all of them are once it has.
+///
+/// `define` defines the module's other imports.
+fn assert_gc_keeps_wasm_stack_roots(
+    wat: &str,
+    define: impl Fn(&mut Linker<()>) -> Result<()>,
+) -> Result<()> {
+    let _ = env_logger::try_init();
+    for collector in [Collector::Copying, Collector::DeferredReferenceCounting] {
+        let mut config = Config::new();
+        config.collector(collector);
+        // A nested call into Wasm keeps the stack limit computed for the
+        // outer one, which was relative to the original thread's stack. Make
+        // it generous enough to disable the limit so the other thread can run Wasm.
+        config.async_stack_size(usize::MAX);
+        config.max_wasm_stack(usize::MAX / 2);
+        let engine = Engine::new(&config)?;
+        let module = Module::new(&engine, wat)?;
+
+        let flags = Arc::new(Mutex::new(Vec::<Arc<AtomicBool>>::new()));
+        let mut linker = Linker::new(&engine);
+        linker.func_wrap("", "make", {
+            let flags = flags.clone();
+            move |mut caller: Caller<'_, ()>| {
+                let flag = Arc::new(AtomicBool::new(false));
+                flags.lock().unwrap().push(flag.clone());
+                ExternRef::new(&mut caller, SetFlagOnDrop(flag)).map(Some)
+            }
+        })?;
+        define(&mut linker)?;
+
+        let mut store = Store::new(&engine, ());
+        let instance = linker.instantiate(&mut store, &module)?;
+        let run = instance.get_typed_func::<(), Option<Rooted<ExternRef>>>(&mut store, "run")?;
+        {
+            let mut scope = RootScope::new(&mut store);
+            let r = run.call(&mut scope, ())?.unwrap();
+            for (i, flag) in flags.lock().unwrap().iter().enumerate() {
+                assert!(
+                    !flag.load(SeqCst),
+                    "{collector:?}: externref {i} on the Wasm stack was collected"
+                );
+            }
+            assert!(r.data(&scope)?.unwrap().is::<SetFlagOnDrop>());
+        }
+
+        // Once Wasm has returned, collections happen again.
+        store.gc(None)?;
+        for (i, flag) in flags.lock().unwrap().iter().enumerate() {
+            assert!(
+                flag.load(SeqCst),
+                "{collector:?}: later GC didn't collect externref {i}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Check that collecting garbage on another thread can't see the Wasm stack roots doesn't free them.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn gc_on_other_thread_keeps_wasm_stack_roots() -> Result<()> {
+    assert_gc_keeps_wasm_stack_roots(
+        r#"
+            (module
+                (import "" "make" (func $make (result externref)))
+                (import "" "gc" (func $gc))
+                (func (export "run") (result externref) (local externref)
+                    (local.set 0 (call $make))
+                    call $gc
+                    local.get 0
+                )
+            )
+        "#,
+        |linker| {
+            linker.func_wrap("", "gc", |mut caller: Caller<'_, ()>| {
+                std::thread::scope(|s| s.spawn(|| caller.gc(None)).join().unwrap())
+            })?;
+            Ok(())
+        },
+    )
+}
+
+/// Wasm reentered on another thread through a lent `Caller` collects garbage
+/// while the original thread's Wasm frames hold GC references.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn gc_in_wasm_reentered_on_other_thread_keeps_wasm_stack_roots() -> Result<()> {
+    assert_gc_keeps_wasm_stack_roots(
+        r#"
+            (module
+                (import "" "make" (func $make (result externref)))
+                (import "" "reenter" (func $reenter))
+                (import "" "gc" (func $gc))
+                (func (export "run") (result externref) (local externref)
+                    (local.set 0 (call $make))
+                    call $reenter
+                    local.get 0
+                )
+                (func (export "inner") (result externref) (local externref)
+                    (local.set 0 (call $make))
+                    call $gc
+                    local.get 0
+                )
+            )
+        "#,
+        |linker| {
+            linker.func_wrap("", "reenter", |mut caller: Caller<'_, ()>| {
+                std::thread::scope(|s| {
+                    s.spawn(|| -> Result<()> {
+                        let inner = caller.get_export("inner").unwrap().into_func().unwrap();
+                        let inner = inner.typed::<(), Option<Rooted<ExternRef>>>(&caller)?;
+                        inner.call(&mut caller, ())?;
+                        // Also collect from this thread after the nested call
+                        // has returned, while only the outer activation remains.
+                        caller.gc(None)
+                    })
+                    .join()
+                    .unwrap()
+                })
+            })?;
+            linker.func_wrap("", "gc", |mut caller: Caller<'_, ()>| caller.gc(None))?;
+            Ok(())
+        },
+    )
 }

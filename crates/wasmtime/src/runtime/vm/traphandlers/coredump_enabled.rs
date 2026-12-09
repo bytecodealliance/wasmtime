@@ -30,7 +30,12 @@ impl CallThreadState {
             return None;
         }
         let bt = unsafe {
-            Backtrace::new_with_trap_state(vm_store_context, self.unwinder, self, trap_pc_and_fp)
+            Backtrace::new_with_trap_state(
+                vm_store_context,
+                self.unwinder,
+                Some(self),
+                trap_pc_and_fp,
+            )
         };
 
         Some(CoreDumpStack {
