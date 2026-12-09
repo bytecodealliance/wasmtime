@@ -5187,7 +5187,7 @@ impl FuncEnvironment<'_> {
             src_elem_addr,
             copy_len,
             src_index,
-            &mut |this, builder, dst, src, src_index| {
+            &|this, builder, dst, src, src_index| {
                 let write_ty = dst_entity.storage_type(this);
                 let val = match src_entity {
                     // FIXME: ideally this wouldn't redo the bounds check but
