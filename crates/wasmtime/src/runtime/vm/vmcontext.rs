@@ -1071,6 +1071,7 @@ impl Default for VMStoreContext {
             lazy_lenders: VmPtr::dangling(),
             lazy_lenders_len: UnsafeCell::new(0),
             replay_control: None,
+            activation_count: UnsafeCell::new(0),
             recording: 0,
         }
     }

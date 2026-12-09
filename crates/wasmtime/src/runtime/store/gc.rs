@@ -286,7 +286,9 @@ impl StoreOpaque {
         asyncness: Asyncness,
     ) -> Result<()> {
         log::trace!("collect_and_maybe_grow_gc_heap(bytes_needed = {bytes_needed:#x?})");
-        self.do_gc(asyncness).await?;
+        // Ignore a failed collection because of activations on other threads.
+        // This just means we might try growing when it isn't needed.
+        let _: Result<(), vm::ActivationsOnOtherThread> = self.do_gc(asyncness).await?;
         let (allocatable_bytes, last_gc_heap_usage) = self.gc_store.as_ref().map_or((0, 0), |gc| {
             (
                 gc.gc_heap_allocatable_bytes(),
@@ -330,7 +332,10 @@ impl StoreOpaque {
             .as_ref()
             .map_or(false, |gc| gc.gc_heap.get().needs_gc_before_next_growth())
         {
-            self.do_gc(asyncness).await?;
+            if let Err(vm::ActivationsOnOtherThread) = self.do_gc(asyncness).await? {
+                // We can't do the collection, so the heap can't be grown yet.
+                return Err(GcHeapGrowthFailed.into());
+            }
             debug_assert!(
                 !self
                     .gc_store
@@ -616,10 +621,18 @@ impl StoreOpaque {
         }
     }
 
-    async fn do_gc(&mut self, asyncness: Asyncness) -> Result<()> {
+    /// Performs a garbage collection.
+    ///
+    /// Returns `Ok(Err(ActivationsOnOtherThread))` if the collection was
+    /// skipped because some of this store's Wasm frames are on another thread's
+    /// stack.
+    async fn do_gc(
+        &mut self,
+        asyncness: Asyncness,
+    ) -> Result<Result<(), vm::ActivationsOnOtherThread>> {
         // If the GC heap hasn't been initialized, there is nothing to collect.
         if self.gc_store.is_none() {
-            return Ok(());
+            return Ok(Ok(()));
         }
 
         if log::log_enabled!(log::Level::Trace) {
@@ -640,7 +653,15 @@ impl StoreOpaque {
         let mut roots = core::mem::take(&mut self.gc_data.gc_roots_list);
 
         let result = async {
-            self.trace_roots(&mut roots, asyncness).await?;
+            if let Err(vm::ActivationsOnOtherThread) =
+                self.trace_roots(&mut roots, asyncness).await?
+            {
+                // Can't collect now. The roots are reset below for a later GC
+                // which will hopefully be run on the original thread and
+                // succeed.
+                log::trace!("============ Skipping GC: Wasm stack roots incomplete ===========");
+                return Ok(Err(vm::ActivationsOnOtherThread));
+            }
             self.gc_store
                 .as_mut()
                 .unwrap()
@@ -655,14 +676,17 @@ impl StoreOpaque {
                     // otherwise fall back to the runtime-agnostic code.
                     yield_now,
                 )
-                .await
+                .await?;
+            Ok::<_, crate::Error>(Ok(()))
         }
         .await;
 
         // Restore the GC roots for the next GC.
         roots.clear();
         self.gc_data.gc_roots_list = roots;
-        result?;
+        if let Err(e) = result? {
+            return Ok(Err(e));
+        }
 
         if log::log_enabled!(log::Level::Trace) {
             let gc_store = self.gc_store.as_ref().unwrap();
@@ -676,20 +700,22 @@ impl StoreOpaque {
                  \t  GC heap utilization = {utilization:.02}%",
             );
         }
-        Ok(())
+        Ok(Ok(()))
     }
 
     async fn trace_roots(
         &mut self,
         gc_roots_list: &mut GcRootsList,
         asyncness: Asyncness,
-    ) -> Result<(), OutOfMemory> {
+    ) -> Result<Result<(), vm::ActivationsOnOtherThread>, OutOfMemory> {
         log::trace!("Begin trace GC roots");
 
         // We shouldn't have any leftover, stale GC roots.
         assert!(gc_roots_list.is_empty());
 
-        self.trace_wasm_stack_roots(gc_roots_list)?;
+        if let Err(e) = self.trace_wasm_stack_roots(gc_roots_list)? {
+            return Ok(Err(e));
+        }
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
@@ -720,7 +746,7 @@ impl StoreOpaque {
         self.trace_pending_exception_roots(gc_roots_list)?;
 
         log::trace!("End trace GC roots");
-        Ok(())
+        Ok(Ok(()))
     }
 
     pub(crate) fn trace_wasm_stack_frame(
@@ -793,11 +819,11 @@ impl StoreOpaque {
     fn trace_wasm_stack_roots(
         &mut self,
         gc_roots_list: &mut GcRootsList,
-    ) -> Result<(), OutOfMemory> {
+    ) -> Result<Result<(), vm::ActivationsOnOtherThread>, OutOfMemory> {
         log::trace!("Begin trace GC roots :: Wasm stack");
 
         let mut result = Ok(());
-        Backtrace::trace(self, |frame| {
+        let trace = Backtrace::trace(self, |frame| {
             match Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame) {
                 Ok(()) => core::ops::ControlFlow::Continue(()),
                 Err(oom) => {
@@ -807,6 +833,9 @@ impl StoreOpaque {
             }
         });
         result?;
+        if let Err(e) = trace {
+            return Ok(Err(e));
+        }
 
         #[cfg(feature = "component-model-async")]
         if self.concurrency_support() {
@@ -826,7 +855,7 @@ impl StoreOpaque {
         self.rr_trace_parked_roots(gc_roots_list)?;
 
         log::trace!("End trace GC roots :: Wasm stack");
-        Ok(())
+        Ok(Ok(()))
     }
 
     #[cfg(feature = "stack-switching")]

@@ -36,6 +36,8 @@ use wasmtime_unwinder::Handler;
 
 #[cfg(feature = "debug")]
 pub(crate) use self::backtrace::Activation;
+#[cfg(feature = "gc")]
+pub use self::backtrace::ActivationsOnOtherThread;
 pub use self::backtrace::Backtrace;
 #[cfg(feature = "gc")]
 pub use wasmtime_unwinder::Frame;
@@ -625,12 +627,22 @@ where
 {
     let caller = store.default_caller();
 
+    let count = store.vm_store_context_mut().activation_count.get_mut();
+    #[cfg(debug_assertions)]
+    let activation_count = *count;
+    *count += 1;
+
     let result =
         CallThreadState::new(store, old_state, call_kind).with(|_cx| match store.executor() {
             ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
             #[cfg(has_host_compiler_backend)]
             ExecutorRef::Native => closure(caller, None),
         });
+
+    let count = store.vm_store_context_mut().activation_count.get_mut();
+    #[cfg(debug_assertions)]
+    debug_assert_eq!(*count, activation_count + 1);
+    *count -= 1;
 
     // Wasm has returned, unwound or trapped back to the host.
     store.on_wasm_to_host_transition();
@@ -1215,7 +1227,9 @@ impl CallThreadState {
             return None;
         }
 
-        Some(unsafe { Backtrace::new_with_trap_state(limits, self.unwinder, self, trap_pc_and_fp) })
+        Some(unsafe {
+            Backtrace::new_with_trap_state(limits, self.unwinder, Some(self), trap_pc_and_fp)
+        })
     }
 
     pub(crate) fn iter<'a>(&'a self) -> impl Iterator<Item = &'a Self> + 'a {
