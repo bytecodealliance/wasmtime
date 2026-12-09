@@ -723,9 +723,11 @@ user-login = "JohnTitor"
 user-name = "Yuki Okushi"
 
 [[publisher.mach2]]
-version = "0.6.0"
-when = "2025-11-16"
-trusted-publisher = "github:JohnTitor/mach2"
+version = "0.8.1"
+when = "2026-12-07"
+user-id = 51017
+user-login = "JohnTitor"
+user-name = "Yuki Okushi"
 
 [[publisher.macro-string]]
 version = "0.3.0"
@@ -1142,6 +1144,11 @@ user-id = 189
 user-login = "BurntSushi"
 user-name = "Andrew Gallant"
 
+[[publisher.walkdir]]
+version = "3.1.0"
+when = "2026-12-09"
+trusted-publisher = "github:BurntSushi/walkdir"
+
 [[publisher.wasi]]
 version = "0.11.0+wasi-snapshot-preview1"
 when = "2022-01-19"
@@ -1157,8 +1164,8 @@ user-login = "alexcrichton"
 user-name = "Alex Crichton"
 
 [[publisher.wasip2]]
-version = "1.0.0+wasi-0.2.4"
-when = "2025-09-09"
+version = "1.0.4+wasi-0.2.12"
+when = "2026-06-12"
 user-id = 1
 user-login = "alexcrichton"
 user-name = "Alex Crichton"
@@ -1511,14 +1518,13 @@ user-login = "epage"
 user-name = "Ed Page"
 
 [[publisher.wit-bindgen]]
-version = "0.43.0"
-when = "2025-06-24"
-user-id = 73222
-user-login = "wasmtime-publish"
-
-[[publisher.wit-bindgen]]
 version = "0.51.0"
 when = "2026-01-12"
+trusted-publisher = "github:bytecodealliance/wit-bindgen"
+
+[[publisher.wit-bindgen]]
+version = "0.57.1"
+when = "2026-04-17"
 trusted-publisher = "github:bytecodealliance/wit-bindgen"
 
 [[publisher.wit-bindgen]]
