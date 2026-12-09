@@ -1,16 +1,13 @@
-use test_programs::preview1::STDIN_FD;
+use test_programs::wasi::cli::stdin;
 
 fn main() {
-    let mut buffer = [0_u8; 0];
+    let stdin = stdin::get_stdin();
 
-    unsafe {
-        wasip1::fd_read(
-            STDIN_FD,
-            &[wasip1::Iovec {
-                buf: buffer.as_mut_ptr(),
-                buf_len: 0,
-            }],
-        )
-        .expect("empty read should succeed");
-    }
+    let data = stdin.read(0).expect("empty read should succeed");
+    assert!(data.is_empty());
+
+    let data = stdin
+        .blocking_read(0)
+        .expect("empty blocking read should succeed");
+    assert!(data.is_empty());
 }

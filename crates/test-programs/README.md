@@ -114,6 +114,20 @@ socket tests, its exercising functionality that Wasi 0.1 lacked.
 These tests are executed much like the component adapted preview1 test suite
 is, in `crates/wasi/tests/all/{sync,async_}.rs`.
 
+### p2adapted
+
+Test programs whose names begin with `p2adapted_` exercise Wasi 0.2 but also
+depend on the `wasi-preview1-component-adapter` itself: they call Wasi 0.1
+functions directly in the test source (for example `wasip1::random_get` or
+`wasip1::fd_prestat_get`), or call functions only the adapter provides (such
+as `adapter_open_badfd`). They must always be built as a Wasi 0.1 module and
+adapted into a component, so they are kept separate from the rest of the
+preview2 suite.
+
+`p2adapted_cli_*` programs belong to the cli suite and are executed in
+`/tests/all/cli_tests.rs`; the rest are executed in
+`crates/wasi/tests/all/{sync,async_}.rs`.
+
 ## Building and executing these test programs
 
 These tests are built and consumed by way of the `test-programs-artifacts`

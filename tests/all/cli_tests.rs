@@ -1160,6 +1160,31 @@ mod test_programs {
     }
 
     #[test]
+    fn p2adapted_cli_stdin_empty() -> Result<()> {
+        let mut child = get_wasmtime_command()?
+            .args(&[
+                "run",
+                "-Wcomponent-model",
+                P2ADAPTED_CLI_STDIN_EMPTY_COMPONENT,
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"not to be read")
+            .unwrap();
+        let output = child.wait_with_output()?;
+        println!("stdout: {}", String::from_utf8_lossy(&output.stdout));
+        println!("stderr: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success());
+        Ok(())
+    }
+
+    #[test]
     fn p2_cli_stdin_empty() -> Result<()> {
         let mut child = get_wasmtime_command()?
             .args(&["run", "-Wcomponent-model", P2_CLI_STDIN_EMPTY_COMPONENT])
@@ -2695,6 +2720,18 @@ start a print 1234
     }
 
     #[test]
+    fn p2adapted_cli_multiple_preopens() -> Result<()> {
+        run_wasmtime(&[
+            "run",
+            "--dir=/::/a",
+            "--dir=/::/b",
+            "--dir=/::/c",
+            P2ADAPTED_CLI_MULTIPLE_PREOPENS_COMPONENT,
+        ])?;
+        Ok(())
+    }
+
+    #[test]
     fn p2_cli_multiple_preopens() -> Result<()> {
         run_wasmtime(&[
             "run",
@@ -2847,17 +2884,17 @@ start a print 1234
     }
 
     #[test]
-    fn p2_random_limits() -> Result<()> {
-        println!("{P2_RANDOM_COMPONENT}");
+    fn p2adapted_random_limits() -> Result<()> {
+        println!("{P2ADAPTED_RANDOM_COMPONENT}");
 
-        // By default, p2_random.rs fits within the random limits - always
+        // By default, p2adapted_random.rs fits within the random limits - always
         // asks for 256 bytes.
-        let output = run_wasmtime(&["run", P2_RANDOM_COMPONENT])?;
+        let output = run_wasmtime(&["run", P2ADAPTED_RANDOM_COMPONENT])?;
         assert_eq!(output, "");
 
         // Lowering limit to 255 bytes should produce a trap in the first
         // call, which goes by way of the wasip1 adapter:
-        let output = run_wasmtime(&["run", "-Smax-random-size=255", P2_RANDOM_COMPONENT])
+        let output = run_wasmtime(&["run", "-Smax-random-size=255", P2ADAPTED_RANDOM_COMPONENT])
             .err()
             .ok_or_else(|| format_err!("execution with max-random-size=255 should trap"))?;
         let output = format!("{output:?}");
@@ -2879,7 +2916,7 @@ start a print 1234
             "-Smax-random-size=255",
             "--env",
             "TEST_P1_RANDOM_LEN=255",
-            P2_RANDOM_COMPONENT,
+            P2ADAPTED_RANDOM_COMPONENT,
         ])
         .err()
         .ok_or_else(|| format_err!("execution with max-random-size=255 should trap"))?;
@@ -2903,7 +2940,7 @@ start a print 1234
             "TEST_P1_RANDOM_LEN=255",
             "--env",
             "TEST_P2_RANDOM_LEN=255",
-            P2_RANDOM_COMPONENT,
+            P2ADAPTED_RANDOM_COMPONENT,
         ])
         .err()
         .ok_or_else(|| format_err!("execution with max-random-size=255 should trap"))?;
@@ -2925,6 +2962,62 @@ start a print 1234
             "-Smax-random-size=255",
             "--env",
             "TEST_P1_RANDOM_LEN=255",
+            "--env",
+            "TEST_P2_RANDOM_LEN=255",
+            "--env",
+            "TEST_P2_INSECURE_RANDOM_LEN=255",
+            P2ADAPTED_RANDOM_COMPONENT,
+        ])
+        .context("setting all calls to be equal to the limit should pass")?;
+        assert_eq!(output, "");
+
+        Ok(())
+    }
+
+    #[test]
+    fn p2_random_limits() -> Result<()> {
+        // By default, p2_random.rs fits within the random limits.
+        let output = run_wasmtime(&["run", P2_RANDOM_COMPONENT])?;
+        assert_eq!(output, "");
+
+        // The first call, to the random import, exceeds a 255 byte limit.
+        let output = run_wasmtime(&["run", "-Smax-random-size=255", P2_RANDOM_COMPONENT])
+            .err()
+            .ok_or_else(|| format_err!("execution with max-random-size=255 should trap"))?;
+        let output = format!("{output:?}");
+        assert!(
+            output.contains("random::random::get_random_bytes"),
+            "expected error stack frames to contain 'wasi::random::random::get_random_bytes'. Got:\n{output}"
+        );
+        assert!(
+            output.contains("requested len 256 exceeds limit 255"),
+            "expected error stack frames to contain 'requested len 256 exceeds limit 255'. Got:\n{output}"
+        );
+
+        // With the first call at the limit, the insecure random import traps.
+        let output = run_wasmtime(&[
+            "run",
+            "-Smax-random-size=255",
+            "--env",
+            "TEST_P2_RANDOM_LEN=255",
+            P2_RANDOM_COMPONENT,
+        ])
+        .err()
+        .ok_or_else(|| format_err!("execution with max-random-size=255 should trap"))?;
+        let output = format!("{output:?}");
+        assert!(
+            output.contains("random::insecure::get_insecure_random_bytes"),
+            "expected error stack frames to contain 'wasi::random::insecure::get_insecure_random_bytes'. Got:\n{output}"
+        );
+        assert!(
+            output.contains("requested len 256 exceeds limit 255"),
+            "expected error stack frames to contain 'requested len 256 exceeds limit 255'. Got:\n{output}"
+        );
+
+        // With all calls at the limit, the program succeeds.
+        let output = run_wasmtime(&[
+            "run",
+            "-Smax-random-size=255",
             "--env",
             "TEST_P2_RANDOM_LEN=255",
             "--env",
