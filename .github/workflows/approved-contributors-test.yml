@@ -32,14 +32,13 @@ jobs:
           private-key: ${{ secrets.APPROVED_CONTRIBUTORS_APP_KEY }}
           owner: bytecodealliance
           repositories: contributor-permissions
-      - uses: bytecodealliance/approved-contributors@v0.4-alpha1
+      - uses: bytecodealliance/approved-contributors@v0.4-alpha2
         with:
           dry-run: true
           permissions-repo: bytecodealliance/contributor-permissions
           allowlist-path: wasmtime-wasmtools-witbindgen-allowlist.txt
           blocklist-path: wasmtime-wasmtools-witbindgen-blocklist.txt
           permissions-token: ${{ steps.app-token.outputs.token }}
-          vouch-team: bytecodealliance/wasmtime-core
           message: |
             Thanks @{author} for your contribution to this repository, but
             this automated bot is closing this PR.
