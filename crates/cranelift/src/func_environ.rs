@@ -2,6 +2,7 @@ pub(crate) mod component_sync_call;
 mod gc;
 pub(crate) mod stack_switching;
 
+use self::gc::Initialized;
 use crate::alias_region::{AliasRegions, GcAccess};
 use crate::compiler::Compiler;
 use crate::translate::{
@@ -3121,7 +3122,7 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table: table_index,
-                initialized: false,
+                initialized: Initialized::No,
             },
             result_idx,
             init_value,
@@ -3187,7 +3188,7 @@ impl FuncEnvironment<'_> {
     ) -> WasmResult<()> {
         let table_data = self.get_or_create_table(builder.func, table_index);
         let (dst, flags) = table_data.prepare_table_addr(self, builder, index, table_index);
-        self.emit_table_set(builder, table_index, dst, flags, value, true)
+        self.emit_table_set(builder, table_index, dst, flags, value, Initialized::Yes)
     }
 
     /// Helper to store `value` into the table address at `addr` using `flags`.
@@ -3201,32 +3202,21 @@ impl FuncEnvironment<'_> {
         addr: ir::Value,
         flags: ir::MemFlagsData,
         value: ir::Value,
-        initialized: bool,
+        initialized: Initialized,
     ) -> WasmResult<()> {
         let table = self.module.tables[table_index];
         match table.ref_type.heap_type.top() {
             // GC-managed types.
             WasmHeapTopType::Any | WasmHeapTopType::Extern | WasmHeapTopType::Exn => {
-                let mut gc = gc::gc_compiler(self)?;
-                if initialized {
-                    gc.translate_write_gc_reference(
-                        self,
-                        builder,
-                        table.ref_type,
-                        addr,
-                        value,
-                        flags,
-                    )
-                } else {
-                    gc.translate_init_gc_reference(
-                        self,
-                        builder,
-                        table.ref_type,
-                        addr,
-                        value,
-                        flags,
-                    )
-                }
+                gc::gc_compiler(self)?.translate_write_gc_reference(
+                    self,
+                    builder,
+                    table.ref_type,
+                    addr,
+                    value,
+                    flags,
+                    initialized,
+                )
             }
 
             // Function types.
@@ -3285,7 +3275,7 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table: table_index,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             dst,
             val,
@@ -3347,7 +3337,7 @@ impl FuncEnvironment<'_> {
         struct_type_index: TypeIndex,
         fields: StructFieldsVec,
     ) -> WasmResult<ir::Value> {
-        gc::translate_struct_new(self, builder, struct_type_index, &fields)
+        gc::gc_compiler(self)?.alloc_struct(self, builder, struct_type_index, &fields)
     }
 
     pub fn translate_struct_new_default(
@@ -3525,12 +3515,12 @@ impl FuncEnvironment<'_> {
             CheckedEntity::Array {
                 ty: dst_ty,
                 array: dst_array,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             CheckedEntity::Array {
                 ty: src_ty,
                 array: src_array,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             dst_index,
             src_index,
@@ -3560,7 +3550,7 @@ impl FuncEnvironment<'_> {
             CheckedEntity::Array {
                 ty,
                 array,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             index,
             value,
@@ -3592,7 +3582,7 @@ impl FuncEnvironment<'_> {
             CheckedEntity::Array {
                 array,
                 ty,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             CheckedEntity::Data {
                 segment: data_index,
@@ -3627,7 +3617,7 @@ impl FuncEnvironment<'_> {
             CheckedEntity::Array {
                 array,
                 ty,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             CheckedEntity::Elem(self.translation.passive_elem_map[elem_index]),
             dst_index,
@@ -3871,7 +3861,7 @@ impl FuncEnvironment<'_> {
         global_index: GlobalIndex,
         val: ir::Value,
     ) -> WasmResult<()> {
-        self.emit_global_set(builder, global_index, val, true)
+        self.emit_global_set(builder, global_index, val, Initialized::Yes)
     }
 
     /// Helper to translate the `global.set` instruction.
@@ -3884,7 +3874,7 @@ impl FuncEnvironment<'_> {
         builder: &mut FunctionBuilder<'_>,
         global_index: GlobalIndex,
         val: ir::Value,
-        initialized: bool,
+        initialized: Initialized,
     ) -> WasmResult<()> {
         debug_assert!(
             self.get_const_value_for_global(global_index).is_none(),
@@ -3902,12 +3892,15 @@ impl FuncEnvironment<'_> {
             let src = builder.ins().iadd(base, offset);
             let region = self.global_alias_region(builder.func, global_index);
             let flags = ir::MemFlagsData::trusted().with_alias_region(Some(region));
-            let mut gc = gc::gc_compiler(self)?;
-            if initialized {
-                gc.translate_write_gc_reference(self, builder, ty, src, val, flags)?;
-            } else {
-                gc.translate_init_gc_reference(self, builder, ty, src, val, flags)?;
-            }
+            gc::gc_compiler(self)?.translate_write_gc_reference(
+                self,
+                builder,
+                ty,
+                src,
+                val,
+                flags,
+                initialized,
+            )?;
         } else {
             let ty = super::value_type(self.isa, wasm_ty);
             let mut flags = ir::MemFlagsData::trusted();
@@ -4491,10 +4484,16 @@ impl FuncEnvironment<'_> {
                         elem_addr,
                         0,
                     );
-                } else if initialized {
-                    gc::write_field_at_addr(self, builder, elem_ty, elem_addr, access, value)?
                 } else {
-                    gc::init_field_at_addr(self, builder, elem_ty, elem_addr, access, value)?
+                    gc::write_field_at_addr(
+                        self,
+                        builder,
+                        elem_ty,
+                        elem_addr,
+                        access,
+                        value,
+                        initialized,
+                    )?
                 }
             }
             _ => unreachable!(),
@@ -5027,11 +5026,11 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table: dst_table_index,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             CheckedEntity::Table {
                 table: src_table_index,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             dst,
             src,
@@ -5176,13 +5175,13 @@ impl FuncEnvironment<'_> {
                     // `translate_table_get` which are a bit tricky with
                     // funcrefs.
                     CheckedEntity::Table { table, initialized } => {
-                        assert!(initialized);
+                        assert_eq!(initialized, Initialized::Yes);
                         this.translate_table_get(builder, table, src_index)?
                     }
                     CheckedEntity::Array {
                         initialized, ty, ..
                     } => {
-                        assert!(initialized);
+                        assert_eq!(initialized, Initialized::Yes);
                         let read_ty = src_entity.storage_type(this);
                         gc::read_field_at_addr(
                             this,
@@ -5234,11 +5233,15 @@ impl FuncEnvironment<'_> {
                         initialized, ty, ..
                     } => {
                         let access = GcAccess::ArrayElements { ty };
-                        if initialized {
-                            gc::write_field_at_addr(this, builder, write_ty, dst, access, val)?
-                        } else {
-                            gc::init_field_at_addr(this, builder, write_ty, dst, access, val)?
-                        }
+                        gc::write_field_at_addr(
+                            this,
+                            builder,
+                            write_ty,
+                            dst,
+                            access,
+                            val,
+                            initialized,
+                        )?
                     }
                     CheckedEntity::Memory(_)
                     | CheckedEntity::Data { .. }
@@ -5615,7 +5618,7 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table: table_index,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             CheckedEntity::Elem(self.translation.passive_elem_map[ElemIndex::from_u32(seg_index)]),
             dst,
@@ -6613,7 +6616,7 @@ impl FuncEnvironment<'_> {
     ) -> WasmResult<()> {
         let index = self.module.global_index(global);
         let val = self.translate_const_expr(builder, expr)?;
-        self.emit_global_set(builder, index, val, false)
+        self.emit_global_set(builder, index, val, Initialized::No)
     }
 
     /// Initializes all passive element segments for a module.
@@ -6665,8 +6668,15 @@ impl FuncEnvironment<'_> {
                     let flags = self.element_segment_memflags(builder.func);
                     match ty.heap_type.top() {
                         WasmHeapTopType::Extern | WasmHeapTopType::Any | WasmHeapTopType::Exn => {
-                            gc::gc_compiler(self)?
-                                .translate_init_gc_reference(self, builder, *ty, dst, val, flags)?;
+                            gc::gc_compiler(self)?.translate_write_gc_reference(
+                                self,
+                                builder,
+                                *ty,
+                                dst,
+                                val,
+                                flags,
+                                Initialized::No,
+                            )?;
                         }
                         WasmHeapTopType::Func | WasmHeapTopType::Cont => {
                             builder.ins().store(
@@ -6713,7 +6723,7 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table,
-                initialized: false,
+                initialized: Initialized::No,
             },
             dst,
             val,
@@ -6744,7 +6754,7 @@ impl FuncEnvironment<'_> {
             builder,
             CheckedEntity::Table {
                 table: segment.table_index,
-                initialized: true,
+                initialized: Initialized::Yes,
             },
             offset,
             segment_len,
@@ -6774,7 +6784,7 @@ impl FuncEnvironment<'_> {
                     builder,
                     CheckedEntity::Table {
                         table: segment.table_index,
-                        initialized: true,
+                        initialized: Initialized::Yes,
                     },
                     CheckedEntity::Elem(Some(passive_index)),
                     offset,
@@ -7116,7 +7126,7 @@ enum CheckedEntity {
         /// The index of the table that's being accessed.
         table: TableIndex,
         /// Whether or not this table has been initialized yet.
-        initialized: bool,
+        initialized: Initialized,
     },
     /// A WebAssembly data segment loaded in chunks of `element_size` bytes.
     ///
@@ -7147,8 +7157,8 @@ enum CheckedEntity {
         /// The `(ref array)` value.
         array: ir::Value,
         /// Whether or not this array is initialized already. For example this
-        /// is `false` during `array.new_*` instructions.
-        initialized: bool,
+        /// is `Initialized::No` during `array.new_*` instructions.
+        initialized: Initialized,
     },
 }
 

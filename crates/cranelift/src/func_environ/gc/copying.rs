@@ -16,14 +16,12 @@ use wasmtime_environ::copying::{
     ALIGN, EXCEPTION_TAG_DEFINED_OFFSET, EXCEPTION_TAG_INSTANCE_OFFSET, InlineTraceInfo,
 };
 use wasmtime_environ::{
-    GcTypeLayouts, ModuleInternedTypeIndex, TypeIndex, VMGcKind, WasmHeapTopType, WasmHeapType,
-    WasmRefType, WasmResult, WasmStorageType, WasmValType, copying::CopyingTypeLayouts,
+    GcTypeLayouts, ModuleInternedTypeIndex, TypeIndex, VMGcKind, WasmHeapType, WasmRefType,
+    WasmResult, WasmStorageType, WasmValType, copying::CopyingTypeLayouts,
 };
 
 #[derive(Default)]
-pub struct CopyingCompiler {
-    layouts: CopyingTypeLayouts,
-}
+pub struct CopyingCompiler;
 
 impl CopyingCompiler {
     /// Load the pointer to the `VMCopyingHeapData` from vmctx.
@@ -95,7 +93,7 @@ impl CopyingCompiler {
     /// Returns `(gc_ref, raw_ptr_to_object)` where `gc_ref` is the `i32` GC
     /// heap index and `raw_ptr_to_object` is a native pointer into the GC heap.
     fn emit_inline_alloc(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         kind: VMGcKind,
@@ -219,8 +217,8 @@ impl CopyingCompiler {
 }
 
 impl GcCompiler for CopyingCompiler {
-    fn layouts(&self) -> &dyn GcTypeLayouts {
-        &self.layouts
+    fn layouts(&self) -> &'static dyn GcTypeLayouts {
+        &CopyingTypeLayouts
     }
 
     fn is_moving_collector(&self) -> bool {
@@ -228,7 +226,7 @@ impl GcCompiler for CopyingCompiler {
     }
 
     fn alloc_uninit_array(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         array_type_index: TypeIndex,
@@ -237,7 +235,7 @@ impl GcCompiler for CopyingCompiler {
         let interned_type_index =
             func_env.module.types[array_type_index].unwrap_module_type_index();
 
-        let len_offset = gc_compiler(func_env)?.layouts().array_length_field_offset();
+        let len_offset = self.layouts().array_length_field_offset();
         let array_layout = func_env.array_layout(interned_type_index)?.clone();
         let reserved_bits = InlineTraceInfo::array(&array_layout).encode();
 
@@ -261,7 +259,7 @@ impl GcCompiler for CopyingCompiler {
     }
 
     fn alloc_struct(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         struct_type_index: TypeIndex,
@@ -298,7 +296,7 @@ impl GcCompiler for CopyingCompiler {
     }
 
     fn alloc_exn(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         tag_index: TagIndex,
@@ -338,31 +336,33 @@ impl GcCompiler for CopyingCompiler {
         let instance_id_addr = builder
             .ins()
             .iadd_imm_s(raw_ptr_to_exn, i64::from(EXCEPTION_TAG_INSTANCE_OFFSET));
-        self.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             WasmStorageType::Val(WasmValType::I32),
             instance_id_addr,
             GcAccess::ExnTagInstance,
             instance_id,
+            Initialized::No,
         )?;
         let tag_addr = builder
             .ins()
             .iadd_imm_s(raw_ptr_to_exn, i64::from(EXCEPTION_TAG_DEFINED_OFFSET));
-        self.init_field(
+        write_field_at_addr(
             func_env,
             builder,
             WasmStorageType::Val(WasmValType::I32),
             tag_addr,
             GcAccess::ExnTagDefined,
             tag,
+            Initialized::No,
         )?;
 
         Ok(exn_ref)
     }
 
     fn translate_read_gc_reference(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
@@ -397,74 +397,16 @@ impl GcCompiler for CopyingCompiler {
     }
 
     fn translate_write_gc_reference(
-        &mut self,
+        &self,
         _func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
         dst: ir::Value,
         new_val: ir::Value,
         flags: ir::MemFlagsData,
+        _initialized: Initialized,
     ) -> WasmResult<()> {
         // No write barrier needed for the copying collector.
         unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags)
-    }
-
-    fn translate_init_gc_reference(
-        &mut self,
-        _func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder,
-        ty: WasmRefType,
-        dst: ir::Value,
-        new_val: ir::Value,
-        flags: ir::MemFlagsData,
-    ) -> WasmResult<()> {
-        // No write barrier needed for the copying collector.
-        unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags)
-    }
-
-    fn init_field(
-        &mut self,
-        func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder<'_>,
-        ty: WasmStorageType,
-        field_addr: ir::Value,
-        access: GcAccess,
-        val: ir::Value,
-    ) -> WasmResult<()> {
-        // Data inside GC objects is always little endian.
-        let flags = func_env
-            .gc_memflags(&mut builder.func, access)
-            .with_endianness(ir::Endianness::Little);
-
-        match ty {
-            WasmStorageType::Val(WasmValType::Ref(r)) => match r.heap_type.top() {
-                WasmHeapTopType::Func => {
-                    write_func_ref_at_addr(func_env, builder, r, flags, field_addr, val)?
-                }
-                WasmHeapTopType::Extern | WasmHeapTopType::Any | WasmHeapTopType::Exn => {
-                    // No init barrier needed for the copying collector; just
-                    // store the reference directly.
-                    unbarriered_store_gc_ref(builder, r.heap_type, field_addr, val, flags)?;
-                }
-                WasmHeapTopType::Cont => {
-                    write_field_at_addr(func_env, builder, ty, field_addr, access, val)?
-                }
-            },
-            WasmStorageType::I8 => {
-                assert_eq!(builder.func.dfg.value_type(val), ir::types::I32);
-                builder.ins().istore8(flags, val, field_addr, 0);
-            }
-            WasmStorageType::I16 => {
-                assert_eq!(builder.func.dfg.value_type(val), ir::types::I32);
-                builder.ins().istore16(flags, val, field_addr, 0);
-            }
-            WasmStorageType::Val(_) => {
-                let size_of_access = wasmtime_environ::byte_size_of_wasm_ty_in_gc_heap(&ty);
-                assert_eq!(builder.func.dfg.value_type(val).bytes(), size_of_access);
-                builder.ins().store(flags, val, field_addr, 0);
-            }
-        }
-
-        Ok(())
     }
 }

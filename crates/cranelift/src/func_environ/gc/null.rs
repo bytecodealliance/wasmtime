@@ -17,9 +17,7 @@ use wasmtime_environ::{
 };
 
 #[derive(Default)]
-pub struct NullCompiler {
-    layouts: NullTypeLayouts,
-}
+pub struct NullCompiler;
 
 impl NullCompiler {
     /// Emit code to perform an allocation inline.
@@ -38,7 +36,7 @@ impl NullCompiler {
     /// 2. The raw pointer to the start of the object inside the GC heap. This
     ///    may be used to access up to `size` bytes.
     fn emit_inline_alloc(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         kind: VMGcKind,
@@ -181,8 +179,8 @@ impl NullCompiler {
 }
 
 impl GcCompiler for NullCompiler {
-    fn layouts(&self) -> &dyn GcTypeLayouts {
-        &self.layouts
+    fn layouts(&self) -> &'static dyn GcTypeLayouts {
+        &NullTypeLayouts
     }
 
     fn is_moving_collector(&self) -> bool {
@@ -190,7 +188,7 @@ impl GcCompiler for NullCompiler {
     }
 
     fn alloc_uninit_array(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         array_type_index: TypeIndex,
@@ -199,7 +197,7 @@ impl GcCompiler for NullCompiler {
         let interned_type_index =
             func_env.module.types[array_type_index].unwrap_module_type_index();
 
-        let len_offset = gc_compiler(func_env)?.layouts().array_length_field_offset();
+        let len_offset = self.layouts().array_length_field_offset();
         let array_layout = func_env.array_layout(interned_type_index)?.clone();
         let align = array_layout.align;
 
@@ -234,7 +232,7 @@ impl GcCompiler for NullCompiler {
     }
 
     fn alloc_struct(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         struct_type_index: TypeIndex,
@@ -282,7 +280,7 @@ impl GcCompiler for NullCompiler {
     }
 
     fn alloc_exn(
-        &mut self,
+        &self,
         func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder<'_>,
         tag_index: TagIndex,
@@ -338,6 +336,7 @@ impl GcCompiler for NullCompiler {
             instance_id_addr,
             GcAccess::ExnTagInstance,
             instance_id,
+            Initialized::No,
         )?;
         let tag_addr = builder
             .ins()
@@ -349,13 +348,14 @@ impl GcCompiler for NullCompiler {
             tag_addr,
             GcAccess::ExnTagDefined,
             tag,
+            Initialized::No,
         )?;
 
         Ok(exn_ref)
     }
 
     fn translate_read_gc_reference(
-        &mut self,
+        &self,
         _func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         _ty: WasmRefType,
@@ -368,38 +368,15 @@ impl GcCompiler for NullCompiler {
     }
 
     fn translate_write_gc_reference(
-        &mut self,
+        &self,
         _func_env: &mut FuncEnvironment<'_>,
         builder: &mut FunctionBuilder,
         ty: WasmRefType,
         dst: ir::Value,
         new_val: ir::Value,
         flags: ir::MemFlagsData,
+        _initialized: Initialized,
     ) -> WasmResult<()> {
         unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags)
-    }
-
-    fn translate_init_gc_reference(
-        &mut self,
-        _func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder,
-        ty: WasmRefType,
-        dst: ir::Value,
-        new_val: ir::Value,
-        flags: ir::MemFlagsData,
-    ) -> WasmResult<()> {
-        unbarriered_store_gc_ref(builder, ty.heap_type, dst, new_val, flags)
-    }
-
-    fn init_field(
-        &mut self,
-        func_env: &mut FuncEnvironment<'_>,
-        builder: &mut FunctionBuilder<'_>,
-        ty: WasmStorageType,
-        field_addr: ir::Value,
-        access: GcAccess,
-        val: ir::Value,
-    ) -> WasmResult<()> {
-        write_field_at_addr(func_env, builder, ty, field_addr, access, val)
     }
 }
