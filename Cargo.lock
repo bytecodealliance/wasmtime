@@ -875,8 +875,6 @@ dependencies = [
  "cranelift-native",
  "libc",
  "log",
- "memmap2",
- "region",
  "target-lexicon 0.13.5",
  "wasmtime-internal-jit-icache-coherence",
  "wasmtime-internal-unwinder",
@@ -901,7 +899,7 @@ version = "0.140.0-dev"
 dependencies = [
  "cranelift-codegen",
  "libc",
- "mach2 0.8.1",
+ "mach2",
  "target-lexicon 0.13.5",
 ]
 
@@ -2215,15 +2213,6 @@ dependencies = [
 
 [[package]]
 name = "mach2"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "mach2"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "173eb56ebc9c6be115dcacdefc557bd5f7d3692ea44e98dcfc0bd257c6292ab9"
@@ -2267,15 +2256,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ad38eb12aea514a0466ea40a80fd8cc83637065948eb4a426e4aa46261175227"
 dependencies = [
  "rustix 1.1.6",
-]
-
-[[package]]
-name = "memmap2"
-version = "0.9.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0"
-dependencies = [
- "libc",
 ]
 
 [[package]]
@@ -2900,18 +2880,6 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "region"
-version = "3.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6b6ebd13bc009aef9cd476c1310d49ac354d36e240cf1bd753290f3dc7199a7"
-dependencies = [
- "bitflags 1.3.2",
- "libc",
- "mach2 0.4.3",
- "windows-sys 0.52.0",
-]
 
 [[package]]
 name = "ring"
@@ -4143,7 +4111,7 @@ dependencies = [
  "libc",
  "libtest-mimic",
  "log",
- "mach2 0.8.1",
+ "mach2",
  "memfd",
  "object 0.41.1",
  "once_cell",

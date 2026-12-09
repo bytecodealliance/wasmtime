@@ -20,10 +20,8 @@ cranelift-entity = { workspace = true }
 cranelift-control = { workspace = true }
 wasmtime-unwinder = { workspace = true, optional = true, features = ["cranelift"] }
 anyhow = { workspace = true }
-region = "3.0.2"
 libc = { workspace = true }
 target-lexicon = { workspace = true }
-memmap2 = "0.9.11"
 log = { workspace = true }
 wasmtime-jit-icache-coherence = { workspace = true }
 
@@ -33,6 +31,7 @@ features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_SystemInformation",
 ]
 
 [features]

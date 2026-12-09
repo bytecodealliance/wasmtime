@@ -3,13 +3,12 @@ use std::mem;
 use std::ptr;
 
 use cranelift_module::{ModuleError, ModuleResult};
-use memmap2::MmapMut;
 
+use super::sys::{self, Protection};
 use super::{BranchProtection, JITMemoryKind, JITMemoryProvider};
 
 /// A simple struct consisting of a pointer and length.
 struct PtrLen {
-    map: Option<MmapMut>,
     ptr: *mut u8,
     len: usize,
 }
@@ -18,7 +17,6 @@ impl PtrLen {
     /// Create a new empty `PtrLen`.
     fn new() -> Self {
         Self {
-            map: None,
             ptr: ptr::null_mut(),
             len: 0,
         }
@@ -27,16 +25,24 @@ impl PtrLen {
     /// Create a new `PtrLen` pointing to at least `size` bytes of memory,
     /// suitably sized and aligned for memory protection.
     fn with_size(size: usize) -> io::Result<Self> {
-        let alloc_size = region::page::ceil(size as *const ()) as usize;
-        MmapMut::map_anon(alloc_size).map(|mut mmap| {
-            // The order here is important; we assign the pointer first to get
-            // around compile time borrow errors.
-            Self {
-                ptr: mmap.as_mut_ptr(),
-                map: Some(mmap),
-                len: alloc_size,
+        let alloc_size = size.next_multiple_of(sys::page_size());
+        let ptr = sys::reserve(alloc_size)?;
+        let ret = Self {
+            ptr,
+            len: alloc_size,
+        };
+        unsafe { sys::commit(ptr, alloc_size)? };
+        Ok(ret)
+    }
+}
+
+impl Drop for PtrLen {
+    fn drop(&mut self) {
+        if !self.ptr.is_null() {
+            unsafe {
+                sys::release(self.ptr, self.len).expect("failed to release jit memory");
             }
-        })
+        }
     }
 }
 
@@ -116,7 +122,7 @@ impl Memory {
 
         for &PtrLen { ptr, len, .. } in self.non_protected_allocations_iter() {
             unsafe {
-                region::protect(ptr, len, region::Protection::READ).map_err(|e| {
+                sys::protect(ptr, len, Protection::Read).map_err(|e| {
                     ModuleError::Backend(
                         anyhow::Error::new(e).context("unable to make memory readonly"),
                     )
@@ -132,7 +138,7 @@ impl Memory {
     fn non_protected_allocations_iter(&self) -> impl Iterator<Item = &PtrLen> {
         self.allocations[self.already_protected..]
             .iter()
-            .filter(|&PtrLen { map, len, .. }| *len != 0 && map.is_some())
+            .filter(|&PtrLen { len, .. }| *len != 0)
     }
 
     /// Frees all allocated memory regions that would be leaked otherwise.

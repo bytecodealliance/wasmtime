@@ -2,6 +2,7 @@ use cranelift_module::{ModuleError, ModuleResult};
 use std::io;
 
 mod arena;
+mod sys;
 mod system;
 
 pub use arena::ArenaMemoryProvider;
@@ -58,7 +59,7 @@ pub(crate) fn set_readable_and_executable(
     };
 
     unsafe {
-        region::protect(ptr, len, region::Protection::READ_EXECUTE).map_err(|e| {
+        sys::protect(ptr, len, sys::Protection::ReadExecute).map_err(|e| {
             ModuleError::Backend(
                 anyhow::Error::new(e).context("unable to make memory readable+executable"),
             )
