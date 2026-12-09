@@ -1574,7 +1574,14 @@ impl StoreOpaque {
         // call mutable methods on `self`.
         let mut roots = core::mem::take(&mut self.gc_roots_list);
 
-        self.trace_roots(&mut roots);
+        if let Err(crate::runtime::vm::ActivationsOnOtherThread) = self.trace_roots(&mut roots) {
+            // Can't collect now, so reset roots for a later GC which will
+            // hopefully be run on the original thread and succeed.
+            log::trace!("============ Skipping GC: Wasm stack roots incomplete ===========");
+            roots.clear();
+            self.gc_roots_list = roots;
+            return;
+        }
         self.unwrap_gc_store_mut().gc(unsafe { roots.iter() });
 
         // Restore the GC roots for the next GC.
@@ -1585,19 +1592,23 @@ impl StoreOpaque {
     }
 
     #[cfg(feature = "gc")]
-    fn trace_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+    ) -> Result<(), crate::runtime::vm::ActivationsOnOtherThread> {
         log::trace!("Begin trace GC roots");
 
         // We shouldn't have any leftover, stale GC roots.
         assert!(gc_roots_list.is_empty());
 
-        self.trace_wasm_stack_roots(gc_roots_list);
+        self.trace_wasm_stack_roots(gc_roots_list)?;
         #[cfg(feature = "stack-switching")]
         self.trace_wasm_continuation_roots(gc_roots_list);
         self.trace_vmctx_roots(gc_roots_list);
         self.trace_user_roots(gc_roots_list);
 
-        log::trace!("End trace GC roots")
+        log::trace!("End trace GC roots");
+        Ok(())
     }
 
     #[cfg(feature = "gc")]
@@ -1651,16 +1662,20 @@ impl StoreOpaque {
     }
 
     #[cfg(feature = "gc")]
-    fn trace_wasm_stack_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_wasm_stack_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+    ) -> Result<(), crate::runtime::vm::ActivationsOnOtherThread> {
         use crate::runtime::vm::Backtrace;
         log::trace!("Begin trace GC roots :: Wasm stack");
 
         Backtrace::trace(self, |frame| {
             self.trace_wasm_stack_frame(gc_roots_list, frame);
             core::ops::ControlFlow::Continue(())
-        });
+        })?;
 
         log::trace!("End trace GC roots :: Wasm stack");
+        Ok(())
     }
 
     #[cfg(all(feature = "gc", feature = "stack-switching"))]

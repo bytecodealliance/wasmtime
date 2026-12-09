@@ -1164,6 +1164,16 @@ pub struct VMStoreContext {
     /// situation while this field is read it'll never classify a fault as an
     /// guard page fault.
     pub async_guard_range: Range<*mut u8>,
+
+    /// The number of this store's `CallThreadState` activations
+    /// that are currently in some thread's TLS list.
+    ///
+    /// Incremented and decremented around each call into Wasm, and
+    /// adjusted by the activations on a fiber when it is resumed or
+    /// suspended. A stack walk compares this with the number of the
+    /// store's activations in the current thread's TLS list to
+    /// detect activations on another thread's stack.
+    pub activation_count: UnsafeCell<usize>,
 }
 
 // The `VMStoreContext` type is a pod-type with no destructor, and we don't
@@ -1191,6 +1201,7 @@ impl Default for VMStoreContext {
             last_wasm_entry_fp: UnsafeCell::new(0),
             stack_chain: UnsafeCell::new(VMStackChain::Absent),
             async_guard_range: ptr::null_mut()..ptr::null_mut(),
+            activation_count: UnsafeCell::new(0),
         }
     }
 }
