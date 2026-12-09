@@ -182,10 +182,8 @@ typedef int wasmtime_open_file_t;
  * (e.g. only that of `wasmtime_module_serialize`). The underlying file must
  * not be modified for the lifetime of the returned module.
  */
-WASM_API_EXTERN wasmtime_error_t *
-wasmtime_module_deserialize_open_file(wasm_engine_t *engine,
-                                      wasmtime_open_file_t file,
-                                      wasmtime_module_t **ret);
+WASM_API_EXTERN wasmtime_error_t *wasmtime_module_deserialize_open_file(
+    wasm_engine_t *engine, wasmtime_open_file_t file, wasmtime_module_t **ret);
 
 /**
  * \brief Returns the range of bytes in memory where this module’s compilation
