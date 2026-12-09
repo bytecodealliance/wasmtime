@@ -130,16 +130,15 @@ class Module {
 
 #if defined(__unix__) || defined(__APPLE__)
   /**
-   * \brief Deserializes a module from an open Unix file descriptor.
+   * \brief Deserialize a module from an open Unix file descriptor.
    *
-   * Ownership of `fd` is unconditionally transferred to Wasmtime (closed on
-   * failure as well as when the returned module is dropped).
+   * This function is the same as #wasmtime_module_deserialize_file except that
+   * it takes ownership of an already-open file descriptor. This is useful in
+   * sandboxed processes where `open`/`openat` is blocked.
    *
-   * It is not safe to pass arbitrary input to this function; it is only safe to
-   * pass output from previous calls to `serialize`, and the underlying file
-   * must not be modified for the lifetime of the returned `Module` because its
-   * contents are memory-mapped. For more information see the Rust
-   * documentation:
+   * It is not safe to pass arbitrary input to this function, it is only safe to
+   * pass in output from previous calls to `serialize`. For more information see
+   * the Rust documentation -
    * https://docs.wasmtime.dev/api/wasmtime/struct.Module.html#method.deserialize_open_file
    */
   static Result<Module> deserialize_open_file(Engine &engine, int fd) {
