@@ -4992,18 +4992,27 @@ impl Instance {
                     match thread_mut.wake_on_cancel.take() {
                         WakeOnCancel::Waiting(set) => {
                             // The thread is in a cancellable wait, so wake it up:
-                            let instance = concurrent_state.take_callback_waiter(set, thread)?;
-                            let item = WorkItem::GuestCall {
-                                instance: runtime_instance,
-                                call: GuestCall {
-                                    thread,
-                                    kind: GuestCallKind::DeliverEvent {
-                                        instance,
-                                        set: Some(set),
+                            if let Some(instance) =
+                                concurrent_state.take_callback_waiter(set, thread)?
+                            {
+                                // No work item has yet been queued for the
+                                // thread; we'll add one now.
+                                let item = WorkItem::GuestCall {
+                                    instance: runtime_instance,
+                                    call: GuestCall {
+                                        thread,
+                                        kind: GuestCallKind::DeliverEvent {
+                                            instance,
+                                            set: Some(set),
+                                        },
                                     },
-                                },
-                            };
-                            concurrent_state.set_switch_item(item)?;
+                                };
+                                concurrent_state.set_switch_item(item)?;
+                            } else {
+                                // A work item has already been queued for the
+                                // thread; promote it.
+                                concurrent_state.promote_thread_work_item(thread)?;
+                            }
 
                             yield_(store)?;
 
@@ -6745,14 +6754,15 @@ impl ConcurrentState {
         &mut self,
         set: TableId<WaitableSet>,
         thread: QualifiedThreadId,
-    ) -> Result<Instance> {
+    ) -> Result<Option<Instance>> {
         let waiting = &mut self.get_mut(set)?.waiting;
         let instance = match waiting.get(&thread) {
             Some(WaitMode::Callback(instance)) => *instance,
-            other => bail_bug!("expected `Some(WaitMode::Callback(_))`; got `{other:?}`"),
+            Some(other) => bail_bug!("expected `Some(WaitMode::Callback(_))`; got `{other:?}`"),
+            None => return Ok(None),
         };
         waiting.remove(&thread);
-        Ok(instance)
+        Ok(Some(instance))
     }
 
     fn push<V: Send + Sync + 'static>(
@@ -6837,7 +6847,6 @@ impl ConcurrentState {
             bail_bug!("thread {thread:?} has unexpected wake_on_cancel value {wake_on_cancel:?}");
         }
         let instance = self.get_mut(thread.task)?.instance;
-        self.get_mut(thread.thread)?.wake_on_cancel.take();
         let (_, mode) = self.get_mut(set)?.waiting.pop_first().unwrap();
 
         let item = match mode {
