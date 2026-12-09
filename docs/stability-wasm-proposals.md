@@ -130,6 +130,7 @@ implementations within Wasmtime.
 | async                     | 🔀    | ✅      | ✅    | ✅       | ✅     | ✅  | 🚧[^c1]|
 | map                       | 🗺️     | ✅      | ✅    | ✅       | ✅     | ✅  | ✅     |
 | implements                | 🏷️     | ✅      | ✅    | ✅       | ❌[^c3]| ✅  | ✅     |
+| threading                 | 🧵    | ✅      | ✅    | ✅       | ✅     | ✅  | ✅     |
 
 **Off-by-default proposals**
 
@@ -137,7 +138,6 @@ implementations within Wasmtime.
 |---------------------------|-------|---------|-------|----------|--------|-----|--------|
 | more async options [^c2]  | 🚝    | ❌      | ✅    | ❌       | ❌     | ✅  | ✅     |
 | stackful async [^c2]      | 🚟    | ❌      | ✅    | ❌       | ❌     | ✅  | ✅     |
-| threading                 | 🧵    | ❌      | ✅    | ✅       | ❌     | ✅  | ✅     |
 | fixed-length-lists        | 🔧    | ❌      | ✅    | 🚧       | ❌     | ✅  | ❌     |
 | memory64                  | 🐘    | ❌      | 🚧    | 🚧       | ❌     | 🚧  | ❌     |
 | error-context [^c2]       | 📝    | ❌      | ❌    | ❌       | ❌     | 🚧  | ❌     |
