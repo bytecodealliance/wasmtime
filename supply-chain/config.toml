@@ -339,10 +339,6 @@ version = "0.16.1"
 criteria = "safe-to-deploy"
 notes = "safe when forbid_unsafe feature enabled, which it is in our dep through wasm-wave"
 
-[[exemptions.memmap2]]
-version = "0.2.3"
-criteria = "safe-to-deploy"
-
 [[exemptions.once_cell]]
 version = "1.12.0"
 criteria = "safe-to-deploy"
@@ -385,10 +381,6 @@ criteria = "safe-to-run"
 
 [[exemptions.redox_users]]
 version = "0.5.3"
-criteria = "safe-to-deploy"
-
-[[exemptions.region]]
-version = "2.2.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.ring]]
