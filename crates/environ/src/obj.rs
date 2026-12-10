@@ -153,8 +153,11 @@ pub const ELF_WASMTIME_CONSTANTS: &str = ".wasmtime.constants";
 /// debugger access to the source bytecode.
 ///
 /// This section is only emitted when the `guest-debug` tunable is enabled at
-/// compile time. Its contents are the concatenated raw bytes of all core
-/// module Wasm binaries in the artifact.
+/// compile time, or when recording for record/replay, which keeps the bytecode
+/// of only the modules that Wasmtime generated, such as a component's adapter
+/// modules. Its contents are the concatenated raw bytes of the core module
+/// Wasm binaries in the artifact that are kept; a module whose bytecode is not
+/// kept has none.
 pub const ELF_WASMTIME_WASM_BYTECODE: &str = ".wasmtime.wasm_bytecode";
 
 /// This is the name of the companion section to [`ELF_WASMTIME_WASM_BYTECODE`]

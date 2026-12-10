@@ -1,8 +1,8 @@
-//! Versioned wire format. All lengths and numbers are little endian.
+//! Wire format. All lengths and numbers are little endian.
 //!
-//! A trace begins with a header, `WTRR` and the format's version as a `u32`,
-//! and then is a sequence of records, each with a one-byte [`Tag`] and a
-//! four-byte payload length.
+//! A trace begins with a header, `WTRR` and the format's [`VERSION`] as a
+//! `u32`, and then is a sequence of records, each with a one-byte [`Tag`] and
+//! a four-byte payload length.
 //!
 //! Traces are written with a [`Writer`] and read with a [`Reader`], whose
 //! methods correspond to each other. Types with an encoding implement
@@ -12,20 +12,20 @@
 //!
 //! # Compatibility
 //!
-//! The format is versioned independently of Wasmtime. A trace that an older
-//! version of Wasmtime recorded must always replay correctly in a newer one.
-//! So once a version of the format is released, the encodings of
-//! the records that it has, and of everything in them, must not change:
+//! A trace that an older version of Wasmtime recorded must always replay
+//! correctly in a newer one. So once released, the encodings of records, and
+//! of everything in them, must not change. The format evolves as the core Wasm
+//! binary format does, by giving meaning to what was previously invalid:
 //!
 //! * A new kind of record, or a new variant of anything that a byte encodes,
-//!   gets a new byte, and increments [`VERSION`].
-//! * An encoding that must change gets a new byte, and increments [`VERSION`];
-//!   the old one is then still read in a compatible way.
-//! * Bytes are never reused for something else.
+//!   gets a new tag value.
+//! * An encoding that must change gets a new tag value; the old one is then still
+//!   read in a compatible way.
+//! * Tag values are never reused for something else.
 //!
 //! Readers reject everything that they do not know, such as a record with a
-//! tag from a newer version, so that newer traces fail cleanly rather than
-//! replaying incorrectly.
+//! tag from a newer version of Wasmtime, so that newer traces fail cleanly
+//! rather than replaying incorrectly. None of this changes [`VERSION`].
 
 use super::{Checksum, Objects};
 use crate::prelude::*;
@@ -35,7 +35,12 @@ use crate::{Func, HeapType, RefType, Trap, Val, ValType};
 /// The first bytes of a trace.
 const MAGIC: &[u8; 4] = b"WTRR";
 
-/// The version of the format that this writes.
+/// The version of the format.
+///
+/// This changes only if the format must be redesigned in a way that the rules
+/// above can't accommodate, so that older versions of Wasmtime reject newer
+/// traces up front. Newer versions must then still replay traces of every
+/// older version.
 pub(super) const VERSION: u32 = 14;
 
 /// The length of a trace's header.
@@ -531,9 +536,9 @@ impl<'a> Reader<'a> {
         );
         let version = self.u32()?;
         ensure!(
-            version <= VERSION,
-            "unsupported record/replay trace version {version}: this version of Wasmtime \
-             replays versions up to {VERSION}"
+            version == VERSION,
+            "unsupported record/replay trace format version {version}: this version of \
+             Wasmtime replays version {VERSION}"
         );
         Ok(())
     }

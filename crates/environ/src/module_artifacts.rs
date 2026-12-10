@@ -636,6 +636,10 @@ pub struct Metadata {
     /// Dwarf sections and the offsets at which they're stored in the
     /// ELF_WASMTIME_DWARF
     pub dwarf: TryVec<(u8, Range<u64>)>,
+
+    /// Whether Wasmtime generated this module itself, such as a component's
+    /// adapter module.
+    pub generated: bool,
 }
 
 /// Value of a configured setting for a [`Compiler`](crate::Compiler)

@@ -251,6 +251,13 @@ impl CompiledModule {
             .wasm_bytecode_for_module(self.module.module_index)
     }
 
+    /// Whether Wasmtime generated this module itself, such as a component's
+    /// adapter module.
+    #[cfg(feature = "rr")]
+    pub fn generated(&self) -> bool {
+        self.meta.generated
+    }
+
     pub(crate) fn index(&self) -> &Arc<CompiledFunctionsTable> {
         &self.index
     }

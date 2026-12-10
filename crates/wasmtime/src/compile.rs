@@ -192,11 +192,23 @@ pub(crate) fn build_component_artifacts<T: FinishedObject>(
                 t.module.needs_gc_heap |= needs_gc_heap
             }
 
-            // Collect bytecode slices here before moving `module_translations` below.
-            let module_wasms = if tunables.debug_guest {
+            // Collect bytecode slices here before moving
+            // `module_translations` below. Debugging keeps all of
+            // it. Recordings embed the bytecode of the modules that
+            // Wasmtime generated, so that traces are portable to
+            // newer versions of Wasmtime (which might otherwise have
+            // different adapter bytecode).
+            let recording = tunables.rr == Some(wasmtime_environ::RrConfig::Recording);
+            let module_wasms = if tunables.debug_guest || recording {
                 module_translations
                     .values()
-                    .map(|t| t.wasm)
+                    .map(|t| {
+                        if tunables.debug_guest || t.generated {
+                            t.wasm
+                        } else {
+                            &[]
+                        }
+                    })
                     .collect::<Vec<_>>()
             } else {
                 vec![]
@@ -214,7 +226,7 @@ pub(crate) fn build_component_artifacts<T: FinishedObject>(
                 None, // TODO: Support dwarf packages for components.
             )?;
 
-            if tunables.debug_guest {
+            if !module_wasms.is_empty() {
                 object.append_wasm_bytecode(module_wasms);
             }
 

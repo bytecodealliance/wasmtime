@@ -72,12 +72,17 @@ impl Session {
                 self.record(Tag::Module, |w, _| {
                     w.encode(&id)?;
                     w.encode(&**module.checksum())?;
-                    match &module.env_module().generated_wasm {
-                        None => w.encode(&codec::ModuleSource::Provided),
-                        Some(wasm) => {
-                            w.encode(&codec::ModuleSource::Embedded)?;
-                            w.blob(|w| w.bytes(wasm))
-                        }
+                    let compiled = module.compiled_module();
+                    if compiled.generated() {
+                        // Recording engines keep the bytecode of the modules
+                        // that Wasmtime generated.
+                        let Some(wasm) = compiled.bytecode() else {
+                            crate::bail_bug!("generated module without its bytecode");
+                        };
+                        w.encode(&codec::ModuleSource::Embedded)?;
+                        w.blob(|w| w.bytes(wasm))
+                    } else {
+                        w.encode(&codec::ModuleSource::Provided)
                     }
                 })?;
                 id
