@@ -1,0 +1,92 @@
+test compile precise-output
+target x86_64 has_avx
+
+function %dot_i8x16_add(i8x16, i8x16, i32x4) -> i32x4 {
+block0(v0: i8x16, v1: i8x16, v2: i32x4):
+    v3 = swiden_low v0
+    v4 = swiden_low v1
+    v5 = imul v3, v4
+    v6 = swiden_high v0
+    v7 = swiden_high v1
+    v8 = imul v6, v7
+    v9 = swiden_low v5
+    v10 = swiden_high v5
+    v11 = iadd_pairwise v9, v10
+    v12 = swiden_low v8
+    v13 = swiden_high v8
+    v14 = iadd_pairwise v12, v13
+    v15 = iadd_pairwise v11, v14
+    v16 = iadd v15, v2
+    return v16
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vpunpcklbw %xmm0, %xmm0, %xmm3
+;   vpsraw $0x8, %xmm3, %xmm3
+;   vpunpcklbw %xmm1, %xmm1, %xmm4
+;   vpsraw $0x8, %xmm4, %xmm4
+;   vpmullw %xmm4, %xmm3, %xmm3
+;   vpunpckhbw %xmm0, %xmm0, %xmm0
+;   vpsraw $0x8, %xmm0, %xmm0
+;   vpunpckhbw %xmm1, %xmm1, %xmm1
+;   vpsraw $0x8, %xmm1, %xmm1
+;   vpmullw %xmm1, %xmm0, %xmm1
+;   vpmaddwd (%rip), %xmm3, %xmm0
+;   vpmaddwd (%rip), %xmm1, %xmm1
+;   vshufps $0x88, %xmm1, %xmm0, %xmm3
+;   vshufps $0xdd, %xmm1, %xmm0, %xmm0
+;   vpaddd %xmm0, %xmm3, %xmm0
+;   vpaddd %xmm2, %xmm0, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vpunpcklbw %xmm0, %xmm0, %xmm3
+;   vpsraw $8, %xmm3, %xmm3
+;   vpunpcklbw %xmm1, %xmm1, %xmm4
+;   vpsraw $8, %xmm4, %xmm4
+;   vpmullw %xmm4, %xmm3, %xmm3
+;   vpunpckhbw %xmm0, %xmm0, %xmm0
+;   vpsraw $8, %xmm0, %xmm0
+;   vpunpckhbw %xmm1, %xmm1, %xmm1
+;   vpsraw $8, %xmm1, %xmm1
+;   vpmullw %xmm1, %xmm0, %xmm1
+;   vpmaddwd 0x28(%rip), %xmm3, %xmm0
+;   vpmaddwd 0x30(%rip), %xmm1, %xmm1
+;   vshufps $0x88, %xmm1, %xmm0, %xmm3
+;   vshufps $0xdd, %xmm1, %xmm0, %xmm0
+;   vpaddd %xmm0, %xmm3, %xmm0
+;   vpaddd %xmm2, %xmm0, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   .byte 0x00
+

@@ -1,0 +1,71 @@
+test compile precise-output
+target x86_64 sse42 has_avx
+
+function %sshr_i8x16_imm3(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = iconst.i32 3
+    v2 = sshr v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vpunpcklbw %xmm0, %xmm0, %xmm2
+;   vpunpckhbw %xmm0, %xmm0, %xmm4
+;   vpsraw $0xb, %xmm2, %xmm6
+;   vpsraw $0xb, %xmm4, %xmm0
+;   vpacksswb %xmm0, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vpunpcklbw %xmm0, %xmm0, %xmm2
+;   vpunpckhbw %xmm0, %xmm0, %xmm4
+;   vpsraw $0xb, %xmm2, %xmm6
+;   vpsraw $0xb, %xmm4, %xmm0
+;   vpacksswb %xmm0, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %sshr_i8x16_imm7(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = iconst.i32 7
+    v2 = sshr v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vpunpcklbw %xmm0, %xmm0, %xmm2
+;   vpunpckhbw %xmm0, %xmm0, %xmm4
+;   vpsraw $0xf, %xmm2, %xmm6
+;   vpsraw $0xf, %xmm4, %xmm0
+;   vpacksswb %xmm0, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vpunpcklbw %xmm0, %xmm0, %xmm2
+;   vpunpckhbw %xmm0, %xmm0, %xmm4
+;   vpsraw $0xf, %xmm2, %xmm6
+;   vpsraw $0xf, %xmm4, %xmm0
+;   vpacksswb %xmm0, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
