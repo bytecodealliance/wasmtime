@@ -57,16 +57,30 @@ define_ids! {
     RecordedCall;
 }
 
-/// Writes an object ID as a tag byte and two `u32`s.
-fn encode_id(writer: &mut Writer<'_>, tag: u8, a: u32, b: u32) -> Result<()> {
-    writer.u8(tag)?;
+codec::byte_enum! {
+    /// The kind of an object ID.
+    pub(super) enum IdKind("kind of object ID") {
+        /// A null function reference.
+        Null = 0,
+        /// `Host(n)`.
+        Host = 1,
+        /// `Defined(instance, index)`.
+        Defined = 2,
+        /// `FuncId::Startup(instance)`.
+        Startup = 3,
+    }
+}
+
+/// Writes an object ID as its kind and two `u32`s.
+fn encode_id(writer: &mut Writer<'_>, kind: IdKind, a: u32, b: u32) -> Result<()> {
+    writer.encode(&kind)?;
     writer.u32(a)?;
     writer.u32(b)
 }
 
 /// Reads [`encode_id`].
-fn decode_id(reader: &mut Reader<'_>) -> Result<(u8, u32, u32)> {
-    Ok((reader.u8()?, reader.u32()?, reader.u32()?))
+fn decode_id(reader: &mut Reader<'_>) -> Result<(IdKind, u32, u32)> {
+    Ok((reader.decode()?, reader.u32()?, reader.u32()?))
 }
 
 /// The canonical identity of a memory, table, or global in a trace, where
@@ -87,25 +101,25 @@ pub(super) type TableId = EntityId<DefinedTableIndex>;
 /// The ID of a global in a trace.
 pub(super) type GlobalId = EntityId<DefinedGlobalIndex>;
 
-/// IDs are encoded as a tag byte and two `u32`s:
+/// IDs are encoded as an [`IdKind`] and two `u32`s:
 ///
-/// * `1, n, 0`: `Host(n)`.
-/// * `2, instance, index`: `Defined(instance, index)`.
+/// * `Host, n, 0`: `Host(n)`.
+/// * `Defined, instance, index`: `Defined(instance, index)`.
 impl<I: EntityRef> Codec for EntityId<I> {
     fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
         match self {
-            Self::Host(n) => encode_id(writer, 1, *n, 0),
+            Self::Host(n) => encode_id(writer, IdKind::Host, *n, 0),
             Self::Defined(instance, index) => {
                 let index = u32::try_from(index.index())?;
-                encode_id(writer, 2, instance.as_u32(), index)
+                encode_id(writer, IdKind::Defined, instance.as_u32(), index)
             }
         }
     }
 
     fn decode(reader: &mut Reader<'_>) -> Result<Self> {
         Ok(match decode_id(reader)? {
-            (1, n, 0) => Self::Host(n),
-            (2, instance, index) => Self::Defined(
+            (IdKind::Host, n, 0) => Self::Host(n),
+            (IdKind::Defined, instance, index) => Self::Defined(
                 RecordedInstance::from_u32(instance),
                 I::new(usize::try_from(index)?),
             ),
@@ -129,33 +143,37 @@ pub(super) enum FuncId {
     Startup(RecordedInstance),
 }
 
-/// Nullable function references are encoded as a tag byte and two `u32`s:
+/// Nullable function references are encoded as an [`IdKind`] and two `u32`s:
 ///
-/// * `0, 0, 0`: null.
-/// * `1, n, 0`: `Host(n)`.
-/// * `2, instance, index`: `Defined(instance, index)`.
-/// * `3, instance, 0`: `Startup(instance)`.
+/// * `Null, 0, 0`: null.
+/// * `Host, n, 0`: `Host(n)`.
+/// * `Defined, instance, index`: `Defined(instance, index)`.
+/// * `Startup, instance, 0`: `Startup(instance)`.
 impl Codec for Option<FuncId> {
     fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
         match self {
-            None => encode_id(writer, 0, 0, 0),
-            Some(FuncId::Host(n)) => encode_id(writer, 1, *n, 0),
+            None => encode_id(writer, IdKind::Null, 0, 0),
+            Some(FuncId::Host(n)) => encode_id(writer, IdKind::Host, *n, 0),
             Some(FuncId::Defined(instance, index)) => {
-                encode_id(writer, 2, instance.as_u32(), index.as_u32())
+                encode_id(writer, IdKind::Defined, instance.as_u32(), index.as_u32())
             }
-            Some(FuncId::Startup(instance)) => encode_id(writer, 3, instance.as_u32(), 0),
+            Some(FuncId::Startup(instance)) => {
+                encode_id(writer, IdKind::Startup, instance.as_u32(), 0)
+            }
         }
     }
 
     fn decode(reader: &mut Reader<'_>) -> Result<Self> {
         Ok(match decode_id(reader)? {
-            (0, 0, 0) => None,
-            (1, n, 0) => Some(FuncId::Host(n)),
-            (2, instance, index) => Some(FuncId::Defined(
+            (IdKind::Null, 0, 0) => None,
+            (IdKind::Host, n, 0) => Some(FuncId::Host(n)),
+            (IdKind::Defined, instance, index) => Some(FuncId::Defined(
                 RecordedInstance::from_u32(instance),
                 DefinedFuncIndex::from_u32(index),
             )),
-            (3, instance, 0) => Some(FuncId::Startup(RecordedInstance::from_u32(instance))),
+            (IdKind::Startup, instance, 0) => {
+                Some(FuncId::Startup(RecordedInstance::from_u32(instance)))
+            }
             _ => bail!("invalid function reference in trace"),
         })
     }

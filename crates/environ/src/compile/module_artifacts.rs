@@ -120,8 +120,16 @@ impl<'a> ObjectBuilder<'a> {
             data_align,
             runtime_data,
             wasm,
+            generated,
             ..
         } = translation;
+
+        // Recordings embed the bytecode of the modules that Wasmtime generated.
+        if generated && self.tunables.rr == Some(crate::RrConfig::Recording) {
+            let mut bytes = TryVec::new();
+            bytes.extend_from_slice(wasm)?;
+            module.generated_wasm = Some(bytes);
+        }
 
         // Place all data from the wasm module into a section which will the
         // source of the data later at runtime. This additionally keeps track of

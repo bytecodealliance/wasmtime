@@ -844,7 +844,13 @@ impl<'a> CodeBuilder<'a> {
                 self.engine,
                 &wasm,
                 self.get_unsafe_intrinsics_import(),
-                |_, _, translations| Ok(translations.values().map(|t| t.wasm.to_vec()).collect()),
+                |_, _, translations| {
+                    Ok(translations
+                        .values()
+                        .filter(|t| !t.generated)
+                        .map(|t| t.wasm.to_vec())
+                        .collect())
+                },
             )
         }
         #[cfg(not(feature = "component-model"))]

@@ -221,6 +221,14 @@ pub struct Module {
     /// All import records, in the order they are declared in the module.
     pub initializers: TryVec<Initializer>,
 
+    /// The bytecode of a module that Wasmtime generated, if kept.
+    ///
+    /// Recording needs this, for example: component adapter modules are
+    /// embedded in the trace to make the trace forward-compatible and
+    /// independent of Wasmtime (i.e., a checksum of the bytecode is not
+    /// sufficient to recover the module otherwise).
+    pub generated_wasm: Option<TryVec<u8>>,
+
     /// Exported entities.
     pub exports: ModuleExports,
 
@@ -379,6 +387,7 @@ impl Module {
             strings: Default::default(),
             name: Default::default(),
             initializers: Default::default(),
+            generated_wasm: None,
             exports: Default::default(),
             startup: ModuleStartup::None,
             table_initialization: Default::default(),
@@ -728,6 +737,7 @@ impl TypeTrace for Module {
             strings: _,
             name: _,
             initializers: _,
+            generated_wasm: _,
             exports: _,
             startup,
             table_initialization: _,
@@ -782,6 +792,7 @@ impl TypeTrace for Module {
             strings: _,
             name: _,
             initializers: _,
+            generated_wasm: _,
             exports: _,
             startup,
             table_initialization: _,

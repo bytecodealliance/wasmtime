@@ -65,17 +65,24 @@ impl Growth {
     }
 }
 
-/// A growth is encoded as `[kind, object ID, size, delta]`, where `kind` is 0
-/// for a memory and 1 for a table.
+codec::byte_enum! {
+    /// What a [`Growth`] grew.
+    pub(super) enum GrowthKind("kind of growth") {
+        Memory = 0,
+        Table = 1,
+    }
+}
+
+/// A growth is encoded as `[kind, object ID, size, delta]`.
 impl Codec for Growth {
     fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
         match &self.object {
             RecordedGrowable::Memory(id) => {
-                writer.u8(0)?;
+                writer.encode(&GrowthKind::Memory)?;
                 writer.encode(id)?;
             }
             RecordedGrowable::Table(id) => {
-                writer.u8(1)?;
+                writer.encode(&GrowthKind::Table)?;
                 writer.encode(id)?;
             }
         }
@@ -84,10 +91,9 @@ impl Codec for Growth {
     }
 
     fn decode(reader: &mut Reader<'_>) -> Result<Self> {
-        let object = match reader.u8()? {
-            0 => RecordedGrowable::Memory(reader.decode()?),
-            1 => RecordedGrowable::Table(reader.decode()?),
-            _ => bail!("invalid kind of growth in trace"),
+        let object = match reader.decode()? {
+            GrowthKind::Memory => RecordedGrowable::Memory(reader.decode()?),
+            GrowthKind::Table => RecordedGrowable::Table(reader.decode()?),
         };
         Ok(Growth {
             object,
@@ -149,7 +155,7 @@ impl StoreOpaque {
     fn rr_replay_growth(&mut self, growth: &Growth) -> Result<bool> {
         let (tag, mut body) = self.rr_session().mode.replaying().next_record()?;
         ensure!(
-            tag == codec::GUEST_GROWTH && body.decode::<Growth>()? == *growth,
+            tag == Tag::GuestGrowth && body.decode::<Growth>()? == *growth,
             "the guest diverged from the trace: it should not have grown {:?} here",
             growth.object
         );
@@ -206,7 +212,7 @@ impl StoreOpaque {
     /// Records the outcome of a guest growth, poisoning the recording if that
     /// fails.
     fn rr_record_growth(&mut self, growth: &Growth, succeeded: bool) {
-        let result = self.rr_session().record(codec::GUEST_GROWTH, |w, _| {
+        let result = self.rr_session().record(Tag::GuestGrowth, |w, _| {
             w.encode(growth)?;
             w.bool(succeeded)
         });

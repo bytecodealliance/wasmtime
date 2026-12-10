@@ -25,6 +25,7 @@ impl Init<'_> {
     /// Replays a `HOST` record, creating a stub for the host function.
     pub fn host(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let n = body.u32()?;
+        let codec::FuncTypeKind::Inline = body.decode()?;
         let params = body.kinds()?;
         let results = body.kinds()?;
         body.end()?;
@@ -41,10 +42,21 @@ impl Init<'_> {
     /// Replays a `MODULE` record, compiling the module from its bytecode.
     pub fn module(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let id: RecordedModule = body.decode()?;
-        let checksum = body.decode()?;
+        let checksum: Checksum = body.decode()?;
+        let wasm = match body.decode()? {
+            codec::ModuleSource::Provided => self.bytecode.get(&checksum)?,
+            codec::ModuleSource::Embedded => {
+                let wasm = body.blob()?.rest();
+                ensure!(
+                    *wasmtime_environ::WasmChecksum::from_binary(wasm, true) == checksum,
+                    "embedded module does not match its checksum in trace"
+                );
+                wasm
+            }
+        };
         body.end()?;
         check_id(id, self.objects().modules.next_key())?;
-        let module = compile_module(self.store.engine(), self.bytecode.get(&checksum)?)?;
+        let module = compile_module(self.store.engine(), wasm)?;
         self.store.0.rr_session().objects.modules.push(module)?;
         Ok(())
     }

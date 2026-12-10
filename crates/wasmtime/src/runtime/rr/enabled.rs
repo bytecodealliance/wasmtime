@@ -17,7 +17,7 @@ mod objects;
 mod replay;
 
 pub(crate) use codec::Failure;
-use codec::{Codec, Kind, Reader, Writer};
+use codec::{Codec, Kind, Reader, Tag, Writer};
 pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
 pub use replay::{ReplayStop, Replayer};
@@ -34,8 +34,8 @@ pub type Checksum = [u8; 32];
 /// the `wat` feature) text format.
 ///
 /// A core module is returned as is. A component's modules are those nested in
-/// it, at any depth, and the adapter modules that Wasmtime generates for it,
-/// which depend on the engine's configuration.
+/// it, at any depth. The adapter modules that Wasmtime generates for it are
+/// not included, as traces embed them.
 ///
 /// A trace refers to the modules it instantiates by these checksums, so this
 /// can be used to find or package the bytecode that replaying it requires.
@@ -84,39 +84,40 @@ impl Trace {
         &self.bytes
     }
 
-    /// Takes ownership of a serialized trace, checking its version. Its
-    /// contents are checked as they are read, such as during replay.
+    /// Takes ownership of a serialized trace, checking that this version of
+    /// Wasmtime reads its version of the format. Its contents are checked as
+    /// they are read, such as during replay, which rejects records from newer
+    /// versions of the format.
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
-        let mut reader = Reader::new(&bytes);
-        ensure!(
-            reader.take(codec::MAGIC.len())? == codec::MAGIC,
-            "unsupported record/replay trace version"
-        );
+        Reader::new(&bytes).header()?;
         Ok(Self { bytes })
     }
 
     /// Returns the checksums of the core modules that the trace instantiates,
-    /// in the order in which they are first instantiated, without duplicates.
-    /// Replaying the trace requires their bytecode.
+    /// in the order in which they are first instantiated, without duplicates,
+    /// other than those whose bytecode it embeds (the modules that Wasmtime
+    /// generates, such as a component's adapter modules). Replaying the trace
+    /// requires their bytecode.
     ///
     /// This reads the whole trace, and fails if it is truncated or otherwise
     /// malformed.
     pub fn module_checksums(&self) -> Result<Vec<Checksum>> {
         let mut reader = Reader::new(&self.bytes);
-        reader.take(codec::MAGIC.len())?;
+        reader.header()?;
         let mut checksums = Vec::new();
         loop {
             let (tag, mut body) = reader.record()?;
             match tag {
-                codec::END => {
+                Tag::End => {
                     body.end()?;
                     reader.end()?;
                     return Ok(checksums);
                 }
-                codec::MODULE => {
+                Tag::Module => {
                     body.u32()?;
                     let checksum = body.decode()?;
-                    if !checksums.contains(&checksum) {
+                    let source: codec::ModuleSource = body.decode()?;
+                    if source == codec::ModuleSource::Provided && !checksums.contains(&checksum) {
                         checksums.push(checksum);
                     }
                 }
@@ -184,7 +185,7 @@ struct Replaying {
 
 impl Replaying {
     /// Reads the next record of the trace.
-    fn next_record(&mut self) -> Result<(u8, Reader<'_>)> {
+    fn next_record(&mut self) -> Result<(Tag, Reader<'_>)> {
         let mut reader = Reader::at(&self.trace.bytes, self.offset);
         let record = reader.record()?;
         self.offset = reader.position();
@@ -273,7 +274,7 @@ impl Session {
     /// Appends a record, whose payload `body` writes, when recording.
     fn record(
         &mut self,
-        tag: u8,
+        tag: Tag,
         body: impl FnOnce(&mut Writer<'_>, &Objects) -> Result<()>,
     ) -> Result<()> {
         let Mode::Recording(recording) = &mut self.mode else {
@@ -330,7 +331,7 @@ impl<T: 'static> Store<T> {
     pub fn new_recording(engine: &Engine, data: T) -> Result<Self> {
         validate_recording_engine(engine)?;
         let mut recording = Recording::default();
-        recording.bytes.extend_from_slice(codec::MAGIC)?;
+        Writer::new(&mut recording.bytes).header()?;
         let session = try_new::<Box<_>>(Session {
             objects: Objects::default(),
             mode: Mode::Recording(recording),
@@ -361,7 +362,7 @@ impl<T: 'static> Store<T> {
         }
         flushed?;
         let mut bytes = core::mem::take(&mut session.mode.recording().bytes);
-        Writer::new(&mut bytes).record(codec::END, |_| Ok(()))?;
+        Writer::new(&mut bytes).record(Tag::End, |_| Ok(()))?;
         Ok(Trace {
             bytes: bytes.into(),
         })
@@ -423,7 +424,7 @@ impl StoreOpaque {
         let new_size = memory.internal_data_size(self);
         let result = (|| {
             let new_size = u64::try_from(new_size)?;
-            self.rr_session().record(codec::MEMORY_RESIZE, |w, _| {
+            self.rr_session().record(Tag::MemoryResize, |w, _| {
                 w.encode(&id)?;
                 w.u64(new_size)
             })
@@ -485,7 +486,7 @@ impl StoreOpaque {
                     .get(range.clone())
                     .ok_or_else(|| format_err!("tracked memory range is no longer valid"))?;
                 let offset = u64::try_from(range.start)?;
-                Writer::new(&mut bytes).record(codec::MEMORY_WRITE, |w| {
+                Writer::new(&mut bytes).record(Tag::MemoryWrite, |w| {
                     w.encode(id)?;
                     w.u64(offset)?;
                     w.bytes(data)
@@ -638,8 +639,8 @@ impl StoreOpaque {
                 .ok_or_else(|| format_err!("too many recorded calls"))?;
             let call = RecordedCall::from_u32(call);
             let tag = match kind {
-                RrCallKind::WasmToHost => codec::ENTER_HOST,
-                RrCallKind::HostToWasm => codec::ENTER_WASM,
+                RrCallKind::WasmToHost => Tag::EnterHost,
+                RrCallKind::HostToWasm => Tag::EnterWasm,
             };
             session.record(tag, |w, objects| {
                 w.encode(&id)?;
@@ -733,8 +734,8 @@ impl StoreOpaque {
                 session.import_refs(store, results)?;
             }
             let tag = match kind {
-                RrCallKind::WasmToHost => codec::LEAVE_HOST,
-                RrCallKind::HostToWasm => codec::LEAVE_WASM,
+                RrCallKind::WasmToHost => Tag::LeaveHost,
+                RrCallKind::HostToWasm => Tag::LeaveWasm,
             };
             session.record(tag, |w, objects| {
                 w.encode(&call)?;

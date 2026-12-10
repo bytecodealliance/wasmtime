@@ -242,6 +242,7 @@ impl<'data> Translator<'_, 'data> {
             )
             .translate(Parser::new(0), wasm)
             .context("failed to validate a fused adapter module")?;
+            translation.generated = true;
 
             // Only `CoreDef` imports can be guest code. Everything else is a
             // host intrinsic, which turns any exception it sees into a trap
