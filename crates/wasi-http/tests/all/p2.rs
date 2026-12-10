@@ -230,8 +230,11 @@ async fn run_wasi_http(
     };
     let mut store = Store::new(&engine, ctx);
 
+    // Guests built for wasm32-wasip2 import more than the proxy world, via std.
     let mut linker = Linker::new(&engine);
-    wasmtime_wasi_http::p2::add_to_linker_async(&mut linker).context("add crate to linker")?;
+    wasmtime_wasi::p2::add_to_linker_async(&mut linker).context("add wasi to linker")?;
+    wasmtime_wasi_http::p2::add_only_http_to_linker_async(&mut linker)
+        .context("add wasi-http to linker")?;
     let proxy =
         wasmtime_wasi_http::p2::bindings::Proxy::instantiate_async(&mut store, &component, &linker)
             .await
