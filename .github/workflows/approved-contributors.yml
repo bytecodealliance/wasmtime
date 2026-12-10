@@ -1,27 +1,28 @@
-# Copy to .github/workflows/ in the repository you want to protect.
+# pull_request_target runs this workflow from the default branch with a
+# write token, even for PRs from forks. That is safe only because this job
+# never checks out or runs code from the PR. Keep it that way.
 name: Approved Contributors
 on:
-  schedule:
-    - cron: "*/5 * * * *"
-  workflow_dispatch:
+  pull_request_target:
+    types: [opened, reopened]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: write
   pull-requests: write
   issues: write
 
-concurrency:
-  group: approved-contributors
-  cancel-in-progress: false
-
 jobs:
-  sweep:
-    if: github.repository == 'bytecodealliance/wasmtime'
+  enforce:
+    # Skip comments that can't be /vouch commands without spending a runner.
+    if: >-
+      github.repository == 'bytecodealliance/wasmtime' && (
+        github.event_name == 'pull_request_target' ||
+        (github.event.issue.pull_request && contains(github.event.comment.body, '/vouch'))
+      )
     runs-on: ubuntu-latest
     steps:
-      # Have a bytecodealliance org owner add the `ba-approved-contributors`
-      # app to the repo this action is installed in, so that the action can
-      # mint a token for read-write to the contributor-permissions repo.
       - id: app-token
         uses: actions/create-github-app-token@v3.4.0
         with:
@@ -29,13 +30,12 @@ jobs:
           private-key: ${{ secrets.APPROVED_CONTRIBUTORS_APP_KEY }}
           owner: bytecodealliance
           repositories: contributor-permissions
-      - uses: bytecodealliance/approved-contributors@v0.3
+      - uses: bytecodealliance/approved-contributors@v0.4
         with:
           permissions-repo: bytecodealliance/contributor-permissions
           allowlist-path: wasmtime-wasmtools-witbindgen-allowlist.txt
           blocklist-path: wasmtime-wasmtools-witbindgen-blocklist.txt
           permissions-token: ${{ steps.app-token.outputs.token }}
-          vouch-team: bytecodealliance/wasmtime-core
           message: |
             Thanks @{author} for your contribution to this repository, but
             this automated bot is closing this PR.
@@ -63,5 +63,3 @@ jobs:
             pull request has been closed automatically. For more information
             see the Wasmtime [Contributing
             docs](https://docs.wasmtime.dev/contributing.html).
-
-
