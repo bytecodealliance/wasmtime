@@ -268,9 +268,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jbe $next; movss %xmm2, %xmm0; $next:
+;   cmpltss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -280,10 +285,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   jbe 0x14
-;   movaps %xmm2, %xmm0
+;   cmpltss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -299,9 +308,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movsd %xmm0, %xmm0; jbe $next; movsd %xmm2, %xmm0; $next:
+;   cmpltsd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -311,10 +322,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   jbe 0x15
-;   movaps %xmm2, %xmm0
+;   cmpltsd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -330,9 +342,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jb $next; movss %xmm2, %xmm0; $next:
+;   cmpless %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -342,10 +359,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   jb 0x14
-;   movaps %xmm2, %xmm0
+;   cmpless %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -361,9 +382,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movsd %xmm0, %xmm0; jb $next; movsd %xmm2, %xmm0; $next:
+;   cmplesd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -373,10 +396,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   jb 0x15
-;   movaps %xmm2, %xmm0
+;   cmplesd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -392,10 +416,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm1, %xmm0
-;   movsd %xmm2, %xmm2; jnp $next; movsd %xmm3, %xmm2; $next:
-;   movdqa %xmm2, %xmm0
-;   movsd %xmm0, %xmm0; jz $next; movsd %xmm3, %xmm0; $next:
+;   cmpeqsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -405,12 +433,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm1, %xmm0
-;   jnp 0x11
-;   movaps %xmm3, %xmm2
-;   movdqa %xmm2, %xmm0
-;   je 0x1e
-;   movaps %xmm3, %xmm0
+;   cmpeqsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -426,10 +456,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm1, %xmm0
-;   movss %xmm3, %xmm3; jnp $next; movss %xmm2, %xmm3; $next:
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jz $next; movss %xmm2, %xmm0; $next:
+;   cmpneqss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -439,12 +473,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm1, %xmm0
-;   jnp 0x10
-;   movaps %xmm2, %xmm3
-;   movdqa %xmm3, %xmm0
-;   je 0x1d
-;   movaps %xmm2, %xmm0
+;   cmpneqss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -460,9 +496,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movsd %xmm0, %xmm0; jnp $next; movsd %xmm2, %xmm0; $next:
+;   cmpunordsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -472,10 +513,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   jnp 0x15
-;   movaps %xmm2, %xmm0
+;   cmpunordsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -491,9 +536,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jp $next; movss %xmm2, %xmm0; $next:
+;   cmpordss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -503,10 +553,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   jp 0x14
-;   movaps %xmm2, %xmm0
+;   cmpordss %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -522,9 +576,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jnb $next; movss %xmm2, %xmm0; $next:
+;   cmpnless %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -534,10 +593,14 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   jae 0x14
-;   movaps %xmm2, %xmm0
+;   cmpnless %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -553,9 +616,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   movsd %xmm0, %xmm0; jnbe $next; movsd %xmm2, %xmm0; $next:
+;   cmpnltsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -565,10 +633,14 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm0, %xmm1
-;   movdqa %xmm3, %xmm0
-;   ja 0x15
-;   movaps %xmm2, %xmm0
+;   cmpnltsd %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   andps %xmm2, %xmm1
+;   andnps %xmm3, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm2, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -584,9 +656,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movsd %xmm0, %xmm0; jnb $next; movsd %xmm2, %xmm0; $next:
+;   cmpnlesd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -596,10 +670,11 @@ block0(v0: f64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   jae 0x15
-;   movaps %xmm2, %xmm0
+;   cmpnlesd %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -615,9 +690,11 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomiss %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   movss %xmm0, %xmm0; jnbe $next; movss %xmm2, %xmm0; $next:
+;   cmpnltss %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -627,10 +704,11 @@ block0(v0: f32, v1: f32, v2: f32, v3: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomiss %xmm1, %xmm0
-;   movdqa %xmm3, %xmm0
-;   ja 0x14
-;   movaps %xmm2, %xmm0
+;   cmpnltss %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   andps %xmm2, %xmm0
+;   andnps %xmm3, %xmm1
+;   orps %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -740,9 +818,12 @@ block0(v0: i64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   ucomisd (%rdi), %xmm0
-;   movdqa %xmm2, %xmm0
-;   movsd %xmm0, %xmm0; jbe $next; movsd %xmm1, %xmm0; $next:
+;   movsd (%rdi), %xmm7
+;   cmpltsd %xmm0, %xmm7
+;   movdqa %xmm7, %xmm0
+;   andps %xmm1, %xmm0
+;   andnps %xmm2, %xmm7
+;   orps %xmm7, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -752,10 +833,12 @@ block0(v0: i64, v1: f64, v2: f64, v3: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   ucomisd (%rdi), %xmm0 ; trap: heap_oob
-;   movdqa %xmm2, %xmm0
-;   jbe 0x15
-;   movaps %xmm1, %xmm0
+;   movsd (%rdi), %xmm7 ; trap: heap_oob
+;   cmpltsd %xmm0, %xmm7
+;   movdqa %xmm7, %xmm0
+;   andps %xmm1, %xmm0
+;   andnps %xmm2, %xmm7
+;   orps %xmm7, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

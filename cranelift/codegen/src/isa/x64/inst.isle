@@ -2982,6 +2982,20 @@
 (decl x64_psrldq (Xmm u8) Xmm)
 (rule (x64_psrldq src imm) (x64_psrldq_a_or_avx src imm))
 
+;; Helper for creating `cmpss` instructions.
+(decl x64_cmpss (Xmm XmmMem32 FcmpImm) Xmm)
+(rule 1 (x64_cmpss src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpss_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpss src1 src2 imm) (x64_cmpss_a src1 src2 (encode_fcmp_imm imm)))
+
+;; Helper for creating `cmpsd` instructions.
+(decl x64_cmpsd (Xmm XmmMem64 FcmpImm) Xmm)
+(rule 1 (x64_cmpsd src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpsd_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpsd src1 src2 imm) (x64_cmpsd_a src1 src2 (encode_fcmp_imm imm)))
+
 ;; Helpers for creating `cmpp*` instructions.
 (decl x64_cmpp (Type Xmm XmmMem128 FcmpImm) Xmm)
 (rule (x64_cmpp $F32X4 x y imm) (x64_cmpps x y imm))

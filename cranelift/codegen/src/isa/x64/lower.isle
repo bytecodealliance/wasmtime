@@ -2424,39 +2424,47 @@
 ;; For vector lowerings, we use `CMPP*` instructions with a 3-bit operand that
 ;; determines the comparison to make. Note that comparisons that succeed will
 ;; fill the lane with 1s; comparisons that do not will fill the lane with 0s.
+(rule (lower (fcmp _ cc a @ (value_type (ty_vec128 ty)) b))
+      (if-let mask (fcmp_mask cc a b))
+      (x64_cmp_mask ty mask))
 
-(rule (lower (fcmp _ (FloatCC.Equal) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Equal)))
-(rule (lower (fcmp _ (FloatCC.NotEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.NotEqual)))
-(rule (lower (fcmp _ (FloatCC.LessThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.LessThan)))
-(rule (lower (fcmp _ (FloatCC.LessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.LessThanOrEqual)))
-(rule (lower (fcmp _ (FloatCC.Ordered) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Ordered)))
-(rule (lower (fcmp _ (FloatCC.Unordered) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Unordered)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrGreaterThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.UnorderedOrGreaterThan)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrGreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.UnorderedOrGreaterThanOrEqual)))
+;; Return value of `fcmp_mask` where `a` and `b` are the order in which a
+;; comparison should be performed with `imm`.
+;;
+;; Note that the order of `a` and `b` may not match the argument order passed
+;; to `fcmp_mask`.
+(type FcmpMask (enum (Cmp (a Value) (b Value) (imm FcmpImm))))
 
-;; Some vector lowerings rely on flipping the operands and using a reversed
-;; comparison code.
+;; How to compute a mask of all ones or all zeros in each lane for the
+;; comparison `cc` of `a` and `b`.
+;;
+;; Note that `FloatCC.OrderedNotEqual` and `FloatCC.UnorderedOrEqual` aren't
+;; supported.
+(decl pure partial fcmp_mask (FloatCC Value Value) FcmpMask)
+(rule 1 (fcmp_mask cc a b)
+      (if-let imm (fcmp_imm cc))
+      (FcmpMask.Cmp a b imm))
+(rule 0 (fcmp_mask cc a b)
+      (if-let imm (fcmp_imm (floatcc_swap_args cc)))
+      (FcmpMask.Cmp b a imm))
 
-(rule (lower (fcmp _ (FloatCC.GreaterThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.LessThan)))
-(rule (lower (fcmp _ (FloatCC.GreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.LessThanOrEqual)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrLessThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.UnorderedOrGreaterThan)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrLessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.UnorderedOrGreaterThanOrEqual)))
+;; The `cmp*` predicate for `cc`, if there is one.
+(decl pure partial fcmp_imm (FloatCC) FcmpImm)
+(rule (fcmp_imm (FloatCC.Equal)) (FcmpImm.Equal))
+(rule (fcmp_imm (FloatCC.NotEqual)) (FcmpImm.NotEqual))
+(rule (fcmp_imm (FloatCC.LessThan)) (FcmpImm.LessThan))
+(rule (fcmp_imm (FloatCC.LessThanOrEqual)) (FcmpImm.LessThanOrEqual))
+(rule (fcmp_imm (FloatCC.Ordered)) (FcmpImm.Ordered))
+(rule (fcmp_imm (FloatCC.Unordered)) (FcmpImm.Unordered))
+(rule (fcmp_imm (FloatCC.UnorderedOrGreaterThan)) (FcmpImm.UnorderedOrGreaterThan))
+(rule (fcmp_imm (FloatCC.UnorderedOrGreaterThanOrEqual)) (FcmpImm.UnorderedOrGreaterThanOrEqual))
 
-;; Some vector lowerings are simply not supported for certain codes:
-;; - FloatCC::OrderedNotEqual
-;; - FloatCC::UnorderedOrEqual
+;; Emits the comparison `mask` for lanes of type `ty`.
+(decl x64_cmp_mask (Type FcmpMask) Xmm)
+(rule (x64_cmp_mask $F32 (FcmpMask.Cmp a b imm)) (x64_cmpss a b imm))
+(rule (x64_cmp_mask $F64 (FcmpMask.Cmp a b imm)) (x64_cmpsd a b imm))
+(rule (x64_cmp_mask $F32X4 (FcmpMask.Cmp a b imm)) (x64_cmpps a b imm))
+(rule (x64_cmp_mask $F64X2 (FcmpMask.Cmp a b imm)) (x64_cmppd a b imm))
 
 ;;;; Rules for `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2536,6 +2544,30 @@
         (x64_maxss x y))
 (rule 4 (lower (select $F64 (maybe_uextend (fcmp _ (FloatCC.LessThan) y x)) x y))
         (x64_maxsd x y))
+
+;; Selects of floats based on a comparison of floats of the same type can take a
+;; slightly different path which avoids the branchiness of `cmove_xmm` above.
+;; Notably with `cmps*` that'll produce a mask which can be used to select the
+;; correct output via either `blendvps` if supported or some bit ops.
+;;
+;; Note that this specifically requires the type of the floats being compared
+;; to be equal to the type of the floats being selected because the mask from
+;; the compare needs to be of the correct width. In theory it would be possible
+;; to select f32's with a f64 compare or even extend the mask of a f32 compare
+;; to select f64's, but even LLVM doesn't seem to do that right now so that's
+;; left for the future if necessary.
+(rule 2 (lower (select ty @ (ty_scalar_float _) (maybe_uextend (fcmp _ cc a @ (value_type ty) b)) x y))
+      (if-let mask (fcmp_mask cc a b))
+      (select_by_mask (x64_cmp_mask ty mask) x y))
+
+;; Selects `x` where the bits of `mask` are set and `y` elsewhere, where each
+;; 32-bit lane of `mask` is all ones or all zeros.
+(decl select_by_mask (Xmm Xmm Xmm) Xmm)
+(rule 1 (select_by_mask mask x y)
+      (if-let true (has_sse41))
+      (x64_blendvps y x mask))
+(rule 0 (select_by_mask mask x y)
+      (x64_orps (x64_andps mask x) (x64_andnps mask y)))
 
 ;; Rules for `clz` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
