@@ -1,0 +1,508 @@
+test compile precise-output
+set opt_level=none
+set preserve_frame_pointers=false
+target x86_64 has_avx
+
+function %select_lt_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp lt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jbe $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   jbe 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_gt_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp gt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jbe $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jbe 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_le_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp le v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jb $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   jb 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ge_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp ge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jb $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jb 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_eq_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp eq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movsd %xmm2, %xmm2; jnp $next; movsd %xmm3, %xmm2; $next:
+;   movdqa %xmm2, %xmm0
+;   movsd %xmm0, %xmm0; jz $next; movsd %xmm3, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   jnp 0x11
+;   movaps %xmm3, %xmm2
+;   movdqa %xmm2, %xmm0
+;   je 0x1e
+;   movaps %xmm3, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ne_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp ne v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm1, %xmm0
+;   movss %xmm3, %xmm3; jnp $next; movss %xmm2, %xmm3; $next:
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jz $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm1, %xmm0
+;   jnp 0x11
+;   movaps %xmm2, %xmm3
+;   movdqa %xmm3, %xmm0
+;   je 0x1e
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_uno_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp uno v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jnp $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jnp 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ord_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp ord v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jp $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jp 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ugt_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp ugt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jnb $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   jae 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_uge_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp uge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jnbe $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   ja 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ult_f64(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp ult v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jnb $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jae 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ule_f32(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp ule v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jnbe $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   ja 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_one_f64_not_masked(f64, f64, f64, f64) -> f64 {
+block0(v0: f64, v1: f64, v2: f64, v3: f64):
+    v4 = fcmp one v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jz $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   je 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_ueq_f32_not_masked(f32, f32, f32, f32) -> f32 {
+block0(v0: f32, v1: f32, v2: f32, v3: f32):
+    v4 = fcmp ueq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   movss %xmm0, %xmm0; jnz $next; movss %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm1, %xmm0
+;   movdqa %xmm3, %xmm0
+;   jne 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_f64_on_f32_not_masked(f32, f32, f64, f64) -> f64 {
+block0(v0: f32, v1: f32, v2: f64, v3: f64):
+    v4 = fcmp lt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   movsd %xmm0, %xmm0; jbe $next; movsd %xmm2, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomiss %xmm0, %xmm1
+;   movdqa %xmm3, %xmm0
+;   jbe 0x15
+;   movaps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %select_load(i64, f64, f64, f64) -> f64 {
+block0(v0: i64, v1: f64, v2: f64, v3: f64):
+    v4 = load.f64 v0
+    v5 = fcmp lt v4, v1
+    v6 = select v5, v2, v3
+    return v6
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vucomisd (%rdi), %xmm0
+;   movdqa %xmm2, %xmm0
+;   movsd %xmm0, %xmm0; jbe $next; movsd %xmm1, %xmm0; $next:
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vucomisd (%rdi), %xmm0 ; trap: heap_oob
+;   movdqa %xmm2, %xmm0
+;   jbe 0x15
+;   movaps %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
