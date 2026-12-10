@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 /// Why the running activation stops.
 pub(in super::super) enum Stop {
+    #[cfg(feature = "debug")]
     Breakpoint,
     #[cfg(feature = "debug")]
     Watchpoint(crate::WatchpointHit),
@@ -18,6 +19,9 @@ pub(in super::super) enum Stop {
     #[cfg(feature = "debug")]
     Raise(RaiseEvent),
     Interrupt,
+    /// The count of debug events reached its target.
+    #[cfg(feature = "debug")]
+    EventTarget,
     /// To let the replay loop yield to the async executor, as an ordinary async
     /// call would.
     Yield,
@@ -57,7 +61,7 @@ pub(in super::super) type InterruptFlag = Option<Arc<AtomicBool>>;
 impl StoreOpaque {
     /// Stops the running replay activation, if any. Returns whether there is
     /// one.
-    fn rr_stop(&mut self, stop: Stop) -> bool {
+    pub(super) fn rr_stop(&mut self, stop: Stop) -> bool {
         if !request_stop(self) {
             return false;
         }
@@ -65,23 +69,40 @@ impl StoreOpaque {
         true
     }
 
-    /// Stops the running replay activation, if any, at a breakpoint.
+    /// Handles a breakpoint during replay, returning whether replaying.
+    #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_breakpoint(&mut self) -> bool {
-        self.rr_stop(Stop::Breakpoint)
+        if !self.rr.replaying() {
+            return false;
+        }
+        if let Some(stop) = self.rr_breakpoint_stop() {
+            self.rr_stop(stop);
+        }
+        true
     }
 
-    /// Stops the running replay activation, if any, at a watchpoint.
+    /// Handles a watchpoint during replay, returning whether replaying.
     #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_watchpoint(&mut self, hit: crate::WatchpointHit) -> bool {
-        self.rr_stop(Stop::Watchpoint(hit))
+        if !self.rr.replaying() {
+            return false;
+        }
+        if self.rr_watchpoint_stops() {
+            self.rr_stop(Stop::Watchpoint(hit));
+        }
+        true
     }
 
     /// Stops the running replay activation, if any, at the debug event that
     /// raising the pending error is, before it is raised. This is the event
     /// that a debug handler would see outside of replay (see
-    /// `CallThreadState::unwind`).
+    /// `CallThreadState::unwind`). Replay that re-executes to move backward
+    /// passes these, as they are not where it can stop.
     #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_raise(&mut self) {
+        if self.rr_moving_backward() {
+            return;
+        }
         // The error is only looked at here; it remains pending, and the
         // activation sets it aside if it stops (see `Activation::resume`).
         let Some(unwind) = crate::runtime::vm::PendingUnwind::take() else {
@@ -105,12 +126,18 @@ impl StoreOpaque {
         if !self.rr.replaying() {
             return None;
         }
+        // Interrupts wait until replay moves forward.
+        #[cfg(feature = "debug")]
+        let moving_backward = self.rr_moving_backward();
+        #[cfg(not(feature = "debug"))]
+        let moving_backward = false;
         let interrupt = self
             .rr_session()
             .mode
             .replaying()
             .interrupt
             .as_ref()
+            .filter(|_| !moving_backward)
             .is_some_and(|flag| flag.swap(false, Ordering::SeqCst));
         self.rr_stop(if interrupt {
             Stop::Interrupt
