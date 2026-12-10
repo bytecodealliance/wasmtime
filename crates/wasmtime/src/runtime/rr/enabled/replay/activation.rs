@@ -23,8 +23,8 @@ use crate::runtime::func::{EntryStoreContext, HostFunc};
 use crate::runtime::store::{Asyncness, AutoAssertNoGc};
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
-    CallKind, SendSyncPtr, UnwindReason, VMArrayCallHostFuncContext, VMArrayCallNative,
-    VMCommonStackInformation, VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
+    CallKind, SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative, VMCommonStackInformation,
+    VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
@@ -402,7 +402,7 @@ impl Activation {
                 // host function does, before the Wasm-to-array trampoline
                 // that called it raises the error (see `host_succeeded`).
                 if let Some(error) = pending.take() {
-                    crate::runtime::vm::record_host_unwind(UnwindReason::from(error));
+                    crate::runtime::vm::record_host_error(error);
                 }
                 // SAFETY: the fiber's control block and buffers are live, and
                 // its runtime state is installed. Finished activations are not

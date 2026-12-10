@@ -16,6 +16,7 @@ mod init;
 mod objects;
 mod replay;
 
+pub(crate) use codec::Failure;
 use codec::{Codec, Kind, Reader, Writer};
 pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
@@ -677,20 +678,25 @@ impl StoreOpaque {
             return self.rr_poison_on_err(recorded);
         }
         // A host panic is not recorded; it propagates through the recording.
-        let _ = crate::runtime::vm::with_pending_unwind_error(|error| {
-            // We can't replay host-to-Wasm exception throws.
-            if kind == RrCallKind::WasmToHost
-                && self.has_pending_exception()
-                && error.is::<crate::ThrownException>()
-            {
-                self.rr.poison("host functions throwing exceptions");
-            }
-            // SAFETY: inherited from this function's contract.
-            let recorded = unsafe { self.rr_record_leave(call, raw, Err(error), kind) };
-            // A failing call keeps its own error; the poisoned recording
-            // reports this one.
-            let _ = self.rr_poison_on_err(recorded);
+        let Some(failure) = crate::runtime::vm::pending_unwind_failure() else {
+            return Ok(());
+        };
+        let failure = failure.map(|f| match kind {
+            RrCallKind::WasmToHost => f,
+            RrCallKind::HostToWasm => f.returned_to_host(),
         });
+        // We can't replay host-to-Wasm exception throws.
+        if kind == RrCallKind::WasmToHost
+            && failure.as_ref().is_ok_and(|f| *f == Failure::Exception)
+        {
+            self.rr.poison("host functions throwing exceptions");
+        }
+        // SAFETY: inherited from this function's contract.
+        let recorded =
+            failure.and_then(|f| unsafe { self.rr_record_leave(call, raw, Err(&f), kind) });
+        // A failing call keeps its own error; the poisoned recording reports
+        // this one.
+        let _ = self.rr_poison_on_err(recorded);
         Ok(())
     }
 
@@ -702,7 +708,7 @@ impl StoreOpaque {
         &mut self,
         call: RecordedCall,
         raw: *const ValRaw,
-        result: Result<(), &Error>,
+        result: Result<(), &Failure>,
         kind: RrCallKind,
     ) -> Result<()> {
         // The recording may have ended while this call was unfinished.
@@ -732,13 +738,7 @@ impl StoreOpaque {
             };
             session.record(tag, |w, objects| {
                 w.encode(&call)?;
-                let returns_to_host = kind == RrCallKind::HostToWasm;
-                w.outcome(
-                    results.as_deref().map_err(|e| *e),
-                    returns_to_host,
-                    store,
-                    objects,
-                )
+                w.outcome(results.as_deref().map_err(|f| *f), store, objects)
             })?;
             session.mode.recording().outstanding.swap_remove(position);
             Ok(())

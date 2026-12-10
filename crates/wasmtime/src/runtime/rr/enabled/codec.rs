@@ -254,48 +254,59 @@ impl<'a> Writer<'a> {
     /// or its [`Failure`].
     pub fn outcome(
         &mut self,
-        outcome: Result<&[Val], &Error>,
-        returns_to_host: bool,
+        outcome: Result<&[Val], &Failure>,
         store: &StoreOpaque,
         objects: &Objects,
     ) -> Result<()> {
         self.bool(outcome.is_ok())?;
         match outcome {
             Ok(results) => self.values(results, store, objects),
-            Err(e) => self.encode(&Failure::new(e, returns_to_host)),
+            Err(failure) => self.encode(failure),
         }
     }
 }
 
 /// How a call failed, as far as traces reproduce it.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     Trap(Trap),
     /// Any other error, of which only the root cause's message is reproduced:
     /// context, such as a Wasm backtrace, depends on the activation's callers
     /// and runtime configuration.
     Error(String),
-    /// An exception that the guest threw and that nothing caught,
-    /// from a call into Wasm. It surfaces as `ThrownException` from a
-    /// core entry but as `Trap::UncaughtException` from a component
-    /// entry. We need to "canonicalize" to this so that we can
-    /// compare and avoid flagging a divergence (because components
-    /// during recording are re-executed using their constituent core
-    /// modules during replay).
+    /// An exception that is being thrown (a `ThrownException`).
     Exception,
 }
 
 impl Failure {
-    pub fn new(e: &Error, returns_to_host: bool) -> Self {
-        if returns_to_host
-            && (e.is::<crate::ThrownException>()
-                || e.downcast_ref() == Some(&Trap::UncaughtException))
-        {
+    pub fn new(e: &Error) -> Self {
+        if e.is::<crate::ThrownException>() {
             Self::Exception
         } else if let Some(trap) = e.downcast_ref::<Trap>() {
             Self::Trap(*trap)
         } else {
             Self::Error(e.root_cause().to_string())
+        }
+    }
+
+    /// This failure as a trace records it for a call into Wasm that returns to
+    /// the host.
+    ///
+    /// Traces record execution at the level of core Wasm. In calls
+    /// into core Wasm, an uncaught exception is simply returned as
+    /// such into the host.
+    ///
+    /// When making a call into the component, Wasmtime's runtime
+    /// translates an uncaught exception at the boundary into a trap.
+    ///
+    /// Since we record the "lowered" execution into core Wasm, we
+    /// record the exception here, undoing the
+    /// translation-to-trap. That lets replay (which happens at the
+    /// core Wasm level) match the execution without divergence.
+    pub fn returned_to_host(self) -> Self {
+        match self {
+            Self::Trap(Trap::UncaughtException) => Self::Exception,
+            failure => failure,
         }
     }
 }

@@ -2381,6 +2381,39 @@ async fn guest_exceptions_are_replayed() -> Result<()> {
 }
 
 #[cfg(feature = "gc")]
+#[tokio::test]
+async fn exceptions_that_escape_components_are_replayed() -> Result<()> {
+    use wasmtime::component::Linker;
+    let mut modules = Modules::default();
+    let recording = exceptions_engine(RrConfig::Recording, Collector::DeferredReferenceCounting)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let component = modules.component(
+        &recording,
+        r#"(component
+      (core module $m
+        (tag $e)
+        (func (export "throw") (throw $e)))
+      (core instance $m (instantiate $m))
+      (func (export "throw") (canon lift (core func $m "throw"))))"#,
+    )?;
+    let instance = Linker::new(&recording).instantiate(&mut store, &component)?;
+    let throw = instance.get_typed_func::<(), ()>(&mut store, "throw")?;
+    // An exception that escapes a component traps.
+    let err = throw.call(&mut store, ()).unwrap_err();
+    assert_eq!(err.downcast_ref(), Some(&Trap::UncaughtException));
+    assert!(store.has_pending_exception());
+    let trace = store.finish_recording()?;
+
+    // At the level of core Wasm, which is all that traces record and replay
+    // runs, the exception just propagates out of the call, as the trace
+    // requires. It is left pending alike.
+    let engine = exceptions_engine(RrConfig::Replaying, Collector::DeferredReferenceCounting)?;
+    let replayer = modules.replay_with(&engine, &trace).await?;
+    assert!(replayer.pending_exception().is_some());
+    Ok(())
+}
+
+#[cfg(feature = "gc")]
 #[test]
 fn host_functions_throwing_exceptions_poison_the_recording() -> Result<()> {
     let mut modules = Modules::default();

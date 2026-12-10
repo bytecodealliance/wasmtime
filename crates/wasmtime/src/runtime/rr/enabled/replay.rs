@@ -424,17 +424,12 @@ impl Replayer {
         let store = self.store.as_context_mut().0;
         let results = match &result {
             Ok(()) => Ok(activation.results(store)?),
-            Err(e) => Err(e),
+            Err(e) => Err(Failure::new(e).returned_to_host()),
         };
         self.scratch.clear();
         let mut writer = Writer::new(&mut self.scratch);
         writer.encode(&activation.call)?;
-        writer.outcome(
-            results.as_deref().map_err(|e| *e),
-            true,
-            store,
-            store.rr_objects(),
-        )?;
+        writer.outcome(results.as_deref().map_err(|f| f), store, store.rr_objects())?;
         ensure!(
             body.bytes() == &self.scratch[..],
             "the guest diverged from the trace: it returned different results{}",
