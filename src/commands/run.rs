@@ -1132,6 +1132,12 @@ impl RunCommand {
             Some(path) => path,
             None => return err,
         };
+        // WASI `proc_exit` is a normal exit, not a trap. A core dump may still
+        // be attached because host errors capture guest state, but writing it
+        // would treat a clean exit as a crash.
+        if err.is::<wasmtime_wasi::I32Exit>() {
+            return err;
+        }
         let Some(core_dump) = err.downcast_ref::<wasmtime::WasmCoreDump>() else {
             return err;
         };

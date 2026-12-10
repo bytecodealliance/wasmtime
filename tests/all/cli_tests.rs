@@ -121,6 +121,27 @@ fn run_coredump_during_instantiation() -> Result<()> {
     Ok(())
 }
 
+// `proc_exit(0)` is a normal exit. `-D coredump=...` must not write a file.
+#[test]
+fn run_coredump_not_written_on_proc_exit0() -> Result<()> {
+    let dir = TempDir::new()?;
+    let coredump_path = dir.path().join("out.core");
+    let coredump_arg = format!("-Dcoredump={}", coredump_path.display());
+    let output = wasmtime(&[
+        "run",
+        &coredump_arg,
+        "tests/all/cli_tests/coredump_proc_exit0.wat",
+    ])?
+    .output()?;
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        !coredump_path.exists(),
+        "coredump file should not be written for proc_exit(0): {}",
+        coredump_path.display()
+    );
+    Ok(())
+}
+
 // Running simple wat
 #[test]
 fn run_wasmtime_simple_wat() -> Result<()> {
