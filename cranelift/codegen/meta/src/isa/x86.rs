@@ -95,6 +95,12 @@ pub(crate) fn define() -> TargetIsa {
         "AVX512VNNI: CPUID.07H:ECX.AVX512_VNNI[bit 11]",
         false,
     );
+    settings.add_bool(
+        "has_gfni",
+        "Has support for GFNI.",
+        "GFNI: CPUID.07H:ECX.GFNI[bit 8]",
+        false,
+    );
     // Registered so `target x86_64 has_apx` parses; not yet referenced by any
     // preset because no shipping microarchitecture ships APX today. Drop the
     // leading underscore once a preset needs it.

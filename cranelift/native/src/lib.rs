@@ -109,6 +109,9 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
         if std::is_x86_feature_detected!("lzcnt") {
             isa_builder.enable("has_lzcnt").unwrap();
         }
+        if std::is_x86_feature_detected!("gfni") {
+            isa_builder.enable("has_gfni").unwrap();
+        }
     }
 
     #[cfg(target_arch = "aarch64")]

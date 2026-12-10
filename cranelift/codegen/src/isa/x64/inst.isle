@@ -1339,6 +1339,9 @@
 (decl pure use_avx512vnni () bool)
 (extern constructor use_avx512vnni use_avx512vnni)
 
+(decl pure use_gfni () bool)
+(extern constructor use_gfni use_gfni)
+
 (decl pure has_sse3 () bool)
 (extern constructor has_sse3 has_sse3)
 
@@ -2924,6 +2927,13 @@
 ;; Helper for creating `palignr` instructions.
 (decl x64_palignr (Xmm XmmMem128 u8) Xmm)
 (rule (x64_palignr src1 src2 imm) (x64_palignr_a_or_avx src1 src2 imm))
+
+;; Helper for creating `gf2p8affineqb` instructions.
+(decl x64_gf2p8affineqb (Xmm XmmMem128 u8) Xmm)
+(rule 1 (x64_gf2p8affineqb src1 src2 imm)
+        (if-let true (has_avx))
+        (x64_vgf2p8affineqb_b src1 src2 imm))
+(rule (x64_gf2p8affineqb src1 src2 imm) (x64_gf2p8affineqb_a src1 src2 imm))
 
 ;; Helpers for creating `cmpp*` instructions.
 (decl x64_cmpp (Type Xmm XmmMem128 FcmpImm) Xmm)

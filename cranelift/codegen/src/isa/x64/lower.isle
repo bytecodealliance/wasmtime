@@ -1071,6 +1071,17 @@
                                           (imm $I32 8)
                                           rmi))))
 
+;; With GFNI a shift by a constant is a single affine transformation of each
+;; byte.
+(rule 1 (lower (sshr $I8X16 src (u32_from_iconst amt)))
+        (if-let true (use_gfni))
+        (x64_gf2p8affineqb src
+                           (emit_xmm_mem_128_le_const (sshr_i8x16_gfni_matrix amt))
+                           0))
+
+(decl sshr_i8x16_gfni_matrix (u32) u128)
+(extern constructor sshr_i8x16_gfni_matrix sshr_i8x16_gfni_matrix)
+
 ;; `sshr.{i16x8,i32x4}` can be a simple `psra{w,d}`, we just have to make sure
 ;; that if the shift amount is in a register, it is in an XMM register.
 

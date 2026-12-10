@@ -1,5 +1,5 @@
 test compile precise-output
-target x86_64 sse42 has_avx
+target x86_64 sse42 has_avx has_gfni
 
 function %sshr_i8x16_imm3(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -12,11 +12,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpunpcklbw %xmm0, %xmm0, %xmm2
-;   vpunpckhbw %xmm0, %xmm0, %xmm4
-;   vpsraw $0xb, %xmm2, %xmm6
-;   vpsraw $0xb, %xmm4, %xmm0
-;   vpacksswb %xmm0, %xmm6, %xmm0
+;   vgf2p8affineqb $0x0, (%rip), %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -26,14 +22,21 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpunpcklbw %xmm0, %xmm0, %xmm2
-;   vpunpckhbw %xmm0, %xmm0, %xmm4
-;   vpsraw $0xb, %xmm2, %xmm6
-;   vpsraw $0xb, %xmm4, %xmm0
-;   vpacksswb %xmm0, %xmm6, %xmm0
+;   vgf2p8affineqb $0, 0x12(%rip), %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, 0x40808080(%rax)
+;   andb %dl, (%rax)
+;   orb %al, 0x40808080(%rax)
+;   andb %dl, (%rax)
+;   .byte 0x08
 
 function %sshr_i8x16_imm7(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -46,11 +49,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpunpcklbw %xmm0, %xmm0, %xmm2
-;   vpunpckhbw %xmm0, %xmm0, %xmm4
-;   vpsraw $0xf, %xmm2, %xmm6
-;   vpsraw $0xf, %xmm4, %xmm0
-;   vpacksswb %xmm0, %xmm6, %xmm0
+;   vgf2p8affineqb $0x0, (%rip), %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -60,12 +59,17 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpunpcklbw %xmm0, %xmm0, %xmm2
-;   vpunpckhbw %xmm0, %xmm0, %xmm4
-;   vpsraw $0xf, %xmm2, %xmm6
-;   vpsraw $0xf, %xmm4, %xmm0
-;   vpacksswb %xmm0, %xmm6, %xmm0
+;   vgf2p8affineqb $0, 0x12(%rip), %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, -0x7f7f7f80(%rax)
+;   addb $0x80, -0x7f7f7f80(%rax)
+;   .byte 0x80, 0x80, 0x80, 0x80
 
