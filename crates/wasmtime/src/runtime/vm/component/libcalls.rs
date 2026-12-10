@@ -684,46 +684,9 @@ fn resource_drop(
     _caller_instance: u32,
     resource: u32,
     idx: u32,
-) -> Result<ResourceDropRet> {
-    let resource = TypeResourceTableIndex::from_u32(resource);
-    Ok(ResourceDropRet(
-        instance.resource_drop(store, resource, idx)?,
-    ))
-}
-
-fn resource_call_dtor(
-    store: &mut dyn VMStore,
-    instance: Instance,
-    resource: u32,
-    rep: u32,
 ) -> Result<()> {
-    let resource = ResourceIndex::from_u32(resource);
-    let Some(dtor) = instance.id().get(store).resource_destructor(resource) else {
-        bail_bug!("resource without a destructor");
-    };
-    let mut args = [crate::ValRaw::u32(rep)];
-    // SAFETY: destructors belong to the store, and have been type-checked to
-    // take one `i32` and return nothing.
-    unsafe {
-        store.call_unchecked_raw(
-            dtor,
-            NonNull::from(&mut args[..]),
-            crate::runtime::vm::CallKind::Component,
-        )
-    }
-}
-
-struct ResourceDropRet(Option<u32>);
-
-unsafe impl HostResultHasUnwindSentinel for ResourceDropRet {
-    type Abi = u64;
-    const SENTINEL: u64 = u64::MAX;
-    fn into_abi(self) -> u64 {
-        match self.0 {
-            Some(rep) => (u64::from(rep) << 1) | 1,
-            None => 0,
-        }
-    }
+    let resource = TypeResourceTableIndex::from_u32(resource);
+    instance.resource_drop(store, resource, idx)
 }
 
 fn resource_transfer_own(

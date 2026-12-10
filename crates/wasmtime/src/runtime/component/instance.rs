@@ -399,16 +399,47 @@ impl Instance {
             .resource_rep(TypedResourceIndex::Component { ty, index })
     }
 
-    /// Implementation of the `resource.drop` intrinsic.
+    /// Implementation of the `resource.drop` intrinsic: drops the handle
+    /// `index` in the table `ty` and, if that destroys the resource, runs its
+    /// destructor, if any.
     pub(crate) fn resource_drop(
         self,
-        store: &mut StoreOpaque,
+        store: &mut dyn VMStore,
         ty: TypeResourceTableIndex,
         index: u32,
-    ) -> Result<Option<u32>> {
-        store
+    ) -> Result<()> {
+        let Some(rep) = store
             .component_resource_tables(Some(self))?
-            .resource_drop(TypedResourceIndex::Component { ty, index })
+            .resource_drop(TypedResourceIndex::Component { ty, index })?
+        else {
+            return Ok(());
+        };
+
+        let instance = self.id().get(store);
+        let (table_instance, resource) = match &instance.component().types()[ty] {
+            TypeResourceTable::Concrete { ty, instance } => (*instance, *ty),
+            TypeResourceTable::Abstract(_) => crate::bail_bug!("dropping an abstract resource"),
+        };
+        let Some(dtor) = instance.resource_destructor(resource) else {
+            return Ok(());
+        };
+
+        let owner = instance
+            .component()
+            .env_component()
+            .defined_resource_instance(resource);
+        if let Some(owner) = owner
+            && owner != table_instance
+            // SAFETY: the flags belong to this live instance.
+            && !unsafe { instance.instance_flags(table_instance).may_leave() }
+        {
+            bail!(crate::Trap::CannotLeaveComponent);
+        }
+        let owner = owner.map(|owner| self.runtime_instance(owner));
+
+        // SAFETY: the destructors of an instance belong to its store, and
+        // have been type-checked to take one `i32` and return nothing.
+        unsafe { super::resources::call_destructor(store, dtor, rep, owner) }
     }
 
     pub(crate) fn resource_transfer_own(

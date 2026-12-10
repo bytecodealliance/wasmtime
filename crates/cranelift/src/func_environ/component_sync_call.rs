@@ -2,21 +2,19 @@
 //! intrinsics, and of the `resource.transfer-borrow-to-owner` that fused
 //! adapters make between them.
 //!
-//! Two different places wrap a synchronous call into another component
-//! instance with these intrinsics: fused adapters, whose calls are translated
-//! in `func_environ.rs`, and the `resource.drop` trampoline's call to a
-//! resource destructor, translated in `compiler/component.rs`.
+//! Fused adapters, whose calls are translated in `func_environ.rs`, wrap a
+//! synchronous call into another component instance with these intrinsics.
 //!
 //! Rather than call out to the host to do the task bookkeeping that entering a
-//! sync call entails, both push a `VMDeferredThread` into their own stack frame
+//! sync call entails, they push a `VMDeferredThread` into their own stack frame
 //! and publish it as the store's current thread. The host then only promotes it
 //! into a real `GuestTask` if it ever actually needs one; see
 //! `StoreOpaque::force_current_thread` and
 //! `StoreOpaque::force_deferred_current_thread`.
 //!
-//! The two callers differ only in where the arguments recorded by `enter` come
-//! from and in how `exit`'s out-of-line slow path is called. Everything else
-//! lives here: the `VMDeferredThread` layout and, in particular, the
+//! The caller supplies the arguments recorded by `enter` and emits the call
+//! for `exit`'s out-of-line slow path. Everything else lives here: the
+//! `VMDeferredThread` layout and, in particular, the
 //! `context.{get,set}` slot save/zero/restore, which has to match what the host
 //! does for a non-deferred thread in `StoreOpaque::set_thread`.
 //!

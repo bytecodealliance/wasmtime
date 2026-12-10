@@ -102,15 +102,9 @@ macro_rules! foreach_builtin_component_function {
             resource_new32(vmctx: vmctx, caller_instance: u32, resource: u32, rep: u32) -> u64;
             resource_rep32(vmctx: vmctx, caller_instance: u32, resource: u32, idx: u32) -> u64;
 
-            // Returns an `Option<u32>` where `None` is "no destructor needed"
-            // and `Some(val)` is "run the destructor on this rep". The option
-            // is encoded as a 64-bit integer where the low bit is Some/None
-            // and bits 1-33 are the payload.
-            resource_drop(vmctx: vmctx, caller_instance: u32, resource: u32, idx: u32) -> u64;
-            // Calls the destructor of `resource` on `rep` through the host.
-            // Needed to make destructor calls "normal" host->Wasm calls
-            // when R/R is recording.
-            resource_call_dtor(vmctx: vmctx, resource: u32, rep: u32) -> bool;
+            // Drops the handle `idx` and, if that destroys the resource, runs
+            // its destructor (if any) from the host.
+            resource_drop(vmctx: vmctx, caller_instance: u32, resource: u32, idx: u32) -> bool;
 
             resource_transfer_own(vmctx: vmctx, src_idx: u32, src_table: u32, dst_table: u32) -> u64;
             resource_transfer_borrow(vmctx: vmctx, src_idx: u32, src_table: u32, dst_table: u32) -> u64;

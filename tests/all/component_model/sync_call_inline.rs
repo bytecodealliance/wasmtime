@@ -300,9 +300,8 @@ fn backtrace_in_resource_drop_after_destructor_calls_host() -> Result<()> {
   (core module $Dtor
     (import "" "waitable-set.new" (func $waitable-set.new (result i32)))
     (func (export "dtor") (param i32)
-      ;; This both leaves the exit FP/PC pointing at a frame that's popped once
-      ;; this returns and forces `resource.drop` to call `exit_sync_call` once
-      ;; this destructor returns.
+      ;; This leaves the exit FP/PC pointing at a frame that's popped once
+      ;; this returns, and makes the destructor's task need to be real.
       (drop (call $waitable-set.new))))
   (core instance $dtor (instantiate $Dtor (with "" (instance
     (export "waitable-set.new" (func $waitable-set.new))))))
@@ -340,9 +339,8 @@ fn backtrace_in_resource_drop_after_destructor_calls_host() -> Result<()> {
     let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
     run.call(&mut store, ())?;
 
-    // The host is called for `resource.new`, `resource.drop`,
-    // `waitable-set.new` within the destructor, and then finally
-    // `exit_sync_call` by `resource.drop` after the destructor returns.
-    assert_eq!(*store.data(), [1, 1, 2, 1]);
+    // The host is called for `resource.new`, `resource.drop`, and
+    // `waitable-set.new` within the destructor, which `resource.drop` runs.
+    assert_eq!(*store.data(), [1, 1, 2]);
     Ok(())
 }

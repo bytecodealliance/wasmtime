@@ -42,8 +42,8 @@
 ;;       slli    a3, a3, 0x20
 ;;       srai    a3, a3, 0x20
 ;;       jalr    a5
-;;       addi    a1, zero, -1
-;;       beq     a0, a1, 0x20
+;;       andi    a0, a0, 0xff
+;;       beqz    a0, 0x20
 ;;       ld      s4, 8(sp)
 ;;       ld      s8, 0(sp)
 ;;       addi    sp, sp, 0x10
