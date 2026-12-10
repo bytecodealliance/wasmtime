@@ -1,0 +1,347 @@
+test compile precise-output
+set opt_level=speed
+target x86_64
+
+; Issue #15553: keep loop blocks together to avoid redundant register moves.
+
+function %loop_regalloc(i64 vmctx, i64, i32) tail {
+    region0 = 123 ""
+    region1 = 25 ""
+    region2 = 215 ""
+    region3 = 105 ""
+    region4 = 171 ""
+    gv0 = vmctx
+    gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
+    gv2 = load.i64 notrap aligned region1 gv1+16
+    sig0 = (i64 vmctx, i64, i32) tail
+    fn0 = colocated u0:2 sig0
+    fn1 = colocated u0:0 sig0
+    fn2 = colocated u0:1 sig0
+    stack_limit = gv2
+
+block0(v0: i64, v1: i64, v2: i32):
+    v3 = iconst.i32 0
+    v5 = icmp eq v2, v3
+    brif v5, block2, block3
+
+block3:
+    v8 = load.i64 notrap aligned readonly can_move region2 v0+56
+    v7 = uextend.i64 v2
+    v9 = iadd v8, v7
+    v10 = iconst.i64 4
+    v11 = iadd v9, v10
+    v12 = load.i32 little region4 v11
+    v84 = iconst.i32 0
+    v85 = icmp eq v12, v84
+    brif v85, block2, block4
+
+block4:
+    v86 = iconst.i32 0
+    v17 = uextend.i64 v12
+    v19 = iadd.i64 v8, v17
+    v87 = iconst.i64 4
+    jump block7(v86, v86)
+
+block7(v72: i32, v75: i32):
+    v89 = iadd.i64 v19, v87
+    v22 = load.i32 little region4 v89
+    v90 = iconst.i32 0
+    v91 = icmp eq v22, v90
+    brif v91, block2, block9
+
+block9:
+    v27 = uextend.i64 v22
+    v29 = iadd.i64 v8, v27
+    v92 = iconst.i64 4
+    v93 = iadd v29, v92
+    v32 = load.i32 little region4 v93
+    v94 = iconst.i32 -1
+    v104 = iconst.i32 16
+    jump block10(v94, v72, v75)
+
+block10(v34: i32, v70: i32, v74: i32):
+    v95 = iconst.i32 1
+    v96 = iadd v34, v95
+    v37 = icmp.i32 ule v32, v96
+    brif v37, block12, block14
+
+block12:
+    v99 = iconst.i32 0
+    jump block13(v99, v32)
+
+block14:
+    v97 = iconst.i32 1
+    v98 = iadd.i32 v34, v95
+    jump block13(v97, v98)
+
+block13(v41: i32, v42: i32):
+    brif v41, block15, block16
+
+block15:
+    v44 = icmp.i32 uge v42, v32
+    brif v44, block6, block17
+
+block17:
+    brif.i8 v91, block2, block18
+
+block18:
+    brif.i8 v44, block19, block21
+
+block19:
+    v110 = iconst.i32 2
+    call fn0(v0, v0, v110)
+    trap user12
+
+block21:
+    v106 = iconst.i32 2
+    v107 = ishl.i32 v42, v106
+    v108 = iadd.i32 v22, v104
+    v109 = iadd v108, v107
+    v65 = uextend.i64 v109
+    v67 = iadd.i64 v8, v65
+    v68 = load.i32 little region4 v67
+    v71 = iadd v68, v70
+    jump block10(v42, v71, v74)
+
+block16:
+    jump block11
+
+block11:
+    v100 = iconst.i32 1
+    v101 = iadd.i32 v74, v100
+    v102 = iconst.i32 16
+    v103 = icmp slt v101, v102
+    brif v103, block7(v70, v101), block22
+
+block22:
+    jump block8
+
+block8:
+    jump block5
+
+block6:
+    call fn1(v0, v0, v42)
+    trap user12
+
+block5:
+    call fn2(v0, v0, v70)
+    return
+
+block2:
+    v111 = iconst.i32 1
+    call fn0(v0, v0, v111)
+    trap user12
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+;   movq 8(%rdi), %r10
+;   movq 0x10(%r10), %r10
+;   addq $0x10, %r10
+;   cmpq %rsp, %r10
+;   jnbe #trap=stk_ovf
+; block0:
+;   testl %edx, %edx
+;   jz      label1; j label2
+; block2:
+;   movq 0x38(%rdi), %rax
+;   movq %rdi, %r11
+;   movl %edx, %ecx
+;   movl 4(%rax, %rcx), %ecx
+;   testl %ecx, %ecx
+;   jz      label3; j label4
+; block4:
+;   uninit  %rdx
+;   xorl %edx, %edx
+;   movq %rdx, %r10
+;   movl %ecx, %ecx
+;   movq %r10, %rsi
+;   jmp     label5
+; block5:
+;   movl 4(%rax, %rcx), %edi
+;   testl %edi, %edi
+;   jz      label18; j label6
+; block6:
+;   movl %edi, %edx
+;   movl 4(%rax, %rdx), %r8d
+;   movl $0xffffffff, %edx
+;   jmp     label7
+; block7:
+;   leal 1(%rdx), %r9d
+;   cmpl %r9d, %r8d
+;   jbe     label9; j label8
+; block8:
+;   movl $0x1, %r9d
+;   leal 1(%rdx), %edx
+;   jmp     label10
+; block9:
+;   uninit  %r9
+;   xorl %r9d, %r9d
+;   movq %r8, %rdx
+;   jmp     label10
+; block10:
+;   testl %r9d, %r9d
+;   jnz     label11; j label15
+; block11:
+;   cmpl %r8d, %edx
+;   jnb     label24; j label12
+; block12:
+;   testl %edi, %edi
+;   jz      label22; j label13
+; block13:
+;   cmpl %r8d, %edx
+;   jnb     label23; j label14
+; block14:
+;   leal 0x10(%rdi, %rdx, 4), %r9d
+;   addl (%rax, %r9), %r10d
+;   jmp     label7
+; block15:
+;   jmp     label16
+; block16:
+;   leal 1(%rsi), %esi
+;   cmpl $0x10, %esi
+;   jl      label17; j label19
+; block17:
+;   jmp     label5
+; block19:
+;   jmp     label20
+; block20:
+;   jmp     label21
+; block21:
+;   movq %r10, %rdx
+;   movq %r11, %rsi
+;   movq %rsi, %rdi
+;   call    User(userextname2)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+; block1:
+;   movq %rdi, %rsi
+;   jmp     label25
+; block3:
+;   movq %r11, %rsi
+;   jmp     label25
+; block18:
+;   movq %r11, %rsi
+;   jmp     label25
+; block22:
+;   movq %r11, %rsi
+;   jmp     label25
+; block23:
+;   movq %r11, %rsi
+;   movl $0x2, %edx
+;   movq %rsi, %rdi
+;   call    User(userextname0)
+;   ud2
+; block24:
+;   movq %r11, %rsi
+;   movq %rsi, %rdi
+;   call    User(userextname1)
+;   ud2
+; block25:
+;   movl $0x1, %edx
+;   movq %rsi, %rdi
+;   call    User(userextname0)
+;   ud2
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+;   movq 8(%rdi), %r10
+;   movq 0x10(%r10), %r10
+;   addq $0x10, %r10
+;   cmpq %rsp, %r10
+;   ja 0x11d
+; block1: ; offset 0x19
+;   testl %edx, %edx
+;   je 0xcf
+; block2: ; offset 0x21
+;   movq 0x38(%rdi), %rax
+;   movq %rdi, %r11
+;   movl %edx, %ecx
+;   movl 4(%rax, %rcx), %ecx ; trap: heap_oob
+;   testl %ecx, %ecx
+;   je 0xd7
+; block3: ; offset 0x36
+;   xorl %edx, %edx
+;   movq %rdx, %r10
+;   movl %ecx, %ecx
+;   movq %r10, %rsi
+; block4: ; offset 0x40
+;   movl 4(%rax, %rcx), %edi ; trap: heap_oob
+;   testl %edi, %edi
+;   je 0xdf
+; block5: ; offset 0x4c
+;   movl %edi, %edx
+;   movl 4(%rax, %rdx), %r8d ; trap: heap_oob
+;   movl $0xffffffff, %edx
+; block6: ; offset 0x58
+;   leal 1(%rdx), %r9d
+;   cmpl %r9d, %r8d
+;   jbe 0x76
+; block7: ; offset 0x65
+;   movl $1, %r9d
+;   addl $1, %edx
+;   jmp 0x7c
+; block8: ; offset 0x76
+;   xorl %r9d, %r9d
+;   movq %r8, %rdx
+; block9: ; offset 0x7c
+;   testl %r9d, %r9d
+;   je 0xad
+; block10: ; offset 0x85
+;   cmpl %r8d, %edx
+;   jae 0x101
+; block11: ; offset 0x8e
+;   testl %edi, %edi
+;   je 0xe7
+; block12: ; offset 0x96
+;   cmpl %r8d, %edx
+;   jae 0xef
+; block13: ; offset 0x9f
+;   leal 0x10(%rdi, %rdx, 4), %r9d
+;   addl (%rax, %r9), %r10d ; trap: heap_oob
+;   jmp 0x58
+; block14: ; offset 0xad
+;   addl $1, %esi
+;   cmpl $0x10, %esi
+;   jl 0x40
+; block15: ; offset 0xbc
+;   movq %r10, %rdx
+;   movq %r11, %rsi
+;   movq %rsi, %rdi
+;   callq 0xca ; reloc_external CallPCRel4 u0:1 -4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+; block16: ; offset 0xcf
+;   movq %rdi, %rsi
+;   jmp 0x10e
+; block17: ; offset 0xd7
+;   movq %r11, %rsi
+;   jmp 0x10e
+; block18: ; offset 0xdf
+;   movq %r11, %rsi
+;   jmp 0x10e
+; block19: ; offset 0xe7
+;   movq %r11, %rsi
+;   jmp 0x10e
+; block20: ; offset 0xef
+;   movq %r11, %rsi
+;   movl $2, %edx
+;   movq %rsi, %rdi
+;   callq 0xff ; reloc_external CallPCRel4 u0:2 -4
+;   ud2 ; trap: user12
+; block21: ; offset 0x101
+;   movq %r11, %rsi
+;   movq %rsi, %rdi
+;   callq 0x10c ; reloc_external CallPCRel4 u0:0 -4
+;   ud2 ; trap: user12
+; block22: ; offset 0x10e
+;   movl $1, %edx
+;   movq %rsi, %rdi
+;   callq 0x11b ; reloc_external CallPCRel4 u0:2 -4
+;   ud2 ; trap: user12
+;   ud2 ; trap: stk_ovf
