@@ -120,7 +120,11 @@ fn has_memory_fence_semantics(op: Opcode) -> bool {
         | Opcode::Fence
         | Opcode::StackSwitch
         | Opcode::Debugtrap
-        | Opcode::SequencePoint => true,
+        | Opcode::SequencePoint
+        // `interrupt_poll` is documented as a memory fence: the poll may
+        // transfer control to a handler that stores, so loads must not merge
+        // across it.
+        | Opcode::InterruptPoll => true,
         Opcode::Call | Opcode::CallIndirect | Opcode::TryCall | Opcode::TryCallIndirect => true,
         _ => false,
     }

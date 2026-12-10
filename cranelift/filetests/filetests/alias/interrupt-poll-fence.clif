@@ -1,0 +1,27 @@
+test optimize precise-output
+set opt_level=speed
+target x86_64
+
+;; `interrupt_poll` is a memory fence. Identical loads on either side must not
+;; be merged (regression for https://github.com/bytecodealliance/wasmtime/issues/15606).
+
+function %f(i64, i64, i64) -> i32 tail {
+    region0 = 0 "g"
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = load.i32 notrap aligned region0 v0
+    v4 = interrupt_poll v1, v2, user3
+    v5 = load.i32 notrap aligned region0 v0
+    v6 = iadd v3, v5
+    return v6
+}
+
+; function %f(i64, i64, i64) -> i32 tail {
+;     region0 = 0 "g"
+;
+; block0(v0: i64, v1: i64, v2: i64):
+;     v3 = load.i32 notrap aligned region0 v0
+;     v4 = interrupt_poll v1, v2, user3
+;     v5 = load.i32 notrap aligned region0 v0
+;     v6 = iadd v3, v5
+;     return v6
+; }
