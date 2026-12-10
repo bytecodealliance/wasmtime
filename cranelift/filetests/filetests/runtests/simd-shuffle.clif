@@ -9,6 +9,7 @@ target x86_64 sse42
 target x86_64 sse42 has_avx
 target x86_64 sse42 has_avx has_avx2
 target x86_64 sse42 has_avx has_avx512vl has_avx512vbmi
+target x86_64 sse42 has_avx has_avx512vl has_avx512f
 set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb
@@ -861,3 +862,33 @@ block0(v0: i32x4, v1: i32x4):
     return v5
 }
 ; run: %vpblendd_0b1110([1 2 3 4], [5 6 7 8]) == [1 6 7 8]
+
+function %vpermi2d_1436(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [4 5 6 7 16 17 18 19 12 13 14 15 24 25 26 27]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %vpermi2d_1436([1 2 3 4], [5 6 7 8]) == [2 5 4 7]
+
+function %vpermi2d_7052(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [28 29 30 31 0 1 2 3 20 21 22 23 8 9 10 11]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %vpermi2d_7052([1 2 3 4], [5 6 7 8]) == [8 1 6 3]
+
+function %vpermi2d_4407(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [16 17 18 19 16 17 18 19 0 1 2 3 28 29 30 31]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %vpermi2d_4407([1 2 3 4], [5 6 7 8]) == [5 5 1 8]

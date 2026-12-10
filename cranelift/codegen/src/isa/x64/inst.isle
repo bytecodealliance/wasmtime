@@ -3144,6 +3144,10 @@
 (decl x64_vpermi2b (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpermi2b src1 src2 src3) (x64_vpermi2b_a src1 src2 src3))
 
+;; Helper for creating `vpermi2d` instructions.
+(decl x64_vpermi2d (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpermi2d src1 src2 src3) (x64_vpermi2d_a src1 src2 src3))
+
 ;; Helpers for creating vector `shift` instructions.
 (decl x64_psllw (Xmm XmmMemImm) Xmm)
 (rule 1 (x64_psllw src1 (is_xmm_mem src2))  (x64_psllw_a_or_avx src1 (xmm_mem_as_xmm_mem_128 src2)))

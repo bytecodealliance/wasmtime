@@ -11,9 +11,10 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpshufb (%rip), %xmm0, %xmm3
-;   vpshufb (%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   movdqa %xmm0, %xmm5
+;   vmovdqu (%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2d %xmm1, %xmm6, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -23,19 +24,20 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpshufb 0x13(%rip), %xmm0, %xmm3
-;   vpshufb 0x1a(%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   movdqa %xmm0, %xmm5
+;   vmovdqu 0x10(%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2d %xmm1, %xmm6, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, -0x7f7ff8fa(, %rax)
-;   addb $0x80, 0xf0e0d0c(%rax)
-;   addb $0x80, -0x7f7f7f80(%rax)
 ;   addb %al, (%rcx)
-;   addb (%rbx), %al
-;   addb $0xa, 0x9088080(%rax)
-;   .byte 0x0b
+;   addb %al, (%rax)
+;   addb %al, (%rax, %rax)
+;   addb %al, (%rax)
+;   addl (%rax), %eax
+;   addb %al, (%rax)
+;   .byte 0x06, 0x00, 0x00, 0x00
 
 function %vpermi2d_not_dword(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):

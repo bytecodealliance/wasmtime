@@ -5204,10 +5204,19 @@
       (if-let true (has_avx512vbmi))
       (x64_vpermi2b (x64_xmm_load_const $I8X16 (perm_from_mask mask)) a b))
 
+;; Without AVX512VBMI shuffles of 32-bit lanes can still use `vpermi2d`.
+(rule -4 (lower (shuffle _ a b (vpermi2d_mask mask)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpermi2d (x64_xmm_load_const $I32X4 (emit_u128_le_const mask)) a b))
+
+(decl vpermi2d_mask (u128) Immediate)
+(extern extractor vpermi2d_mask vpermi2d_mask)
+
 ;; If `lhs` and `rhs` are different, we must shuffle each separately and then OR
 ;; them together. This is necessary due to PSHUFB semantics. As in the case
 ;; above, we build the `constructed_mask` for each case statically.
-(rule -4 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -5 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (x64_por
         (lower_pshufb a (const_to_xmm_mem_128 (shuffle_0_15_mask mask)))
         (lower_pshufb b (const_to_xmm_mem_128 (shuffle_16_31_mask mask)))))

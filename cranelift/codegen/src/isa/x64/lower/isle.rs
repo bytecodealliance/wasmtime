@@ -1758,6 +1758,11 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         }
     }
 
+    fn vpermi2d_mask(&mut self, imm: Immediate) -> Option<u128> {
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+        Some(u128::from(a) | (u128::from(b) << 32) | (u128::from(c) << 64) | (u128::from(d) << 96))
+    }
+
     fn vpblendd_imm(&mut self, imm: Immediate) -> Option<u8> {
         // First make sure that the shuffle immediate is selecting 32-bit lanes.
         let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
