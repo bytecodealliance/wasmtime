@@ -4410,14 +4410,14 @@
                            (imul _ (swiden_high _ x) (swiden_high _ y))))
       (x64_pmaddwd x y))
 
-;; AVX-VNNI: fold `i32x4.dot_i16x8_s` plus an accumulator into one `vpdpwssd`.
+;; AVX-VNNI or AVX512-VNNI: fold `i32x4.dot_i16x8_s` plus an accumulator into one `vpdpwssd`.
 (rule 8 (lower (has_type $I32X4
                 (iadd _
                   (iadd_pairwise _
                     (imul _ (swiden_low _ x) (swiden_low _ y))
                     (imul _ (swiden_high _ x) (swiden_high _ y)))
                   c)))
-      (if-let true (use_avx_vnni))
+      (if-let true (use_vnni))
       (x64_vpdpwssd c x y))
 (rule 6 (lower (has_type $I32X4
                 (iadd _
@@ -4425,7 +4425,7 @@
                   (iadd_pairwise _
                     (imul _ (swiden_low _ x) (swiden_low _ y))
                     (imul _ (swiden_high _ x) (swiden_high _ y))))))
-      (if-let true (use_avx_vnni))
+      (if-let true (use_vnni))
       (x64_vpdpwssd c x y))
 
 ;; AVX-VNNI-INT8: fold the i8*i8 widening dot-accumulate tree into one

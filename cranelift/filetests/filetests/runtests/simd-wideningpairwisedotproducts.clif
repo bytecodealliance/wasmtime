@@ -4,6 +4,7 @@ target s390x
 target x86_64 has_sse3 has_ssse3 has_sse41
 target x86_64 has_sse3 has_ssse3 has_sse41 has_avx
 target x86_64 has_sse3 has_ssse3 has_sse41 has_avx has_avx_vnni
+target x86_64 has_sse3 has_ssse3 has_sse41 has_avx has_avx512f has_avx512vl has_avx512vnni
 set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb

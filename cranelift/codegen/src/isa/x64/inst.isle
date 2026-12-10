@@ -1345,6 +1345,12 @@
 (decl pure use_avx512vnni () bool)
 (extern constructor use_avx512vnni use_avx512vnni)
 
+;; Either `use_avx_vnni` or `use_avx512vnni`.
+(decl pure use_vnni () bool)
+(rule 2 (use_vnni) (if-let true (use_avx_vnni)) true)
+(rule 1 (use_vnni) (if-let true (use_avx512vnni)) true)
+(rule 0 (use_vnni) false)
+
 (decl pure use_gfni () bool)
 (extern constructor use_gfni use_gfni)
 
@@ -3071,9 +3077,14 @@
 (decl x64_vpdpbssd (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpdpbssd acc a b) (x64_vpdpbssd_a acc a b))
 
-;; AVX-VNNI `vpdpwssd acc, a, b`
+;; Helper for `vpdpwssd acc, a, b`
+;;
+;; Note that the AVX-VNNI encoding is preferred as it's slightly smaller.
 (decl x64_vpdpwssd (Xmm Xmm XmmMem128) Xmm)
-(rule (x64_vpdpwssd acc a b) (x64_vpdpwssd_a acc a b))
+(rule 1 (x64_vpdpwssd acc a b)
+        (if-let true (use_avx_vnni))
+        (x64_vpdpwssd_a acc a b))
+(rule 0 (x64_vpdpwssd acc a b) (x64_vpdpwssd_b acc a b))
 
 ;; EVEX AVX512-VNNI form of the same op, for hosts with AVX512VNNI+AVX512VL but
 ;; not the VEX AVX-VNNI (e.g. Ice Lake, Cascade Lake).
