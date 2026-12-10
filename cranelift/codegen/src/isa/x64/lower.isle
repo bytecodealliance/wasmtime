@@ -512,6 +512,25 @@
       (if (ty_int_ref_scalar_64 ty))
       (x64_and ty y x))
 
+;; Masks which keep the low 8, 16, or 32 bits are a zero-extending move. When
+;; extending to 32-bits the upper registers are automatically cleared, so
+;; extensions here are either to 32 or 64-bits depending on width.
+;;
+;; Note that `put_in_gpr` is forced here because the `movzx` instruction, when
+;; working with memory, may operate on a different byte width than the type
+;; of `x` so that's handled by just avoiding load sinking.
+(rule 17 (lower (band ty x (u64_from_iconst c)))
+      (if-let mode (zext_mask_mode ty c))
+      (x64_movzx mode (put_in_gpr x)))
+(rule 18 (lower (band ty (u64_from_iconst c) x))
+      (if-let mode (zext_mask_mode ty c))
+      (x64_movzx mode (put_in_gpr x)))
+
+(decl pure partial zext_mask_mode (Type u64) ExtMode)
+(rule (zext_mask_mode (ty_int_ref_16_to_64 _) 0xff) (ExtMode.BL))
+(rule (zext_mask_mode (ty_32_or_64 _) 0xffff) (ExtMode.WL))
+(rule (zext_mask_mode $I64 0xffffffff) (ExtMode.LQ))
+
 ;; f32 and f64
 
 ;; Note that `x` and `y` are both constrained to being in registers here because
