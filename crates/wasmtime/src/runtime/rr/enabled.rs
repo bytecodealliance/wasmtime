@@ -39,51 +39,28 @@ pub type Checksum = [u8; 32];
 /// A trace refers to the modules it instantiates by these checksums, so this
 /// can be used to find or package the bytecode that replaying it requires.
 pub fn core_modules(engine: &crate::Engine, wasm: &[u8]) -> Result<Vec<(Checksum, Vec<u8>)>> {
-    #[cfg(feature = "wat")]
-    let parsed = wat::parse_bytes(wasm).map_err(|e| format_err!("{e}"))?;
-    #[cfg(feature = "wat")]
-    let wasm = &*parsed;
     let checksum = |wasm: &[u8]| *wasmtime_environ::WasmChecksum::from_binary(wasm, true);
-    if !wasmparser::Parser::is_component(wasm) {
-        return Ok(vec![(checksum(wasm), wasm.to_vec())]);
-    }
-    component_modules(engine, wasm, checksum)
-}
-
-#[cfg(all(
-    feature = "component-model",
-    any(feature = "cranelift", feature = "winch")
-))]
-fn component_modules(
-    engine: &Engine,
-    wasm: &[u8],
-    checksum: impl Fn(&[u8]) -> Checksum,
-) -> Result<Vec<(Checksum, Vec<u8>)>> {
-    use wasmtime_environ::ScopeVec;
-    use wasmtime_environ::component::{ComponentTypesBuilder, Translator};
-    // Translate the component as compilation would, which generates its adapter
-    // modules, without compiling it.
-    let scope = ScopeVec::new();
-    let mut validator = wasmparser::Validator::new_with_features(engine.features());
-    let mut types = ComponentTypesBuilder::new(&validator);
-    let (_, translations) =
-        Translator::new(engine.tunables(), &mut validator, &mut types, &scope).translate(wasm)?;
-    Ok(translations
-        .values()
-        .map(|t| (checksum(t.wasm), t.wasm.to_vec()))
+    // Find the modules as compilation does, which handles the text format and
+    // generates a component's adapter modules.
+    #[cfg(any(feature = "cranelift", feature = "winch"))]
+    let modules = {
+        let mut builder = crate::CodeBuilder::new(engine);
+        builder.wasm_binary_or_text(wasm, None)?;
+        builder.core_modules()?
+    };
+    #[cfg(not(any(feature = "cranelift", feature = "winch")))]
+    let modules = {
+        let _ = engine;
+        ensure!(
+            wasmparser::Parser::is_core_wasm(wasm),
+            "finding the core modules of anything but a binary core module requires a compiler"
+        );
+        vec![wasm.to_vec()]
+    };
+    Ok(modules
+        .into_iter()
+        .map(|wasm| (checksum(&wasm), wasm))
         .collect())
-}
-
-#[cfg(not(all(
-    feature = "component-model",
-    any(feature = "cranelift", feature = "winch")
-)))]
-fn component_modules(
-    _engine: &Engine,
-    _wasm: &[u8],
-    _checksum: impl Fn(&[u8]) -> Checksum,
-) -> Result<Vec<(Checksum, Vec<u8>)>> {
-    bail!("finding the core modules of a component requires component-model and a compiler")
 }
 
 /// Formats a checksum as hexadecimal, as in file names and messages.

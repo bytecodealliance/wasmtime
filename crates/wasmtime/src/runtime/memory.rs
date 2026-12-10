@@ -586,10 +586,31 @@ impl Memory {
         self.internal_data_range_mut(store.into().0, range)
     }
 
-    /// Copies the bytes of this memory in `src` to the offset `dst`, as
-    /// with `<[u8]>::copy_within`, or returns an error if either range is out
-    /// of bounds. Only the destination range is considered modified.
-    #[cfg(feature = "component-model-async")]
+    /// Copies the bytes of this memory in the range `src` to the offset `dst`,
+    /// as with `<[u8]>::copy_within`. The two ranges may overlap.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either range is out of bounds of this memory, in
+    /// which case nothing is copied.
+    ///
+    /// # Record/replay
+    ///
+    /// Only the destination range is considered modified, as with
+    /// [`Memory::data_range_mut`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if this memory doesn't belong to `store`.
+    pub fn copy_within(
+        &self,
+        mut store: impl AsContextMut,
+        src: Range<usize>,
+        dst: usize,
+    ) -> Result<(), MemoryAccessError> {
+        self.internal_copy_within(store.as_context_mut().0, src, dst)
+    }
+
     pub(crate) fn internal_copy_within(
         &self,
         store: &mut StoreOpaque,

@@ -21,7 +21,7 @@ use crate::runtime::vm::{
     VMWasmCallFunction, ValRaw, VmPtr, VmSafe, catch_unwind_and_record_trap,
 };
 use crate::store::{InstanceId, StoreOpaque};
-use crate::{Func, Result, bail, vm};
+use crate::{Func, Memory, Result, bail, vm};
 use alloc::alloc::Layout;
 use alloc::sync::Arc;
 use core::mem;
@@ -408,8 +408,11 @@ pub struct ComponentInstance {
     /// `Store` that this component belongs to.
     instances: TryPrimaryMap<RuntimeInstanceIndex, InstanceId>,
 
-    /// The memory of each runtime memory, unless it is shared.
-    memories: TryPrimaryMap<RuntimeMemoryIndex, Option<crate::Memory>>,
+    /// The `Memory` handle of each runtime memory, once it is initialized.
+    ///
+    /// Runtime memories are those of canonical options, which validation
+    /// requires to be non-shared, so each has a handle.
+    memories: TryPrimaryMap<RuntimeMemoryIndex, Option<Memory>>,
 
     /// Storage for the type information about resources within this component
     /// instance.
@@ -688,11 +691,8 @@ impl ComponentInstance {
     }
 
     /// Returns the `Memory` handle for the runtime memory `idx`, or `None` if
-    /// it is a shared memory, which has no such handle.
-    ///
-    /// Like `runtime_memory`, this can only be called after `idx` has been
-    /// initialized during instantiation.
-    pub fn runtime_memory_handle(&self, idx: RuntimeMemoryIndex) -> Option<crate::Memory> {
+    /// it has not been initialized during instantiation yet.
+    pub fn runtime_memory_handle(&self, idx: RuntimeMemoryIndex) -> Option<Memory> {
         self.memories[idx]
     }
 
@@ -834,7 +834,7 @@ impl ComponentInstance {
         mut self: Pin<&mut Self>,
         idx: RuntimeMemoryIndex,
         ptr: NonNull<VMMemoryDefinition>,
-        memory: Option<crate::Memory>,
+        memory: Option<Memory>,
     ) {
         unsafe {
             self.as_mut().get_unchecked_mut().memories[idx] = memory;

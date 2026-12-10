@@ -104,6 +104,12 @@ enum WasmArgs {
     InRegistersUpTo(usize),
 }
 
+#[derive(Clone, Copy)]
+enum TrampolineKind {
+    Trampoline(TrampolineIndex),
+    Intrinsic(UnsafeIntrinsic),
+}
+
 impl<'a> TrampolineCompiler<'a> {
     fn new(
         compiler: &'a Compiler,
@@ -111,6 +117,7 @@ impl<'a> TrampolineCompiler<'a> {
         component: &'a Component,
         types: &'a ComponentTypesBuilder,
         signature: &'a WasmFuncType,
+        kind: TrampolineKind,
     ) -> TrampolineCompiler<'a> {
         let isa = &*compiler.isa;
         let func = ir::Function::with_name_signature(
@@ -119,7 +126,7 @@ impl<'a> TrampolineCompiler<'a> {
         );
         let (builder, block0) = func_compiler.builder(func);
         let offsets = VMComponentOffsets::new(isa.pointer_bytes(), component);
-        TrampolineCompiler {
+        let mut c = TrampolineCompiler {
             compiler,
             isa,
             builder,
@@ -130,7 +137,41 @@ impl<'a> TrampolineCompiler<'a> {
             builtins: BuiltinFunctions::new(compiler),
             alias_regions: AliasRegions::new(offsets),
             rr_call: None,
+        };
+
+        let recording = compiler.tunables.rr == Some(RrConfig::Recording);
+        if let TrampolineKind::Trampoline(_) = kind {
+            // Our vmctx is always a component context, whether or not this
+            // trampoline actually crosses the Wasm-to-native boundary.
+            let vmctx = c.builder.block_params(c.block0)[0];
+            compiler.debug_assert_vmctx_kind(
+                &mut c.builder,
+                &mut c.alias_regions,
+                vmctx,
+                wasmtime_environ::component::VMCOMPONENT_MAGIC,
+            );
         }
+        // If we are crossing the Wasm-to-native boundary, we need to save the
+        // exit FP and return address for stack walking purposes. Trampolines
+        // may call the host; intrinsics call it only to record their calls.
+        if matches!(kind, TrampolineKind::Trampoline(_)) || recording {
+            let vm_store_context = c.load_vm_store_context();
+            super::save_last_wasm_exit_fp_and_pc(
+                &mut c.builder,
+                isa.pointer_type(),
+                &mut c.alias_regions,
+                vm_store_context,
+            );
+        }
+        if recording {
+            let func_refs = c.alias_regions.offsets();
+            let offset = match kind {
+                TrampolineKind::Trampoline(i) => func_refs.trampoline_func_refs().at(i),
+                TrampolineKind::Intrinsic(i) => func_refs.intrinsic_func_refs().at(i),
+            };
+            c.rr_enter(offset);
+        }
+        c
     }
 
     fn translate(&mut self, trampoline: &Trampoline) {
@@ -1824,37 +1865,14 @@ impl ComponentCompiler for Compiler {
         }
 
         let mut compiler = self.function_compiler();
-        let mut c = TrampolineCompiler::new(self, &mut compiler, &component.component, types, sig);
-
-        // If we are crossing the Wasm-to-native boundary, we need to save the
-        // exit FP and return address for stack walking purposes. However, we
-        // always debug assert that our vmctx is a component context, regardless
-        // whether we are actually crossing that boundary because it should
-        // always hold.
-        let vmctx = c.builder.block_params(c.block0)[0];
-        let pointer_type = self.isa.pointer_type();
-        self.debug_assert_vmctx_kind(
-            &mut c.builder,
-            &mut c.alias_regions,
-            vmctx,
-            wasmtime_environ::component::VMCOMPONENT_MAGIC,
+        let mut c = TrampolineCompiler::new(
+            self,
+            &mut compiler,
+            &component.component,
+            types,
+            sig,
+            TrampolineKind::Trampoline(trampoline_index),
         );
-        let vm_store_context = c.load_vm_store_context();
-        super::save_last_wasm_exit_fp_and_pc(
-            &mut c.builder,
-            pointer_type,
-            &mut c.alias_regions,
-            vm_store_context,
-        );
-
-        if self.tunables.rr == Some(RrConfig::Recording) {
-            let offset = c
-                .alias_regions
-                .offsets()
-                .trampoline_func_refs()
-                .at(trampoline_index);
-            c.rr_enter(offset);
-        }
         c.translate(&component.trampolines[trampoline_index]);
         c.builder.finalize(c.isa.frontend_config());
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
@@ -1920,6 +1938,7 @@ impl ComponentCompiler for Compiler {
             &component.component,
             &types,
             &wasm_func_ty,
+            TrampolineKind::Intrinsic(intrinsic),
         );
 
         // Translate the intrinsic by reusing the very same
@@ -1928,14 +1947,6 @@ impl ComponentCompiler for Compiler {
         // it over this standalone trampoline's body: we load the trampoline's
         // parameters, hand them to the intrinsic compiler, and return whatever
         // value (if any) it produces.
-        if self.tunables.rr == Some(RrConfig::Recording) {
-            let offset = c
-                .alias_regions
-                .offsets()
-                .intrinsic_func_refs()
-                .at(intrinsic);
-            c.rr_enter(offset);
-        }
         let params = c.abi_load_params();
         let isa = c.isa;
         let (mut traps, builder) = c.traps();

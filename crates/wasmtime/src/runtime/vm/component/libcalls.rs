@@ -1,6 +1,5 @@
 //! Implementation of string transcoding required by the component model.
 
-#[cfg(feature = "component-model-async")]
 use crate::bail_bug;
 use crate::component::Instance;
 #[cfg(feature = "component-model-async")]
@@ -158,7 +157,12 @@ mod trampolines {
 /// The source and destination of a transcode: `src.2` units at the byte offset
 /// `src.1` of the runtime memory `src.0`, and `dst.2` units at the byte offset
 /// `dst.1` of the runtime memory `dst.0`, which the transcode writes.
-fn buffers<'a, S, D>(
+///
+/// # Safety
+///
+/// `S` and `D` must be valid for every bit pattern, such as plain integer
+/// types, as the bytes of the memories are viewed as them.
+unsafe fn buffers<'a, S, D>(
     store: &'a mut dyn VMStore,
     instance: Instance,
     (from, src, src_len): (u32, usize, usize),
@@ -169,47 +173,44 @@ fn buffers<'a, S, D>(
     };
     let from = RuntimeMemoryIndex::from_u32(from);
     let to = RuntimeMemoryIndex::from_u32(to);
-    // Bounds and alignment should already be guaranteed by the canonical ABI
-    // and our adapter modules, but double-check here to be extra-sure.
-    let src = range(src, src_len, size_of::<S>())
-        .and_then(|range| instance.runtime_memory_data(store, from).get(range));
-    let Some(src) = src.map(|src| src.as_ptr().cast::<S>()) else {
-        crate::bail_bug!("out-of-bounds transcode source");
+
+    // Bounds, alignment and disjointness should already be guaranteed by the
+    // canonical ABI and our adapter modules, but double-check here to be
+    // extra-sure: nothing below is sound otherwise.
+    let component = instance.id().get(store);
+    let (Some(from), Some(to)) = (
+        component.runtime_memory_handle(from),
+        component.runtime_memory_handle(to),
+    ) else {
+        bail_bug!("transcode with an uninitialized memory");
+    };
+    let src =
+        range(src, src_len, size_of::<S>()).and_then(|range| from.data_in_store(store).get(range));
+    let Some(src) = src.map(|src| src.as_ptr_range()) else {
+        bail_bug!("out-of-bounds transcode source");
     };
     let dst = range(dst, dst_len, size_of::<D>())
-        .and_then(|range| instance.runtime_memory_range_mut(store, to, range));
-    let Some(dst) = dst.map(|dst| dst.as_mut_ptr().cast::<D>()) else {
-        crate::bail_bug!("out-of-bounds transcode destination");
+        .and_then(|range| to.internal_data_range_mut(store, range).ok());
+    let Some(dst) = dst.map(|dst| dst.as_mut_ptr_range()) else {
+        bail_bug!("out-of-bounds transcode destination");
     };
-    assert!(
-        src.is_aligned() && dst.is_aligned(),
-        "unaligned transcode buffer"
-    );
+    if !src.start.cast::<S>().is_aligned() || !dst.start.cast::<D>().is_aligned() {
+        bail_bug!("unaligned transcode buffer");
+    }
+    // The adapter allocates the destination with a fresh `realloc` of the
+    // destination component, so it cannot overlap the source.
+    if src.start < dst.end.cast_const() && dst.start.cast_const() < src.end {
+        bail_bug!("overlapping transcode buffers");
+    }
+
     // SAFETY: both ranges are in bounds of memories that the store owns, which
-    // it borrows for `'a`, and are aligned, as checked above.
-    let (src, dst) = unsafe {
-        (
-            slice::from_raw_parts(src, src_len),
-            slice::from_raw_parts_mut(dst, dst_len),
-        )
-    };
-    assert_no_overlap(src, dst);
-    Ok((src, dst))
-}
-
-/// This property should already be guaranteed by construction in the component
-/// model but assert it here to be extra sure. Nothing below is sound if regions
-/// can overlap.
-fn assert_no_overlap<T, U>(a: &[T], b: &[U]) {
-    let a_start = a.as_ptr() as usize;
-    let a_end = a_start + (a.len() * core::mem::size_of::<T>());
-    let b_start = b.as_ptr() as usize;
-    let b_end = b_start + (b.len() * core::mem::size_of::<U>());
-
-    if a_start < b_start {
-        assert!(a_end <= b_start);
-    } else {
-        assert!(b_end <= a_start);
+    // it borrows for `'a`. They are aligned and disjoint, as checked above, and
+    // `S` and `D` are valid for any bytes in them, per our contract.
+    unsafe {
+        Ok((
+            slice::from_raw_parts(src.start.cast::<S>(), src_len),
+            slice::from_raw_parts_mut(dst.start.cast::<D>(), dst_len),
+        ))
     }
 }
 
@@ -227,7 +228,9 @@ fn utf8_to_utf8(
     to: u32,
     dst: usize,
 ) -> Result<()> {
-    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len)) }?;
     log::trace!("utf8-to-utf8 {len}");
     let src = core::str::from_utf8(src).map_err(|_| format_err!("invalid utf8 encoding"))?;
     dst.copy_from_slice(src.as_bytes());
@@ -248,7 +251,9 @@ fn utf16_to_utf16(
     to: u32,
     dst: usize,
 ) -> Result<()> {
-    let (src, dst) = buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len)) }?;
     log::trace!("utf16-to-utf16 {len}");
     run_utf16_to_utf16(src, dst)?;
     Ok(())
@@ -284,7 +289,9 @@ fn latin1_to_latin1(
     to: u32,
     dst: usize,
 ) -> Result<()> {
-    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len)) }?;
     log::trace!("latin1-to-latin1 {len}");
     dst.copy_from_slice(src);
     Ok(())
@@ -303,7 +310,9 @@ fn latin1_to_utf16(
     to: u32,
     dst: usize,
 ) -> Result<()> {
-    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len)) }?;
     for (src, dst) in src.iter().zip(dst) {
         *dst = u16::from(*src).to_le();
     }
@@ -334,7 +343,9 @@ fn utf8_to_utf16(
     to: u32,
     dst: usize,
 ) -> Result<CopySizeReturn> {
-    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u16>(store, instance, (from, src, len), (to, dst, len)) }?;
 
     let result = run_utf8_to_utf16(src, dst)?;
     log::trace!("utf8-to-utf16 {len} => {result}");
@@ -381,8 +392,9 @@ fn utf16_to_utf8(
     dst_len: usize,
     first_pass: u32,
 ) -> Result<SizePair> {
+    // SAFETY: integers are valid for every bit pattern.
     let (src, mut dst) =
-        buffers::<u16, u8>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
+        unsafe { buffers::<u16, u8>(store, instance, (from, src, src_len), (to, dst, dst_len)) }?;
 
     // This iterator will convert to native endianness and additionally count
     // how many items have been read from the iterator so far. This
@@ -444,7 +456,9 @@ fn latin1_to_utf8(
     dst_len: usize,
     first_pass: u32,
 ) -> Result<SizePair> {
-    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u8>(store, instance, (from, src, src_len), (to, dst, dst_len)) }?;
     // The spec mandates that this transcoding in the first pass halts when a
     // multi-byte utf8 code point is encountered, so handle that here.
     let stop = if first_pass != 0 {
@@ -476,7 +490,9 @@ fn utf16_to_compact_probably_utf16(
     to: u32,
     dst: usize,
 ) -> Result<CopySizeReturn> {
-    let (src, dst) = buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u16, u16>(store, instance, (from, src, len), (to, dst, len)) }?;
     let all_latin1 = run_utf16_to_utf16(src, dst)?;
     if all_latin1 {
         let (left, dst, right) = unsafe { dst.align_to_mut::<u8>() };
@@ -512,7 +528,9 @@ fn utf8_to_latin1(
     to: u32,
     dst: usize,
 ) -> Result<SizePair> {
-    let (src, dst) = buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u8>(store, instance, (from, src, len), (to, dst, len)) }?;
     let read = encoding_rs::mem::utf8_latin1_up_to(src);
     let written = encoding_rs::mem::convert_utf8_to_latin1_lossy(&src[..read], dst);
     log::trace!("utf8-to-latin1 {len} => ({read}, {written})");
@@ -534,7 +552,9 @@ fn utf16_to_latin1(
     to: u32,
     dst: usize,
 ) -> Result<SizePair> {
-    let (src, dst) = buffers::<u16, u8>(store, instance, (from, src, len), (to, dst, len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u16, u8>(store, instance, (from, src, len), (to, dst, len)) }?;
 
     let mut size = 0;
     for (src, dst) in src.iter().zip(dst) {
@@ -578,7 +598,9 @@ fn utf8_to_compact_utf16(
     dst_len: usize,
     latin1_bytes_so_far: usize,
 ) -> Result<CopySizeReturn> {
-    let (src, dst) = buffers::<u8, u16>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
+    // SAFETY: integers are valid for every bit pattern.
+    let (src, dst) =
+        unsafe { buffers::<u8, u16>(store, instance, (from, src, src_len), (to, dst, dst_len)) }?;
 
     let dst = inflate_latin1_bytes(dst, latin1_bytes_so_far);
     let result = run_utf8_to_utf16(src, dst)?;
@@ -598,8 +620,9 @@ fn utf16_to_compact_utf16(
     dst_len: usize,
     latin1_bytes_so_far: usize,
 ) -> Result<CopySizeReturn> {
+    // SAFETY: integers are valid for every bit pattern.
     let (src, dst) =
-        buffers::<u16, u16>(store, instance, (from, src, src_len), (to, dst, dst_len))?;
+        unsafe { buffers::<u16, u16>(store, instance, (from, src, src_len), (to, dst, dst_len)) }?;
 
     let dst = inflate_latin1_bytes(dst, latin1_bytes_so_far);
     run_utf16_to_utf16(src, dst)?;
@@ -676,7 +699,7 @@ fn resource_call_dtor(
 ) -> Result<()> {
     let resource = ResourceIndex::from_u32(resource);
     let Some(dtor) = instance.id().get(store).resource_destructor(resource) else {
-        crate::bail_bug!("resource without a destructor");
+        bail_bug!("resource without a destructor");
     };
     let mut args = [crate::ValRaw::u32(rep)];
     // SAFETY: destructors belong to the store, and have been type-checked to
