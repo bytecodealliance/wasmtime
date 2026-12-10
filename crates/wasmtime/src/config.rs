@@ -5086,6 +5086,7 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "avx2" => Some(std::is_x86_feature_detected!("avx2")),
             "fma" => Some(std::is_x86_feature_detected!("fma")),
             "avxvnni" => Some(std::is_x86_feature_detected!("avxvnni")),
+            "avxvnniint8" => Some(std::is_x86_feature_detected!("avxvnniint8")),
             "bmi1" => Some(std::is_x86_feature_detected!("bmi1")),
             "bmi2" => Some(std::is_x86_feature_detected!("bmi2")),
             "avx512bitalg" => Some(std::is_x86_feature_detected!("avx512bitalg")),
@@ -5095,6 +5096,7 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "avx512vbmi" => Some(std::is_x86_feature_detected!("avx512vbmi")),
             "avx512vnni" => Some(std::is_x86_feature_detected!("avx512vnni")),
             "lzcnt" => Some(std::is_x86_feature_detected!("lzcnt")),
+            "gfni" => Some(std::is_x86_feature_detected!("gfni")),
 
             _ => None,
         };

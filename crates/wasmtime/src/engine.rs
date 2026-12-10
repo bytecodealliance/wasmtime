@@ -628,6 +628,7 @@ information about this check\
             "has_avx2" => "avx2",
             "has_fma" => "fma",
             "has_avx_vnni" => "avxvnni",
+            "has_avx_vnni_int8" => "avxvnniint8",
             "has_bmi1" => "bmi1",
             "has_bmi2" => "bmi2",
             "has_avx512bitalg" => "avx512bitalg",
@@ -637,6 +638,7 @@ information about this check\
             "has_avx512vbmi" => "avx512vbmi",
             "has_avx512vnni" => "avx512vnni",
             "has_lzcnt" => "lzcnt",
+            "has_gfni" => "gfni",
 
             // pulley features
             "big_endian" if cfg!(target_endian = "big") => return Ok(()),

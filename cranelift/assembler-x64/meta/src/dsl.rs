@@ -142,6 +142,7 @@ impl Inst {
             let widths: Vec<_> = self
                 .format
                 .locations()
+                .filter(|l| !matches!(l.kind(), OperandKind::Imm(_)))
                 .map(|l| width_marker(l.bits()))
                 .collect();
             if base.len() > 2 && widths.iter().any(|w| base.ends_with(w)) {

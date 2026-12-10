@@ -1071,6 +1071,17 @@
                                           (imm $I32 8)
                                           rmi))))
 
+;; With GFNI a shift by a constant is a single affine transformation of each
+;; byte.
+(rule 1 (lower (sshr $I8X16 src (u32_from_iconst amt)))
+        (if-let true (use_gfni))
+        (x64_gf2p8affineqb src
+                           (emit_xmm_mem_128_le_const (sshr_i8x16_gfni_matrix amt))
+                           0))
+
+(decl sshr_i8x16_gfni_matrix (u32) u128)
+(extern constructor sshr_i8x16_gfni_matrix sshr_i8x16_gfni_matrix)
+
 ;; `sshr.{i16x8,i32x4}` can be a simple `psra{w,d}`, we just have to make sure
 ;; that if the shift amount is in a register, it is in an XMM register.
 
@@ -4342,6 +4353,40 @@
                            (imul _ (swiden_low _ x) (swiden_low _ y))
                            (imul _ (swiden_high _ x) (swiden_high _ y))))
       (x64_pmaddwd x y))
+
+;; AVX-VNNI: fold `i32x4.dot_i16x8_s` plus an accumulator into one `vpdpwssd`.
+(rule 8 (lower (has_type $I32X4
+                (iadd _
+                  (iadd_pairwise _
+                    (imul _ (swiden_low _ x) (swiden_low _ y))
+                    (imul _ (swiden_high _ x) (swiden_high _ y)))
+                  c)))
+      (if-let true (use_avx_vnni))
+      (x64_vpdpwssd c x y))
+(rule 6 (lower (has_type $I32X4
+                (iadd _
+                  c
+                  (iadd_pairwise _
+                    (imul _ (swiden_low _ x) (swiden_low _ y))
+                    (imul _ (swiden_high _ x) (swiden_high _ y))))))
+      (if-let true (use_avx_vnni))
+      (x64_vpdpwssd c x y))
+
+;; AVX-VNNI-INT8: fold the i8*i8 widening dot-accumulate tree into one
+;; `vpdpbssd`. This is the deterministic lowering of wasm's
+;; `i32x4.relaxed_dot_i8x16_i7x16_add_s`.
+(rule 8 (lower (has_type $I32X4
+                (iadd _
+                  (iadd_pairwise _
+                    (iadd_pairwise _
+                      (swiden_low _ lo @ (imul _ (swiden_low _ a) (swiden_low _ b)))
+                      (swiden_high _ lo))
+                    (iadd_pairwise _
+                      (swiden_low _ hi @ (imul _ (swiden_high _ a) (swiden_high _ b)))
+                      (swiden_high _ hi)))
+                  c)))
+      (if-let true (use_avx_vnni_int8))
+      (x64_vpdpbssd c a b))
 
 ;; AVX-VNNI: fold the u8*i8 widening dot-accumulate tree into one `vpdpbusd`
 ;; (`a` sign-extended, `b` zero-extended — the signed*unsigned form the

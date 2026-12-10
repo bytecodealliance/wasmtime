@@ -526,8 +526,16 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         self.backend.x64_flags.has_avx() && self.backend.x64_flags.has_avx_vnni()
     }
 
+    fn use_avx_vnni_int8(&mut self) -> bool {
+        self.backend.x64_flags.has_avx() && self.backend.x64_flags.has_avx_vnni_int8()
+    }
+
     fn use_avx512vnni(&mut self) -> bool {
         self.backend.x64_flags.has_avx512vl() && self.backend.x64_flags.has_avx512vnni()
+    }
+
+    fn use_gfni(&mut self) -> bool {
+        self.backend.x64_flags.has_gfni()
     }
 
     #[inline]
@@ -1026,6 +1034,19 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
             &I8X16_ISHL_MASKS[mask_offset..mask_offset + 16],
         ));
         SyntheticAmode::ConstantOffset(mask_constant)
+    }
+
+    fn sshr_i8x16_gfni_matrix(&mut self, amt: u32) -> u128 {
+        // Row `7 - i` of the matrix selects which input bit becomes output bit
+        // `i`; for an arithmetic shift that's bit `i + amt`, saturating at the
+        // sign bit.
+        let amt = amt & 7;
+        let mut matrix = 0u64;
+        for i in 0..8 {
+            let src = (i + amt).min(7);
+            matrix |= (1 << src) << ((7 - i) * 8);
+        }
+        (u128::from(matrix) << 64) | u128::from(matrix)
     }
 
     fn ishl_i8x16_mask_table(&mut self) -> SyntheticAmode {

@@ -59,6 +59,12 @@ pub(crate) fn define() -> TargetIsa {
         "AVX-VNNI: CPUID.07H.01H:EAX.AVX_VNNI[bit 4]",
         false,
     );
+    settings.add_bool(
+        "has_avx_vnni_int8",
+        "Has support for AVX-VNNI-INT8.",
+        "AVX-VNNI-INT8: CPUID.07H.01H:EDX.AVX_VNNI_INT8[bit 4]",
+        false,
+    );
     let has_avx512bitalg = settings.add_bool(
         "has_avx512bitalg",
         "Has support for AVX512BITALG.",
@@ -93,6 +99,12 @@ pub(crate) fn define() -> TargetIsa {
         "has_avx512vnni",
         "Has support for AVX512VNNI.",
         "AVX512VNNI: CPUID.07H:ECX.AVX512_VNNI[bit 11]",
+        false,
+    );
+    settings.add_bool(
+        "has_gfni",
+        "Has support for GFNI.",
+        "GFNI: CPUID.07H:ECX.GFNI[bit 8]",
         false,
     );
     // Registered so `target x86_64 has_apx` parses; not yet referenced by any

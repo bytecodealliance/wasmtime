@@ -30,7 +30,9 @@ pub fn roundtrip(inst: &Inst<FuzzRegs>) {
     // The bundled capstone build does not disassemble AVX-VNNI instructions, so
     // the roundtrip oracle has no reference to compare against; skip them. Their
     // encodings are covered by dedicated filetests.
-    if features_mention(inst.features(), Feature::avx_vnni) {
+    if features_mention(inst.features(), Feature::avx_vnni)
+        || features_mention(inst.features(), Feature::avx_vnni_int8)
+    {
         return;
     }
 

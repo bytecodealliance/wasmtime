@@ -1646,6 +1646,10 @@ impl asm::AvailableFeatures for &EmitInfo {
         self.isa_flags.has_avx_vnni()
     }
 
+    fn avx_vnni_int8(&self) -> bool {
+        self.isa_flags.has_avx_vnni_int8()
+    }
+
     fn avx512dq(&self) -> bool {
         self.isa_flags.has_avx512dq()
     }
@@ -1660,6 +1664,10 @@ impl asm::AvailableFeatures for &EmitInfo {
 
     fn avx512vnni(&self) -> bool {
         self.isa_flags.has_avx512vnni()
+    }
+
+    fn gfni(&self) -> bool {
+        self.isa_flags.has_gfni()
     }
 
     fn apx(&self) -> bool {
