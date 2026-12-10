@@ -1,5 +1,5 @@
 test compile precise-output
-target x86_64 has_avx
+target x86_64 has_avx has_avx_vnni_int8
 
 function %dot_i8x16_add(i8x16, i8x16, i32x4) -> i32x4 {
 block0(v0: i8x16, v1: i8x16, v2: i32x4):
@@ -24,22 +24,9 @@ block0(v0: i8x16, v1: i8x16, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpunpcklbw %xmm0, %xmm0, %xmm3
-;   vpsraw $0x8, %xmm3, %xmm3
-;   vpunpcklbw %xmm1, %xmm1, %xmm4
-;   vpsraw $0x8, %xmm4, %xmm4
-;   vpmullw %xmm4, %xmm3, %xmm3
-;   vpunpckhbw %xmm0, %xmm0, %xmm0
-;   vpsraw $0x8, %xmm0, %xmm0
-;   vpunpckhbw %xmm1, %xmm1, %xmm1
-;   vpsraw $0x8, %xmm1, %xmm1
-;   vpmullw %xmm1, %xmm0, %xmm1
-;   vpmaddwd (%rip), %xmm3, %xmm0
-;   vpmaddwd (%rip), %xmm1, %xmm1
-;   vshufps $0x88, %xmm1, %xmm0, %xmm3
-;   vshufps $0xdd, %xmm1, %xmm0, %xmm0
-;   vpaddd %xmm0, %xmm3, %xmm0
-;   vpaddd %xmm2, %xmm0, %xmm0
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   vpdpbssd %xmm1, %xmm5, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -49,44 +36,8 @@ block0(v0: i8x16, v1: i8x16, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpunpcklbw %xmm0, %xmm0, %xmm3
-;   vpsraw $8, %xmm3, %xmm3
-;   vpunpcklbw %xmm1, %xmm1, %xmm4
-;   vpsraw $8, %xmm4, %xmm4
-;   vpmullw %xmm4, %xmm3, %xmm3
-;   vpunpckhbw %xmm0, %xmm0, %xmm0
-;   vpsraw $8, %xmm0, %xmm0
-;   vpunpckhbw %xmm1, %xmm1, %xmm1
-;   vpsraw $8, %xmm1, %xmm1
-;   vpmullw %xmm1, %xmm0, %xmm1
-;   vpmaddwd 0x28(%rip), %xmm3, %xmm0
-;   vpmaddwd 0x30(%rip), %xmm1, %xmm1
-;   vshufps $0x88, %xmm1, %xmm0, %xmm3
-;   vshufps $0xdd, %xmm1, %xmm0, %xmm0
-;   vpaddd %xmm0, %xmm3, %xmm0
-;   vpaddd %xmm2, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   .byte 0x00
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   .byte 0xc4, 0xe2, 0x53, 0x50, 0xc1, 0x48, 0x89, 0xec
+;   .byte 0x5d, 0xc3
 

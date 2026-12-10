@@ -1336,6 +1336,9 @@
 (decl pure use_avx_vnni () bool)
 (extern constructor use_avx_vnni use_avx_vnni)
 
+(decl pure use_avx_vnni_int8 () bool)
+(extern constructor use_avx_vnni_int8 use_avx_vnni_int8)
+
 (decl pure use_avx512vnni () bool)
 (extern constructor use_avx512vnni use_avx512vnni)
 
@@ -3023,6 +3026,10 @@
 ;; `sgn`) grouped 16->4. `acc` is the read-write accumulator.
 (decl x64_vpdpbusd (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpdpbusd acc uns sgn) (x64_vpdpbusd_a acc uns sgn))
+
+;; AVX-VNNI-INT8 `vpdpbssd acc, a, b`
+(decl x64_vpdpbssd (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpdpbssd acc a b) (x64_vpdpbssd_a acc a b))
 
 ;; AVX-VNNI `vpdpwssd acc, a, b`
 (decl x64_vpdpwssd (Xmm Xmm XmmMem128) Xmm)

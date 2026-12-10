@@ -4372,6 +4372,22 @@
       (if-let true (use_avx_vnni))
       (x64_vpdpwssd c x y))
 
+;; AVX-VNNI-INT8: fold the i8*i8 widening dot-accumulate tree into one
+;; `vpdpbssd`. This is the deterministic lowering of wasm's
+;; `i32x4.relaxed_dot_i8x16_i7x16_add_s`.
+(rule 8 (lower (has_type $I32X4
+                (iadd _
+                  (iadd_pairwise _
+                    (iadd_pairwise _
+                      (swiden_low _ lo @ (imul _ (swiden_low _ a) (swiden_low _ b)))
+                      (swiden_high _ lo))
+                    (iadd_pairwise _
+                      (swiden_low _ hi @ (imul _ (swiden_high _ a) (swiden_high _ b)))
+                      (swiden_high _ hi)))
+                  c)))
+      (if-let true (use_avx_vnni_int8))
+      (x64_vpdpbssd c a b))
+
 ;; AVX-VNNI: fold the u8*i8 widening dot-accumulate tree into one `vpdpbusd`
 ;; (`a` sign-extended, `b` zero-extended — the signed*unsigned form the
 ;; instruction computes). Same tree as aarch64 `sdot` but with `uwiden` on `b`;

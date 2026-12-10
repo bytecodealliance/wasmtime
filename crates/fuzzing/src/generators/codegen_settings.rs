@@ -120,6 +120,7 @@ impl<'a> Arbitrary<'a> for CodegenSettings {
                     std:"bmi2" => clif:"has_bmi2",
                     std:"lzcnt" => clif:"has_lzcnt",
                     std:"gfni" => clif:"has_gfni",
+                    std:"avxvnniint8" => clif:"has_avx_vnni_int8",
 
                     // not a lot of cpus support avx512 so these are weighted
                     // to get enabled much less frequently.
