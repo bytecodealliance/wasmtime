@@ -3459,7 +3459,7 @@
 ;; standard `movss` and `movsd` instructions can be used as-if we're storing a
 ;; f32 or f64 despite the source perhaps being an integer vector since the
 ;; result of the instruction is the same.
-(rule 2 (lower (store (little_or_native_endian flags)
+(rule 3 (lower (store (little_or_native_endian flags)
                     (extractlane $F32 value (u8_from_uimm8 0))
                     address
                     offset))
@@ -3471,6 +3471,19 @@
                     offset))
       (side_effect
        (x64_movsd_store (to_amode flags address offset) value)))
+(rule 2 (lower (store (little_or_native_endian flags)
+                    (extractlane $F32 value (u8_from_uimm8 n))
+                    address
+                    offset))
+      (if-let true (has_sse41))
+      (side_effect
+       (x64_extractps_store (to_amode flags address offset) value n)))
+(rule 2 (lower (store (little_or_native_endian flags)
+                    (extractlane $F64 value (u8_from_uimm8 1))
+                    address
+                    offset))
+      (side_effect
+       (x64_movhps_store (to_amode flags address offset) value)))
 (rule 2 (lower (store (little_or_native_endian flags)
                     (extractlane $I8 value (u8_from_uimm8 n))
                     address

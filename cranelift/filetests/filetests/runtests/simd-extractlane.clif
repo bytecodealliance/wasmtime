@@ -60,3 +60,52 @@ block0:
     return v2
 }
 ; run: %unaligned_extractlane() == 0.0
+
+function %extractlane_f32x4_1_store(f32x4) -> f32 {
+    ss0 = explicit_slot 8
+
+block0(v0: f32x4):
+    v1 = extractlane v0, 1
+    v2 = stack_addr.i64 ss0+1
+    store notrap v1, v2
+    v3 = load.f32 notrap v2
+    return v3
+}
+; run: %extractlane_f32x4_1_store([0x1.0 0x2.0 -0x3.0 NaN]) == 0x2.0
+
+function %extractlane_f32x4_2_store(f32x4) -> f32 {
+    ss0 = explicit_slot 8
+
+block0(v0: f32x4):
+    v1 = extractlane v0, 2
+    v2 = stack_addr.i64 ss0+1
+    store notrap v1, v2
+    v3 = load.f32 notrap v2
+    return v3
+}
+; run: %extractlane_f32x4_2_store([0x1.0 0x2.0 -0x3.0 NaN]) == -0x3.0
+
+function %extractlane_f32x4_3_store(f32x4) -> f32 {
+    ss0 = explicit_slot 8
+
+block0(v0: f32x4):
+    v1 = extractlane v0, 3
+    v2 = stack_addr.i64 ss0+1
+    store notrap v1, v2
+    v3 = load.f32 notrap v2
+    return v3
+}
+; run: %extractlane_f32x4_3_store([0x1.0 0x2.0 -0x3.0 NaN]) == NaN
+
+function %extractlane_f64x2_1_store(f64x2) -> f64 {
+    ss0 = explicit_slot 16
+
+block0(v0: f64x2):
+    v1 = extractlane v0, 1
+    v2 = stack_addr.i64 ss0+3
+    store notrap v1, v2
+    v3 = load.f64 notrap v2
+    return v3
+}
+; run: %extractlane_f64x2_1_store([0x1.0 -0x2.5]) == -0x2.5
+; run: %extractlane_f64x2_1_store([0x1.0 -0x0.0]) == -0x0.0

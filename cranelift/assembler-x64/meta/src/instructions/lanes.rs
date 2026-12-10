@@ -47,8 +47,10 @@ pub fn list() -> Vec<Inst> {
 
         // Move two lower 32-bit floats to the high two lanes.
         inst("movhps", fmt("A", [rw(xmm1), r(m64)]), rex([0x0F, 0x16]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_b"),
+        inst("movhps", fmt("C", [w(m64), r(xmm1)]), rex([0x0F, 0x17]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_c"),
         inst("movlhps", fmt("RM", [rw(xmm1), r(xmm2)]), rex([0x0F, 0x16]).r(), (_64b | compat) & sse).alt(avx, "vmovlhps_rvm"),
         inst("vmovhps", fmt("B", [w(xmm2), r(xmm1), r(m64)]), vex(L128)._0f().op(0x16).r(), (_64b | compat) & avx),
+        inst("vmovhps", fmt("C", [w(m64), r(xmm1)]), vex(L128)._0f().op(0x17).r(), (_64b | compat) & avx),
         inst("vmovlhps", fmt("RVM", [w(xmm1), r(xmm2), r(xmm3)]), vex(L128)._0f().op(0x16).r(), (_64b | compat) & avx),
 
         // Duplicate the lower 64 bits of the source into 128 bits of the destination.

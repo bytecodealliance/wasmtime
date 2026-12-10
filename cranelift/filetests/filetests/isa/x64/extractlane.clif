@@ -319,8 +319,7 @@ block0(v0: f32x4, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufd $0x2, %xmm0, %xmm3
-;   movss %xmm3, (%rdi)
+;   extractps $0x2, %xmm0, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -330,8 +329,7 @@ block0(v0: f32x4, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufd $2, %xmm0, %xmm3
-;   movss %xmm3, (%rdi) ; trap: heap_oob
+;   extractps $2, %xmm0, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -347,8 +345,7 @@ block0(v0: f64x2, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufd $0xee, %xmm0, %xmm3
-;   movsd %xmm3, (%rdi)
+;   movhps %xmm0, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -358,8 +355,7 @@ block0(v0: f64x2, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufd $0xee, %xmm0, %xmm3
-;   movsd %xmm3, (%rdi) ; trap: heap_oob
+;   movhps %xmm0, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

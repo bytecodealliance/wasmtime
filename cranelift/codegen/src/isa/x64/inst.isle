@@ -3164,6 +3164,12 @@
 (decl x64_pextrd (Xmm u8) Gpr)
 (rule (x64_pextrd src lane) (x64_pextrd_a_or_avx src lane))
 
+(decl x64_extractps_store (SyntheticAmode Xmm u8) SideEffectNoResult)
+(rule (x64_extractps_store addr src lane) (x64_extractps_a_mem_or_avx addr src lane))
+
+(decl x64_movhps_store (SyntheticAmode Xmm) SideEffectNoResult)
+(rule (x64_movhps_store addr src) (x64_movhps_c_mem_or_avx addr src))
+
 (decl x64_pextrd_store (SyntheticAmode Xmm u8) SideEffectNoResult)
 (rule (x64_pextrd_store addr src lane) (x64_pextrd_a_mem_or_avx addr src lane))
 
