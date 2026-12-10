@@ -231,10 +231,10 @@ pub unsafe extern "C" fn wasmtime_module_deserialize_file(
 }
 
 #[cfg(windows)]
-#[allow(non_camel_case_types)]
+#[expect(non_camel_case_types, reason = "matching C")]
 pub type wasmtime_open_file_t = std::os::windows::io::RawHandle;
 #[cfg(not(windows))]
-#[allow(non_camel_case_types)]
+#[expect(non_camel_case_types, reason = "matching C")]
 pub type wasmtime_open_file_t = std::os::fd::RawFd;
 
 #[unsafe(no_mangle)]
