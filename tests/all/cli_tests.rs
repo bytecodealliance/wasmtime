@@ -3357,7 +3357,7 @@ start a print 1234
         Ok(())
     }
 
-    fn run_much_stdout(component: &str, extra_flags: &[&str]) -> Result<()> {
+    fn run_much_stdout(wasm: &str, extra_flags: &[&str]) -> Result<()> {
         let total_write_size = 1 << 18;
         let expected = iter::repeat('a').take(total_write_size).collect::<String>();
 
@@ -3369,7 +3369,7 @@ start a print 1234
             let mut args = Vec::new();
             args.push("run");
             args.extend_from_slice(extra_flags);
-            args.push(component);
+            args.push(wasm);
             args.push(&string);
             args.push(&times);
             let output = run_wasmtime(&args)?;
@@ -3386,7 +3386,12 @@ start a print 1234
 
     #[test]
     fn p1_cli_much_stdout() -> Result<()> {
-        run_much_stdout(P1_CLI_MUCH_STDOUT_COMPONENT, &[])
+        run_much_stdout(P1_CLI_MUCH_STDOUT, &[])
+    }
+
+    #[test]
+    fn p2adapted_cli_much_stdout() -> Result<()> {
+        run_much_stdout(P2ADAPTED_CLI_MUCH_STDOUT_COMPONENT, &[])
     }
 
     #[test]
