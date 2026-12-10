@@ -373,3 +373,76 @@ block0(v0: i64, v1: i32):
 ;   .byte 0x01, 0x68
 ;   br %r14
 
+function %sshift3(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    v2 = iconst.i32 8
+    v3 = iadd v0, v2
+    v4 = sextend.i64 v3
+    v5 = iconst.i64 3
+    v6 = ishl v4, v5
+    v7 = iadd v1, v6
+    return v7
+}
+
+; VCode:
+; block0:
+;   lxag %r2, 8(%r2,%r3)
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   .byte 0xe3, 0x22
+;   lper %f0, %f8
+;   .byte 0x00, 0x66
+;   br %r14
+
+function %ushift3(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    v2 = iconst.i32 8
+    v3 = iadd v0, v2
+    v4 = uextend.i64 v3
+    v5 = iconst.i64 3
+    v6 = ishl v4, v5
+    v7 = iadd v1, v6
+    return v7
+}
+
+; VCode:
+; block0:
+;   llxag %r2, 8(%r2,%r3)
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   .byte 0xe3, 0x22
+;   lper %f0, %f8
+;   .byte 0x00, 0x67
+;   br %r14
+
+function %shift8(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    v2 = iconst.i32 8
+    v3 = iadd v0, v2
+    v4 = sextend.i64 v3
+    v5 = iconst.i64 8
+    v6 = ishl v4, v5
+    v7 = iadd v1, v6
+    return v7
+}
+
+; VCode:
+; block0:
+;   ahi %r2, 8
+;   lgfr %r2, %r2
+;   sllg %r2, %r2, 8
+;   agrk %r2, %r3, %r2
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ahi %r2, 8
+;   lgfr %r2, %r2
+;   sllg %r2, %r2, 8
+;   agrk %r2, %r3, %r2
+;   br %r14
+

@@ -1833,6 +1833,9 @@
 (decl uimm32shifted_from_inverted_value (UImm32Shifted) Value)
 (extern extractor uimm32shifted_from_inverted_value uimm32shifted_from_inverted_value)
 
+(decl lxa_shift_from_value (u8) Value)
+(extern extractor lxa_shift_from_value lxa_shift_from_value)
+
 (decl len_minus_one (u8) u64)
 (extern extractor len_minus_one len_minus_one)
 
@@ -1979,28 +1982,28 @@
 
 (rule 2 (lower_address flags
           (iadd $I64 (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z)))
-                       (u8_from_value shift)) y)
+                       (lxa_shift_from_value shift)) y)
           (i64_from_offset offset))
       (if-let true (has_mie4))
       (memarg_reg_plus_off (load_logical_indexed_addr x y z shift) offset 0 flags))
 
 (rule 3 (lower_address flags
           (iadd $I64 y (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z)))
-                         (u8_from_value shift)))
+                         (lxa_shift_from_value shift)))
           (i64_from_offset offset))
       (if-let true (has_mie4))
       (memarg_reg_plus_off (load_logical_indexed_addr y x z shift) offset 0 flags))
 
 (rule 4 (lower_address flags
           (iadd $I64 (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z)))
-                       (u8_from_value shift)) y)
+                       (lxa_shift_from_value shift)) y)
           (i64_from_offset offset))
       (if-let true (has_mie4))
       (memarg_reg_plus_off (load_indexed_addr x y z shift) offset 0 flags))
 
 (rule 5 (lower_address flags
           (iadd $I64 y (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z)))
-                         (u8_from_value shift)))
+                         (lxa_shift_from_value shift)))
           (i64_from_offset offset))
       (if-let true (has_mie4))
       (memarg_reg_plus_off (load_indexed_addr y x z shift) offset 0 flags))
