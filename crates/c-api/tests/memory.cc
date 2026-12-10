@@ -12,7 +12,7 @@ TEST(Memory, Smoke) {
   EXPECT_EQ(m.size(store), 1);
   EXPECT_EQ(m.grow(store, 1).unwrap(), 1);
   EXPECT_EQ(m.data(store).size(), 2 << 16);
-  EXPECT_EQ(m.type(store)->min(), 1);
+  EXPECT_EQ(m.type(store)->minimum(), 1);
   EXPECT_EQ(m.page_size_log2(store), 16);
   EXPECT_EQ(m.page_size(store), 1 << 16);
 }
@@ -20,15 +20,19 @@ TEST(Memory, Smoke) {
 TEST(Memory, OneBytePageSize) {
   Engine engine;
   Store store(engine);
-  MemoryType mem_ty =
-      MemoryType::Builder().min(1).max(2).page_size_log2(0).build().unwrap();
+  MemoryType mem_ty = MemoryType::Builder()
+                          .minimum(1)
+                          .maximum(2)
+                          .page_size_log2(0)
+                          .build()
+                          .unwrap();
   Memory mem = Memory::create(store, mem_ty).unwrap();
 
   // Has expected page size and limits.
   EXPECT_EQ(mem.page_size_log2(store), 0);
   EXPECT_EQ(mem.page_size(store), 1);
-  EXPECT_EQ(mem.type(store)->min(), 1);
-  EXPECT_EQ(*mem.type(store)->max(), 2);
+  EXPECT_EQ(mem.type(store)->minimum(), 1);
+  EXPECT_EQ(*mem.type(store)->maximum(), 2);
 
   // Has expected initial size.
   EXPECT_EQ(mem.size(store), 1);

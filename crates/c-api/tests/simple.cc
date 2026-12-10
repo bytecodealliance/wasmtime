@@ -87,7 +87,7 @@ TEST(Caller, Smoke) {
             EXPECT_TRUE(caller.get_export("m"));
             EXPECT_TRUE(caller.get_export("f"));
             Memory m = std::get<Memory>(*caller.get_export("m"));
-            EXPECT_EQ(m.type(caller)->min(), 1);
+            EXPECT_EQ(m.type(caller)->minimum(), 1);
             return std::monostate();
           });
   Instance i = unwrap(Instance::create(store, m, {f2}));

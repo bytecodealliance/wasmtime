@@ -46,11 +46,11 @@ public:
     Ref(const MemoryType &ty) : Ref(ty.ptr.get()) {}
 
     /// Returns the minimum size, in WebAssembly pages, of this memory.
-    uint64_t min() const { return wasmtime_memorytype_minimum(ptr); }
+    uint64_t minimum() const { return wasmtime_memorytype_minimum(ptr); }
 
     /// Returns the maximum size, in WebAssembly pages, of this memory, if
     /// specified.
-    std::optional<uint64_t> max() const {
+    std::optional<uint64_t> maximum() const {
       uint64_t max = 0;
       auto present = wasmtime_memorytype_maximum(ptr, &max);
       if (present) {
@@ -85,13 +85,13 @@ public:
   /// Returns an error if the limits are invalid.
   static Result<MemoryType> create(uint32_t min,
                                    std::optional<uint32_t> max = std::nullopt) {
-    return Builder().min(min).max(max).build();
+    return Builder().minimum(min).maximum(max).build();
   }
 
   /// Same as `MemoryType::create`, except creates a 64-bit memory.
   static Result<MemoryType>
   create64(uint64_t min, std::optional<uint64_t> max = std::nullopt) {
-    return Builder().min(min).max(max).memory64(true).build();
+    return Builder().minimum(min).maximum(max).memory64(true).build();
   }
 
   /// Creates a new wasm memory type from the specified ref, making a fresh
@@ -133,13 +133,13 @@ public:
         : _min(0), _memory64(false), _shared(false), _page_size_log2(16) {}
 
     /// \brief Configure the minimum size, in pages, of linear memory.
-    Builder &min(uint64_t min) {
+    Builder &minimum(uint64_t min) {
       _min = min;
       return *this;
     }
 
     /// \brief Configure the maximal size, in pages, of linear memory.
-    Builder &max(std::optional<uint64_t> max) {
+    Builder &maximum(std::optional<uint64_t> max) {
       _max = max;
       return *this;
     }

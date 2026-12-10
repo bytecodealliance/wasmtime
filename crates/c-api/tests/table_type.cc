@@ -7,19 +7,19 @@ using namespace wasmtime;
 
 TEST(TableType, Simple) {
   TableType ty = TableType::create(ValType::funcref(), 1).unwrap();
-  EXPECT_EQ(ty->min(), 1);
-  EXPECT_EQ(ty->max(), std::nullopt);
+  EXPECT_EQ(ty->minimum(), 1);
+  EXPECT_EQ(ty->maximum(), std::nullopt);
   EXPECT_FALSE(ty->is_64());
   EXPECT_EQ(ty->element(), ValType::funcref());
 
   ty = TableType::create(ValType::externref(), 2, 3).unwrap();
-  EXPECT_EQ(ty->min(), 2);
-  EXPECT_EQ(ty->max(), 3);
+  EXPECT_EQ(ty->minimum(), 2);
+  EXPECT_EQ(ty->maximum(), 3);
   EXPECT_EQ(ty->element(), ValType::externref());
 
   TableType other = TableType::create(ValType::funcref(), 1).unwrap();
   other = ty;
-  EXPECT_EQ(other->min(), 2);
+  EXPECT_EQ(other->minimum(), 2);
 }
 
 TEST(TableType, Invalid) {
@@ -39,7 +39,7 @@ TEST(TableType, Table64) {
   auto imports = module.imports();
   auto import = *imports.begin();
   auto ty = std::get<TableType::Ref>(ExternType::from_import(import));
-  EXPECT_EQ(ty.min(), 0x100000000);
-  EXPECT_EQ(ty.max(), 0x200000000);
+  EXPECT_EQ(ty.minimum(), 0x100000000);
+  EXPECT_EQ(ty.maximum(), 0x200000000);
   EXPECT_TRUE(ty.is_64());
 }

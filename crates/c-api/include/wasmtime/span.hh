@@ -29,7 +29,7 @@ using Span = std::span<T, Extent>;
 
 /// \brief Means number of elements determined at runtime
 inline constexpr size_t dynamic_extent =
-    std::numeric_limits<std::size_t>::max();
+    (std::numeric_limits<std::size_t>::max)();
 
 /**
  * \brief Span class used when c++20 is not available
