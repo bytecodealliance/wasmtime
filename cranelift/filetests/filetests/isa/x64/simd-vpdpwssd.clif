@@ -18,8 +18,9 @@ block0(v0: i16x8, v1: i16x8, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpmaddwd %xmm1, %xmm0, %xmm5
-;   vpaddd %xmm2, %xmm5, %xmm0
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   vpdpwssd %xmm1, %xmm5, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -29,11 +30,10 @@ block0(v0: i16x8, v1: i16x8, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpmaddwd %xmm1, %xmm0, %xmm5
-;   vpaddd %xmm2, %xmm5, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   .byte 0xc4, 0xe2, 0x51, 0x52, 0xc1, 0x48, 0x89, 0xec
+;   .byte 0x5d, 0xc3
 
 function %add_dot(i16x8, i16x8, i32x4) -> i32x4 {
 block0(v0: i16x8, v1: i16x8, v2: i32x4):
@@ -52,8 +52,9 @@ block0(v0: i16x8, v1: i16x8, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpmaddwd %xmm1, %xmm0, %xmm5
-;   vpaddd %xmm5, %xmm2, %xmm0
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   vpdpwssd %xmm1, %xmm5, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -63,9 +64,8 @@ block0(v0: i16x8, v1: i16x8, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpmaddwd %xmm1, %xmm0, %xmm5
-;   vpaddd %xmm5, %xmm2, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqa %xmm0, %xmm5
+;   movdqa %xmm2, %xmm0
+;   .byte 0xc4, 0xe2, 0x51, 0x52, 0xc1, 0x48, 0x89, 0xec
+;   .byte 0x5d, 0xc3
 

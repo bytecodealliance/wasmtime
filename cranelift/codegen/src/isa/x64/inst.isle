@@ -3024,6 +3024,10 @@
 (decl x64_vpdpbusd (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpdpbusd acc uns sgn) (x64_vpdpbusd_a acc uns sgn))
 
+;; AVX-VNNI `vpdpwssd acc, a, b`
+(decl x64_vpdpwssd (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpdpwssd acc a b) (x64_vpdpwssd_a acc a b))
+
 ;; EVEX AVX512-VNNI form of the same op, for hosts with AVX512VNNI+AVX512VL but
 ;; not the VEX AVX-VNNI (e.g. Ice Lake, Cascade Lake).
 (decl x64_vpdpbusd_evex (Xmm Xmm XmmMem128) Xmm)
