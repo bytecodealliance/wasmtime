@@ -1758,6 +1758,22 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         }
     }
 
+    fn vpblendd_imm(&mut self, imm: Immediate) -> Option<u8> {
+        // First make sure that the shuffle immediate is selecting 32-bit lanes.
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+
+        // Each bit of the `vpblendd` immediate selects the corresponding
+        // 32-bit lane from the first operand (0) or the second operand (1).
+        // This means that the Nth lane selection must be either `N`, the Nth
+        // lane of the first operand, or `N + 4`, the Nth lane of the second.
+        let bit = |x: u8, i: u8| match x.checked_sub(i)? {
+            0 => Some(0),
+            4 => Some(1 << i),
+            _ => None,
+        };
+        Some(bit(a, 0)? | bit(b, 1)? | bit(c, 2)? | bit(d, 3)?)
+    }
+
     fn pblendw_imm(&mut self, imm: Immediate) -> Option<u8> {
         // First make sure that the shuffle immediate is selecting 16-bit lanes.
         let (a, b, c, d, e, f, g, h) = self.shuffle16_from_imm(imm)?;

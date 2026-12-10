@@ -2927,6 +2927,10 @@
 (decl x64_packusdw (Xmm XmmMem128) Xmm)
 (rule (x64_packusdw src1 src2) (x64_packusdw_a_or_avx src1 src2))
 
+;; Helper for creating `vpblendd` instructions.
+(decl x64_vpblendd (Xmm XmmMem128 u8) Xmm)
+(rule (x64_vpblendd src1 src2 imm) (x64_vpblendd_rvmi src1 src2 imm))
+
 ;; Helper for creating `palignr` instructions.
 (decl x64_palignr (Xmm XmmMem128 u8) Xmm)
 (rule (x64_palignr src1 src2 imm) (x64_palignr_a_or_avx src1 src2 imm))

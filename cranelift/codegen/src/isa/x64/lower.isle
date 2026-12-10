@@ -4955,6 +4955,13 @@
 (decl pure partial pslldq_imm (Immediate u8) u8)
 (extern constructor pslldq_imm pslldq_imm)
 
+;; With AVX2 blends of 32-bit lanes can use `vpblendd`.
+(rule 19 (lower (shuffle _ a b (vpblendd_imm n)))
+         (if-let true (use_avx2))
+         (x64_vpblendd a b n))
+(decl vpblendd_imm (u8) Immediate)
+(extern extractor vpblendd_imm vpblendd_imm)
+
 ;; Special case for `pblendw` which takes an 8-bit immediate where each bit
 ;; indicates which lane of the two operands is chosen for the output. A bit of
 ;; 0 chooses the corresponding 16-it lane from `a` and a bit of 1 chooses the
