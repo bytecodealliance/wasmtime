@@ -4932,6 +4932,29 @@
 
 ;; Rules for `shuffle` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Shuffles of one operand with a zero vector which shift the bytes of the
+;; operand up or down, filling in with zeros, are a `pslldq` or `psrldq`.
+(rule 18 (lower (shuffle _ a (vconst _ (u128_from_constant 0)) mask))
+         (if-let n (psrldq_imm mask 0))
+         (x64_psrldq a n))
+(rule 17 (lower (shuffle _ a (vconst _ (u128_from_constant 0)) mask))
+         (if-let n (pslldq_imm mask 0))
+         (x64_pslldq a n))
+(rule 16 (lower (shuffle _ (vconst _ (u128_from_constant 0)) b mask))
+         (if-let n (psrldq_imm mask 16))
+         (x64_psrldq b n))
+(rule 15 (lower (shuffle _ (vconst _ (u128_from_constant 0)) b mask))
+         (if-let n (pslldq_imm mask 16))
+         (x64_pslldq b n))
+
+;; Returns the shift amount of a shuffle which selects bytes from the operand
+;; whose bytes start at the given index, with all other bytes coming from the
+;; other operand which is known to be zero.
+(decl pure partial psrldq_imm (Immediate u8) u8)
+(extern constructor psrldq_imm psrldq_imm)
+(decl pure partial pslldq_imm (Immediate u8) u8)
+(extern constructor pslldq_imm pslldq_imm)
+
 ;; Special case for `pblendw` which takes an 8-bit immediate where each bit
 ;; indicates which lane of the two operands is chosen for the output. A bit of
 ;; 0 chooses the corresponding 16-it lane from `a` and a bit of 1 chooses the

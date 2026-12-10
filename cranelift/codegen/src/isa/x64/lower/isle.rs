@@ -1620,6 +1620,31 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         }
     }
 
+    fn psrldq_imm(&mut self, imm: Immediate, base: u8) -> Option<u8> {
+        let bytes = self.lower_ctx.get_immediate_data(imm).as_slice();
+        // The first byte determines the shift amount.
+        let n = byte_from_operand(*bytes.first()?, base).filter(|n| *n > 0)?;
+        bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| byte_from_operand(*b, base) == Some(i as u8 + n).filter(|j| *j < 16))
+            .then_some(n)
+    }
+
+    fn pslldq_imm(&mut self, imm: Immediate, base: u8) -> Option<u8> {
+        let bytes = self.lower_ctx.get_immediate_data(imm).as_slice();
+        // The last byte determines the shift amount.
+        let n = 15 - byte_from_operand(*bytes.last()?, base)?;
+        if n == 0 {
+            return None;
+        }
+        bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| byte_from_operand(*b, base) == (i as u8).checked_sub(n))
+            .then_some(n)
+    }
+
     fn insertps_lhs_imm(&mut self, imm: Immediate) -> Option<u8> {
         let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
         insertps_imm([a, b, c, d], 0)
@@ -2169,4 +2194,12 @@ fn insertps_imm(lanes: [u8; 4], base: u8) -> Option<u8> {
         imm = Some(((lane - other) << 6) | (i << 4));
     }
     imm
+}
+
+/// For a shuffle byte `b`, and an operand starting at byte `base`, returns the
+/// index of `b` within the `base` operand.
+///
+/// Returns `None` if `b` points to the other operand.
+fn byte_from_operand(b: u8, base: u8) -> Option<u8> {
+    b.checked_sub(base).filter(|b| *b < 16)
 }

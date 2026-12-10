@@ -2938,6 +2938,12 @@
         (x64_vgf2p8affineqb_b src1 src2 imm))
 (rule (x64_gf2p8affineqb src1 src2 imm) (x64_gf2p8affineqb_a src1 src2 imm))
 
+;; Helpers for creating `pslldq` and `psrldq` instructions.
+(decl x64_pslldq (Xmm u8) Xmm)
+(rule (x64_pslldq src imm) (x64_pslldq_a_or_avx src imm))
+(decl x64_psrldq (Xmm u8) Xmm)
+(rule (x64_psrldq src imm) (x64_psrldq_a_or_avx src imm))
+
 ;; Helpers for creating `cmpp*` instructions.
 (decl x64_cmpp (Type Xmm XmmMem128 FcmpImm) Xmm)
 (rule (x64_cmpp $F32X4 x y imm) (x64_cmpps x y imm))

@@ -954,11 +954,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movdqa %xmm0, %xmm5
-;   uninit  %xmm0
-;   pxor %xmm0, %xmm0
-;   movdqa %xmm5, %xmm7
-;   palignr $0x4, %xmm7, %xmm0
+;   psrldq $0x4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -968,10 +964,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqa %xmm0, %xmm5
-;   pxor %xmm0, %xmm0
-;   movdqa %xmm5, %xmm7
-;   palignr $4, %xmm7, %xmm0
+;   psrldq $4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -987,11 +980,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   uninit  %xmm3
-;   pxor %xmm3, %xmm3
-;   pshufb (%rip), %xmm0
-;   pshufb (%rip), %xmm3
-;   por %xmm3, %xmm0
+;   pslldq $0x4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1001,27 +990,10 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pxor %xmm3, %xmm3
-;   pshufb 0x1f(%rip), %xmm0
-;   pshufb 0x26(%rip), %xmm3
-;   por %xmm3, %xmm0
+;   pslldq $4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, 0x808080(%rax)
-;   addl %eax, (%rdx)
-;   addl 0x9080706(, %rax), %eax
-;   orb (%rbx), %cl
-;   addb %al, (%rcx)
-;   addb (%rbx), %al
-;   addb $0x80, -0x7f7f7f80(%rax)
-;   .byte 0x80, 0x80, 0x80, 0x80, 0x80
 
 function %psrldq_4_zero_lhs(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -1034,13 +1006,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movdqa %xmm0, %xmm7
-;   uninit  %xmm0
-;   pxor %xmm0, %xmm0
-;   pshufb (%rip), %xmm0
-;   movdqa %xmm7, %xmm1
-;   pshufb (%rip), %xmm1
-;   por %xmm1, %xmm0
+;   psrldq $0x4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1050,24 +1016,10 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqa %xmm0, %xmm7
-;   pxor %xmm0, %xmm0
-;   pshufb 0x1b(%rip), %xmm0
-;   movdqa %xmm7, %xmm1
-;   pshufb 0x1e(%rip), %xmm1
-;   por %xmm1, %xmm0
+;   psrldq $4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, -0x7f7f7f80(%rax)
-;   addb $0x80, -0x7f7f7f80(%rax)
-;   addb %al, (%rcx)
-;   addb (%rbx), %al
-;   addb $5, %al
-;   .byte 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d
-;   .byte 0x0e, 0x0f, 0x80, 0x80, 0x80, 0x80
 
 function %pslldq_4_zero_lhs(i8x16) -> i8x16 {
 block0(v0: i8x16):
@@ -1080,9 +1032,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   uninit  %xmm4
-;   pxor %xmm4, %xmm4
-;   palignr $0xc, %xmm4, %xmm0
+;   pslldq $0x4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1092,8 +1042,7 @@ block0(v0: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pxor %xmm4, %xmm4
-;   palignr $0xc, %xmm4, %xmm0
+;   pslldq $4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
