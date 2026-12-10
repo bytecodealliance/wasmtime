@@ -12,7 +12,7 @@ use crate::prelude::*;
 use crate::store::StoreOpaque;
 use crate::{Func, HeapType, RefType, Trap, Val, ValType};
 
-pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0c";
+pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0d";
 /// The end of the trace.
 pub(super) const END: u8 = 0;
 /// A call from the host into Wasm: `[function ID, call ID, arguments]`.
@@ -250,31 +250,84 @@ impl<'a> Writer<'a> {
             .try_for_each(|value| self.value(value, store, objects))
     }
 
-    /// Writes how a call returned: its results, or the error that it raised.
+    /// Writes how a call returned: whether it succeeded, then its results
+    /// or its [`Failure`].
     pub fn outcome(
         &mut self,
         outcome: Result<&[Val], &Error>,
+        returns_to_host: bool,
         store: &StoreOpaque,
         objects: &Objects,
     ) -> Result<()> {
+        self.bool(outcome.is_ok())?;
         match outcome {
-            Ok(results) => {
-                self.u8(0)?;
-                self.values(results, store, objects)
-            }
-            Err(e) => {
-                if let Some(trap) = e.downcast_ref::<Trap>() {
-                    self.u8(1)?;
-                    self.u8(*trap as u8)
-                } else {
-                    // Context, such as a Wasm backtrace, depends on the
-                    // activation's callers and runtime configuration, so only
-                    // the root cause of an error is reproduced.
-                    self.u8(2)?;
-                    self.bytes(e.root_cause().to_string().as_bytes())
-                }
-            }
+            Ok(results) => self.values(results, store, objects),
+            Err(e) => self.encode(&Failure::new(e, returns_to_host)),
         }
+    }
+}
+
+/// How a call failed, as far as traces reproduce it.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Failure {
+    Trap(Trap),
+    /// Any other error, of which only the root cause's message is reproduced:
+    /// context, such as a Wasm backtrace, depends on the activation's callers
+    /// and runtime configuration.
+    Error(String),
+    /// An exception that the guest threw and that nothing caught,
+    /// from a call into Wasm. It surfaces as `ThrownException` from a
+    /// core entry but as `Trap::UncaughtException` from a component
+    /// entry. We need to "canonicalize" to this so that we can
+    /// compare and avoid flagging a divergence (because components
+    /// during recording are re-executed using their constituent core
+    /// modules during replay).
+    Exception,
+}
+
+impl Failure {
+    pub fn new(e: &Error, returns_to_host: bool) -> Self {
+        if returns_to_host
+            && (e.is::<crate::ThrownException>()
+                || e.downcast_ref() == Some(&Trap::UncaughtException))
+        {
+            Self::Exception
+        } else if let Some(trap) = e.downcast_ref::<Trap>() {
+            Self::Trap(*trap)
+        } else {
+            Self::Error(e.root_cause().to_string())
+        }
+    }
+}
+
+/// A failure is encoded as `[kind, details]`, where `kind` is 0 for a trap,
+/// whose details are its code; 1 for an error, whose details are its message;
+/// and 2 for an exception, which has no details.
+impl Codec for Failure {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+        match self {
+            Self::Trap(trap) => {
+                writer.u8(0)?;
+                writer.u8(*trap as u8)
+            }
+            Self::Error(message) => {
+                writer.u8(1)?;
+                writer.blob(|w| w.bytes(message.as_bytes()))
+            }
+            Self::Exception => writer.u8(2),
+        }
+    }
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+        Ok(match reader.u8()? {
+            0 => Self::Trap(
+                Trap::from_u8(reader.u8()?)
+                    .ok_or_else(|| format_err!("invalid trap code in trace"))?,
+            ),
+            1 => Self::Error(core::str::from_utf8(reader.blob()?.rest())?.into()),
+            2 => Self::Exception,
+            _ => bail!("invalid failure in trace"),
+        })
     }
 }
 
@@ -413,16 +466,18 @@ impl<'a> Reader<'a> {
         Ok(values)
     }
 
-    /// Reads [`Writer::outcome`], whose results have types `kinds`, which
-    /// must be the rest of the record.
+    /// Reads [`Writer::outcome`] of a call to the host, whose results have
+    /// types `kinds`, which must be the rest of the record.
     pub fn outcome(&mut self, kinds: &[Kind], objects: &Objects) -> Result<Result<TryVec<Val>>> {
-        let result = match self.u8()? {
-            0 => Ok(self.values(kinds, objects)?),
-            1 => Err(Trap::from_u8(self.u8()?)
-                .ok_or_else(|| format_err!("invalid trap code in trace"))?
-                .into()),
-            2 => Err(format_err!("{}", core::str::from_utf8(self.rest())?)),
-            _ => bail!("invalid outcome in trace"),
+        let result = if self.bool()? {
+            Ok(self.values(kinds, objects)?)
+        } else {
+            Err(match self.decode()? {
+                Failure::Trap(trap) => trap.into(),
+                Failure::Error(message) => format_err!("{message}"),
+                // Recording rejects host functions that throw.
+                Failure::Exception => bail!("exception from the host in trace"),
+            })
         };
         self.end()?;
         Ok(result)

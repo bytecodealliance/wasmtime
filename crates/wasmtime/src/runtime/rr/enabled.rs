@@ -172,6 +172,13 @@ struct Replaying {
     /// The offset of the next record in the trace, which both the replayer
     /// and guest code that is running read records from.
     offset: usize,
+    /// The Wasm frames of the activations that are suspended at host calls,
+    /// other than the running one, for the garbage collector to trace (see
+    /// `StoreOpaque::rr_trace_parked_roots`). The `Replayer` owns the
+    /// activations themselves, so it copies their frames here
+    /// (`Replayer::publish_parked`) before running anything that may collect
+    /// garbage.
+    parked: TryVec<ExitState>,
 }
 
 impl Replaying {
@@ -182,6 +189,14 @@ impl Replaying {
         self.offset = reader.position();
         Ok(record)
     }
+}
+
+/// The Wasm frames of a suspended activation, from its `VMStoreContext` state.
+#[derive(Clone, Copy)]
+struct ExitState {
+    pc: usize,
+    trampoline_fp: usize,
+    entry_fp: usize,
 }
 
 impl Mode {
@@ -655,23 +670,28 @@ impl StoreOpaque {
         if call == NOT_RECORDED {
             return Ok(());
         }
-        let result = if succeeded {
-            Ok(())
-        } else {
-            match crate::runtime::vm::pending_unwind_error() {
-                Some(error) => Err(error),
-                // A host panic is not recorded; it propagates through the
-                // recording.
-                None => return Ok(()),
+        let call = RecordedCall::from_u32(call);
+        if succeeded {
+            // SAFETY: inherited from this function's contract.
+            let recorded = unsafe { self.rr_record_leave(call, raw, Ok(()), kind) };
+            return self.rr_poison_on_err(recorded);
+        }
+        // A host panic is not recorded; it propagates through the recording.
+        let _ = crate::runtime::vm::with_pending_unwind_error(|error| {
+            // We can't replay host-to-Wasm exception throws.
+            if kind == RrCallKind::WasmToHost
+                && self.has_pending_exception()
+                && error.is::<crate::ThrownException>()
+            {
+                self.rr.poison("host functions throwing exceptions");
             }
-        };
-        // SAFETY: inherited from this function's contract.
-        let recorded =
-            unsafe { self.rr_record_leave(RecordedCall::from_u32(call), raw, &result, kind) };
-        let recorded = self.rr_poison_on_err(recorded);
-        // A failing call keeps its own error; the poisoned recording reports
-        // this one.
-        if succeeded { recorded } else { Ok(()) }
+            // SAFETY: inherited from this function's contract.
+            let recorded = unsafe { self.rr_record_leave(call, raw, Err(error), kind) };
+            // A failing call keeps its own error; the poisoned recording
+            // reports this one.
+            let _ = self.rr_poison_on_err(recorded);
+        });
+        Ok(())
     }
 
     /// # Safety
@@ -682,7 +702,7 @@ impl StoreOpaque {
         &mut self,
         call: RecordedCall,
         raw: *const ValRaw,
-        result: &Result<()>,
+        result: Result<(), &Error>,
         kind: RrCallKind,
     ) -> Result<()> {
         // The recording may have ended while this call was unfinished.
@@ -712,7 +732,13 @@ impl StoreOpaque {
             };
             session.record(tag, |w, objects| {
                 w.encode(&call)?;
-                w.outcome(results.as_deref().map_err(|e| *e), store, objects)
+                let returns_to_host = kind == RrCallKind::HostToWasm;
+                w.outcome(
+                    results.as_deref().map_err(|e| *e),
+                    returns_to_host,
+                    store,
+                    objects,
+                )
             })?;
             session.mode.recording().outstanding.swap_remove(position);
             Ok(())

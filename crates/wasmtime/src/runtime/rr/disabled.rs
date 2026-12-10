@@ -51,6 +51,10 @@ impl StoreOpaque {
     }
 
     #[inline]
+    #[cfg(feature = "gc")]
+    pub(crate) fn rr_trace_parked_roots(&self, _roots: &mut crate::vm::GcRootsList) {}
+
+    #[inline]
     pub(crate) fn rr_memory_grown(&mut self, _memory: Memory) -> Result<()> {
         Ok(())
     }

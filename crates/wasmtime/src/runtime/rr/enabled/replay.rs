@@ -112,6 +112,7 @@ impl Replayer {
                 trace: trace.into(),
                 // `Trace` checks the magic.
                 offset: codec::MAGIC.len(),
+                parked: TryVec::new(),
             }),
             failure: None,
         })?);
@@ -198,9 +199,16 @@ impl Replayer {
     ///
     /// Only the replay may change the store's state, so this gives only shared
     /// access to it. A `Replayer` can also be used directly as an
-    /// [`AsContext`].
+    /// [`AsContext`]. GC objects are read as [`Unrooted`](crate::Unrooted)
+    /// references, which are valid until replay continues.
     pub fn store(&self) -> StoreContext<'_, ()> {
         self.store.as_context()
+    }
+
+    /// The exception that the most recent call into Wasm threw to the host, if
+    /// guest code has not run since.
+    pub fn pending_exception(&self) -> Option<crate::Unrooted<crate::ExnRef>> {
+        self.store.as_context().0.peek_pending_exception()
     }
 
     /// Looks up `instance`'s export `name`, as [`Instance::get_export`] does.
@@ -284,6 +292,8 @@ impl Replayer {
             codec::MEMORY => self.init().memory(body),
             codec::TABLE => self.init().table(body),
             codec::INSTANCE => {
+                // Allocating the instance may collect garbage.
+                self.publish_parked(None)?;
                 let (instance, startup) = self.init().instance(body)?;
                 self.instances.push(instance)?;
                 self.pending_startup = startup;
@@ -421,6 +431,7 @@ impl Replayer {
         writer.encode(&activation.call)?;
         writer.outcome(
             results.as_deref().map_err(|e| *e),
+            true,
             store,
             store.rr_objects(),
         )?;
@@ -488,6 +499,16 @@ impl Replayer {
     /// Runs the activation at `index`, which is new, parked at a host call, or
     /// stopped, until its next yield; see [`Activation::resume`].
     fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
+        self.publish_parked(Some(index))?;
+        // Drop any exception that the most recent call into Wasm
+        // threw to the host, so that `Replayer::pending_exception`
+        // only shows it until guest code runs again. Otherwise, we
+        // would present a stale pending exception upon the next
+        // return.
+        crate::RootScope::new(&mut self.store)
+            .as_context_mut()
+            .take_pending_exception();
+
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
         let yielded = activation.resume(store, pending)?;
@@ -507,6 +528,33 @@ impl Replayer {
                 return Ok(());
             }
         });
+        Ok(())
+    }
+
+    /// Publishes the activations that are parked at host calls, other
+    /// than the `running` one, whose frames the garbage collector
+    /// must trace.
+    ///
+    /// This is necessary because the replay machinery owns its own
+    /// activations -- they are not ordinary Wasm activations owned by
+    /// the usual execution machinery (or e.g. stack-switching
+    /// machinery). In the same way that GC tracing needs specific
+    /// logic to find suspended continuations and trace their
+    /// activations, it also needs specific logic to find parked
+    /// replay activations during replay.
+    ///
+    /// This "publishes" exit state (FP/PC values) into `parked`,
+    /// which is held within the RR state on the store and traced via
+    /// GC. We publish before any point at which a GC could occur.
+    fn publish_parked(&mut self, running: Option<usize>) -> Result<()> {
+        let store = self.store.as_context_mut().0;
+        let parked = &mut store.rr_session().mode.replaying().parked;
+        parked.clear();
+        for (i, activation) in self.activations.iter().enumerate() {
+            if Some(i) != running && activation.host_call().is_some() {
+                parked.push(activation.exit_state())?;
+            }
+        }
         Ok(())
     }
 }
@@ -547,6 +595,35 @@ impl Drop for Replayer {
     fn drop(&mut self) {
         while let Some(activation) = self.activations.pop() {
             activation.dispose(self.store.as_context_mut().0);
+        }
+    }
+}
+
+impl StoreOpaque {
+    /// Traces the GC roots in the frames of suspended activations, which are on
+    /// other fibers than the running one, as `Replayer::publish_parked` last
+    /// published them.
+    pub(crate) fn rr_trace_parked_roots(&self, roots: &mut crate::vm::GcRootsList) {
+        let Some(Mode::Replaying(replaying)) = self.rr.session.as_deref().map(|s| &s.mode) else {
+            return;
+        };
+        for exit in &replaying.parked {
+            // SAFETY: the stacks of suspended activations are intact, and their
+            // exit state describes their Wasm frames.
+            let _ = unsafe {
+                let fp =
+                    crate::vm::VMStoreContext::wasm_exit_fp_from_trampoline_fp(exit.trampoline_fp);
+                wasmtime_unwinder::visit_frames::<()>(
+                    self.unwinder(),
+                    exit.pc,
+                    fp,
+                    exit.entry_fp,
+                    |frame| {
+                        StoreOpaque::trace_wasm_stack_frame(self.modules(), roots, frame);
+                        core::ops::ControlFlow::Continue(())
+                    },
+                )
+            };
         }
     }
 }

@@ -385,6 +385,8 @@ impl ArrayRef {
         len: u32,
         asyncness: Asyncness,
     ) -> Result<Rooted<ArrayRef>> {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         // Allocation may collect garbage, so the element must be rooted.
         elem.validate_rooted().context("unrooted element value")?;
         store
@@ -558,6 +560,8 @@ impl ArrayRef {
         elems: &[Val],
         asyncness: Asyncness,
     ) -> Result<Rooted<ArrayRef>> {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         // Allocation may collect garbage, so the elements must be rooted.
         for elem in elems {
             elem.validate_rooted().context("unrooted element value")?;
@@ -666,6 +670,8 @@ impl ArrayRef {
         elems: &[u8],
         asyncness: Asyncness,
     ) -> Result<Rooted<ArrayRef>> {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         store
             .retry_after_gc_async(limiter, (), asyncness, |store, ()| {
                 Self::new_from_i8_slice_inner(store, allocator, elems)
@@ -1024,6 +1030,8 @@ impl ArrayRef {
     }
 
     pub(crate) fn _set(&self, store: &mut StoreOpaque, index: u32, value: Val) -> Result<()> {
+        // The trace does not represent the host's writes to GC objects.
+        store.rr.reject("host mutation of GC objects")?;
         assert!(
             self.comes_from_same_store(store),
             "attempted to use an array with the wrong store",

@@ -339,6 +339,15 @@ impl Activation {
         unsafe { store.rr_values_from_raw(self.func, self.values.as_ptr(), true) }
     }
 
+    /// The state with which this suspended activation exited Wasm.
+    pub fn exit_state(&self) -> ExitState {
+        ExitState {
+            pc: self.context.0.last_wasm_exit_pc,
+            trampoline_fp: self.context.0.last_wasm_exit_trampoline_fp,
+            entry_fp: self.context.0.last_wasm_entry_fp,
+        }
+    }
+
     /// Runs this activation, which is new, stopped, or parked at a host call,
     /// until its next yield. If it is parked at a host call then a `pending`
     /// error makes the call fail; its results must otherwise have been
