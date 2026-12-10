@@ -881,3 +881,393 @@ block0(v0: i8x16, v1: i8x16):
 ;   orb %cl, (%rcx, %rcx)
 ;   orl $0xf0b0e0a, %eax
 
+
+function %insertps_lhs(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [0 1 2 3 24 25 26 27 8 9 10 11 12 13 14 15]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   pshufb (%rip), %xmm0
+;   pshufb (%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pshufb 0x13(%rip), %xmm0
+;   pshufb 0x1a(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addl %eax, (%rdx)
+;   addl 0x8808080(%rax), %eax
+;   orl %ecx, (%rdx)
+;   orl -0x7f7ff0f2(, %rcx), %ecx
+;   addb $0x80, 0xb0a0908(%rax)
+;   addb $0x80, -0x7f7f7f80(%rax)
+
+function %insertps_rhs(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [16 17 18 19 20 21 22 23 12 13 14 15 28 29 30 31]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   pshufb (%rip), %xmm0
+;   pshufb (%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pshufb 0x13(%rip), %xmm0
+;   pshufb 0x1a(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, -0x7f7f7f80(%rax)
+;   addb $0xf, 0xe0d0c80(%rax)
+;   addb $2, 0x1008080(%rax)
+;   addl -0x7f7ff8fa(, %rax), %eax
+;   .byte 0x80, 0x80, 0x0c, 0x0d, 0x0e, 0x0f
+
+
+function %psrldq_4(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = vconst.i8x16 0x00
+    v2 = shuffle v0, v1, [4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm5
+;   uninit  %xmm0
+;   pxor %xmm0, %xmm0
+;   movdqa %xmm5, %xmm7
+;   palignr $0x4, %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm5
+;   pxor %xmm0, %xmm0
+;   movdqa %xmm5, %xmm7
+;   palignr $4, %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %pslldq_4(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = vconst.i8x16 0x00
+    v2 = shuffle v0, v1, [16 17 18 19 0 1 2 3 4 5 6 7 8 9 10 11]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm3
+;   pxor %xmm3, %xmm3
+;   pshufb (%rip), %xmm0
+;   pshufb (%rip), %xmm3
+;   por %xmm3, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pxor %xmm3, %xmm3
+;   pshufb 0x1f(%rip), %xmm0
+;   pshufb 0x26(%rip), %xmm3
+;   por %xmm3, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, 0x808080(%rax)
+;   addl %eax, (%rdx)
+;   addl 0x9080706(, %rax), %eax
+;   orb (%rbx), %cl
+;   addb %al, (%rcx)
+;   addb (%rbx), %al
+;   addb $0x80, -0x7f7f7f80(%rax)
+;   .byte 0x80, 0x80, 0x80, 0x80, 0x80
+
+function %psrldq_4_zero_lhs(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = vconst.i8x16 0x00
+    v2 = shuffle v1, v0, [20 21 22 23 24 25 26 27 28 29 30 31 0 1 2 3]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm7
+;   uninit  %xmm0
+;   pxor %xmm0, %xmm0
+;   pshufb (%rip), %xmm0
+;   movdqa %xmm7, %xmm1
+;   pshufb (%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm7
+;   pxor %xmm0, %xmm0
+;   pshufb 0x1b(%rip), %xmm0
+;   movdqa %xmm7, %xmm1
+;   pshufb 0x1e(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, -0x7f7f7f80(%rax)
+;   addb $0x80, -0x7f7f7f80(%rax)
+;   addb %al, (%rcx)
+;   addb (%rbx), %al
+;   addb $5, %al
+;   .byte 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d
+;   .byte 0x0e, 0x0f, 0x80, 0x80, 0x80, 0x80
+
+function %pslldq_4_zero_lhs(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = vconst.i8x16 0x00
+    v2 = shuffle v1, v0, [12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm4
+;   pxor %xmm4, %xmm4
+;   palignr $0xc, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pxor %xmm4, %xmm4
+;   palignr $0xc, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+
+function %punpcklbw_lhs_only(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = shuffle v0, v1, [0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   pshufb (%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pshufb 0x13(%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addl %eax, (%rcx)
+;   addb (%rdx), %al
+;   addl (%rbx), %eax
+;   addb $4, %al
+;   addl $0x7060605, %eax
+;   .byte 0x07
+
+function %punpckhbw_rhs_only(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = shuffle v0, v1, [24 24 25 25 26 26 27 27 28 28 29 29 30 30 31 31]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm1, %xmm0
+;   pshufb (%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm0
+;   pshufb 0xf(%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   orb %cl, (%rax)
+;   orl %ecx, (%rcx)
+;   orb (%rdx), %cl
+;   orl (%rbx), %ecx
+;   orb $0xc, %al
+;   orl $0xf0e0e0d, %eax
+;   .byte 0x0f
+
+function %punpcklwd_rhs_only(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = shuffle v0, v1, [16 17 16 17 18 19 18 19 20 21 20 21 22 23 22 23]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm1, %xmm0
+;   pshufb (%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm0
+;   pshufb 0xf(%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rcx)
+;   addb %al, (%rcx)
+;   addb (%rbx), %al
+;   addb (%rbx), %al
+;   addb $5, %al
+;   addb $5, %al
+;   .byte 0x06, 0x07, 0x06, 0x07
+
+function %punpckhwd_lhs_only(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = shuffle v0, v1, [8 9 8 9 10 11 10 11 12 13 12 13 14 15 14 15]
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   pshufb (%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pshufb 0x13(%rip), %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   orb %cl, (%rcx)
+;   orb %cl, (%rcx)
+;   orb (%rbx), %cl
+;   orb (%rbx), %cl
+;   orb $0xd, %al
+;   orb $0xd, %al
+;   .byte 0x0e, 0x0f, 0x0e, 0x0f
+
