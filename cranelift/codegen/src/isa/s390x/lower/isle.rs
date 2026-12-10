@@ -528,6 +528,13 @@ impl generated_code::Context for IsleContext<'_, '_, MInst, S390xBackend> {
     }
 
     #[inline]
+    fn lxa_shift_from_value(&mut self, val: Value) -> Option<u8> {
+        let constant = self.u64_from_value(val)?;
+        let imm = u8::try_from(constant).ok()?;
+        if imm <= 4 { Some(imm) } else { None }
+    }
+
+    #[inline]
     fn len_minus_one(&mut self, len: u64) -> Option<u8> {
         if len > 0 && len <= 256 {
             Some((len - 1) as u8)

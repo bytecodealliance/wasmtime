@@ -116,26 +116,26 @@
       (vec_add ty x y))
 
 (rule 16 (lower (iadd $I64
-           (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z))) (u8_from_value shift))
+           (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z))) (lxa_shift_from_value shift))
            y))
       (if-let true (has_mie4))
       (load_logical_indexed_addr x y z shift))
 
 (rule 17 (lower (iadd $I64
            y
-           (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z))) (u8_from_value shift))))
+           (ishl $I64 (uextend $I64 (iadd $I32 x (simm20_from_value z))) (lxa_shift_from_value shift))))
       (if-let true (has_mie4))
       (load_logical_indexed_addr y x z shift))
 
 (rule 18 (lower (iadd $I64
-           (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z))) (u8_from_value shift))
+           (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z))) (lxa_shift_from_value shift))
            y))
       (if-let true (has_mie4))
       (load_indexed_addr x y z shift))
 
 (rule 19 (lower (iadd $I64
            y
-          (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z))) (u8_from_value shift))))
+          (ishl $I64 (sextend $I64 (iadd $I32 x (simm20_from_value z))) (lxa_shift_from_value shift))))
       (if-let true (has_mie4))
       (load_indexed_addr y x z shift))
 

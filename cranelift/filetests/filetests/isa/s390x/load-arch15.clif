@@ -54,6 +54,34 @@ block0(v0: i64, v1: i32):
 ;   llgc %r2, 0(%r3) ; trap: heap_oob
 ;   br %r14
 
+function %uload8_i64_i64_offset_mul_signed(i64, i32) -> i64 {
+block0(v0: i64, v1: i32):
+  v2 = iconst.i8 8
+  v3 = iconst.i32 8000
+  v4 = iadd v1, v3
+  v5 = sextend.i64 v4
+  v6 = ishl v5, v2
+  v7 = iadd v0, v6
+  v8 = uload8.i64 v7
+  return v8
+}
+
+; VCode:
+; block0:
+;   ahi %r3, 8000
+;   lgfr %r3, %r3
+;   sllg %r3, %r3, 8
+;   llgc %r2, 0(%r3,%r2)
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ahi %r3, 0x1f40
+;   lgfr %r3, %r3
+;   sllg %r3, %r3, 8
+;   llgc %r2, 0(%r3, %r2) ; trap: heap_oob
+;   br %r14
+
 function %uload8_i64_i64_offset_shifted0(i64, i32) -> i64 {
 block0(v0: i64, v1: i32):
   v2 = iconst.i8 0

@@ -2602,6 +2602,7 @@ impl Inst {
                 offset,
                 size,
             } => {
+                debug_assert!(size <= 4);
                 let opcode: u16 = 0xe360 | (size as u16 & 0xf) << 1;
                 put(
                     sink,
@@ -2615,6 +2616,7 @@ impl Inst {
                 offset,
                 size,
             } => {
+                debug_assert!(size <= 4);
                 let opcode: u16 = 0xe361 | (size as u16 & 0xf) << 1;
                 put(
                     sink,
