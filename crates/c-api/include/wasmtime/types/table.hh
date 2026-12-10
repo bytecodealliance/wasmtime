@@ -39,10 +39,10 @@ public:
     Ref(const TableType &ty) : Ref(ty.ptr.get()) {}
 
     /// Returns the minimum size of this table type, in elements.
-    uint64_t min() const { return wasmtime_tabletype_minimum(ptr); }
+    uint64_t minimum() const { return wasmtime_tabletype_minimum(ptr); }
 
     /// Returns the maximum size of this table type, in elements, if present.
-    std::optional<uint64_t> max() const {
+    std::optional<uint64_t> maximum() const {
       uint64_t max = 0;
       if (wasmtime_tabletype_maximum(ptr, &max)) {
         return max;

@@ -35,8 +35,8 @@ TEST(ValType, Smoke) {
 TEST(MemoryType, Smoke) {
   MemoryType t = MemoryType::create(1).unwrap();
 
-  EXPECT_EQ(t->min(), 1);
-  EXPECT_EQ(t->max(), std::nullopt);
+  EXPECT_EQ(t->minimum(), 1);
+  EXPECT_EQ(t->maximum(), std::nullopt);
   MemoryType t2 = t;
   t2 = t;
 }
@@ -44,8 +44,8 @@ TEST(MemoryType, Smoke) {
 TEST(TableType, Smoke) {
   TableType t = TableType::create(ValType::funcref(), 1).unwrap();
 
-  EXPECT_EQ(t->min(), 1);
-  EXPECT_EQ(t->max(), std::nullopt);
+  EXPECT_EQ(t->minimum(), 1);
+  EXPECT_EQ(t->maximum(), std::nullopt);
   EXPECT_EQ(t->element(), ValType::funcref());
 
   TableType t2 = t;
@@ -111,11 +111,11 @@ TEST(MemoryType, SixtyFour) {
   EXPECT_FALSE(t->is_64());
   t = MemoryType::create64(1).unwrap();
   EXPECT_TRUE(t->is_64());
-  EXPECT_EQ(t->min(), 1);
-  EXPECT_EQ(t->max(), std::nullopt);
+  EXPECT_EQ(t->minimum(), 1);
+  EXPECT_EQ(t->maximum(), std::nullopt);
 
   t = MemoryType::create64(0x100000000, 0x100000001).unwrap();
   EXPECT_TRUE(t->is_64());
-  EXPECT_EQ(t->min(), 0x100000000);
-  EXPECT_EQ(t->max(), 0x100000001);
+  EXPECT_EQ(t->minimum(), 0x100000000);
+  EXPECT_EQ(t->maximum(), 0x100000001);
 }

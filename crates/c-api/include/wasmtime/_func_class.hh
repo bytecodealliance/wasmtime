@@ -338,8 +338,8 @@ public:
    * the WebAssembly function failed.
    */
   TrapResult<Results> call(Store::Context cx, const Params &params) const {
-    std::array<wasmtime_val_raw_t, std::max(WasmTypeList<Params>::size,
-                                            WasmTypeList<Results>::size)>
+    std::array<wasmtime_val_raw_t, (std::max)(WasmTypeList<Params>::size,
+                                              WasmTypeList<Results>::size)>
         storage;
     wasmtime_val_raw_t *ptr = storage.data();
     if (ptr == nullptr)
