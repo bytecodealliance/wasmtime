@@ -2879,6 +2879,12 @@
 (decl x64_movss_regmove (Xmm Xmm) Xmm)
 (rule (x64_movss_regmove src1 src2) (x64_movss_a_r_or_avx src1 src2))
 
+;; Helpers for loading 64 bits into the low or high half of a vector.
+(decl x64_movlps_load (Xmm SyntheticAmode) Xmm)
+(rule (x64_movlps_load src addr) (x64_movlps_a_or_avx src addr))
+(decl x64_movhps_load (Xmm SyntheticAmode) Xmm)
+(rule (x64_movhps_load src addr) (x64_movhps_a_or_avx src addr))
+
 ;; Helper for creating `movlhps` instructions.
 (decl x64_movlhps (Xmm Xmm) Xmm)
 (rule (x64_movlhps src1 src2) (x64_movlhps_rm_or_avx src1 src2))

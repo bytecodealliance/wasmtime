@@ -45,6 +45,10 @@ pub fn list() -> Vec<Inst> {
         inst("vmovmskpd", fmt("RM", [w(r32), r(xmm2)]), vex(L128)._66()._0f().op(0x50).r(), (_64b | compat) & avx),
         inst("vpmovmskb", fmt("RM", [w(r32), r(xmm2)]), vex(L128)._66()._0f().op(0xD7).r(), (_64b | compat) & avx),
 
+        // Move two 32-bit floats from memory to the low two lanes.
+        inst("movlps", fmt("A", [rw(xmm1), r(m64)]), rex([0x0F, 0x12]).r(), (_64b | compat) & sse).alt(avx, "vmovlps_b"),
+        inst("vmovlps", fmt("B", [w(xmm2), r(xmm1), r(m64)]), vex(L128)._0f().op(0x12).r(), (_64b | compat) & avx),
+
         // Move two lower 32-bit floats to the high two lanes.
         inst("movhps", fmt("A", [rw(xmm1), r(m64)]), rex([0x0F, 0x16]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_b"),
         inst("movhps", fmt("C", [w(m64), r(xmm1)]), rex([0x0F, 0x17]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_c"),

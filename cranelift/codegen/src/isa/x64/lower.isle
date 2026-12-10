@@ -1963,6 +1963,12 @@
 (rule (lower (insertlane _ vec @ (value_type $F64X2) val (u8_from_uimm8 0)))
       (x64_movsd_regmove vec val))
 
+;; f64x2.replace_lane with a loaded value can load straight into the lane.
+(rule 1 (lower (insertlane _ vec @ (value_type $F64X2) (sinkable_load_64 val) (u8_from_uimm8 0)))
+      (x64_movlps_load vec (sink_load_64 val)))
+(rule 1 (lower (insertlane _ vec @ (value_type $F64X2) (sinkable_load_64 val) (u8_from_uimm8 1)))
+      (x64_movhps_load vec (sink_load_64 val)))
+
 ;; f64x2.replace_lane 1
 ;;
 ;; Here the `movlhps` instruction is used specifically to specialize moving
