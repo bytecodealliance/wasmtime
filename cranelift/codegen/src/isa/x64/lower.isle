@@ -3430,6 +3430,33 @@
       (side_effect
        (x64_movimm_m ty (to_amode flags address offset) imm)))
 
+;; Narrow stores of constants store the truncated constant as an immediate.
+(rule 1 (lower (istore8 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movb_mi_mem (to_amode flags address offset) (u64_truncate_into_u8 c))))
+(rule 1 (lower (istore16 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movw_mi_mem (to_amode flags address offset) (u64_truncate_into_u16 c))))
+(rule 1 (lower (istore32 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movl_mi_mem (to_amode flags address offset) (u64_truncate_into_u32 c))))
+
+;; Stores of float constants don't need to deal with XMM.
+(rule 5 (lower (store (little_or_native_endian flags) (f32const _ (u32_from_ieee32 bits)) address offset))
+      (side_effect
+       (x64_movl_mi_mem (to_amode flags address offset) bits)))
+(rule 5 (lower (store (little_or_native_endian flags) (f64const _ (u64_from_ieee64 bits)) address offset))
+      (side_effect
+       (store_imm64 (to_amode flags address offset) bits)))
+
+;; Stores a 64-bit constant, as a sign-extended 32-bit immediate if possible.
+(decl store_imm64 (SyntheticAmode u64) SideEffectNoResult)
+(rule 1 (store_imm64 addr bits)
+        (if-let imm (i64_try_into_i32 (u64_cast_signed bits)))
+        (x64_movq_mi_sxl_mem addr imm))
+(rule 0 (store_imm64 addr bits)
+        (x64_movrm $I64 addr (imm $I64 bits)))
+
 ;; F16 stores of values in XMM registers.
 (rule -2 (lower (store (little_or_native_endian flags)
                     value @ (value_type (is_xmm_type (ty_16 _)))

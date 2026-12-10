@@ -1,0 +1,97 @@
+test interpret
+test run
+target x86_64
+target aarch64
+target riscv64
+target s390x
+target pulley64
+target pulley64be
+
+function %istore8_imm() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = iconst.i32 0x1234
+    istore8 v2, v1+1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore8_imm() == 0xffffffffffff34ff
+
+function %istore16_imm() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = iconst.i64 0x123456789
+    istore16 v2, v1+2
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore16_imm() == 0xffffffff6789ffff
+
+function %istore32_imm() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = iconst.i64 0x123456789
+    istore32 v2, v1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %istore32_imm() == 0xffffffff23456789
+
+function %store_f32const() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = f32const -0x1.5p3
+    store v2, v1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %store_f32const() == 0xffffffffc1280000
+
+function %store_f64const() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v1 = stack_addr.i64 ss0
+    v2 = f64const 0x1.0
+    store v2, v1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %store_f64const() == 0x3ff0000000000000
+
+function %store_f64const_zero() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = f64const -0x0.0
+    store v2, v1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %store_f64const_zero() == 0x8000000000000000
+
+function %store_f64const_small_bits() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = iconst.i64 -1
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = f64const 0x0.0000000000001p-1022
+    store v2, v1
+    v3 = load.i64 v1
+    return v3
+}
+; run: %store_f64const_small_bits() == 1
