@@ -3097,6 +3097,12 @@
 (decl x64_vcvtudq2ps (XmmMem128) Xmm)
 (rule (x64_vcvtudq2ps src) (x64_vcvtudq2ps_a src))
 
+;; Helpers for creating `vcvttps2udq` and `vcvttpd2udq` instructions.
+(decl x64_vcvttps2udq (XmmMem128) Xmm)
+(rule (x64_vcvttps2udq src) (x64_vcvttps2udq_a src))
+(decl x64_vcvttpd2udq (XmmMem128) Xmm)
+(rule (x64_vcvttpd2udq src) (x64_vcvttpd2udq_a src))
+
 ;; Helper for creating `vpabsq` instructions.
 (decl x64_vpabsq (XmmMem128) Xmm)
 (rule (x64_vpabsq src) (x64_vpabsq_c src))

@@ -186,6 +186,13 @@ pub mod mnemonic {
             XmmMem::Mem(_) => "vcvttpd2dqx".into(),
         }
     }
+
+    pub fn vcvttpd2udq_a<R: Registers>(inst: &inst::vcvttpd2udq_a<R>) -> Cow<'static, str> {
+        match inst.xmm_m128 {
+            XmmMem::Xmm(_) => "vcvttpd2udq".into(),
+            XmmMem::Mem(_) => "vcvttpd2udqx".into(),
+        }
+    }
 }
 
 pub mod display {

@@ -4257,6 +4257,13 @@
         ;; values greater than max signed int.
         (x64_paddd tmp1 dst)))
 
+;; With AVX-512 out-of-range values convert to `UINT_MAX` so only negative
+;; values and NaN need to be clamped to zero beforehand.
+(rule 3 (lower (fcvt_to_uint_sat $I32X4 val @ (value_type $F32X4)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvttps2udq (x64_maxps val (xmm_zero $F32X4))))
+
 ;; Rules for `x86_cvtt2dq` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (x86_cvtt2dq $I32X4 val @ (value_type $F32X4)))
@@ -5611,6 +5618,14 @@
 
         ;; SHUFPS xmm_y, xmm_xmp, 0x88
         (x64_shufps dst zeros 0x88)))
+
+;; With AVX-512 out-of-range values convert to `UINT_MAX` so only negative
+;; values and NaN need to be clamped to zero beforehand.
+(rule 1 (lower (uunarrow _ (fcvt_to_uint_sat _ src @ (value_type $F64X2))
+                         (vconst _ (u128_from_constant 0))))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvttpd2udq (x64_maxpd src (xmm_zero $F64X2))))
 
 ;; Rules for `get_exception_handler_address` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
