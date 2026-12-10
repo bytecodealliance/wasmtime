@@ -84,6 +84,7 @@ pub struct Compiler {
     // Note that `CompilerContext` is quite large so the `Box` here is intended
     // to ensure that this can be efficiently removed/added from this list.
     contexts: Mutex<Vec<Box<CompilerContext>>>,
+    max_contexts: usize,
     isa: OwnedTargetIsa,
     emit_debug_checks: bool,
     linkopts: LinkOptions,
@@ -140,6 +141,7 @@ impl Compiler {
         let _ = wmemcheck;
         Compiler {
             contexts: Default::default(),
+            max_contexts: std::thread::available_parallelism().map_or(1, |n| n.get()),
             tunables,
             isa,
             emit_debug_checks,
@@ -1692,6 +1694,18 @@ impl Compiler {
         }
     }
 
+    fn return_context(&self, cx: Box<CompilerContext>) {
+        // Cap the pool size so multi-phase compilation (such as inlining, where
+        // all functions are translated before any are finished) does not retain
+        // one `CompilerContext` per function until `release_caches()`.
+        let mut contexts = self.contexts.lock().unwrap();
+        if contexts.len() < self.max_contexts {
+            contexts.push(cx);
+        }
+        // Release the mutex before dropping any excess `CompilerContext`.
+        drop(contexts);
+    }
+
     /// Invokes the `raise` libcall in `vmctx` if the `succeeded` value
     /// indicates if a trap happened.
     ///
@@ -2319,7 +2333,7 @@ impl FunctionCompiler<'_> {
             }
         }
 
-        self.compiler.contexts.lock().unwrap().push(self.cx);
+        self.compiler.return_context(self.cx);
 
         Ok(compiled_function)
     }
@@ -2499,4 +2513,70 @@ fn save_last_wasm_exit_fp_and_pc<O>(
 fn key_to_name(key: FuncKey) -> ir::UserFuncName {
     let (namespace, index) = key.into_raw_parts();
     ir::UserFuncName::User(ir::UserExternalName { namespace, index })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cranelift_codegen::settings;
+    use wasmtime_environ::Compiler as _;
+
+    fn test_compiler() -> Compiler {
+        let flags = settings::Flags::new(settings::builder());
+        let isa = cranelift_native::builder()
+            .expect("host machine is not a supported target")
+            .finish(flags)
+            .unwrap();
+        Compiler::new(
+            Tunables::default_host(),
+            isa,
+            None,
+            false,
+            LinkOptions::default(),
+            None,
+            false,
+        )
+    }
+
+    fn translate_empty_func<'a>(compiler: &'a Compiler, index: u32) -> FunctionCompiler<'a> {
+        let mut fc = compiler.function_compiler();
+        let sig = ir::Signature::new(compiler.isa.default_call_conv());
+        let func = ir::Function::with_name_signature(UserFuncName::user(0, index), sig);
+        let (mut builder, _block0) = fc.builder(func);
+        builder.ins().return_(&[]);
+        builder.finalize(compiler.isa.frontend_config());
+        fc
+    }
+
+    #[test]
+    fn context_pool_is_bounded() {
+        let compiler = test_compiler();
+        let cap = compiler.max_contexts;
+        assert!(cap >= 1);
+
+        // Simulate two-phase inlining compilation: allocate more contexts than
+        // the pool cap before finishing any of them.
+        let total = cap + 8;
+        let pending: Vec<_> = (0..total)
+            .map(|i| translate_empty_func(&compiler, u32::try_from(i).unwrap()))
+            .collect();
+        assert!(compiler.contexts.lock().unwrap().is_empty());
+
+        for (i, fc) in pending.into_iter().enumerate() {
+            fc.finish(&format!("f{i}")).unwrap();
+            assert!(compiler.contexts.lock().unwrap().len() <= cap);
+        }
+        assert_eq!(compiler.contexts.lock().unwrap().len(), cap);
+
+        // Sequential compilation continues to reuse pooled contexts without
+        // growing past the cap.
+        for i in 0..4 {
+            let fc = translate_empty_func(&compiler, i);
+            fc.finish(&format!("seq{i}")).unwrap();
+            assert_eq!(compiler.contexts.lock().unwrap().len(), cap);
+        }
+
+        compiler.release_caches();
+        assert!(compiler.contexts.lock().unwrap().is_empty());
+    }
 }
