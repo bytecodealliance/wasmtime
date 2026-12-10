@@ -15,13 +15,13 @@ block0(v0: i64):
 ;   movq %rbx, (%rsp)
 ; block0:
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   uninit  %rbx
-;   xorq %rbx, %rbx
+;   xorl %ebx, %ebx
 ;   uninit  %rcx
-;   xorq %rcx, %rcx
+;   xorl %ecx, %ecx
 ;   lock cmpxchg16b (%rdi) ;; implicit: %rax, %rdx, %rbx, %rcx
 ;   movq (%rsp), %rbx
 ;   movq %rbp, %rsp
@@ -35,10 +35,10 @@ block0(v0: i64):
 ;   subq $0x10, %rsp
 ;   movq %rbx, (%rsp)
 ; block1: ; offset 0xc
-;   xorq %rax, %rax
-;   xorq %rdx, %rdx
-;   xorq %rbx, %rbx
-;   xorq %rcx, %rcx
+;   xorl %eax, %eax
+;   xorl %edx, %edx
+;   xorl %ebx, %ebx
+;   xorl %ecx, %ecx
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   movq (%rsp), %rbx
 ;   movq %rbp, %rsp

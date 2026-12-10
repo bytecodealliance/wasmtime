@@ -648,22 +648,22 @@ block0(v0: f32):
 ;   movl $0x5f000000, %esi
 ;   movd %esi, %xmm3
 ;   ucomiss %xmm3, %xmm0
-;   jae 0x3b
+;   jae 0x3a
 ;   jnp 0x24
 ;   xorq %rax, %rax
-;   jmp 0x6a
+;   jmp 0x69
 ;   cvttss2si %xmm0, %rax
 ;   cmpq $0, %rax
-;   jge 0x6a
-;   xorq %rax, %rax
-;   jmp 0x6a
+;   jge 0x69
+;   xorl %eax, %eax
+;   jmp 0x69
 ;   movaps %xmm0, %xmm4
 ;   subss %xmm3, %xmm4
 ;   cvttss2si %xmm4, %rax
 ;   cmpq $0, %rax
-;   jge 0x5d
+;   jge 0x5c
 ;   movq $18446744073709551615, %rax
-;   jmp 0x6a
+;   jmp 0x69
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -737,22 +737,22 @@ block0(v0: f64):
 ;   movabsq $0x43e0000000000000, %rsi
 ;   movq %rsi, %xmm3
 ;   ucomisd %xmm3, %xmm0
-;   jae 0x42
+;   jae 0x41
 ;   jnp 0x2b
 ;   xorq %rax, %rax
-;   jmp 0x71
+;   jmp 0x70
 ;   cvttsd2si %xmm0, %rax
 ;   cmpq $0, %rax
-;   jge 0x71
-;   xorq %rax, %rax
-;   jmp 0x71
+;   jge 0x70
+;   xorl %eax, %eax
+;   jmp 0x70
 ;   movaps %xmm0, %xmm4
 ;   subsd %xmm3, %xmm4
 ;   cvttsd2si %xmm4, %rax
 ;   cmpq $0, %rax
-;   jge 0x64
+;   jge 0x63
 ;   movq $18446744073709551615, %rax
-;   jmp 0x71
+;   jmp 0x70
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -972,14 +972,14 @@ block0(v0: f32):
 ; block1: ; offset 0x4
 ;   cvttss2si %xmm0, %rax
 ;   cmpq $1, %rax
-;   jno 0x3b
+;   jno 0x3a
 ;   ucomiss %xmm0, %xmm0
-;   jnp 0x24
-;   xorq %rax, %rax
-;   jmp 0x3b
+;   jnp 0x23
+;   xorl %eax, %eax
+;   jmp 0x3a
 ;   xorpd %xmm3, %xmm3
 ;   ucomiss %xmm0, %xmm3
-;   jae 0x3b
+;   jae 0x3a
 ;   movabsq $0x7fffffffffffffff, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -1042,14 +1042,14 @@ block0(v0: f64):
 ; block1: ; offset 0x4
 ;   cvttsd2si %xmm0, %rax
 ;   cmpq $1, %rax
-;   jno 0x3d
+;   jno 0x3c
 ;   ucomisd %xmm0, %xmm0
-;   jnp 0x25
-;   xorq %rax, %rax
-;   jmp 0x3d
+;   jnp 0x24
+;   xorl %eax, %eax
+;   jmp 0x3c
 ;   xorpd %xmm3, %xmm3
 ;   ucomisd %xmm0, %xmm3
-;   jae 0x3d
+;   jae 0x3c
 ;   movabsq $0x7fffffffffffffff, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp

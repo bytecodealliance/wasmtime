@@ -1121,12 +1121,8 @@ pub(crate) fn emit(
                 one_way_jmp(sink, CC::NP, not_nan); // go to not_nan if not a NaN
 
                 // For NaN, emit 0.
-                let inst: AsmInst = match *dst_size {
-                    OperandSize::Size32 => asm::inst::xorl_rm::new(dst, dst).into(),
-                    OperandSize::Size64 => asm::inst::xorq_rm::new(dst, dst).into(),
-                    _ => unreachable!(),
-                };
-                inst.emit(sink, info, state);
+                // A 32-bit `xor` zeroes the whole register.
+                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);
@@ -1370,12 +1366,8 @@ pub(crate) fn emit(
             if *is_saturating {
                 // The input was "small" (< 2**(width -1)), so the only way to get an integer
                 // overflow is because the input was too small: saturate to the min value, i.e. 0.
-                let inst: AsmInst = match *dst_size {
-                    OperandSize::Size32 => asm::inst::xorl_rm::new(dst, dst).into(),
-                    OperandSize::Size64 => asm::inst::xorq_rm::new(dst, dst).into(),
-                    _ => unreachable!(),
-                };
-                inst.emit(sink, info, state);
+                // A 32-bit `xor` zeroes the whole register.
+                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);

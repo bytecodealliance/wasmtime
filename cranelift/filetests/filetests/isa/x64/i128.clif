@@ -560,7 +560,7 @@ block0(v0: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -571,7 +571,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -647,7 +647,7 @@ block0(v0: i8):
 ; block0:
 ;   movzbq %dil, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -658,7 +658,7 @@ block0(v0: i8):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movzbq %dil, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -725,7 +725,7 @@ block0(v0: i8):
 ; block0:
 ;   movzbq %dil, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -736,7 +736,7 @@ block0(v0: i8):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movzbq %dil, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -791,7 +791,7 @@ block0(v0: i128):
 ;   shrq $0x38, %rcx
 ;   addq %rcx, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -840,7 +840,7 @@ block0(v0: i128):
 ;   imulq %rdx, %rcx
 ;   shrq $0x38, %rcx
 ;   addq %rcx, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1111,9 +1111,9 @@ block2(v8: i128):
 ; block0:
 ;   movq %rdx, %rcx
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testb %cl, %cl
 ;   jnz     label2; j label1
 ; block1:
@@ -1135,17 +1135,17 @@ block2(v8: i128):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movq %rdx, %rcx
-;   xorq %rax, %rax
-;   xorq %rdx, %rdx
+;   xorl %eax, %eax
+;   xorl %edx, %edx
 ;   testb %cl, %cl
-;   jne 0x22
-; block2: ; offset 0x15
+;   jne 0x20
+; block2: ; offset 0x13
 ;   addq $2, %rax
 ;   adcq $0, %rdx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-; block3: ; offset 0x22
+; block3: ; offset 0x20
 ;   addq $1, %rax
 ;   adcq $0, %rdx
 ;   movq %rbp, %rsp
@@ -1341,7 +1341,7 @@ block0(v0: i128):
 ;   cmpq $0x40, %r10
 ;   cmovneq %r10, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1364,7 +1364,7 @@ block0(v0: i128):
 ;   addq $0x40, %rax
 ;   cmpq $0x40, %r10
 ;   cmovneq %r10, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1389,7 +1389,7 @@ block0(v0: i128):
 ;   cmpq $0x40, %rax
 ;   cmoveq %rcx, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1408,7 +1408,7 @@ block0(v0: i128):
 ;   addq $0x40, %rcx
 ;   cmpq $0x40, %rax
 ;   cmoveq %rcx, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1465,7 +1465,7 @@ block0(v0: i128, v1: i128):
 ;   subq %r8, %rcx
 ;   shrq %cl, %rdi
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   testq $0x7f, %r8
 ;   cmoveq %rax, %rdi
 ;   orq %rsi, %rdi
@@ -1491,7 +1491,7 @@ block0(v0: i128, v1: i128):
 ;   movq %rax, %r8
 ;   subq %r8, %rcx
 ;   shrq %cl, %rdi
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   testq $0x7f, %r8
 ;   cmoveq %rax, %rdi
 ;   orq %rsi, %rdi
@@ -1522,7 +1522,7 @@ block0(v0: i128, v1: i128):
 ;   subq %rax, %rcx
 ;   shlq %cl, %rsi
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %rax
 ;   cmoveq %rdx, %rsi
 ;   orq %rdi, %rsi
@@ -1548,7 +1548,7 @@ block0(v0: i128, v1: i128):
 ;   movl $0x40, %ecx
 ;   subq %rax, %rcx
 ;   shlq %cl, %rsi
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %rax
 ;   cmoveq %rdx, %rsi
 ;   orq %rdi, %rsi
@@ -1582,7 +1582,7 @@ block0(v0: i128, v1: i128):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -1612,7 +1612,7 @@ block0(v0: i128, v1: i128):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -1649,7 +1649,7 @@ block0(v0: i128, v1: i128):
 ;   movq %rdi, %r8
 ;   shrq %cl, %r8
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   movq %r10, %rcx
 ;   testq $0x7f, %rcx
 ;   cmoveq %rax, %r8
@@ -1669,7 +1669,7 @@ block0(v0: i128, v1: i128):
 ;   subq %r10, %rcx
 ;   shlq %cl, %rsi
 ;   uninit  %r9
-;   xorq %r9, %r9
+;   xorl %r9d, %r9d
 ;   testq $0x7f, %r10
 ;   cmoveq %r9, %rsi
 ;   orq %rdi, %rsi
@@ -1700,7 +1700,7 @@ block0(v0: i128, v1: i128):
 ;   subq %rax, %rcx
 ;   movq %rdi, %r8
 ;   shrq %cl, %r8
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   movq %r10, %rcx
 ;   testq $0x7f, %rcx
 ;   cmoveq %rax, %r8
@@ -1719,7 +1719,7 @@ block0(v0: i128, v1: i128):
 ;   movq %r9, %r10
 ;   subq %r10, %rcx
 ;   shlq %cl, %rsi
-;   xorq %r9, %r9
+;   xorl %r9d, %r9d
 ;   testq $0x7f, %r10
 ;   cmoveq %r9, %rsi
 ;   orq %rdi, %rsi
@@ -1756,7 +1756,7 @@ block0(v0: i128, v1: i128):
 ;   movq %rsi, %r10
 ;   shlq %cl, %r10
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %r11, %rcx
 ;   testq $0x7f, %rcx
 ;   cmoveq %rdx, %r10
@@ -1777,7 +1777,7 @@ block0(v0: i128, v1: i128):
 ;   subq %r10, %rcx
 ;   shrq %cl, %rdi
 ;   uninit  %r9
-;   xorq %r9, %r9
+;   xorl %r9d, %r9d
 ;   testq $0x7f, %r10
 ;   cmoveq %r9, %rdi
 ;   orq %rsi, %rdi
@@ -1807,7 +1807,7 @@ block0(v0: i128, v1: i128):
 ;   subq %rax, %rcx
 ;   movq %rsi, %r10
 ;   shlq %cl, %r10
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %r11, %rcx
 ;   testq $0x7f, %rcx
 ;   cmoveq %rdx, %r10
@@ -1827,7 +1827,7 @@ block0(v0: i128, v1: i128):
 ;   movq %r9, %r10
 ;   subq %r10, %rcx
 ;   shrq %cl, %rdi
-;   xorq %r9, %r9
+;   xorl %r9d, %r9d
 ;   testq $0x7f, %r10
 ;   cmoveq %r9, %rdi
 ;   orq %rsi, %rdi
@@ -1851,7 +1851,7 @@ block0(v0: i128):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %r8
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   movq %rdi, %rax
 ;   negq %rax
 ;   movq %rsi, %rdx
@@ -1868,7 +1868,7 @@ block0(v0: i128):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   movq %rdi, %rax
 ;   negq %rax
 ;   movq %rsi, %rdx
@@ -1923,7 +1923,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   addq %rsi, %rax
 ;   adcq $0x0, %rdx
@@ -1936,7 +1936,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   addq %rsi, %rax
 ;   adcq $0, %rdx
@@ -2015,7 +2015,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   subq %rsi, %rax
 ;   sbbq $0x0, %rdx
@@ -2028,7 +2028,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   subq %rsi, %rax
 ;   sbbq $0, %rdx
@@ -2052,7 +2052,7 @@ block0(v0: i64, v1: i64):
 ; block0:
 ;   movq (%rdi), %rdi
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   addq %rdi, %rax
 ;   adcq $0x0, %rdx
@@ -2066,7 +2066,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movq (%rdi), %rdi ; trap: heap_oob
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   addq %rdi, %rax
 ;   adcq $0, %rdx
@@ -2090,7 +2090,7 @@ block0(v0: i64, v1: i64):
 ; block0:
 ;   movq (%rdi), %r8
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   addq %r8, %rax
 ;   adcq 8(%rdi), %rdx
@@ -2104,7 +2104,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movq (%rdi), %r8 ; trap: heap_oob
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   addq %r8, %rax
 ;   adcq 8(%rdi), %rdx ; trap: heap_oob
@@ -2128,7 +2128,7 @@ block0(v0: i64, v1: i64):
 ; block0:
 ;   movq (%rdi), %r8
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   subq %r8, %rax
 ;   sbbq 8(%rdi), %rdx
@@ -2142,7 +2142,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movq (%rdi), %r8 ; trap: heap_oob
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rsi, %rax
 ;   subq %r8, %rax
 ;   sbbq 8(%rdi), %rdx ; trap: heap_oob
@@ -2204,7 +2204,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   addq %rsi, %rax
 ;   adcq $0x0, %rdx
@@ -2217,7 +2217,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   addq %rsi, %rax
 ;   adcq $0, %rdx

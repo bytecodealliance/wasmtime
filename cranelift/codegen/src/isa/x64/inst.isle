@@ -2371,9 +2371,12 @@
   (x64_movl_oi imm32))
 
 ;; Special case the 0 immediate:
-(rule 4 (imm (fits_in_64 (ty_int ty)) 0)
+;;
+;; Note that a 32-bit `xor` zeroes the whole register, and can have a shorter
+;; encoding than a 64-bit one for the low 8 registers, so prefer that.
+(rule 4 (imm (fits_in_64 (ty_int _)) 0)
       (let ((tmp Gpr (gpr_uninit_value)))
-        (x64_xor ty tmp tmp)))
+        (x64_xor $I32 tmp tmp)))
 (rule 5 (imm ty @ (multi_lane _bits _lanes) 0) (xmm_to_reg (xmm_zero ty)))
 (rule 6 (imm ty @ $F16 0) (xmm_zero ty))
 (rule 6 (imm ty @ $F32 0) (xmm_zero ty))

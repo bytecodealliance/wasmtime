@@ -20,9 +20,9 @@ block0:
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rax, %rdi
 ;   subq $0x0, %rdi
 ;   movq %rdx, %r9
@@ -41,8 +41,8 @@ block0:
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rax, %rax
-;   xorq %rdx, %rdx
+;   xorl %eax, %eax
+;   xorl %edx, %edx
 ;   movq %rax, %rdi
 ;   subq $0, %rdi
 ;   movq %rdx, %r9
