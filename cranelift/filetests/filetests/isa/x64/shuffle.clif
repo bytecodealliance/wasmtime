@@ -1058,7 +1058,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufb (%rip), %xmm0
+;   punpcklbw %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1068,24 +1068,10 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufb 0x13(%rip), %xmm0
+;   punpcklbw %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addl %eax, (%rcx)
-;   addb (%rdx), %al
-;   addl (%rbx), %eax
-;   addb $4, %al
-;   addl $0x7060605, %eax
-;   .byte 0x07
 
 function %punpckhbw_rhs_only(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -1098,7 +1084,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   movq %rsp, %rbp
 ; block0:
 ;   movdqa %xmm1, %xmm0
-;   pshufb (%rip), %xmm0
+;   punpckhbw %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1109,22 +1095,10 @@ block0(v0: i8x16, v1: i8x16):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movdqa %xmm1, %xmm0
-;   pshufb 0xf(%rip), %xmm0
+;   punpckhbw %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   orb %cl, (%rax)
-;   orl %ecx, (%rcx)
-;   orb (%rdx), %cl
-;   orl (%rbx), %ecx
-;   orb $0xc, %al
-;   orl $0xf0e0e0d, %eax
-;   .byte 0x0f
 
 function %punpcklwd_rhs_only(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -1137,7 +1111,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   movq %rsp, %rbp
 ; block0:
 ;   movdqa %xmm1, %xmm0
-;   pshufb (%rip), %xmm0
+;   punpcklwd %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1148,22 +1122,10 @@ block0(v0: i8x16, v1: i8x16):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   movdqa %xmm1, %xmm0
-;   pshufb 0xf(%rip), %xmm0
+;   punpcklwd %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rcx)
-;   addb %al, (%rcx)
-;   addb (%rbx), %al
-;   addb (%rbx), %al
-;   addb $5, %al
-;   addb $5, %al
-;   .byte 0x06, 0x07, 0x06, 0x07
 
 function %punpckhwd_lhs_only(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -1175,7 +1137,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufb (%rip), %xmm0
+;   punpckhwd %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1185,22 +1147,8 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufb 0x13(%rip), %xmm0
+;   punpckhwd %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   orb %cl, (%rcx)
-;   orb %cl, (%rcx)
-;   orb (%rbx), %cl
-;   orb (%rbx), %cl
-;   orb $0xd, %al
-;   orb $0xd, %al
-;   .byte 0x0e, 0x0f, 0x0e, 0x0f
 

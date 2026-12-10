@@ -5027,6 +5027,25 @@
 (rule 6 (lower (shuffle _ a b (u128_from_immediate 0x1716_0706_1514_0504_1312_0302_1110_0100)))
       (x64_punpcklwd a b))
 
+;; Special case for i8-level and i16-level interleaving of one operand with
+;; itself.
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0707_0606_0505_0404_0303_0202_0101_0000)))
+      (let ((a Xmm a)) (x64_punpcklbw a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1717_1616_1515_1414_1313_1212_1111_1010)))
+      (let ((b Xmm b)) (x64_punpcklbw b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0f0f_0e0e_0d0d_0c0c_0b0b_0a0a_0909_0808)))
+      (let ((a Xmm a)) (x64_punpckhbw a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1f1f_1e1e_1d1d_1c1c_1b1b_1a1a_1919_1818)))
+      (let ((b Xmm b)) (x64_punpckhbw b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0706_0706_0504_0504_0302_0302_0100_0100)))
+      (let ((a Xmm a)) (x64_punpcklwd a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1716_1716_1514_1514_1312_1312_1110_1110)))
+      (let ((b Xmm b)) (x64_punpcklwd b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0f0e_0f0e_0d0c_0d0c_0b0a_0b0a_0908_0908)))
+      (let ((a Xmm a)) (x64_punpckhwd a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1f1e_1f1e_1d1c_1d1c_1b1a_1b1a_1918_1918)))
+      (let ((b Xmm b)) (x64_punpckhwd b b)))
+
 ;; Special case for i32-level interleaving of upper/low bytes.
 (rule 6 (lower (shuffle _ a b (u128_from_immediate 0x1f1e1d1c_0f0e0d0c_1b1a1918_0b0a0908)))
       (x64_punpckhdq a b))
