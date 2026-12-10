@@ -322,6 +322,8 @@ impl ExternRef {
     where
         T: 'static + Any + Send + Sync,
     {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         // Allocate the box once, regardless how many gc-and-retry attempts we
         // make.
         let value: Box<dyn Any + Send + Sync> = Box::new(value);

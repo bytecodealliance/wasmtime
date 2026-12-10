@@ -300,6 +300,8 @@ impl StructRef {
         fields: &[Val],
         asyncness: Asyncness,
     ) -> Result<Rooted<StructRef>> {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         Self::type_check_fields(store, allocator, fields)?;
         store
             .retry_after_gc_async(limiter, (), asyncness, |store, ()| {
@@ -613,12 +615,6 @@ impl StructRef {
     ///
     /// Panics if this reference is associated with a different store.
     pub fn set_field(&self, mut store: impl AsContextMut, index: usize, value: Val) -> Result<()> {
-        // The trace does not represent writes to GC objects by the host.
-        store
-            .as_context_mut()
-            .0
-            .rr
-            .reject("host mutation of GC objects")?;
         self._set_field(store.as_context_mut().0, index, value)
     }
 
@@ -628,6 +624,8 @@ impl StructRef {
         index: usize,
         value: Val,
     ) -> Result<()> {
+        // The trace does not represent the host's writes to GC objects.
+        store.rr.reject("host mutation of GC objects")?;
         assert!(self.comes_from_same_store(store));
         value
             .validate_rooted()

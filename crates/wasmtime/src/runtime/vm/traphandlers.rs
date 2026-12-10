@@ -635,42 +635,46 @@ where
     }
 }
 
-/// The error with which this thread's innermost activation is about to unwind,
-/// as the host will see it, without its context; `None` if no error is pending
-/// or the host panicked.
+/// Calls `f` with the error with which this thread's innermost activation is
+/// about to unwind, as the host will see it. Returns `None`, without calling
+/// `f`, if no error is pending or the host panicked.
 ///
-/// Record/replay trampolines record this as the outcome of the failed call
-/// that raises it.
+/// The error is lent to `f` rather than copied, since errors can't be cloned:
+/// it is taken out of the activation's unwind state while `f` runs, and put
+/// back afterwards, so that the unwind then proceeds as usual.
 #[cfg(feature = "rr")]
-pub(crate) fn pending_unwind_error() -> Option<Error> {
+pub(crate) fn with_pending_unwind_error<R>(f: impl FnOnce(&Error) -> R) -> Option<R> {
+    /// Puts an activation's unwind reason back, however `f` exits.
+    struct Restore<'a> {
+        state: &'a CallThreadState,
+        unwind: Option<UnwindReason>,
+    }
+
+    impl Drop for Restore<'_> {
+        fn drop(&mut self) {
+            self.state.unwind.set(self.unwind.take());
+        }
+    }
+
     tls::with(|state| {
         let state = state?;
-        let unwind = state.unwind.take();
-        let error = match &unwind {
-            Some(UnwindReason::Trap(Ok(trap))) => Some(match &trap.reason {
-                TrapReason::User(error) => match error.downcast_ref::<crate::Trap>() {
-                    Some(trap) => Error::from(*trap),
-                    // Keep the type of thrown exceptions, so that recording can
-                    // tell when a host function throws one.
-                    #[cfg(feature = "gc")]
-                    None if error.is::<crate::ThrownException>() => {
-                        Error::from(crate::ThrownException)
-                    }
-                    None => format_err!("{}", error.root_cause()),
-                },
+        let restore = Restore {
+            state,
+            unwind: state.unwind.take(),
+        };
+        match restore.unwind.as_ref()? {
+            UnwindReason::Trap(Ok(trap)) => match &trap.reason {
+                TrapReason::User(error) => Some(f(error)),
                 TrapReason::Jit {
                     trap: wasmtime_environ::CompiledTrap::Normal(trap),
                     ..
-                } => Error::from(*trap),
-                TrapReason::Jit { trap, .. } => format_err!("{trap:?} in compiled code"),
-            }),
-            Some(UnwindReason::Trap(Err(oom))) => Some(Error::from(*oom)),
+                } => Some(f(&Error::from(*trap))),
+                TrapReason::Jit { trap, .. } => Some(f(&format_err!("{trap:?} in compiled code"))),
+            },
+            UnwindReason::Trap(Err(oom)) => Some(f(&Error::from(*oom))),
             #[cfg(all(feature = "std", panic = "unwind"))]
-            Some(UnwindReason::Panic(_)) => None,
-            None => None,
-        };
-        state.unwind.set(unwind);
-        error
+            UnwindReason::Panic(_) => None,
+        }
     })
 }
 

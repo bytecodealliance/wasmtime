@@ -282,8 +282,10 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// Whether a call into Wasm failed as the guest threw an exception. How the host
-/// sees that, as an exception or a trap, depends on how it called the guest.
+/// Whether a call into Wasm failed due to an uncaught exception from
+/// the guest. Note that the way this manifests depends on whether the
+/// exception was within a component, and so turns into a trap at the
+/// component boundary, or was within a core module.
 fn is_exception(e: &Error) -> bool {
     e.is::<crate::ThrownException>() || e.downcast_ref() == Some(&Trap::UncaughtException)
 }

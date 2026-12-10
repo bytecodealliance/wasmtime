@@ -285,6 +285,8 @@ impl ExnRef {
         fields: &[Val],
         asyncness: Asyncness,
     ) -> Result<Rooted<ExnRef>> {
+        // The trace does not represent the host's allocation of GC objects.
+        store.rr.reject("host allocation of GC objects")?;
         Self::type_check_tag_and_fields(store, allocator, tag, fields)?;
         store
             .retry_after_gc_async(limiter, (), asyncness, |store, ()| {

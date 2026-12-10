@@ -207,7 +207,6 @@ impl Replayer {
 
     /// The exception that the most recent call into Wasm threw to the host, if
     /// guest code has not run since.
-    #[cfg(feature = "gc")]
     pub fn pending_exception(&self) -> Option<crate::Unrooted<crate::ExnRef>> {
         self.store.as_context().0.peek_pending_exception()
     }
@@ -501,13 +500,15 @@ impl Replayer {
     /// stopped, until its next yield; see [`Activation::resume`].
     fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
         self.publish_parked(Some(index))?;
-        // An exception that reached the host is no longer pending once guest
-        // code runs: the guest can't observe it, and the recorded host may
-        // already have taken it.
-        #[cfg(feature = "gc")]
+        // Drop any exception that the most recent call into Wasm
+        // threw to the host, so that `Replayer::pending_exception`
+        // only shows it until guest code runs again. Otherwise, we
+        // would present a stale pending exception upon the next
+        // return.
         crate::RootScope::new(&mut self.store)
             .as_context_mut()
             .take_pending_exception();
+
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
         let yielded = activation.resume(store, pending)?;
@@ -530,8 +531,21 @@ impl Replayer {
         Ok(())
     }
 
-    /// Publishes the activations that are parked at host calls, other than the
-    /// `running` one, whose frames the garbage collector must trace.
+    /// Publishes the activations that are parked at host calls, other
+    /// than the `running` one, whose frames the garbage collector
+    /// must trace.
+    ///
+    /// This is necessary because the replay machinery owns its own
+    /// activations -- they are not ordinary Wasm activations owned by
+    /// the usual execution machinery (or e.g. stack-switching
+    /// machinery). In the same way that GC tracing needs specific
+    /// logic to find suspended continuations and trace their
+    /// activations, it also needs specific logic to find parked
+    /// replay activations during replay.
+    ///
+    /// This "publishes" exit state (FP/PC values) into `parked`,
+    /// which is held within the RR state on the store and traced via
+    /// GC. We publish before any point at which a GC could occur.
     fn publish_parked(&mut self, running: Option<usize>) -> Result<()> {
         let store = self.store.as_context_mut().0;
         let parked = &mut store.rr_session().mode.replaying().parked;
@@ -587,8 +601,8 @@ impl Drop for Replayer {
 
 impl StoreOpaque {
     /// Traces the GC roots in the frames of suspended activations, which are on
-    /// other fibers than the running one.
-    #[cfg(feature = "gc")]
+    /// other fibers than the running one, as `Replayer::publish_parked` last
+    /// published them.
     pub(crate) fn rr_trace_parked_roots(&self, roots: &mut crate::vm::GcRootsList) {
         let Some(Mode::Replaying(replaying)) = self.rr.session.as_deref().map(|s| &s.mode) else {
             return;

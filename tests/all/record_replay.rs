@@ -2463,3 +2463,28 @@ fn host_mutation_of_gc_objects_poisons_the_recording() -> Result<()> {
     assert!(err.contains("host mutation of GC objects"), "{err}");
     Ok(())
 }
+
+#[cfg(feature = "gc")]
+#[test]
+fn host_allocation_of_gc_objects_poisons_the_recording() -> Result<()> {
+    let recording = gc_engine(RrConfig::Recording, Collector::Auto)?;
+
+    let mut store = Store::new_recording(&recording, ())?;
+    let ty = StructType::new(
+        &recording,
+        [FieldType::new(
+            Mutability::Var,
+            StorageType::ValType(ValType::I32),
+        )],
+    )?;
+    let pre = StructRefPre::new(&mut store, ty);
+    assert!(StructRef::new(&mut store, &pre, &[Val::I32(1)]).is_err());
+    let err = store.finish_recording().err().unwrap().to_string();
+    assert!(err.contains("host allocation of GC objects"), "{err}");
+
+    let mut store = Store::new_recording(&recording, ())?;
+    assert!(ExternRef::new(&mut store, 1_u32).is_err());
+    let err = store.finish_recording().err().unwrap().to_string();
+    assert!(err.contains("host allocation of GC objects"), "{err}");
+    Ok(())
+}
