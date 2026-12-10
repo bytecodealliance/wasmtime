@@ -75,8 +75,7 @@ block0(v0: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vunpcklps (%rip), %xmm0, %xmm2
-;   vsubpd (%rip), %xmm2, %xmm0
+;   vcvtudq2pd %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -86,27 +85,8 @@ block0(v0: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vunpcklps 0x14(%rip), %xmm0, %xmm2
-;   vsubpd 0x1c(%rip), %xmm2, %xmm0
+;   vcvtudq2pd %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %dh, (%rax)
-;   addb %al, (%r8)
-;   xorb %al, (%rbx)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %dh, (%rax)
-;   addb %al, (%r8)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   .byte 0x30, 0x43
 

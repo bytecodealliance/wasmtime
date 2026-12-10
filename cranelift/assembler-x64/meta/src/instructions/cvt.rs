@@ -66,6 +66,7 @@ pub fn list() -> Vec<Inst> {
         // * cvttps2pi
 
         inst("vcvtudq2ps", fmt("A", [w(xmm1), r(xmm_m128)]), evex(L128, Full)._f2()._0f().w0().op(0x7A).r(), (_64b | compat) & avx512vl & avx512f),
+        inst("vcvtudq2pd", fmt("A", [w(xmm1), r(xmm_m64)]), evex(L128, Half)._f3()._0f().w0().op(0x7A).r(), (_64b | compat) & avx512vl & avx512f),
         inst("vcvttps2udq", fmt("A", [w(xmm1), r(xmm_m128)]), evex(L128, Full)._0f().w0().op(0x78).r(), (_64b | compat) & avx512vl & avx512f),
         inst("vcvttpd2udq", fmt("A", [w(xmm1), r(xmm_m128)]), evex(L128, Full)._0f().w1().op(0x78).r(), (_64b | compat) & avx512vl & avx512f).custom(Mnemonic),
     ]

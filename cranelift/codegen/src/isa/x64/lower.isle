@@ -4025,6 +4025,15 @@
       (if-let true (has_avx512f))
       (x64_vcvtudq2ps src))
 
+;; Like above, but note that `put_in_xmm` is required here because the
+;; instruction will only load 8 bytes yet `val` is 16-bytes wide. A memory
+;; operation could mean that a trapping load becomes not a trap if the first 8
+;; bytes are inbounds.
+(rule 2 (lower (fcvt_from_uint $F64X2 (uwiden_low _ val @ (value_type $I32X4))))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvtudq2pd (put_in_xmm val)))
+
 ;; Converting packed unsigned integers to packed floats
 ;; requires a few steps. There is no single instruction
 ;; lowering for converting unsigned floats but there is for
