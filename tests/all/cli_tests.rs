@@ -1516,7 +1516,6 @@ mod test_programs {
             Ok(())
         }
 
-        run(&["run", "-Spreview2=y", P2_CLI_STDIO_WRITE_FLUSHES])?;
         run(&[
             "run",
             "-Wcomponent-model",
@@ -1560,7 +1559,6 @@ mod test_programs {
 
     #[test]
     fn p2_cli_sleep() -> Result<()> {
-        run_wasmtime(&["run", P2_CLI_SLEEP])?;
         run_wasmtime(&["run", P2_CLI_SLEEP_COMPONENT])?;
         Ok(())
     }
@@ -1573,12 +1571,24 @@ mod test_programs {
             // Tests pass when we wait till the Wasm has (likely) gone to sleep.
             "-Wtimeout=250ms",
         ] {
-            let e = run_wasmtime(&["run", timeout, P2_CLI_SLEEP_FOREVER]).unwrap_err();
+            let e = run_wasmtime(&["run", timeout, P2_CLI_SLEEP_FOREVER_COMPONENT]).unwrap_err();
             let e = e.to_string();
             println!("Got error: {e}");
             assert!(e.contains("interrupt"));
+        }
 
-            let e = run_wasmtime(&["run", timeout, P2_CLI_SLEEP_FOREVER_COMPONENT]).unwrap_err();
+        Ok(())
+    }
+
+    #[test]
+    fn p1_cli_sleep_forever() -> Result<()> {
+        for timeout in [
+            // Tests still pass when we race with going to sleep.
+            "-Wtimeout=1ns",
+            // Tests pass when we wait till the Wasm has (likely) gone to sleep.
+            "-Wtimeout=250ms",
+        ] {
+            let e = run_wasmtime(&["run", timeout, P1_CLI_SLEEP_FOREVER]).unwrap_err();
             let e = e.to_string();
             println!("Got error: {e}");
             assert!(e.contains("interrupt"));
@@ -2137,17 +2147,25 @@ mod test_programs {
 
     #[test]
     fn p2_cli_large_env() -> Result<()> {
-        for wasm in [P2_CLI_LARGE_ENV, P2_CLI_LARGE_ENV_COMPONENT] {
-            println!("run {wasm:?}");
-            let mut cmd = super::wasmtime(&["run", "-Sinherit-env", wasm])?;
-
-            for i in 0..512 {
-                let var = format!("KEY{i}");
-                let val = (0..1024).map(|_| 'x').collect::<String>();
-                cmd.env(&var, &val);
-            }
-            super::run_cmd(&mut cmd)?;
+        let mut cmd = super::wasmtime(&["run", "-Sinherit-env", P2_CLI_LARGE_ENV_COMPONENT])?;
+        for i in 0..512 {
+            let var = format!("KEY{i}");
+            let val = (0..1024).map(|_| 'x').collect::<String>();
+            cmd.env(&var, &val);
         }
+        super::run_cmd(&mut cmd)?;
+        Ok(())
+    }
+
+    #[test]
+    fn p1_cli_large_env() -> Result<()> {
+        let mut cmd = super::wasmtime(&["run", "-Sinherit-env", P1_CLI_LARGE_ENV])?;
+        for i in 0..512 {
+            let var = format!("KEY{i}");
+            let val = (0..1024).map(|_| 'x').collect::<String>();
+            cmd.env(&var, &val);
+        }
+        super::run_cmd(&mut cmd)?;
         Ok(())
     }
 
@@ -2647,9 +2665,7 @@ start a print 1234
 
     #[test]
     fn p2_cli_argv0() -> Result<()> {
-        run_wasmtime(&["run", "--argv0=a", P2_CLI_ARGV0, "a"])?;
         run_wasmtime(&["run", "--argv0=b", P2_CLI_ARGV0_COMPONENT, "b"])?;
-        run_wasmtime(&["run", "--argv0=foo.wasm", P2_CLI_ARGV0, "foo.wasm"])?;
         Ok(())
     }
 
