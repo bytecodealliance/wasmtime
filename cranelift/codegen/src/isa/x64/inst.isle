@@ -1688,6 +1688,27 @@
 (rule 1 (x64_xor_vector $F64X2 x y) (x64_xorpd x y))
 (rule 0 (x64_xor_vector (multi_lane _ _) x y) (x64_pxor x y))
 
+;; Helper for creating `vpternlogd` instructions.
+(decl x64_vpternlogd (Xmm Xmm XmmMem128 u8) Xmm)
+(rule (x64_vpternlogd a b c imm) (x64_vpternlogd_a a b c imm))
+
+;; Bitwise-not of a vector
+(decl x64_not_vector (Type Xmm) Xmm)
+
+;; Base case: xor with all ones
+(rule 0 (x64_not_vector ty x) (x64_xor_vector ty x (vector_all_ones)))
+
+;; AVX-512: vpternlogd will maps each bit of the output as a function of each
+;; corresponding bit in the 3 input operands. Specifically the 3 input bits
+;; form an integer in the range 0-7 which indexes the immediate byte. By passing
+;; `x` to all three it means that index 0 and 7 are the only ones that will get
+;; used, but apparently the manual says 0x0f is the standard spelling for
+;; "invert the first operand" so go with that as it works too.
+(rule 1 (x64_not_vector _ x)
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpternlogd x x x 0x0f))
+
 ;; Generates a register value which has an all-ones pattern.
 ;;
 ;; Note that this is accomplished by comparing a fresh register with itself,

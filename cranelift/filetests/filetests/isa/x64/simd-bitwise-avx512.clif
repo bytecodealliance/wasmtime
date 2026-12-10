@@ -11,9 +11,7 @@ block0(v0: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   uninit  %xmm2
-;   vpcmpeqd %xmm2, %xmm2, %xmm4
-;   vpxor %xmm4, %xmm0, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -23,8 +21,7 @@ block0(v0: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpcmpeqd %xmm2, %xmm2, %xmm4
-;   vpxor %xmm4, %xmm0, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -39,10 +36,8 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpcmpeqb %xmm1, %xmm0, %xmm3
-;   uninit  %xmm5
-;   vpcmpeqd %xmm5, %xmm5, %xmm7
-;   vpxor %xmm7, %xmm3, %xmm0
+;   vpcmpeqb %xmm1, %xmm0, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -52,9 +47,8 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpcmpeqb %xmm1, %xmm0, %xmm3
-;   vpcmpeqd %xmm5, %xmm5, %xmm7
-;   vpxor %xmm7, %xmm3, %xmm0
+;   vpcmpeqb %xmm1, %xmm0, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -70,10 +64,8 @@ block0(v0: i32x4, v1: i32x4):
 ;   movq %rsp, %rbp
 ; block0:
 ;   vpmaxud %xmm1, %xmm0, %xmm3
-;   vpcmpeqd %xmm1, %xmm3, %xmm5
-;   uninit  %xmm7
-;   vpcmpeqd %xmm7, %xmm7, %xmm0
-;   vpxor %xmm0, %xmm5, %xmm0
+;   vpcmpeqd %xmm1, %xmm3, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -84,9 +76,8 @@ block0(v0: i32x4, v1: i32x4):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   vpmaxud %xmm1, %xmm0, %xmm3
-;   vpcmpeqd %xmm1, %xmm3, %xmm5
-;   vpcmpeqd %xmm7, %xmm7, %xmm0
-;   vpxor %xmm0, %xmm5, %xmm0
+;   vpcmpeqd %xmm1, %xmm3, %xmm0
+;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

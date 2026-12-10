@@ -1723,7 +1723,7 @@
 ;; Special case for vector-types where bit-negation is an xor against an
 ;; all-one value
 (rule -1 (lower (bnot ty @ (multi_lane _bits _lanes) x))
-      (x64_xor_vector ty x (vector_all_ones)))
+      (x64_not_vector ty x))
 
 ;;;; Rules for `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2233,9 +2233,7 @@
 ;; To lower a not-equals comparison, we perform an equality comparison
 ;; (PCMPEQ*) and then invert the bits (PXOR with all 1s).
 (rule (lower (icmp _ (IntCC.NotEqual) a @ (value_type (ty_vec128 ty)) b))
-      (let ((checked Xmm (x64_pcmpeq ty a b))
-            (all_ones Xmm (vector_all_ones)))
-           (x64_pxor checked all_ones)))
+      (x64_not_vector ty (x64_pcmpeq ty a b)))
 
 ;; SSE `sgt`
 
@@ -2257,7 +2255,7 @@
               (b Xmm b)
               (max Xmm (x64_pmaxu ty a b))
               (eq Xmm (x64_pcmpeq ty max b)))
-             (x64_pxor eq (vector_all_ones))))
+             (x64_not_vector ty eq)))
 
 ;; Flip the upper bit of each lane so the result of a signed comparison is the
 ;; same as the result of an unsigned comparison (see docs on `pcmpgt` for more)
@@ -2276,7 +2274,7 @@
               (b Xmm b)
               (min Xmm (x64_pminu ty a b))
               (eq Xmm (x64_pcmpeq ty min b)))
-             (x64_pxor eq (vector_all_ones))))
+             (x64_not_vector ty eq)))
 
 ;; Flip the upper bit of `a` and `b` so the signed comparison result will
 ;; be the same as the unsigned comparison result (see docs on `pcmpgt` for more).
@@ -2296,7 +2294,7 @@
 ;; Without `pmaxs*` use a `pcmpgt*` with reversed operands and invert the
 ;; result.
 (rule (lower (icmp _ (IntCC.SignedGreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_pxor (x64_pcmpgt ty b a) (vector_all_ones)))
+      (x64_not_vector ty (x64_pcmpgt ty b a)))
 
 ;; SSE `sle`
 
@@ -2307,7 +2305,7 @@
 
 ;; Without `pmins*` perform a greater-than test and invert the result.
 (rule (lower (icmp _ (IntCC.SignedLessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_pxor (x64_pcmpgt ty a b) (vector_all_ones)))
+      (x64_not_vector ty (x64_pcmpgt ty a b)))
 
 ;; SSE `uge`
 
@@ -2330,7 +2328,7 @@
           (b_masked Xmm (x64_pxor b mask))
           (cmp Xmm (x64_pcmpgt ty b_masked a_masked))
         )
-        (x64_pxor cmp (vector_all_ones))))
+        (x64_not_vector ty cmp)))
 
 ;; SSE `ule`
 
@@ -2356,7 +2354,7 @@
           (b_masked Xmm (x64_pxor b mask))
           (cmp Xmm (x64_pcmpgt ty a_masked b_masked))
         )
-        (x64_pxor cmp (vector_all_ones))))
+        (x64_not_vector ty cmp)))
 
 ;;;; Rules for `fcmp` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
