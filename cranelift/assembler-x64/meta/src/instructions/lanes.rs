@@ -45,10 +45,16 @@ pub fn list() -> Vec<Inst> {
         inst("vmovmskpd", fmt("RM", [w(r32), r(xmm2)]), vex(L128)._66()._0f().op(0x50).r(), (_64b | compat) & avx),
         inst("vpmovmskb", fmt("RM", [w(r32), r(xmm2)]), vex(L128)._66()._0f().op(0xD7).r(), (_64b | compat) & avx),
 
+        // Move two 32-bit floats from memory to the low two lanes.
+        inst("movlps", fmt("A", [rw(xmm1), r(m64)]), rex([0x0F, 0x12]).r(), (_64b | compat) & sse).alt(avx, "vmovlps_b"),
+        inst("vmovlps", fmt("B", [w(xmm2), r(xmm1), r(m64)]), vex(L128)._0f().op(0x12).r(), (_64b | compat) & avx),
+
         // Move two lower 32-bit floats to the high two lanes.
         inst("movhps", fmt("A", [rw(xmm1), r(m64)]), rex([0x0F, 0x16]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_b"),
+        inst("movhps", fmt("C", [w(m64), r(xmm1)]), rex([0x0F, 0x17]).r(), (_64b | compat) & sse).alt(avx, "vmovhps_c"),
         inst("movlhps", fmt("RM", [rw(xmm1), r(xmm2)]), rex([0x0F, 0x16]).r(), (_64b | compat) & sse).alt(avx, "vmovlhps_rvm"),
         inst("vmovhps", fmt("B", [w(xmm2), r(xmm1), r(m64)]), vex(L128)._0f().op(0x16).r(), (_64b | compat) & avx),
+        inst("vmovhps", fmt("C", [w(m64), r(xmm1)]), vex(L128)._0f().op(0x17).r(), (_64b | compat) & avx),
         inst("vmovlhps", fmt("RVM", [w(xmm1), r(xmm2), r(xmm3)]), vex(L128)._0f().op(0x16).r(), (_64b | compat) & avx),
 
         // Duplicate the lower 64 bits of the source into 128 bits of the destination.
@@ -61,6 +67,7 @@ pub fn list() -> Vec<Inst> {
         inst("blendvps", fmt("RM0", [rw(xmm1), r(align(xmm_m128)), r(xmm0)]), rex([0x66, 0x0F, 0x38, 0x14]).r(), (_64b | compat) & sse41),
         inst("blendvpd", fmt("RM0", [rw(xmm1), r(align(xmm_m128)), r(xmm0)]), rex([0x66, 0x0F, 0x38, 0x15]).r(), (_64b | compat) & sse41),
         inst("vpblendw", fmt("RVMI", [w(xmm1), r(xmm2), r(xmm_m128), r(imm8)]), vex(L128)._66()._0f3a().w0().op(0x0E).r().ib(), (_64b | compat) & avx),
+        inst("vpblendd", fmt("RVMI", [w(xmm1), r(xmm2), r(xmm_m128), r(imm8)]), vex(L128)._66()._0f3a().w0().op(0x02).r().ib(), (_64b | compat) & avx2),
         inst("vpblendvb", fmt("RVMR", [w(xmm1), r(xmm2), r(xmm_m128), r(xmm3)]), vex(L128)._66()._0f3a().w0().op(0x4C).r().is4(), (_64b | compat) & avx),
         inst("vblendvps", fmt("RVMR", [w(xmm1), r(xmm2), r(xmm_m128), r(xmm3)]), vex(L128)._66()._0f3a().w0().op(0x4A).r().is4(), (_64b | compat) & avx),
         inst("vblendvpd", fmt("RVMR", [w(xmm1), r(xmm2), r(xmm_m128), r(xmm3)]), vex(L128)._66()._0f3a().w0().op(0x4B).r().is4(), (_64b | compat) & avx),

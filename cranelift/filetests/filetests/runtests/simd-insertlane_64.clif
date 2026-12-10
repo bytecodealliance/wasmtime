@@ -100,3 +100,26 @@ block0(v0: f64x2, v1: f64):
 }
 ; run: %insertlane_f64x2_through_stack2([0x1.0 0x1.0], 0x2.0) == [0x1.0 0x2.0]
 
+function %insertlane_f64x2_0_load(f64x2, f64) -> f64x2 {
+    ss0 = explicit_slot 16
+
+block0(v0: f64x2, v1: f64):
+    v2 = stack_addr.i64 ss0+3
+    store notrap v1, v2
+    v3 = load.f64 notrap v2
+    v4 = insertlane v0, v3, 0
+    return v4
+}
+; run: %insertlane_f64x2_0_load([0x1.0 0x2.0], -0x2.5) == [-0x2.5 0x2.0]
+
+function %insertlane_f64x2_1_load(f64x2, f64) -> f64x2 {
+    ss0 = explicit_slot 16
+
+block0(v0: f64x2, v1: f64):
+    v2 = stack_addr.i64 ss0+3
+    store notrap v1, v2
+    v3 = load.f64 notrap v2
+    v4 = insertlane v0, v3, 1
+    return v4
+}
+; run: %insertlane_f64x2_1_load([0x1.0 0x2.0], -0x2.5) == [0x1.0 -0x2.5]

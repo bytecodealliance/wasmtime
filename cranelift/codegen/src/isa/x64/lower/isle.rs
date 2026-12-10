@@ -1620,6 +1620,41 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         }
     }
 
+    fn psrldq_imm(&mut self, imm: Immediate, base: u8) -> Option<u8> {
+        let bytes = self.lower_ctx.get_immediate_data(imm).as_slice();
+        // The first byte determines the shift amount.
+        let n = byte_from_operand(*bytes.first()?, base).filter(|n| *n > 0)?;
+        bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| byte_from_operand(*b, base) == Some(i as u8 + n).filter(|j| *j < 16))
+            .then_some(n)
+    }
+
+    fn pslldq_imm(&mut self, imm: Immediate, base: u8) -> Option<u8> {
+        let bytes = self.lower_ctx.get_immediate_data(imm).as_slice();
+        // The last byte determines the shift amount.
+        let n = 15 - byte_from_operand(*bytes.last()?, base)?;
+        if n == 0 {
+            return None;
+        }
+        bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| byte_from_operand(*b, base) == (i as u8).checked_sub(n))
+            .then_some(n)
+    }
+
+    fn insertps_lhs_imm(&mut self, imm: Immediate) -> Option<u8> {
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+        insertps_imm([a, b, c, d], 0)
+    }
+
+    fn insertps_rhs_imm(&mut self, imm: Immediate) -> Option<u8> {
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+        insertps_imm([a, b, c, d], 4)
+    }
+
     fn shufps_imm(&mut self, imm: Immediate) -> Option<u8> {
         // The `shufps` instruction selects the first two elements from the
         // first vector and the second two elements from the second vector, so
@@ -1721,6 +1756,22 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         } else {
             None
         }
+    }
+
+    fn vpblendd_imm(&mut self, imm: Immediate) -> Option<u8> {
+        // First make sure that the shuffle immediate is selecting 32-bit lanes.
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+
+        // Each bit of the `vpblendd` immediate selects the corresponding
+        // 32-bit lane from the first operand (0) or the second operand (1).
+        // This means that the Nth lane selection must be either `N`, the Nth
+        // lane of the first operand, or `N + 4`, the Nth lane of the second.
+        let bit = |x: u8, i: u8| match x.checked_sub(i)? {
+            0 => Some(0),
+            4 => Some(1 << i),
+            _ => None,
+        };
+        Some(bit(a, 0)? | bit(b, 1)? | bit(c, 2)? | bit(d, 3)?)
     }
 
     fn pblendw_imm(&mut self, imm: Immediate) -> Option<u8> {
@@ -2134,3 +2185,37 @@ const I8X16_USHR_MASKS: [u8; 128] = [
     0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
     0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 ];
+
+/// Returns the `insertps` immediate, if applicable, for a 32-bit shuffle whose
+/// `lanes` all come, in order, from the operand whose lanes start at `base`
+/// except for one lane which comes from the other operand.
+fn insertps_imm(lanes: [u8; 4], base: u8) -> Option<u8> {
+    let other = 4 - base;
+    let mut imm = None;
+    for (i, lane) in lanes.iter().copied().enumerate() {
+        let i = i as u8;
+        // This lane is from the `base` operand, so ignore it.
+        if lane == base + i {
+            continue;
+        }
+        // This lane is not coming from `base`. If a prior lane come from
+        // somewhere else, `insertps` is inapplicable. If this lane doesn't come
+        // from `other`, it's also inapplicable.
+        if imm.is_some() || !(other..other + 4).contains(&lane) {
+            return None;
+        }
+
+        // `imm[7:6]` is the lane of the "other" operand copied over, and
+        // `imm[5:4]` is the destination lane.
+        imm = Some(((lane - other) << 6) | (i << 4));
+    }
+    imm
+}
+
+/// For a shuffle byte `b`, and an operand starting at byte `base`, returns the
+/// index of `b` within the `base` operand.
+///
+/// Returns `None` if `b` points to the other operand.
+fn byte_from_operand(b: u8, base: u8) -> Option<u8> {
+    b.checked_sub(base).filter(|b| *b < 16)
+}

@@ -1963,6 +1963,12 @@
 (rule (lower (insertlane _ vec @ (value_type $F64X2) val (u8_from_uimm8 0)))
       (x64_movsd_regmove vec val))
 
+;; f64x2.replace_lane with a loaded value can load straight into the lane.
+(rule 1 (lower (insertlane _ vec @ (value_type $F64X2) (sinkable_load_64 val) (u8_from_uimm8 0)))
+      (x64_movlps_load vec (sink_load_64 val)))
+(rule 1 (lower (insertlane _ vec @ (value_type $F64X2) (sinkable_load_64 val) (u8_from_uimm8 1)))
+      (x64_movhps_load vec (sink_load_64 val)))
+
 ;; f64x2.replace_lane 1
 ;;
 ;; Here the `movlhps` instruction is used specifically to specialize moving
@@ -3459,7 +3465,7 @@
 ;; standard `movss` and `movsd` instructions can be used as-if we're storing a
 ;; f32 or f64 despite the source perhaps being an integer vector since the
 ;; result of the instruction is the same.
-(rule 2 (lower (store (little_or_native_endian flags)
+(rule 3 (lower (store (little_or_native_endian flags)
                     (extractlane $F32 value (u8_from_uimm8 0))
                     address
                     offset))
@@ -3471,6 +3477,19 @@
                     offset))
       (side_effect
        (x64_movsd_store (to_amode flags address offset) value)))
+(rule 2 (lower (store (little_or_native_endian flags)
+                    (extractlane $F32 value (u8_from_uimm8 n))
+                    address
+                    offset))
+      (if-let true (has_sse41))
+      (side_effect
+       (x64_extractps_store (to_amode flags address offset) value n)))
+(rule 2 (lower (store (little_or_native_endian flags)
+                    (extractlane $F64 value (u8_from_uimm8 1))
+                    address
+                    offset))
+      (side_effect
+       (x64_movhps_store (to_amode flags address offset) value)))
 (rule 2 (lower (store (little_or_native_endian flags)
                     (extractlane $I8 value (u8_from_uimm8 n))
                     address
@@ -4932,6 +4951,36 @@
 
 ;; Rules for `shuffle` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Shuffles of one operand with a zero vector which shift the bytes of the
+;; operand up or down, filling in with zeros, are a `pslldq` or `psrldq`.
+(rule 18 (lower (shuffle _ a (vconst _ (u128_from_constant 0)) mask))
+         (if-let n (psrldq_imm mask 0))
+         (x64_psrldq a n))
+(rule 17 (lower (shuffle _ a (vconst _ (u128_from_constant 0)) mask))
+         (if-let n (pslldq_imm mask 0))
+         (x64_pslldq a n))
+(rule 16 (lower (shuffle _ (vconst _ (u128_from_constant 0)) b mask))
+         (if-let n (psrldq_imm mask 16))
+         (x64_psrldq b n))
+(rule 15 (lower (shuffle _ (vconst _ (u128_from_constant 0)) b mask))
+         (if-let n (pslldq_imm mask 16))
+         (x64_pslldq b n))
+
+;; Returns the shift amount of a shuffle which selects bytes from the operand
+;; whose bytes start at the given index, with all other bytes coming from the
+;; other operand which is known to be zero.
+(decl pure partial psrldq_imm (Immediate u8) u8)
+(extern constructor psrldq_imm psrldq_imm)
+(decl pure partial pslldq_imm (Immediate u8) u8)
+(extern constructor pslldq_imm pslldq_imm)
+
+;; With AVX2 blends of 32-bit lanes can use `vpblendd`.
+(rule 19 (lower (shuffle _ a b (vpblendd_imm n)))
+         (if-let true (use_avx2))
+         (x64_vpblendd a b n))
+(decl vpblendd_imm (u8) Immediate)
+(extern extractor vpblendd_imm vpblendd_imm)
+
 ;; Special case for `pblendw` which takes an 8-bit immediate where each bit
 ;; indicates which lane of the two operands is chosen for the output. A bit of
 ;; 0 chooses the corresponding 16-it lane from `a` and a bit of 1 chooses the
@@ -5004,6 +5053,25 @@
 (rule 6 (lower (shuffle _ a b (u128_from_immediate 0x1716_0706_1514_0504_1312_0302_1110_0100)))
       (x64_punpcklwd a b))
 
+;; Special case for i8-level and i16-level interleaving of one operand with
+;; itself.
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0707_0606_0505_0404_0303_0202_0101_0000)))
+      (let ((a Xmm a)) (x64_punpcklbw a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1717_1616_1515_1414_1313_1212_1111_1010)))
+      (let ((b Xmm b)) (x64_punpcklbw b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0f0f_0e0e_0d0d_0c0c_0b0b_0a0a_0909_0808)))
+      (let ((a Xmm a)) (x64_punpckhbw a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1f1f_1e1e_1d1d_1c1c_1b1b_1a1a_1919_1818)))
+      (let ((b Xmm b)) (x64_punpckhbw b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0706_0706_0504_0504_0302_0302_0100_0100)))
+      (let ((a Xmm a)) (x64_punpcklwd a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1716_1716_1514_1514_1312_1312_1110_1110)))
+      (let ((b Xmm b)) (x64_punpcklwd b b)))
+(rule 6 (lower (shuffle _ a _ (u128_from_immediate 0x0f0e_0f0e_0d0c_0d0c_0b0a_0b0a_0908_0908)))
+      (let ((a Xmm a)) (x64_punpckhwd a a)))
+(rule 6 (lower (shuffle _ _ b (u128_from_immediate 0x1f1e_1f1e_1d1c_1d1c_1b1a_1b1a_1918_1918)))
+      (let ((b Xmm b)) (x64_punpckhwd b b)))
+
 ;; Special case for i32-level interleaving of upper/low bytes.
 (rule 6 (lower (shuffle _ a b (u128_from_immediate 0x1f1e1d1c_0f0e0d0c_1b1a1918_0b0a0908)))
       (x64_punpckhdq a b))
@@ -5069,17 +5137,32 @@
 (decl shuffle_rhs_only (VecMask) VecMask)
 (extern extractor shuffle_rhs_only shuffle_rhs_only)
 
+;; Special case for the `insertps` instruction which replaces one 32-bit lane of
+;; one operand with any 32-bit lane of the other. Note that `insertps` only has
+;; the desired semantics when both operands are in memory, hence `put_in_xmm`.
+(rule 0 (lower (shuffle _ a b (insertps_lhs_imm imm)))
+        (if-let true (has_sse41))
+        (x64_insertps a (put_in_xmm b) imm))
+(rule -1 (lower (shuffle _ a b (insertps_rhs_imm imm)))
+        (if-let true (has_sse41))
+        (x64_insertps b (put_in_xmm a) imm))
+
+(decl insertps_lhs_imm (u8) Immediate)
+(extern extractor insertps_lhs_imm insertps_lhs_imm)
+(decl insertps_rhs_imm (u8) Immediate)
+(extern extractor insertps_rhs_imm insertps_rhs_imm)
+
 ;; For the case where the shuffle mask contains out-of-bounds values (values
 ;; greater than 31) we must mask off those resulting values in the result of
 ;; `vpermi2b`.
-(rule 0 (lower (shuffle _ a b (vec_mask_from_immediate (perm_from_mask_with_zeros mask zeros))))
+(rule -2 (lower (shuffle _ a b (vec_mask_from_immediate (perm_from_mask_with_zeros mask zeros))))
       (if-let true (has_avx512vl))
       (if-let true (has_avx512vbmi))
       (x64_andps (x64_vpermi2b (x64_xmm_load_const $I8X16 mask) a b) (const_to_xmm_mem_128 zeros)))
 
 ;; However, if the shuffle mask contains no out-of-bounds values, we can use
 ;; `vpermi2b` without any masking.
-(rule -1 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -3 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (if-let true (has_avx512vl))
       (if-let true (has_avx512vbmi))
       (x64_vpermi2b (x64_xmm_load_const $I8X16 (perm_from_mask mask)) a b))
@@ -5087,7 +5170,7 @@
 ;; If `lhs` and `rhs` are different, we must shuffle each separately and then OR
 ;; them together. This is necessary due to PSHUFB semantics. As in the case
 ;; above, we build the `constructed_mask` for each case statically.
-(rule -2 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -4 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (x64_por
         (lower_pshufb a (const_to_xmm_mem_128 (shuffle_0_15_mask mask)))
         (lower_pshufb b (const_to_xmm_mem_128 (shuffle_16_31_mask mask)))))
