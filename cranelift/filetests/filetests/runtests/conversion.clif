@@ -4,6 +4,7 @@ target aarch64
 target s390x
 target x86_64
 target x86_64 has_avx
+target x86_64 has_avx has_avx512f
 target riscv64 has_c has_zcb
 target riscv64
 target pulley32
@@ -264,6 +265,9 @@ block0(v0:f64):
 ; run: %f64_to_u32_sat(+Inf) == 0xffffffff
 ; run: %f64_to_u32_sat(-Inf) == 0
 ; run: %f64_to_u32_sat(0x4.c) == 4
+; run: %f64_to_u32_sat(-0x0.8) == 0
+; run: %f64_to_u32_sat(0x1.fffffffep31) == 0xffffffff
+; run: %f64_to_u32_sat(0x1.0p32) == 0xffffffff
 
 function %f32_to_u64_sat(f32) -> i64 {
 block0(v0:f32):
@@ -306,3 +310,5 @@ block0(v0:f64):
 ; run: %f64_to_u64_sat(-Inf) == 0
 ; run: %f64_to_u64_sat(0x4.c) == 4
 ; run: %f64_to_u64_sat(0xfffffffffffff.8) == 4503599627370495
+; run: %f64_to_u64_sat(0x1.fffffffffffffp63) == 0xffffffff_fffff800
+; run: %f64_to_u64_sat(0x1.0p64) == 0xffffffff_ffffffff

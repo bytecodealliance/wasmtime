@@ -3683,6 +3683,18 @@
 (rule 0 (x64_cvtsi2sd ty @ $I32 x y) (x64_cvtsi2sdl_a x (gpr_mem_32_for_ty ty y)))
 (rule 0 (x64_cvtsi2sd ty @ $I64 x y) (x64_cvtsi2sdq_a x (gpr_mem_64_for_ty ty y)))
 
+;; Helpers for creating AVX-512 scalar unsigned conversion instructions.
+(decl x64_vcvtusi2ss (Xmm GprMem64) Xmm)
+(rule (x64_vcvtusi2ss x y) (x64_vcvtusi2ssq_a x y))
+(decl x64_vcvtusi2sd (Xmm GprMem64) Xmm)
+(rule (x64_vcvtusi2sd x y) (x64_vcvtusi2sdq_a x y))
+(decl x64_vcvttss2usi (Type XmmMem32) Gpr)
+(rule (x64_vcvttss2usi $I32 x) (x64_vcvttss2usi_a x))
+(rule (x64_vcvttss2usi $I64 x) (x64_vcvttss2usi_aq x))
+(decl x64_vcvttsd2usi (Type XmmMem64) Gpr)
+(rule (x64_vcvttsd2usi $I32 x) (x64_vcvttsd2usi_a x))
+(rule (x64_vcvttsd2usi $I64 x) (x64_vcvttsd2usi_aq x))
+
 ;; Helper for creating `cvttps2dq` instructions.
 (decl x64_cvttps2dq (XmmMem128) Xmm)
 (rule 1 (x64_cvttps2dq x)

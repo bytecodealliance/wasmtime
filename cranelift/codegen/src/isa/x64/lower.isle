@@ -3990,6 +3990,14 @@
 (rule (lower (fcvt_from_uint ty val @ (value_type $I64)))
       (cvt_u64_to_float_seq ty val))
 
+(rule 2 (lower (fcvt_from_uint $F32 val @ (value_type $I64)))
+      (if-let true (has_avx512f))
+      (x64_vcvtusi2ss (xmm_zero $F32X4) val))
+
+(rule 2 (lower (fcvt_from_uint $F64 val @ (value_type $I64)))
+      (if-let true (has_avx512f))
+      (x64_vcvtusi2sd (xmm_zero $F64X2) val))
+
 ;; Base case of u64x2 being converted to f64x2. No native instruction for this
 ;; is available so it's emulated through a series of instructions that exploit
 ;; the binary representation of 64-bit floats. This sequence of instructions is
@@ -4107,6 +4115,16 @@
 
 (rule (lower (fcvt_to_uint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
       (cvt_float_to_uint_seq out_ty val true))
+
+;; With AVX-512 out-of-range values convert to the maximum unsigned integer so
+;; only negative values and NaN need to be clamped to zero beforehand.
+(rule 1 (lower (fcvt_to_uint_sat (ty_32_or_64 out_ty) val @ (value_type $F32)))
+      (if-let true (has_avx512f))
+      (x64_vcvttss2usi out_ty (x64_maxss val (xmm_zero $F32X4))))
+
+(rule 1 (lower (fcvt_to_uint_sat (ty_32_or_64 out_ty) val @ (value_type $F64)))
+      (if-let true (has_avx512f))
+      (x64_vcvttsd2usi out_ty (x64_maxsd val (xmm_zero $F64X2))))
 
 (rule (lower (fcvt_to_sint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
       (cvt_float_to_sint_seq out_ty val false))
