@@ -93,9 +93,7 @@ block0(v0: i32x4, v1: i32x4, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpand %xmm0, %xmm1, %xmm4
-;   vpandn %xmm2, %xmm0, %xmm6
-;   vpor %xmm4, %xmm6, %xmm0
+;   vpternlogd $0xca, %xmm2, %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -105,9 +103,7 @@ block0(v0: i32x4, v1: i32x4, v2: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpand %xmm0, %xmm1, %xmm4
-;   vpandn %xmm2, %xmm0, %xmm6
-;   vpor %xmm4, %xmm6, %xmm0
+;   vpternlogd $0xca, %xmm2, %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

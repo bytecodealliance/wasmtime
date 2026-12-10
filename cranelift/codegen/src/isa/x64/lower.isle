@@ -1727,7 +1727,7 @@
 
 ;;;; Rules for `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (bitselect ty @ (multi_lane _bits _lanes) condition
+(rule -1 (lower (bitselect ty @ (multi_lane _bits _lanes) condition
                                   if_true
                                   if_false))
       ;; a = and if_true, condition
@@ -1737,6 +1737,29 @@
             (a Xmm (sse_and ty if_true cond_xmm))
             (b Xmm (sse_and_not ty cond_xmm if_false)))
         (sse_or ty b a)))
+
+;; With AVX-512 `vpternlogd` takes corresponding bits of the operands, creates a
+;; 3-bit integer indexes into the immediate here, and that produces the bit of
+;; the result. We want:
+;;
+;;  | condition | if_true | if_false | output |
+;;  |-----------|---------|----------|--------|
+;;  |         0 |       0 |        0 |      0 |
+;;  |         0 |       0 |        1 |      1 |
+;;  |         0 |       1 |        0 |      0 |
+;;  |         0 |       1 |        1 |      1 |
+;;  |         1 |       0 |        0 |      0 |
+;;  |         1 |       0 |        1 |      0 |
+;;  |         1 |       1 |        0 |      1 |
+;;  |         1 |       1 |        1 |      1 |
+;;
+;; and the output column, 0b11001010 == 0xca, is our immediate.
+(rule 0 (lower (bitselect ty @ (multi_lane _bits _lanes) condition
+                                    if_true
+                                    if_false))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpternlogd condition if_true if_false 0xca))
 
 ;; If every byte of the condition is guaranteed to be all ones or all zeroes,
 ;; we can use x64_blend.
