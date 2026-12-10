@@ -10,12 +10,19 @@ impl Wizer {
     /// Given the initialized snapshot, rewrite the Wasm so that it is already
     /// initialized.
     ///
+    /// `remove_init_exports` controls whether the init function export (unless
+    /// `keep_init_func` is set) and the WASI reactor `_initialize` export are
+    /// removed. This should only be set when `module` is being wizened on its
+    /// own. Modules inside a component must keep these exports because other
+    /// definitions in the component (e.g. a `canon lift` of the init function)
+    /// may still refer to them; the component-level rewrite is responsible for
+    /// removing the component's init function export instead.
     pub(crate) fn rewrite(
         &self,
         module: &ModuleContext<'_>,
         snapshot: &Snapshot,
         renames: &FuncRenames,
-        remove_wasi_initialize: bool,
+        remove_init_exports: bool,
     ) -> Vec<u8> {
         log::debug!("Rewriting input Wasm to pre-initialized state");
 
@@ -130,10 +137,9 @@ impl Wizer {
                 s if s.id == u8::from(SectionId::Export) => {
                     let mut exports = wasm_encoder::ExportSection::new();
                     for export in module.exports() {
-                        if (export.name == self.get_init_func() && !self.get_keep_init_func())
-                            || (remove_wasi_initialize
-                                && has_wasi_initialize
-                                && export.name == "_initialize")
+                        if remove_init_exports
+                            && ((export.name == self.get_init_func() && !self.get_keep_init_func())
+                                || (has_wasi_initialize && export.name == "_initialize"))
                         {
                             continue;
                         }

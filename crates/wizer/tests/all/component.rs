@@ -646,6 +646,54 @@ async fn export_is_removed() -> Result<()> {
     }
 }
 
+// Regression test for #13168: `wit-bindgen` names the core export the same as
+// the component export (`wizer-initialize`). Removing the component export must
+// not also remove the core export, because the component's `canon lift` still
+// refers to it.
+#[tokio::test]
+async fn core_export_named_like_init_func() -> Result<()> {
+    let wasm = wizen(&wat::parse_str(
+        r#"(component
+            (core module $m
+                (func (export "wizer-initialize"))
+                (func (export "run") (param i32) (result i32)
+                    i32.const 42
+                )
+            )
+            (core instance $i (instantiate $m))
+            (func (export "wizer-initialize") (canon lift (core func $i "wizer-initialize")))
+            (func (export "run") (param "arg" s32) (result s32) (canon lift (core func $i "run")))
+        )"#,
+    )?)
+    .await?;
+    run_wasm(0, 42, &wasm).await?;
+
+    let mut component_exports = Vec::new();
+    let mut core_exports = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
+        match payload? {
+            wasmparser::Payload::ComponentExportSection(s) => {
+                for e in s {
+                    component_exports.push(e?.name.name);
+                }
+            }
+            wasmparser::Payload::ExportSection(s) => {
+                for e in s {
+                    core_exports.push(e?.name);
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(component_exports, ["run"]);
+    // The core module's `wizer-initialize` export is left in place because
+    // the component still aliases and lifts it (the lift is just no longer
+    // exported).
+    assert_eq!(core_exports, ["wizer-initialize", "run"]);
+
+    Ok(())
+}
+
 // For the time being, Wizer should _not_ remove the `_initialize` export if
 // present, even though it will become unreachable by virtual of `start`
 // functions being removed.  That's because `wit-component` creates an alias to
@@ -686,19 +734,31 @@ async fn leave_wasip1_initialize() -> Result<()> {
 }
 
 #[tokio::test]
-async fn rust_regex() -> Result<()> {
+async fn rust_regex_keep_init_func() -> Result<()> {
     let _ = env_logger::try_init();
     let component = test_programs_artifacts::wizer_regex_component_bytes!();
 
-    // FIXME(#13186) Rather than using the `wizen` helper function, we use
-    // Wizer directly here because, currently, this test is broken if
-    // `keep_init_func(true)` is not set.
     let mut store = store()?;
     let (wizened_component, _) = Wizer::new()
         .keep_init_func(true)
         .run_component(&mut store, component, instantiate)
         .await
         .context("Wizer::run_component")?;
+
+    run_wasm(1, 42, &wizened_component)
+        .await
+        .context("run_wasm")?;
+
+    Ok(())
+}
+
+// Regression test for #13168, using the default `keep_init_func(false)`.
+#[tokio::test]
+async fn rust_regex() -> Result<()> {
+    let _ = env_logger::try_init();
+    let component = test_programs_artifacts::wizer_regex_component_bytes!();
+
+    let wizened_component = wizen(component).await.context("wizen")?;
 
     run_wasm(1, 42, &wizened_component)
         .await
