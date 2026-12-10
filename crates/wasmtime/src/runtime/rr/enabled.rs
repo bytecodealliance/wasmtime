@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use crate::runtime::vm::VMFuncRef;
-use crate::store::{AutoAssertNoGc, StoreOpaque};
+use crate::store::{AutoAssertNoGc, InstanceId, StoreOpaque};
 use crate::{AsContextMut, Engine, Func, Memory, Store, Val, ValRaw};
 use alloc::sync::Arc;
 use core::ops::Range;
@@ -9,6 +9,8 @@ use wasmtime_core::undo::Undo;
 use wasmtime_environ::RrCallKind;
 
 mod codec;
+#[cfg(feature = "component-model")]
+mod component;
 mod growth;
 mod init;
 mod objects;
@@ -27,22 +29,38 @@ const NOT_RECORDED: u32 = u32::MAX;
 pub type Checksum = [u8; 32];
 
 /// Returns the core modules that `engine` compiles from `wasm`, with their
-/// checksums. `wasm` is a core module, in the binary or (with the `wat`
-/// feature) text format, which is returned as is.
+/// checksums. `wasm` is a core module or a component, in the binary or (with
+/// the `wat` feature) text format.
+///
+/// A core module is returned as is. A component's modules are those nested in
+/// it, at any depth, and the adapter modules that Wasmtime generates for it,
+/// which depend on the engine's configuration.
 ///
 /// A trace refers to the modules it instantiates by these checksums, so this
 /// can be used to find or package the bytecode that replaying it requires.
 pub fn core_modules(engine: &crate::Engine, wasm: &[u8]) -> Result<Vec<(Checksum, Vec<u8>)>> {
-    #[cfg(feature = "wat")]
-    let parsed = wat::parse_bytes(wasm).map_err(|e| format_err!("{e}"))?;
-    #[cfg(feature = "wat")]
-    let wasm = &*parsed;
     let checksum = |wasm: &[u8]| *wasmtime_environ::WasmChecksum::from_binary(wasm, true);
-    if !wasmparser::Parser::is_component(wasm) {
-        return Ok(vec![(checksum(wasm), wasm.to_vec())]);
-    }
-    let _ = engine;
-    bail!("record/replay does not support components")
+    // Find the modules as compilation does, which handles the text format and
+    // generates a component's adapter modules.
+    #[cfg(any(feature = "cranelift", feature = "winch"))]
+    let modules = {
+        let mut builder = crate::CodeBuilder::new(engine);
+        builder.wasm_binary_or_text(wasm, None)?;
+        builder.core_modules()?
+    };
+    #[cfg(not(any(feature = "cranelift", feature = "winch")))]
+    let modules = {
+        let _ = engine;
+        ensure!(
+            wasmparser::Parser::is_core_wasm(wasm),
+            "finding the core modules of anything but a binary core module requires a compiler"
+        );
+        vec![wasm.to_vec()]
+    };
+    Ok(modules
+        .into_iter()
+        .map(|wasm| (checksum(&wasm), wasm))
+        .collect())
 }
 
 /// Formats a checksum as hexadecimal, as in file names and messages.
@@ -313,8 +331,9 @@ impl<T: 'static> Store<T> {
     /// for a poisoned recording; such a trace cannot be replayed. A failed
     /// recording is discarded and recording is disabled on the store.
     ///
-    /// A recording may end while guest calls are unfinished, for example
-    /// after a host panic; replay then ends with them suspended.
+    /// A recording may end while guest calls are unfinished, for example with
+    /// component-model tasks suspended in host calls or after a host panic;
+    /// replay then ends with them suspended.
     pub fn finish_recording(&mut self) -> Result<Trace> {
         let store = self.as_context_mut().0;
         ensure!(store.rr.recording(), "store is not recording");
@@ -552,8 +571,8 @@ impl StoreOpaque {
     }
 
     /// The `rr_enter` builtin, which the trampolines of record/replay engines
-    /// call while the store records. Returns the call's ID, or
-    /// [`NOT_RECORDED`].
+    /// call while the store records, where `caller` is the calling instance.
+    /// Returns the call's ID, or [`NOT_RECORDED`].
     ///
     /// # Safety
     ///
@@ -562,11 +581,15 @@ impl StoreOpaque {
     /// function references this store owns.
     pub(crate) unsafe fn rr_enter(
         &mut self,
+        caller: InstanceId,
         func: NonNull<VMFuncRef>,
         raw: *const ValRaw,
         kind: RrCallKind,
     ) -> Result<u32> {
-        if !self.rr.recording() {
+        // The host calls component functions with the store's dummy instance
+        // as their caller, which is not a call by Wasm.
+        let host_to_host = kind == RrCallKind::WasmToHost && self.instance_is_dummy(caller);
+        if !self.rr.recording() || host_to_host {
             return Ok(NOT_RECORDED);
         }
         // SAFETY: inherited from this function's contract.

@@ -3566,24 +3566,34 @@ impl Instance {
                             .options_memory(store_opaque, write_options)
                             .as_ptr()
                     {
-                        let memory = read_instance.options_memory_mut(store_opaque, read_options);
-                        memory.copy_within(
-                            write_address..write_address + write_length_in_bytes,
-                            read_address,
-                        );
+                        // Both ends use the same memory, or neither has one, in
+                        // which case there is nothing to copy. Both ranges were
+                        // bounds-checked when the read and write began.
+                        if let Some(memory) =
+                            read_instance.options_memory_handle(store_opaque, read_options)
+                            && memory
+                                .internal_copy_within(
+                                    store_opaque,
+                                    write_address..write_address + write_length_in_bytes,
+                                    read_address,
+                                )
+                                .is_err()
+                        {
+                            bail_bug!("out-of-bounds stream copy");
+                        }
                     } else {
                         let src = write_instance.options_memory(store_opaque, write_options)
                             [write_address..][..write_length_in_bytes]
                             .as_ptr();
-                        let dst = read_instance
-                            .options_memory_range_mut(
-                                store_opaque,
-                                read_options,
-                                read_address,
-                                read_length_in_bytes,
-                            )
-                            .unwrap()
-                            .as_mut_ptr();
+                        let Some(dst) = read_instance.options_memory_range_mut(
+                            store_opaque,
+                            read_options,
+                            read_address,
+                            read_length_in_bytes,
+                        ) else {
+                            bail_bug!("out-of-bounds stream read buffer");
+                        };
+                        let dst = dst.as_mut_ptr();
 
                         // SAFETY: Both `src` and `dst` have been validated
                         // above to be valid pointers as they're derived from

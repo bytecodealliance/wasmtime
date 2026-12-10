@@ -20,8 +20,8 @@ use crate::runtime::vm::{
     VMStoreContext, VMStoreRawPtr, VMTableImport, VMTransmitLocalState, VMTypedResource,
     VMWasmCallFunction, ValRaw, VmPtr, VmSafe, catch_unwind_and_record_trap,
 };
-use crate::store::InstanceId;
-use crate::{Func, Result, bail, vm};
+use crate::store::{InstanceId, StoreOpaque};
+use crate::{Func, Memory, Result, bail, vm};
 use alloc::alloc::Layout;
 use alloc::sync::Arc;
 use core::mem;
@@ -408,6 +408,12 @@ pub struct ComponentInstance {
     /// `Store` that this component belongs to.
     instances: TryPrimaryMap<RuntimeInstanceIndex, InstanceId>,
 
+    /// The `Memory` handle of each runtime memory, once it is initialized.
+    ///
+    /// Runtime memories are those of canonical options, which validation
+    /// requires to be non-shared, so each has a handle.
+    memories: TryPrimaryMap<RuntimeMemoryIndex, Option<Memory>>,
+
     /// Storage for the type information about resources within this component
     /// instance.
     resource_types: Arc<TryPrimaryMap<ResourceIndex, ResourceType>>,
@@ -621,11 +627,18 @@ impl ComponentInstance {
                 .unwrap(),
         )?;
 
+        let num_memories = component.env_component().num_runtime_memories;
+        let mut memories = TryPrimaryMap::with_capacity(num_memories.try_into().unwrap())?;
+        for _ in 0..num_memories {
+            memories.push(None)?;
+        }
+
         let mut ret = OwnedInstance::new(ComponentInstance {
             id,
             offsets,
             instance_states,
             instances,
+            memories,
             component: component.clone(),
             resource_types,
             imports: imports.clone(),
@@ -675,6 +688,12 @@ impl ComponentInstance {
             debug_assert!(ret.as_ptr() as usize != INVALID_PTR);
             ret.as_non_null()
         }
+    }
+
+    /// Returns the `Memory` handle for the runtime memory `idx`, or `None` if
+    /// it has not been initialized during instantiation yet.
+    pub fn runtime_memory_handle(&self, idx: RuntimeMemoryIndex) -> Option<Memory> {
+        self.memories[idx]
     }
 
     /// Returns the runtime table definition and associated instance `VMContext`
@@ -812,11 +831,13 @@ impl ComponentInstance {
     /// Note that it should be a property of the component model that the `ptr`
     /// here is never needed prior to it being configured here in the instance.
     pub fn set_runtime_memory(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         idx: RuntimeMemoryIndex,
         ptr: NonNull<VMMemoryDefinition>,
+        memory: Option<Memory>,
     ) {
         unsafe {
+            self.as_mut().get_unchecked_mut().memories[idx] = memory;
             let offset = self.offsets.memories().at(idx);
             let storage = self.vmctx_plus_offset_mut::<VmPtr<VMMemoryDefinition>>(offset);
             debug_assert!((*storage).as_ptr() as usize == INVALID_PTR);
@@ -1386,10 +1407,11 @@ impl InstanceFlags {
     }
 
     #[inline]
-    pub unsafe fn set_may_leave(&mut self, val: bool) {
+    pub unsafe fn set_may_leave(&mut self, store: &mut StoreOpaque, val: bool) {
         unsafe {
             self.as_raw().as_mut().set_i32(val as i32);
         }
+        store.rr_flags_written(self.as_raw());
     }
 
     #[inline]

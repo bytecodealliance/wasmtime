@@ -13,7 +13,7 @@ use crate::runtime::vm::VMTypedResource;
 use crate::runtime::vm::component::{ComponentInstance, TypedResourceIndex};
 use crate::runtime::vm::{self, CallKind, VMFuncRef, VMStore};
 use crate::store::{AsStoreOpaque, Asyncness, StoreOpaque};
-use crate::{AsContext, AsContextMut, Engine, Module, StoreContextMut};
+use crate::{AsContext, AsContextMut, Engine, Memory, Module, StoreContextMut};
 use alloc::sync::Arc;
 use core::marker;
 use core::pin::Pin;
@@ -399,16 +399,47 @@ impl Instance {
             .resource_rep(TypedResourceIndex::Component { ty, index })
     }
 
-    /// Implementation of the `resource.drop` intrinsic.
+    /// Implementation of the `resource.drop` intrinsic: drops the handle
+    /// `index` in the table `ty` and, if that destroys the resource, runs its
+    /// destructor, if any.
     pub(crate) fn resource_drop(
         self,
-        store: &mut StoreOpaque,
+        store: &mut dyn VMStore,
         ty: TypeResourceTableIndex,
         index: u32,
-    ) -> Result<Option<u32>> {
-        store
+    ) -> Result<()> {
+        let Some(rep) = store
             .component_resource_tables(Some(self))?
-            .resource_drop(TypedResourceIndex::Component { ty, index })
+            .resource_drop(TypedResourceIndex::Component { ty, index })?
+        else {
+            return Ok(());
+        };
+
+        let instance = self.id().get(store);
+        let (table_instance, resource) = match &instance.component().types()[ty] {
+            TypeResourceTable::Concrete { ty, instance } => (*instance, *ty),
+            TypeResourceTable::Abstract(_) => crate::bail_bug!("dropping an abstract resource"),
+        };
+        let Some(dtor) = instance.resource_destructor(resource) else {
+            return Ok(());
+        };
+
+        let owner = instance
+            .component()
+            .env_component()
+            .defined_resource_instance(resource);
+        if let Some(owner) = owner
+            && owner != table_instance
+            // SAFETY: the flags belong to this live instance.
+            && !unsafe { instance.instance_flags(table_instance).may_leave() }
+        {
+            bail!(crate::Trap::CannotLeaveComponent);
+        }
+        let owner = owner.map(|owner| self.runtime_instance(owner));
+
+        // SAFETY: the destructors of an instance belong to its store, and
+        // have been type-checked to take one `i32` and return nothing.
+        unsafe { store.call_resource_destructor(dtor, rep, owner) }
     }
 
     pub(crate) fn resource_transfer_own(
@@ -466,22 +497,17 @@ impl Instance {
         &self.id.get(store).component().env_component().options[options]
     }
 
-    fn options_memory_raw(
+    /// The linear memory of the canonical options `options`, if they have one.
+    pub(crate) fn options_memory_handle(
         &self,
         store: &StoreOpaque,
         options: OptionsIndex,
-    ) -> Option<NonNull<vm::VMMemoryDefinition>> {
+    ) -> Option<Memory> {
         let instance = self.id.get(store);
-        let options = &instance.component().env_component().options[options];
-        let memory = match options.data_model {
-            CanonicalOptionsDataModel::Gc { .. } => return None,
-            CanonicalOptionsDataModel::LinearMemory(o) => match o.memory {
-                Some(m) => m,
-                None => return None,
-            },
-        };
-
-        Some(instance.runtime_memory(memory))
+        match instance.component().env_component().options[options].data_model {
+            CanonicalOptionsDataModel::Gc { .. } => None,
+            CanonicalOptionsDataModel::LinearMemory(o) => instance.runtime_memory_handle(o.memory?),
+        }
     }
 
     pub(crate) fn options_memory<'a>(
@@ -489,17 +515,9 @@ impl Instance {
         store: &'a StoreOpaque,
         options: OptionsIndex,
     ) -> &'a [u8] {
-        let memory = match self.options_memory_raw(store, options) {
-            Some(m) => m,
-            None => return &[],
-        };
-        // SAFETY: we're borrowing the entire `StoreOpaque` which owns the
-        // memory allocation to return the result of memory. That means that the
-        // lifetime connection here should be safe and the actual ptr/length are
-        // trusted parts of the runtime here.
-        unsafe {
-            let memory = memory.as_ref();
-            core::slice::from_raw_parts(memory.base.as_ptr(), memory.current_length())
+        match self.options_memory_handle(store, options) {
+            Some(memory) => memory.data_in_store(store),
+            None => &[],
         }
     }
 
@@ -508,15 +526,9 @@ impl Instance {
         store: &'a mut StoreOpaque,
         options: OptionsIndex,
     ) -> &'a mut [u8] {
-        let memory = match self.options_memory_raw(store, options) {
-            Some(m) => m,
-            None => return &mut [],
-        };
-        // SAFETY: See `options_memory` comment above, and note that this is
-        // taking `&mut StoreOpaque` to thread the lifetime through instead.
-        unsafe {
-            let memory = memory.as_ref();
-            core::slice::from_raw_parts_mut(memory.base.as_ptr(), memory.current_length())
+        match self.options_memory_handle(store, options) {
+            Some(memory) => memory.internal_data_mut(store),
+            None => &mut [],
         }
     }
 
@@ -528,8 +540,11 @@ impl Instance {
         offset: usize,
         len: usize,
     ) -> Option<&'a mut [u8]> {
-        let end = offset.checked_add(len)?;
-        self.options_memory_mut(store, options).get_mut(offset..end)
+        let range = offset..offset.checked_add(len)?;
+        match self.options_memory_handle(store, options) {
+            Some(memory) => memory.internal_data_range_mut(store, range).ok(),
+            None => <&mut [u8]>::default().get_mut(range),
+        }
     }
 
     /// Helper function to simultaneously get a borrow to this instance's
@@ -713,9 +728,6 @@ impl<'a> Instantiator<'a> {
         imports: &'a Arc<PrimaryMap<RuntimeImportIndex, RuntimeImport>>,
     ) -> Result<Instantiator<'a>> {
         let env_component = component.env_component();
-        // The trace does not yet represent component instantiation, or calls
-        // across the component boundary.
-        store.rr.reject("components")?;
         let (modules, engine, breakpoints) = store.modules_and_engine_and_breakpoints_mut();
         modules.register_component(component, engine, breakpoints)?;
         let imported_resources: ImportedResources =
@@ -957,13 +969,16 @@ impl<'a> Instantiator<'a> {
     }
 
     fn extract_memory(&mut self, store: &mut StoreOpaque, memory: &ExtractMemory) {
-        let import = match lookup_vmexport(store, self.id, &memory.export) {
-            crate::runtime::vm::Export::Memory(memory) => memory.vmimport(store),
-            crate::runtime::vm::Export::SharedMemory(_, import) => import,
+        let (import, handle) = match lookup_vmexport(store, self.id, &memory.export) {
+            crate::runtime::vm::Export::Memory(memory) => (memory.vmimport(store), Some(memory)),
+            crate::runtime::vm::Export::SharedMemory(_, import) => (import, None),
             _ => unreachable!(),
         };
-        self.instance_mut(store)
-            .set_runtime_memory(memory.index, import.from.as_non_null());
+        self.instance_mut(store).set_runtime_memory(
+            memory.index,
+            import.from.as_non_null(),
+            handle,
+        );
     }
 
     fn extract_realloc(&mut self, store: &mut StoreOpaque, realloc: &ExtractRealloc) {

@@ -152,99 +152,128 @@ pub(crate) fn build_component_artifacts<T: FinishedObject>(
     unsafe_intrinsics_import: Option<&str>,
     obj_state: &T::State,
 ) -> Result<(T, Option<wasmtime_environ::component::ComponentArtifacts>)> {
-    use wasmtime_environ::ScopeVec;
-    use wasmtime_environ::component::{
-        CompiledComponentInfo, ComponentArtifacts, ComponentTypesBuilder,
-    };
+    use wasmtime_environ::component::{CompiledComponentInfo, ComponentArtifacts};
 
     let compiler = engine.try_compiler()?;
     let tunables = engine.tunables();
 
+    translate_component(
+        engine,
+        binary,
+        unsafe_intrinsics_import,
+        |mut types, component, mut module_translations| {
+            for (_, translation) in module_translations.iter_mut() {
+                prepare_translation(
+                    engine,
+                    compiler,
+                    translation,
+                    types.module_types_builder_mut(),
+                );
+            }
+
+            let compile_inputs = CompileInputs::for_component(
+                engine,
+                &types,
+                &component,
+                module_translations.iter_mut().map(|(i, translation)| {
+                    let functions = mem::take(&mut translation.function_body_inputs);
+                    (i, &*translation, functions)
+                }),
+            );
+            let unlinked_compile_outputs =
+                compile_inputs.compile(&engine, types.module_types_builder())?;
+
+            let PreLinkOutput {
+                needs_gc_heap,
+                compiled_funcs,
+                indices,
+            } = unlinked_compile_outputs.pre_link();
+            for (_, t) in &mut module_translations {
+                t.module.needs_gc_heap |= needs_gc_heap
+            }
+
+            // Collect bytecode slices here before moving `module_translations` below.
+            let module_wasms = if tunables.debug_guest {
+                module_translations
+                    .values()
+                    .map(|t| t.wasm)
+                    .collect::<Vec<_>>()
+            } else {
+                vec![]
+            };
+
+            let mut object = compiler.object(ObjectKind::Component)?;
+            engine.append_compiler_info(&mut object)?;
+            engine.append_bti(&mut object);
+
+            let (mut object, compilation_artifacts) = indices.link_and_append_code(
+                object,
+                engine,
+                compiled_funcs,
+                module_translations,
+                None, // TODO: Support dwarf packages for components.
+            )?;
+
+            if tunables.debug_guest {
+                object.append_wasm_bytecode(module_wasms);
+            }
+
+            let (types, ty) = types.finish(&component.component);
+
+            let info = CompiledComponentInfo {
+                component: component.component,
+            };
+            let artifacts = ComponentArtifacts {
+                info,
+                table: compilation_artifacts.table,
+                ty,
+                types,
+                static_modules: compilation_artifacts.modules.into(),
+                checksum: WasmChecksum::from_binary(binary, tunables.rr.is_some()),
+            };
+            object.serialize_info(&artifacts);
+
+            compiler.release_caches();
+
+            let result = T::finish_object(object, obj_state)?;
+            Ok((result, Some(artifacts)))
+        },
+    )
+}
+
+/// Validates and translates the component `binary`, as compilation does, and
+/// passes the result to `f`: the component's types, its translation, and the
+/// translations of its core modules. These are the modules nested in the
+/// component, at any depth, and the adapter modules that Wasmtime generates for
+/// it, which depend on the engine's configuration.
+///
+/// Compilation continues from here to compile the modules, while
+/// record/replay stops here to find the modules that a component compiles.
+#[cfg(feature = "component-model")]
+pub(crate) fn translate_component<R>(
+    engine: &Engine,
+    binary: &[u8],
+    unsafe_intrinsics_import: Option<&str>,
+    f: impl for<'data> FnOnce(
+        wasmtime_environ::component::ComponentTypesBuilder,
+        wasmtime_environ::component::ComponentTranslation,
+        PrimaryMap<StaticModuleIndex, ModuleTranslation<'data>>,
+    ) -> Result<R>,
+) -> Result<R> {
+    use wasmtime_environ::ScopeVec;
+    use wasmtime_environ::component::ComponentTypesBuilder;
+
     let scope = ScopeVec::new();
     let mut validator = wasmparser::Validator::new_with_features(engine.features());
     let mut types = ComponentTypesBuilder::new(&validator);
-    let mut translator = Translator::new(tunables, &mut validator, &mut types, &scope);
+    let mut translator = Translator::new(engine.tunables(), &mut validator, &mut types, &scope);
     if let Some(name) = unsafe_intrinsics_import {
         translator.expose_unsafe_intrinsics(name);
     }
-    let (component, mut module_translations) = translator
+    let (component, module_translations) = translator
         .translate(binary)
         .context("failed to parse WebAssembly module")?;
-
-    for (_, translation) in module_translations.iter_mut() {
-        prepare_translation(
-            engine,
-            compiler,
-            translation,
-            types.module_types_builder_mut(),
-        );
-    }
-
-    let compile_inputs = CompileInputs::for_component(
-        engine,
-        &types,
-        &component,
-        module_translations.iter_mut().map(|(i, translation)| {
-            let functions = mem::take(&mut translation.function_body_inputs);
-            (i, &*translation, functions)
-        }),
-    );
-    let unlinked_compile_outputs = compile_inputs.compile(&engine, types.module_types_builder())?;
-
-    let PreLinkOutput {
-        needs_gc_heap,
-        compiled_funcs,
-        indices,
-    } = unlinked_compile_outputs.pre_link();
-    for (_, t) in &mut module_translations {
-        t.module.needs_gc_heap |= needs_gc_heap
-    }
-
-    // Collect bytecode slices here before moving `module_translations` below.
-    let module_wasms = if tunables.debug_guest {
-        module_translations
-            .values()
-            .map(|t| t.wasm)
-            .collect::<Vec<_>>()
-    } else {
-        vec![]
-    };
-
-    let mut object = compiler.object(ObjectKind::Component)?;
-    engine.append_compiler_info(&mut object)?;
-    engine.append_bti(&mut object);
-
-    let (mut object, compilation_artifacts) = indices.link_and_append_code(
-        object,
-        engine,
-        compiled_funcs,
-        module_translations,
-        None, // TODO: Support dwarf packages for components.
-    )?;
-
-    if tunables.debug_guest {
-        object.append_wasm_bytecode(module_wasms);
-    }
-
-    let (types, ty) = types.finish(&component.component);
-
-    let info = CompiledComponentInfo {
-        component: component.component,
-    };
-    let artifacts = ComponentArtifacts {
-        info,
-        table: compilation_artifacts.table,
-        ty,
-        types,
-        static_modules: compilation_artifacts.modules.into(),
-        checksum: WasmChecksum::from_binary(binary, tunables.rr.is_some()),
-    };
-    object.serialize_info(&artifacts);
-
-    compiler.release_caches();
-
-    let result = T::finish_object(object, obj_state)?;
-    Ok((result, Some(artifacts)))
+    f(types, component, module_translations)
 }
 
 fn prepare_translation(

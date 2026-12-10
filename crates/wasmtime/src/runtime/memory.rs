@@ -480,7 +480,10 @@ impl Memory {
         &self,
         store: impl Into<StoreContextMut<'a, T>>,
     ) -> &'a mut [u8] {
-        let store = store.into().0;
+        self.internal_data_mut(store.into().0)
+    }
+
+    pub(crate) fn internal_data_mut<'a>(&self, store: &'a mut StoreOpaque) -> &'a mut [u8] {
         let len = self.internal_data_size(store);
         store.rr_track_memory(*self, 0..len);
         self.data_mut_untracked(store)
@@ -580,10 +583,60 @@ impl Memory {
         store: impl Into<StoreContextMut<'a, T>>,
         range: Range<usize>,
     ) -> Result<&'a mut [u8], MemoryAccessError> {
-        let store = store.into();
+        self.internal_data_range_mut(store.into().0, range)
+    }
+
+    /// Copies the bytes of this memory in the range `src` to the offset `dst`,
+    /// as with `<[u8]>::copy_within`. The two ranges may overlap.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either range is out of bounds of this memory, in
+    /// which case nothing is copied.
+    ///
+    /// # Record/replay
+    ///
+    /// Only the destination range is considered modified, as with
+    /// [`Memory::data_range_mut`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if this memory doesn't belong to `store`.
+    pub fn copy_within(
+        &self,
+        mut store: impl AsContextMut,
+        src: Range<usize>,
+        dst: usize,
+    ) -> Result<(), MemoryAccessError> {
+        self.internal_copy_within(store.as_context_mut().0, src, dst)
+    }
+
+    pub(crate) fn internal_copy_within(
+        &self,
+        store: &mut StoreOpaque,
+        src: Range<usize>,
+        dst: usize,
+    ) -> Result<(), MemoryAccessError> {
+        let len = self.internal_data_size(store);
+        let dst = src
+            .end
+            .checked_sub(src.start)
+            .and_then(|n| Some(dst..dst.checked_add(n)?))
+            .filter(|dst| src.end <= len && dst.end <= len)
+            .ok_or(MemoryAccessError { _private: () })?;
+        store.rr_track_memory(*self, dst.clone());
+        self.data_mut_untracked(store).copy_within(src, dst.start);
+        Ok(())
+    }
+
+    pub(crate) fn internal_data_range_mut<'a>(
+        &self,
+        store: &'a mut StoreOpaque,
+        range: Range<usize>,
+    ) -> Result<&'a mut [u8], MemoryAccessError> {
         MemoryRanges {
             memory: *self,
-            store: store.0,
+            store,
         }
         .into_range_mut(range)
     }

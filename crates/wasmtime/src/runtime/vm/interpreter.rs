@@ -333,7 +333,6 @@ impl InterpreterRef<'_> {
             (@ty vmctx) => (*mut VMContext);
             (@ty pointer) => (*mut u8);
             (@ty ptr_u8) => (*mut u8);
-            (@ty ptr_u16) => (*mut u16);
             (@ty ptr_size) => (*mut usize);
             (@ty size) => (usize);
 
@@ -352,7 +351,6 @@ impl InterpreterRef<'_> {
             (@get ptr $reg:expr) => ($reg.get_ptr());
             (@get nonnull $reg:expr) => (NonNull::new($reg.get_ptr()).unwrap());
             (@get ptr_u8 $reg:expr) => ($reg.get_ptr());
-            (@get ptr_u16 $reg:expr) => ($reg.get_ptr());
             (@get ptr_size $reg:expr) => ($reg.get_ptr());
             (@get size $reg:expr) => ($reg.get_ptr::<u8>() as usize);
 

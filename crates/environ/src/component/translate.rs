@@ -6,7 +6,7 @@ use crate::{
     DefinedGlobalIndex, DefinedMemoryIndex, DefinedTableIndex, EngineOrModuleTypeIndex,
     EntityIndex, FactInlineIntrinsic, FuncKey, ImportPositions, KnownEntity, KnownGlobal,
     ModuleEnvironment, ModuleInternedTypeIndex, ModuleTranslation, ModuleTypesBuilder, PrimaryMap,
-    ScopeVec, TagIndex, Tunables, TypeConvert, WasmHeapType, WasmResult, WasmValType,
+    RrConfig, ScopeVec, TagIndex, Tunables, TypeConvert, WasmHeapType, WasmResult, WasmValType,
 };
 use core::str::FromStr;
 use cranelift_entity::{EntityRef, SecondaryMap};
@@ -579,6 +579,8 @@ impl<'a, 'data> Translator<'a, 'data> {
     /// `ModuleTranslation::known_imported_globals` for how we can optimize
     /// lowering based on this information.
     fn analyze_imports(&mut self, translation: &ComponentTranslation) {
+        let recording = self.tunables.rr == Some(RrConfig::Recording);
+
         // First, abstract interpret the initializers to create a map from each
         // static module to its abstract set of instantiations.
         let mut instantiations = SecondaryMap::<StaticModuleIndex, AbstractInstantiations>::new();
@@ -720,6 +722,18 @@ impl<'a, 'data> Translator<'a, 'data> {
                             // here so `FuncEnvironment` recognizes them. All
                             // other trampolines remain indirect calls.
                             CoreDef::Trampoline(index) => match translation.trampolines[*index] {
+                                Trampoline::LowerImport { .. } => {
+                                    // Uncaught exceptions become traps at component boundaries
+                                    self.static_modules[module]
+                                        .imported_funcs_never_throw
+                                        .insert(imported_func);
+
+                                    continue;
+                                }
+                                // When recording, calls to intrinsics must go
+                                // through their trampolines, which record them,
+                                // so none are lowered inline.
+                                _ if recording => continue,
                                 Trampoline::EnterSyncCall => {
                                     FactInlineIntrinsic::EnterSyncCall.into()
                                 }
@@ -738,20 +752,14 @@ impl<'a, 'data> Translator<'a, 'data> {
                                     )
                                     .into()
                                 }
-                                Trampoline::LowerImport { .. } => {
-                                    // Uncaught exceptions become traps at component boundaries
-                                    self.static_modules[module]
-                                        .imported_funcs_never_throw
-                                        .insert(imported_func);
-
-                                    continue;
-                                }
                                 _ => continue,
                             },
 
                             // This import is a compile-time builtin intrinsic,
                             // we should inline its implementation during
-                            // function translation.
+                            // function translation, except when recording, as
+                            // with trampolines above.
+                            CoreDef::UnsafeIntrinsic(_) if recording => continue,
                             CoreDef::UnsafeIntrinsic(i) => {
                                 FuncKey::UnsafeIntrinsic(Abi::Wasm, *i).into()
                             }

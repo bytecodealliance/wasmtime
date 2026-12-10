@@ -1773,14 +1773,20 @@ fn component_resource_dtor_debug_frames_walk_trampoline_frame(config: &mut Confi
     linker
         .root()
         .func_wrap("probe", |mut store: StoreContextMut<'_, ()>, (): ()| {
-            let mut count = 0;
-            let mut frame = store.debug_exit_frames().next();
-            while let Some(f) = frame {
-                count += 1;
-                frame = f.parent(&mut store)?;
+            let activations = store.debug_exit_frames().collect::<Vec<_>>();
+            let mut counts = vec![];
+            for activation in activations {
+                let mut count = 0;
+                let mut frame = Some(activation);
+                while let Some(f) = frame {
+                    count += 1;
+                    frame = f.parent(&mut store)?;
+                }
+                counts.push(count);
             }
-            // The destructor and `$B`'s `run`.
-            assert_eq!(count, 2);
+            // The host runs the destructor from `resource.drop`, so the
+            // destructor and `$B`'s `run` are in separate activations.
+            assert_eq!(counts, [1, 1]);
             Ok(())
         })?;
     let mut store = Store::new(&engine, ());

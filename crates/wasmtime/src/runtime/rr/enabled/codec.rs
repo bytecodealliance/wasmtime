@@ -51,6 +51,8 @@ pub(super) const TABLE: u8 = 12;
 /// `growth::Growth`. These come between the records of the guest's calls to
 /// and returns from the host, where the guest grew.
 pub(super) const GUEST_GROWTH: u8 = 13;
+/// The host's write to a component instance flag: `[global ID, value]`.
+pub(super) const GLOBAL_WRITE: u8 = 14;
 
 pub(super) const UNSUPPORTED: &str =
     "record/replay does not support GC or typed reference boundaries";

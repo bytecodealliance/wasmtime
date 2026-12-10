@@ -832,6 +832,27 @@ impl<'a> CodeBuilder<'a> {
         Ok(v)
     }
 
+    #[cfg(feature = "rr")]
+    pub(crate) fn core_modules(&self) -> Result<Vec<Vec<u8>>> {
+        let wasm = self.get_wasm()?;
+        if !wasmparser::Parser::is_component(&wasm) {
+            return Ok(vec![wasm.into_owned()]);
+        }
+        #[cfg(feature = "component-model")]
+        {
+            super::translate_component(
+                self.engine,
+                &wasm,
+                self.get_unsafe_intrinsics_import(),
+                |_, _, translations| Ok(translations.values().map(|t| t.wasm.to_vec()).collect()),
+            )
+        }
+        #[cfg(not(feature = "component-model"))]
+        {
+            bail!("finding the core modules of a component requires `component-model`")
+        }
+    }
+
     pub(super) fn get_unsafe_intrinsics_import(&self) -> Option<&str> {
         self.unsafe_intrinsics_import.as_deref()
     }

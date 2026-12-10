@@ -225,6 +225,22 @@ pub unsafe trait VMStore: 'static {
         &mut self,
     ) -> &mut dyn crate::runtime::component::VMComponentAsyncStore;
 
+    /// Runs the destructor `dtor` of a resource on its `rep`, as
+    /// `ResourceAny::resource_drop` does; see
+    /// `component::resources::call_destructor`.
+    ///
+    /// # Safety
+    ///
+    /// `dtor` must belong to this store, and must take one `i32` and return
+    /// nothing.
+    #[cfg(feature = "component-model")]
+    unsafe fn call_resource_destructor(
+        &mut self,
+        dtor: NonNull<VMFuncRef>,
+        rep: u32,
+        instance: Option<crate::component::RuntimeInstance>,
+    ) -> Result<()>;
+
     /// Invoke a debug handler, if present, at a debug event.
     #[cfg(feature = "debug")]
     fn block_on_debug_handler(&mut self, event: crate::DebugEvent) -> crate::Result<()>;

@@ -5,7 +5,7 @@
 //! beneath a host function. Activations may complete in any order.
 
 use super::*;
-use crate::{AsContext, Extern, Instance, StoreContext};
+use crate::{AsContext, Extern, Instance, StoreContext, Val};
 use alloc::collections::BTreeMap;
 use core::task::Poll;
 
@@ -13,7 +13,7 @@ mod activation;
 mod init;
 
 use activation::{Activation, Trampolines, Yield};
-use objects::MemoryId;
+use objects::{GlobalId, MemoryId};
 
 /// Replays a trace, one stop at a time, without calling the original host
 /// functions.
@@ -144,10 +144,11 @@ impl Replayer {
     /// Provides the bytecode of modules that the trace instantiates, which
     /// traces identify only by checksum (see [`Trace::module_checksums`]).
     ///
-    /// `wasm` is a core module in the binary or (with the `wat` feature) text
-    /// format. Modules that the trace does not instantiate are ignored. Replay
-    /// fails if it reaches the first instantiation of a module whose bytecode
-    /// has not been provided.
+    /// `wasm` is a core module or a component, in the binary or (with the `wat`
+    /// feature) text format; a component provides the modules that
+    /// [`core_modules`] finds in it. Modules that the trace does not instantiate
+    /// are ignored. Replay fails if it reaches the first instantiation of a
+    /// module whose bytecode has not been provided.
     pub fn add_bytecode(&mut self, wasm: &[u8]) -> Result<()> {
         self.bytecode
             .0
@@ -187,7 +188,8 @@ impl Replayer {
         .await
     }
 
-    /// The instances that have been created so far, in order.
+    /// The instances that have been created so far, in order. Components replay
+    /// as the core instances that they instantiate.
     pub fn instances(&self) -> &[Instance] {
         &self.instances
     }
@@ -260,7 +262,10 @@ impl Replayer {
     fn replay_record(&mut self, tag: u8, body: &mut Reader<'_>) -> Result<()> {
         ensure!(
             self.pending_startup.is_none()
-                || matches!(tag, codec::ENTER_WASM | codec::MEMORY_WRITE),
+                || matches!(
+                    tag,
+                    codec::ENTER_WASM | codec::MEMORY_WRITE | codec::GLOBAL_WRITE
+                ),
             "instance startup missing from trace"
         );
         // Guest code that ran last must be checked against the trace, by one of
@@ -286,6 +291,7 @@ impl Replayer {
             }
             codec::MEMORY_WRITE => self.memory_write(body),
             codec::MEMORY_RESIZE => self.memory_resize(body),
+            codec::GLOBAL_WRITE => self.global_write(body),
             // The guest code that grows reads these records itself (see
             // `StoreOpaque::rr_growth_begin`), so this growth did not happen.
             codec::GUEST_GROWTH => {
@@ -448,6 +454,20 @@ impl Replayer {
         memory
             .write(&mut self.store, offset, body.rest())
             .map_err(|_| format_err!("out-of-bounds memory write in trace"))
+    }
+
+    /// Replays the host's write to a component instance flag.
+    fn global_write(&mut self, body: &mut Reader<'_>) -> Result<()> {
+        let id: GlobalId = body.decode()?;
+        let value = Val::I32(body.u32()?.cast_signed());
+        body.end()?;
+        let store = self.store.as_context_mut().0;
+        let global = store.rr_objects().globals.get_recorded(id)?;
+        ensure!(
+            global._ty(store).mutability().is_var(),
+            "write to an immutable global in trace"
+        );
+        global._set(store, value)
     }
 
     /// Replays a memory's growth by the host.

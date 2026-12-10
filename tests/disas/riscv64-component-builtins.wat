@@ -19,7 +19,7 @@
 ;;     region5 = 112 ""
 ;;     region6 = 12 ""
 ;;     region7 = 233 ""
-;;     sig0 = (i64 sext, i32 sext, i32 sext, i32 sext) -> i64 sext system_v
+;;     sig0 = (i64 sext, i32 sext, i32 sext, i32 sext) -> i8 sext system_v
 ;;     sig1 = (i64 sext vmctx) system_v
 ;;
 ;; block0(v0: i64, v1: i64, v2: i32):
@@ -34,22 +34,14 @@
 ;;     v10 = load.i64 notrap aligned readonly can_move region5 v9+16
 ;;     v7 = iconst.i32 0
 ;;     v11 = call_indirect sig0, v10(v0, v7, v7, v2)  ; v7 = 0, v7 = 0
-;;     v12 = iconst.i64 -1
-;;     v13 = icmp ne v11, v12  ; v12 = -1
-;;     brif v13, block2, block1
+;;     brif v11, block2, block1
 ;;
 ;; block1 cold:
-;;     v14 = load.i64 notrap aligned readonly can_move region6 v1+16
-;;     v15 = load.i64 notrap aligned readonly can_move region7 v14+320
-;;     call_indirect sig1, v15(v1)
+;;     v12 = load.i64 notrap aligned readonly can_move region6 v1+16
+;;     v13 = load.i64 notrap aligned readonly can_move region7 v12+320
+;;     call_indirect sig1, v13(v1)
 ;;     trap user1
 ;;
 ;; block2:
-;;     brif.i64 v11, block3, block4
-;;
-;; block3:
-;;     jump block4
-;;
-;; block4:
 ;;     return
 ;; }
