@@ -895,9 +895,7 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufb (%rip), %xmm0
-;   pshufb (%rip), %xmm1
-;   por %xmm1, %xmm0
+;   insertps $0x90, %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -907,19 +905,10 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufb 0x13(%rip), %xmm0
-;   pshufb 0x1a(%rip), %xmm1
-;   por %xmm1, %xmm0
+;   insertps $0x90, %xmm1, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addl %eax, (%rdx)
-;   addl 0x8808080(%rax), %eax
-;   orl %ecx, (%rdx)
-;   orl -0x7f7ff0f2(, %rcx), %ecx
-;   addb $0x80, 0xb0a0908(%rax)
-;   addb $0x80, -0x7f7f7f80(%rax)
 
 function %insertps_rhs(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
@@ -934,9 +923,9 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   pshufb (%rip), %xmm0
-;   pshufb (%rip), %xmm1
-;   por %xmm1, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movdqa %xmm1, %xmm0
+;   insertps $0xe0, %xmm4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -946,17 +935,12 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   pshufb 0x13(%rip), %xmm0
-;   pshufb 0x1a(%rip), %xmm1
-;   por %xmm1, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movdqa %xmm1, %xmm0
+;   insertps $0xe0, %xmm4, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, -0x7f7f7f80(%rax)
-;   addb $0xf, 0xe0d0c80(%rax)
-;   addb $2, 0x1008080(%rax)
-;   addl -0x7f7ff8fa(, %rax), %eax
-;   .byte 0x80, 0x80, 0x0c, 0x0d, 0x0e, 0x0f
 
 
 function %psrldq_4(i8x16) -> i8x16 {

@@ -5069,17 +5069,32 @@
 (decl shuffle_rhs_only (VecMask) VecMask)
 (extern extractor shuffle_rhs_only shuffle_rhs_only)
 
+;; Special case for the `insertps` instruction which replaces one 32-bit lane of
+;; one operand with any 32-bit lane of the other. Note that `insertps` only has
+;; the desired semantics when both operands are in memory, hence `put_in_xmm`.
+(rule 0 (lower (shuffle _ a b (insertps_lhs_imm imm)))
+        (if-let true (has_sse41))
+        (x64_insertps a (put_in_xmm b) imm))
+(rule -1 (lower (shuffle _ a b (insertps_rhs_imm imm)))
+        (if-let true (has_sse41))
+        (x64_insertps b (put_in_xmm a) imm))
+
+(decl insertps_lhs_imm (u8) Immediate)
+(extern extractor insertps_lhs_imm insertps_lhs_imm)
+(decl insertps_rhs_imm (u8) Immediate)
+(extern extractor insertps_rhs_imm insertps_rhs_imm)
+
 ;; For the case where the shuffle mask contains out-of-bounds values (values
 ;; greater than 31) we must mask off those resulting values in the result of
 ;; `vpermi2b`.
-(rule 0 (lower (shuffle _ a b (vec_mask_from_immediate (perm_from_mask_with_zeros mask zeros))))
+(rule -2 (lower (shuffle _ a b (vec_mask_from_immediate (perm_from_mask_with_zeros mask zeros))))
       (if-let true (has_avx512vl))
       (if-let true (has_avx512vbmi))
       (x64_andps (x64_vpermi2b (x64_xmm_load_const $I8X16 mask) a b) (const_to_xmm_mem_128 zeros)))
 
 ;; However, if the shuffle mask contains no out-of-bounds values, we can use
 ;; `vpermi2b` without any masking.
-(rule -1 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -3 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (if-let true (has_avx512vl))
       (if-let true (has_avx512vbmi))
       (x64_vpermi2b (x64_xmm_load_const $I8X16 (perm_from_mask mask)) a b))
@@ -5087,7 +5102,7 @@
 ;; If `lhs` and `rhs` are different, we must shuffle each separately and then OR
 ;; them together. This is necessary due to PSHUFB semantics. As in the case
 ;; above, we build the `constructed_mask` for each case statically.
-(rule -2 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -4 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (x64_por
         (lower_pshufb a (const_to_xmm_mem_128 (shuffle_0_15_mask mask)))
         (lower_pshufb b (const_to_xmm_mem_128 (shuffle_16_31_mask mask)))))

@@ -1620,6 +1620,16 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         }
     }
 
+    fn insertps_lhs_imm(&mut self, imm: Immediate) -> Option<u8> {
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+        insertps_imm([a, b, c, d], 0)
+    }
+
+    fn insertps_rhs_imm(&mut self, imm: Immediate) -> Option<u8> {
+        let (a, b, c, d) = self.shuffle32_from_imm(imm)?;
+        insertps_imm([a, b, c, d], 4)
+    }
+
     fn shufps_imm(&mut self, imm: Immediate) -> Option<u8> {
         // The `shufps` instruction selects the first two elements from the
         // first vector and the second two elements from the second vector, so
@@ -2134,3 +2144,29 @@ const I8X16_USHR_MASKS: [u8; 128] = [
     0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03, 0x03,
     0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
 ];
+
+/// Returns the `insertps` immediate, if applicable, for a 32-bit shuffle whose
+/// `lanes` all come, in order, from the operand whose lanes start at `base`
+/// except for one lane which comes from the other operand.
+fn insertps_imm(lanes: [u8; 4], base: u8) -> Option<u8> {
+    let other = 4 - base;
+    let mut imm = None;
+    for (i, lane) in lanes.iter().copied().enumerate() {
+        let i = i as u8;
+        // This lane is from the `base` operand, so ignore it.
+        if lane == base + i {
+            continue;
+        }
+        // This lane is not coming from `base`. If a prior lane come from
+        // somewhere else, `insertps` is inapplicable. If this lane doesn't come
+        // from `other`, it's also inapplicable.
+        if imm.is_some() || !(other..other + 4).contains(&lane) {
+            return None;
+        }
+
+        // `imm[7:6]` is the lane of the "other" operand copied over, and
+        // `imm[5:4]` is the destination lane.
+        imm = Some(((lane - other) << 6) | (i << 4));
+    }
+    imm
+}

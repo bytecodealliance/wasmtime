@@ -155,9 +155,7 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpshufb (%rip), %xmm0, %xmm3
-;   vpshufb (%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   vinsertps $0xc0, %xmm1, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -167,19 +165,10 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpshufb 0x13(%rip), %xmm0, %xmm3
-;   vpshufb 0x1a(%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   vinsertps $0xc0, %xmm1, %xmm0, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, 0x4808080(%rax)
-;   addl $0x9080706, %eax
-;   orb (%rbx), %cl
-;   orb $0xd, %al
-;   .byte 0x0e, 0x0f, 0x0c, 0x0d, 0x0e, 0x0f, 0x80, 0x80
-;   .byte 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80
-;   .byte 0x80, 0x80
 
 
 function %psrldq_4(i8x16) -> i8x16 {

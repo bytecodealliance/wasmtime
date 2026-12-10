@@ -586,3 +586,43 @@ block0(v0: i8x16, v1: i8x16):
     return v2
 }
 ; run: %shuffle_rhs_only([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], [17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32]) == [17 21 18 22 19 23 20 24 25 29 26 30 27 31 28 32]
+
+function %insertps_lhs_0(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [28 29 30 31 4 5 6 7 8 9 10 11 12 13 14 15]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %insertps_lhs_0([1 2 3 4], [5 6 7 8]) == [8 2 3 4]
+
+function %insertps_lhs_3(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [0 1 2 3 4 5 6 7 8 9 10 11 16 17 18 19]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %insertps_lhs_3([1 2 3 4], [5 6 7 8]) == [1 2 3 5]
+
+function %insertps_rhs_1(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [16 17 18 19 8 9 10 11 24 25 26 27 28 29 30 31]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %insertps_rhs_1([1 2 3 4], [5 6 7 8]) == [5 3 7 8]
+
+function %insertps_rhs_3(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [16 17 18 19 20 21 22 23 24 25 26 27 0 1 2 3]
+    v5 = bitcast.i32x4 little v4
+    return v5
+}
+; run: %insertps_rhs_3([1 2 3 4], [5 6 7 8]) == [5 6 7 1]
