@@ -1,0 +1,65 @@
+test interpret
+test run
+target x86_64
+target x86_64 has_bmi1 has_lzcnt
+target aarch64
+target riscv64
+target s390x
+target pulley64
+target pulley64be
+
+function %clz_load_i32(i32) -> i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32):
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = load.i32 v1
+    v3 = clz v2
+    return v3
+}
+; run: %clz_load_i32(0x0) == 32
+; run: %clz_load_i32(0x1) == 31
+; run: %clz_load_i32(0x80000000) == 0
+; run: %clz_load_i32(0xf00000) == 8
+
+function %clz_load_i64(i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64):
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = load.i64 v1
+    v3 = clz v2
+    return v3
+}
+; run: %clz_load_i64(0x0) == 64
+; run: %clz_load_i64(0x1) == 63
+; run: %clz_load_i64(0x8000000000000000) == 0
+; run: %clz_load_i64(0xf00000000000) == 16
+
+function %ctz_load_i32(i32) -> i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32):
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = load.i32 v1
+    v3 = ctz v2
+    return v3
+}
+; run: %ctz_load_i32(0x0) == 32
+; run: %ctz_load_i32(0x1) == 0
+; run: %ctz_load_i32(0x80000000) == 31
+; run: %ctz_load_i32(0xf00000) == 20
+
+function %ctz_load_i64(i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v0: i64):
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = load.i64 v1
+    v3 = ctz v2
+    return v3
+}
+; run: %ctz_load_i64(0x0) == 64
+; run: %ctz_load_i64(0x1) == 0
+; run: %ctz_load_i64(0x8000000000000000) == 63
+; run: %ctz_load_i64(0xf00000000000) == 44

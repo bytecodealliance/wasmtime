@@ -206,10 +206,9 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl 8(%rdi), %r8d
-;   movq $0xffffffffffffffff, %rdi
-;   bsrl %r8d, %esi
-;   cmovel %edi, %esi
+;   movq $0xffffffffffffffff, %rdx
+;   bsrl 8(%rdi), %esi
+;   cmovel %edx, %esi
 ;   movl $0x1f, %eax
 ;   subl %esi, %eax
 ;   movq %rbp, %rsp
@@ -221,10 +220,9 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl 8(%rdi), %r8d ; trap: heap_oob
-;   movq $18446744073709551615, %rdi
-;   bsrl %r8d, %esi
-;   cmovel %edi, %esi
+;   movq $18446744073709551615, %rdx
+;   bsrl 8(%rdi), %esi ; trap: heap_oob
+;   cmovel %edx, %esi
 ;   movl $0x1f, %eax
 ;   subl %esi, %eax
 ;   movq %rbp, %rsp
@@ -242,10 +240,9 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq 8(%rdi), %r8
-;   movq $0xffffffffffffffff, %rdi
-;   bsrq %r8, %rsi
-;   cmoveq %rdi, %rsi
+;   movq $0xffffffffffffffff, %rdx
+;   bsrq 8(%rdi), %rsi
+;   cmoveq %rdx, %rsi
 ;   movl $0x3f, %eax
 ;   subq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -257,10 +254,9 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq 8(%rdi), %r8 ; trap: heap_oob
-;   movq $18446744073709551615, %rdi
-;   bsrq %r8, %rsi
-;   cmoveq %rdi, %rsi
+;   movq $18446744073709551615, %rdx
+;   bsrq 8(%rdi), %rsi ; trap: heap_oob
+;   cmoveq %rdx, %rsi
 ;   movl $0x3f, %eax
 ;   subq %rsi, %rax
 ;   movq %rbp, %rsp

@@ -3323,7 +3323,7 @@
 
 ;; Helper for creating `bsr + cmov` instruction pairs that produce the
 ;; result of the `bsr`, or `alt` if the input was zero.
-(decl bsr_or_else (Type Gpr Gpr) Gpr)
+(decl bsr_or_else (Type GprMem Gpr) Gpr)
 (rule (bsr_or_else ty src alt)
       (let ((bsr ProducesFlags (x64_bsr ty src))
             ;; Manually extract the result from the bsr, then ignore
@@ -3341,7 +3341,7 @@
 
 ;; Helper for creating `bsf + cmov` instruction pairs that produce the
 ;; result of the `bsf`, or `alt` if the input was zero.
-(decl bsf_or_else (Type Gpr Gpr) Gpr)
+(decl bsf_or_else (Type GprMem Gpr) Gpr)
 (rule (bsf_or_else ty src alt)
       (let ((bsf ProducesFlags (x64_bsf ty src))
             ;; Manually extract the result from the bsf, then ignore

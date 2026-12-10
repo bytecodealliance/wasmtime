@@ -2560,7 +2560,7 @@
         (value_regs result_lo (imm $I64 0))))
 
 ;; Implementation helper for clz; operates on 32 or 64-bit units.
-(decl do_clz (Type Type Gpr) Gpr)
+(decl do_clz (Type Type GprMem) Gpr)
 
 ;; If available, we can use a plain lzcnt instruction here. Note no
 ;; special handling is required for zero inputs, because the machine
@@ -2597,7 +2597,7 @@
                (cmove $I64 (CC.Z) upper lower))))
         (value_regs result_lo (imm $I64 0))))
 
-(decl do_ctz (Type Type Gpr) Gpr)
+(decl do_ctz (Type Type GprMem) Gpr)
 
 ;; Analogous to `clz` cases above, but using mirror instructions
 ;; (tzcnt vs lzcnt, bsf vs bsr).

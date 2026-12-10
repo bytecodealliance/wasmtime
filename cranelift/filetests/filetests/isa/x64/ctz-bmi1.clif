@@ -158,8 +158,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl 8(%rdi), %esi
-;   tzcntl %esi, %eax
+;   tzcntl 8(%rdi), %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -169,8 +168,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl 8(%rdi), %esi ; trap: heap_oob
-;   tzcntl %esi, %eax
+;   tzcntl 8(%rdi), %eax ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -186,8 +184,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq 8(%rdi), %rsi
-;   tzcntq %rsi, %rax
+;   tzcntq 8(%rdi), %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -197,8 +194,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq 8(%rdi), %rsi ; trap: heap_oob
-;   tzcntq %rsi, %rax
+;   tzcntq 8(%rdi), %rax ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
