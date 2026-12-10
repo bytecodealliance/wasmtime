@@ -2595,20 +2595,15 @@ unsafe impl<T> VMStore for StoreInner<T> {
     }
 
     #[cfg(feature = "component-model")]
-    unsafe fn call_unchecked_raw(
+    unsafe fn call_resource_destructor(
         &mut self,
-        func: NonNull<VMFuncRef>,
-        params_and_returns: NonNull<[ValRaw]>,
-        call_kind: crate::runtime::vm::CallKind,
+        dtor: NonNull<VMFuncRef>,
+        rep: u32,
+        instance: Option<crate::component::RuntimeInstance>,
     ) -> Result<()> {
         // SAFETY: inherited from this function's contract.
         unsafe {
-            crate::Func::call_unchecked_raw(
-                &mut StoreContextMut(self),
-                func,
-                params_and_returns,
-                call_kind,
-            )
+            crate::component::call_destructor(&mut StoreContextMut(self), dtor, rep, instance)
         }
     }
 

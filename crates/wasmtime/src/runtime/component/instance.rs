@@ -439,7 +439,7 @@ impl Instance {
 
         // SAFETY: the destructors of an instance belong to its store, and
         // have been type-checked to take one `i32` and return nothing.
-        unsafe { super::resources::call_destructor(store, dtor, rep, owner) }
+        unsafe { store.call_resource_destructor(dtor, rep, owner) }
     }
 
     pub(crate) fn resource_transfer_own(

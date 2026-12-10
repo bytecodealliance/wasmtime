@@ -225,17 +225,20 @@ pub unsafe trait VMStore: 'static {
         &mut self,
     ) -> &mut dyn crate::runtime::component::VMComponentAsyncStore;
 
-    /// Calls `func` from the host, as `Func::call_unchecked_raw` does.
+    /// Runs the destructor `dtor` of a resource on its `rep`, as
+    /// `ResourceAny::resource_drop` does; see
+    /// `component::resources::call_destructor`.
     ///
     /// # Safety
     ///
-    /// As for `Func::call_unchecked_raw`.
+    /// `dtor` must belong to this store, and must take one `i32` and return
+    /// nothing.
     #[cfg(feature = "component-model")]
-    unsafe fn call_unchecked_raw(
+    unsafe fn call_resource_destructor(
         &mut self,
-        func: NonNull<VMFuncRef>,
-        params_and_returns: NonNull<[crate::ValRaw]>,
-        call_kind: CallKind,
+        dtor: NonNull<VMFuncRef>,
+        rep: u32,
+        instance: Option<crate::component::RuntimeInstance>,
     ) -> Result<()>;
 
     /// Invoke a debug handler, if present, at a debug event.

@@ -16,7 +16,7 @@ use crate::component::resources::{HostResourceIndex, HostResourceTables};
 use crate::component::{ComponentType, Lift, Lower, Resource, ResourceDynamic, ResourceType};
 use crate::component::{Instance, RuntimeInstance};
 use crate::prelude::*;
-use crate::runtime::vm::{CallKind, VMFuncRef, VMStore, ValRaw};
+use crate::runtime::vm::{CallKind, VMFuncRef, ValRaw};
 use crate::{AsContextMut, StoreContextMut};
 use core::mem::MaybeUninit;
 use core::ptr::NonNull;
@@ -369,7 +369,7 @@ impl ResourceAny {
         // which means it's valid and still alive. Additionally destructors
         // have all been previously type-checked and are guaranteed to take one
         // i32 argument and return no results.
-        unsafe { call_destructor(store.0, dtor.as_non_null(), rep, slot.instance) }
+        unsafe { call_destructor(store, dtor.as_non_null(), rep, slot.instance) }
     }
 
     fn lower_to_index<U>(&self, cx: &mut LowerContext<'_, U>, ty: InterfaceType) -> Result<u32> {
@@ -485,38 +485,46 @@ unsafe impl Lift for ResourceAny {
 /// restored afterwards. A host-defined resource's destructor, with `instance`
 /// of `None`, runs without one.
 ///
+/// The `resource.drop` intrinsic calls this through
+/// `VMStore::call_resource_destructor`.
+///
 /// A trap, or an exception that the destructor does not catch, traps the
 /// store.
 ///
 /// # Safety
 ///
 /// `dtor` must belong to `store`, and must take one `i32` and return nothing.
-pub(crate) unsafe fn call_destructor(
-    store: &mut dyn VMStore,
+pub(crate) unsafe fn call_destructor<T: 'static>(
+    store: &mut StoreContextMut<'_, T>,
     dtor: NonNull<VMFuncRef>,
     rep: u32,
     instance: Option<RuntimeInstance>,
 ) -> Result<()> {
     if let Some(instance) = instance {
-        store.enter_guest_sync_call(false, instance)?;
+        store.0.enter_guest_sync_call(false, instance)?;
     }
 
     let mut args = [ValRaw::u32(rep)];
     // SAFETY: per this function's contract, `dtor` is alive and has this
     // signature.
-    let result =
-        unsafe { store.call_unchecked_raw(dtor, NonNull::from(&mut args), CallKind::Component) };
+    let result = unsafe {
+        crate::Func::call_unchecked_raw(store, dtor, NonNull::from(&mut args), CallKind::Component)
+    };
+    // `call_unchecked_raw` traps the store if the destructor fails, but not if
+    // a call hook fails before it runs, and any failure must trap it, as with
+    // other calls into components.
     if result.is_err() {
-        store.set_trapped();
+        store.0.set_trapped();
     }
     result?;
 
     if let Some(instance) = instance {
-        let instance = Instance::from_wasmtime(store, instance.instance);
+        let instance = Instance::from_wasmtime(store.0, instance.instance);
         store
+            .0
             .component_resource_tables(Some(instance))?
             .validate_scope_exit()?;
-        store.exit_guest_sync_call()?;
+        store.0.exit_guest_sync_call()?;
     }
     Ok(())
 }
