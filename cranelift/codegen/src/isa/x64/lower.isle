@@ -3589,122 +3589,278 @@
 
 ;; Rules for `load*` + ALU op + `store*` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; `add mem, {reg,imm}`
-(rule store_x64_add_mem 3 (lower
-       (store (little_or_native_endian flags)
-              (iadd (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_add_mem ty (to_amode flags addr offset) src2))))
+;; This section of lowering rules handles operations where a value is loaded
+;; from memory, transformed, and then stored back tot he same location in
+;; memory. For example `store (iadd (load p) x) p`.
+;;
+;; x64 has a number of instructions that work like this, for both binops and
+;; unary ops. In true x64 fashion some binops only work under some shapes, for
+;; example shifts require constant amounts when operating on memory. This is all
+;; handled here internally.
+;;
+;; Finally, this additionally tries to handle other load/store instructions like
+;; `sload8` and `istore16` where possible. These are emitted for wasm
+;; instructions for example and are often applicable on this optimization.
 
-;; `add mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (iadd (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_add_mem ty (to_amode flags addr offset) src2))))
+(rule 6 (lower (store (little_or_native_endian flags)
+                      val @ (value_type ty)
+                      addr
+                      offset))
+      (if (mem_op_store_ty ty))
+      (if-let op (mem_op_match ty val flags addr offset))
+      (lower_mem_op ty (to_amode flags addr offset) op))
+(rule 2 (lower (istore8 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I8 val flags addr offset))
+      (lower_mem_op $I8 (to_amode flags addr offset) op))
+(rule 2 (lower (istore16 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I16 val flags addr offset))
+      (lower_mem_op $I16 (to_amode flags addr offset) op))
+(rule 2 (lower (istore32 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I32 val flags addr offset))
+      (lower_mem_op $I32 (to_amode flags addr offset) op))
 
-;; `sub mem, {reg,imm}`
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (isub (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_sub_mem ty (to_amode flags addr offset) src2))))
+;; Types of `store` which can use an operation on a memory operand.
+(decl pure partial mem_op_store_ty (Type) Unit)
+(rule (mem_op_store_ty $I8) (unit))
+(rule (mem_op_store_ty $I16) (unit))
+(rule (mem_op_store_ty $I32) (unit))
+(rule (mem_op_store_ty $I64) (unit))
+(rule (mem_op_store_ty $F32) (unit))
+(rule (mem_op_store_ty $F64) (unit))
 
-;; `and mem, {reg,imm}`
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (band (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_and_mem ty (to_amode flags addr offset) src2))))
+(type MemAluOp (enum Add Sub And Or Xor))
+(type MemUnaryOp (enum Not Neg))
+(type MemShiftOp (enum Shl Shr Sar Rol Ror))
 
-;; `and mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (band (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_and_mem ty (to_amode flags addr offset) src2))))
+(type MemOp (enum
+  (Alu (op MemAluOp) (load Inst) (rhs Value))
+  (Unary (op MemUnaryOp) (load Inst))
+  (Shift (op MemShiftOp) (load Inst) (amt u8))
+))
 
-;; `or mem, {reg,imm}`
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (bor (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_or_mem ty (to_amode flags addr offset) src2))))
+;; Tests whether the `Value` provided is a supported operation on a load of
+;; `Type` bits at the address specified by `MemFlagsData Value Offset32`. If
+;; applicable, this returns the operation performed, the sinkable load, and the
+;; other operand of the operation.
+;;
+;; Note that the `Type` specified here is how many low bits will be stored, and
+;; then must also be how many bits are loaded. The `Value` provided may not
+;; have the type `Type`, for example `(istore8 (bnot (uload8.i64 p)) p)` will
+;; be passed here. In this situation most of the cases still match this because
+;; the operation's low-bits of the result only depend on the low bits of the
+;; input.
+(decl pure partial mem_op_match (Type Value MemFlagsData Value Offset32) MemOp)
+(rule 1 (mem_op_match ty (iadd _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Add) load y))
+(rule 0 (mem_op_match ty (iadd _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Add) load y))
+(rule 1 (mem_op_match ty (isub _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Sub) load y))
+(rule 1 (mem_op_match ty (band _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.And) load y))
+(rule 0 (mem_op_match ty (band _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.And) load y))
+(rule 1 (mem_op_match ty (bor _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Or) load y))
+(rule 0 (mem_op_match ty (bor _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Or) load y))
+(rule 1 (mem_op_match ty (bxor _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Xor) load y))
+(rule 0 (mem_op_match ty (bxor _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Xor) load y))
+(rule 0 (mem_op_match ty (bnot _ x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Unary (MemUnaryOp.Not) load))
+(rule 0 (mem_op_match ty (ineg _ x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Unary (MemUnaryOp.Neg) load))
 
-;; `or mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (bor (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_or_mem ty (to_amode flags addr offset) src2))))
+;; Shifts and rotates are special in that they're only supported when the
+;; amount of the shift/rotate is a constant. Additionally unlike the above
+;; these rules are a bit more careful about the types in play. For example CLIF
+;; semantics of `ishl.i64` takes the amount modulo 64, but if the load/store are
+;; 32-bit then the x64 instruction takes the amount modulo 32. Additionally
+;; operations like right-shift and rotates depend on more than just the lower
+;; bits, so the load, store, and operation must all operate on the same type
+;; width.
+(rule 0 (mem_op_match ty (ishl op_ty x (iconst _ amt)) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (if-let masked (shift_amount_masked op_ty amt))
+        ;; the CLIF-semantic shift amount (`masked`) must be less than the x64
+        ;; defined shift amount using `ty` for this to match.
+        (if-let true (u64_lt (u8_into_u64 masked) (ty_bits_u64 ty)))
+        (MemOp.Shift (MemShiftOp.Shl) load masked))
+(rule 0 (mem_op_match ty
+                      (ushr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Shr) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (sshr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Sar) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (rotl _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Rol) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (rotr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Ror) load (shift_amount_masked ty amt)))
 
-;; Xor mem, reg
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (bxor (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_xor_mem ty (to_amode flags addr offset) src2))))
+;; Matches the provided `Value` as a sinkable load of `ty` bits from
+;; `addr+offset` with `flags`.
+(decl pure partial mem_op_load (Type Value MemFlagsData Value Offset32) Inst)
+(rule (mem_op_load ty x @ (load ty (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I8 x @ (uload8 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I8 x @ (sload8 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I16 x @ (uload16 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I16 x @ (sload16 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I32 x @ (uload32 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I32 x @ (sload32 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
 
-;; Xor mem, reg with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (bxor (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_xor_mem ty (to_amode flags addr offset) src2))))
+(decl lower_mem_op (Type SyntheticAmode MemOp) InstOutput)
+(rule (lower_mem_op ty addr (MemOp.Alu op load rhs))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_alu op ty addr rhs))))
+(rule (lower_mem_op ty addr (MemOp.Unary op load))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_unary op ty addr))))
+(rule (lower_mem_op ty addr (MemOp.Shift op load amt))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_shift op ty addr amt))))
+
+(decl x64_mem_alu (MemAluOp Type SyntheticAmode Value) SideEffectNoResult)
+
+;; Base case: use MR forms which apply a register to a memory location.
+(rule (x64_mem_alu (MemAluOp.Add) ty addr rhs) (x64_add_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Sub) ty addr rhs) (x64_sub_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.And) ty addr rhs) (x64_and_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Or) ty addr rhs) (x64_or_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Xor) ty addr rhs) (x64_xor_mem ty addr rhs))
+
+;; Special case for constants to embed them directly in the instruction.
+;; Note that the constant is truncated here since an operation like `istore8`
+;; may have a full 64-bit constant but we're only interested in the low 8 bits
+;; for such an operation.
+(rule 1 (x64_mem_alu op $I8 addr (u64_from_iconst c))
+        (x64_mem_alu_imm8 op addr (u64_truncate_into_u8 c)))
+(rule 1 (x64_mem_alu op $I16 addr (u64_from_iconst c))
+        (x64_mem_alu_imm16 op addr (u64_truncate_into_u16 c)))
+(rule 1 (x64_mem_alu op $I32 addr (u64_from_iconst c))
+        (x64_mem_alu_imm32 op addr (u64_truncate_into_u32 c)))
+
+(decl x64_mem_alu_imm8 (MemAluOp SyntheticAmode u8) SideEffectNoResult)
+(rule (x64_mem_alu_imm8 (MemAluOp.Add) addr c) (x64_addb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Sub) addr c) (x64_subb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.And) addr c) (x64_andb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Or) addr c) (x64_orb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Xor) addr c) (x64_xorb_mi_mem addr c))
+
+(decl x64_mem_alu_imm16 (MemAluOp SyntheticAmode u16) SideEffectNoResult)
+(rule (x64_mem_alu_imm16 (MemAluOp.Add) addr c) (x64_addw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Sub) addr c) (x64_subw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.And) addr c) (x64_andw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Or) addr c) (x64_orw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Xor) addr c) (x64_xorw_mi_mem addr c))
+
+(decl x64_mem_alu_imm32 (MemAluOp SyntheticAmode u32) SideEffectNoResult)
+
+;; Base case: use a full 32-bit constant.
+(rule (x64_mem_alu_imm32 (MemAluOp.Add) addr c) (x64_addl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Sub) addr c) (x64_subl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.And) addr c) (x64_andl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Or) addr c) (x64_orl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Xor) addr c) (x64_xorl_mi_mem addr c))
+
+;; Special case for when the full 32-bit constant can be represented as an
+;; 8-bit constant that's sign-extended.
+(rule 1 (x64_mem_alu_imm32 op addr c)
+        (if-let (i8_from_i32 c8) (u32_cast_signed c))
+        (x64_mem_alu_imm32_sxb op addr c8))
+(decl x64_mem_alu_imm32_sxb (MemAluOp SyntheticAmode i8) SideEffectNoResult)
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Add) addr c) (x64_addl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Sub) addr c) (x64_subl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.And) addr c) (x64_andl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Or) addr c) (x64_orl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Xor) addr c) (x64_xorl_mi_sxb_mem addr c))
+
+(decl x64_mem_unary (MemUnaryOp Type SyntheticAmode) SideEffectNoResult)
+(rule (x64_mem_unary (MemUnaryOp.Not) $I8 addr) (x64_notb_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I16 addr) (x64_notw_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I32 addr) (x64_notl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F32 addr) (x64_notl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I64 addr) (x64_notq_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F64 addr) (x64_notq_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I8 addr) (x64_negb_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I16 addr) (x64_negw_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I32 addr) (x64_negl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I64 addr) (x64_negq_m_mem addr))
+
+(decl x64_mem_shift (MemShiftOp Type SyntheticAmode u8) SideEffectNoResult)
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I8 addr 1) (x64_shlb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I8 addr amt) (x64_shlb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I16 addr 1) (x64_shlw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I16 addr amt) (x64_shlw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I32 addr 1) (x64_shll_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I32 addr amt) (x64_shll_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I64 addr 1) (x64_shlq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I64 addr amt) (x64_shlq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I8 addr 1) (x64_shrb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I8 addr amt) (x64_shrb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I16 addr 1) (x64_shrw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I16 addr amt) (x64_shrw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I32 addr 1) (x64_shrl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I32 addr amt) (x64_shrl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I64 addr 1) (x64_shrq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I64 addr amt) (x64_shrq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I8 addr 1) (x64_sarb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I8 addr amt) (x64_sarb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I16 addr 1) (x64_sarw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I16 addr amt) (x64_sarw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I32 addr 1) (x64_sarl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I32 addr amt) (x64_sarl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I64 addr 1) (x64_sarq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I64 addr amt) (x64_sarq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I8 addr 1) (x64_rolb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I8 addr amt) (x64_rolb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I16 addr 1) (x64_rolw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I16 addr amt) (x64_rolw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I32 addr 1) (x64_roll_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I32 addr amt) (x64_roll_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I64 addr 1) (x64_rolq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I64 addr amt) (x64_rolq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I8 addr 1) (x64_rorb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I8 addr amt) (x64_rorb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I16 addr 1) (x64_rorw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I16 addr amt) (x64_rorw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I32 addr 1) (x64_rorl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I32 addr amt) (x64_rorl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I64 addr 1) (x64_rorq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I64 addr amt) (x64_rorq_mi_mem addr amt))
 
 ;; Rules for `fence` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

@@ -1,0 +1,209 @@
+test interpret
+test run
+target x86_64
+target aarch64
+target riscv64
+target s390x
+target pulley64
+target pulley64be
+
+function %istore8_iadd_uload8(i32) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i32):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload8.i32 v0+1
+    v4 = iadd v3, v2
+    istore8 v4, v0+1
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore8_iadd_uload8(0xff) == 0x8877665544332111
+
+function %istore8_isub_sload8(i32) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i32):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = sload8.i32 v0+0
+    v4 = isub v3, v2
+    istore8 v4, v0+0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore8_isub_sload8(0x12) == 0x88776655443322ff
+
+function %istore8_band_rev(i32) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i32):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload8.i32 v0+0
+    v4 = band v2, v3
+    istore8 v4, v0+0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore8_band_rev(0xf0) == 0x8877665544332210
+
+function %istore8_isub_rev_not_fused(i32) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i32):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload8.i32 v0+0
+    v4 = isub v2, v3
+    istore8 v4, v0+0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore8_isub_rev_not_fused(0x30) == 0x887766554433221f
+
+function %istore16_bor_uload16(i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i64):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload16.i64 v0+2
+    v4 = bor v3, v2
+    istore16 v4, v0+2
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore16_bor_uload16(0xf00f) == 0x88776655f43f2211
+
+function %istore16_bxor_sload16(i32) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i32):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = sload16.i32 v0+0
+    v4 = bxor v3, v2
+    istore16 v4, v0+0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore16_bxor_sload16(0xffff) == 0x887766554433ddee
+
+function %istore32_iadd_uload32(i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i64):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload32.i64 v0+4
+    v4 = iadd v3, v2
+    istore32 v4, v0+4
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore32_iadd_uload32(0x100000001) == 0x8877665644332211
+
+function %istore32_isub_sload32(i64) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i64):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = sload32.i64 v0+0
+    v4 = isub v3, v2
+    istore32 v4, v0+0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore32_isub_sload32(0x44332212) == 0x88776655ffffffff
+
+function %istore8_iadd_neg1() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload8.i32 v0
+    v2 = iconst.i32 -1
+    v4 = iadd v3, v2
+    istore8 v4, v0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore8_iadd_neg1() == 0x8877665544332210
+
+function %istore16_bor_wide() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload16.i32 v0
+    v2 = iconst.i32 126991
+    v4 = bor v3, v2
+    istore16 v4, v0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore16_bor_wide() == 0x887766554433f21f
+
+function %istore32_iadd_wide() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = uload32.i64 v0
+    v2 = iconst.i64 4294967301
+    v4 = iadd v3, v2
+    istore32 v4, v0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore32_iadd_wide() == 0x8877665544332216
+
+function %istore32_isub_small() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = sload32.i64 v0
+    v2 = iconst.i64 100
+    v4 = isub v3, v2
+    istore32 v4, v0
+    v5 = load.i64 v0
+    return v5
+}
+; run: %istore32_isub_small() == 0x88776655443321ad
+
+function %store_i8_iadd_load(i8) -> i64 {
+    ss0 = explicit_slot 8
+block0(v2: i8):
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v3 = load.i8 v0+1
+    v4 = iadd v2, v3
+    store v4, v0+1
+    v5 = load.i64 v0
+    return v5
+}
+; run: %store_i8_iadd_load(0xff) == 0x8877665544332111
+
+function %store_i16_bxor_load_imm() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0x8877665544332211
+    store v1, v0
+    v2 = iconst.i16 0xffff
+    v3 = load.i16 v0+2
+    v4 = bxor v3, v2
+    store v4, v0+2
+    v5 = load.i64 v0
+    return v5
+}
+; run: %store_i16_bxor_load_imm() == 0x88776655bbcc2211

@@ -368,9 +368,7 @@ block0(v0: i64, v1: i32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzbq 8(%rdi), %r8
-;   leal (%r8, %rsi), %esi
-;   movb %sil, 8(%rdi)
+;   addb %sil, 8(%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -380,9 +378,7 @@ block0(v0: i64, v1: i32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzbq 8(%rdi), %r8 ; trap: heap_oob
-;   addl %r8d, %esi
-;   movb %sil, 8(%rdi) ; trap: heap_oob
+;   addb %sil, 8(%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -399,9 +395,7 @@ block0(v0: i64, v1: i32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movsbq (%rdi), %r8
-;   andl %r8d, %esi
-;   movb %sil, (%rdi)
+;   andb %sil, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -411,9 +405,7 @@ block0(v0: i64, v1: i32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movsbq (%rdi), %r8 ; trap: heap_oob
-;   andl %r8d, %esi
-;   movb %sil, (%rdi) ; trap: heap_oob
+;   andb %sil, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -431,9 +423,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzbq (%rdi), %rdx
-;   orl $0x41, %edx
-;   movb %dl, (%rdi)
+;   orb $0x41, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -443,9 +433,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzbq (%rdi), %rdx ; trap: heap_oob
-;   orl $0x41, %edx
-;   movb %dl, (%rdi) ; trap: heap_oob
+;   orb $0x41, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -463,9 +451,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzbq (%rdi), %rsi
-;   leal 0x1ff(%rsi), %esi
-;   movb %sil, (%rdi)
+;   addb $0xff, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -475,9 +461,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzbq (%rdi), %rsi ; trap: heap_oob
-;   addl $0x1ff, %esi
-;   movb %sil, (%rdi) ; trap: heap_oob
+;   addb $0xff, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -495,9 +479,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzwq (%rdi), %rdx
-;   subl $0x3, %edx
-;   movw %dx, (%rdi)
+;   subw $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -507,9 +489,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzwq (%rdi), %rdx ; trap: heap_oob
-;   subl $3, %edx
-;   movw %dx, (%rdi) ; trap: heap_oob
+;   subw $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -526,9 +506,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzwq (%rdi), %r8
-;   xorq %rsi, %r8
-;   movw %r8w, (%rdi)
+;   xorw %si, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -538,9 +516,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzwq (%rdi), %r8 ; trap: heap_oob
-;   xorq %rsi, %r8
-;   movw %r8w, (%rdi) ; trap: heap_oob
+;   xorw %si, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -557,9 +533,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %r8d
-;   orq %rsi, %r8
-;   movl %r8d, (%rdi)
+;   orl %esi, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -569,9 +543,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %r8d ; trap: heap_oob
-;   orq %rsi, %r8
-;   movl %r8d, (%rdi) ; trap: heap_oob
+;   orl %esi, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -589,9 +561,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movslq (%rdi), %rsi
-;   leaq -0x64(%rsi), %rsi
-;   movl %esi, (%rdi)
+;   addl $0xffffff9c, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -601,9 +571,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movslq (%rdi), %rsi ; trap: heap_oob
-;   addq $-0x64, %rsi
-;   movl %esi, (%rdi) ; trap: heap_oob
+;   addl $-0x64, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -701,6 +669,61 @@ block0(v0: i64, v1: i64):
 ;   popq %rbp
 ;   retq
 
+function %store_i8_iadd_load(i64, i8) {
+block0(v0: i64, v1: i8):
+    v2 = load.i8 v0+8
+    v3 = iadd v1, v2
+    store v3, v0+8
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, 8(%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, 8(%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_i16_bxor_load_imm(i64) {
+block0(v0: i64):
+    v1 = iconst.i16 0x1234
+    v2 = load.i16 v0
+    v3 = bxor v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   xorw $0x1234, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   xorw $0x1234, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
 function %bnot_i32(i64) {
 block0(v0: i64):
     v1 = load.i32 v0+8
@@ -713,9 +736,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl 8(%rdi), %edx
-;   notl %edx
-;   movl %edx, 8(%rdi)
+;   notl 8(%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -725,9 +746,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl 8(%rdi), %edx ; trap: heap_oob
-;   notl %edx
-;   movl %edx, 8(%rdi) ; trap: heap_oob
+;   notl 8(%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -744,9 +763,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   negl %edx
-;   movl %edx, (%rdi)
+;   negl (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -756,9 +773,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   negl %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   negl (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -776,9 +791,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   shll $0x3, %edx
-;   movl %edx, (%rdi)
+;   shll $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -788,9 +801,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   shll $3, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   shll $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -808,9 +819,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   shrl $0x3, %edx
-;   movl %edx, (%rdi)
+;   shrl $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -820,9 +829,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   shrl $3, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   shrl $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -840,9 +847,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   sarl $0x3, %edx
-;   movl %edx, (%rdi)
+;   sarl $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -852,9 +857,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   sarl $3, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   sarl $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -872,9 +875,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   roll $0x3, %edx
-;   movl %edx, (%rdi)
+;   roll $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -884,9 +885,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   roll $3, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   roll $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -904,9 +903,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   rorl $0x3, %edx
-;   movl %edx, (%rdi)
+;   rorl $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -916,9 +913,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   rorl $3, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   rorl $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -935,9 +930,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq 8(%rdi), %rdx
-;   notq %rdx
-;   movq %rdx, 8(%rdi)
+;   notq 8(%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -947,9 +940,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq 8(%rdi), %rdx ; trap: heap_oob
-;   notq %rdx
-;   movq %rdx, 8(%rdi) ; trap: heap_oob
+;   notq 8(%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -966,9 +957,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   negq %rdx
-;   movq %rdx, (%rdi)
+;   negq (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -978,9 +967,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   negq %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   negq (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -998,9 +985,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   shlq $0x3, %rdx
-;   movq %rdx, (%rdi)
+;   shlq $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1010,9 +995,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   shlq $3, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   shlq $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1030,9 +1013,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   shrq $0x3, %rdx
-;   movq %rdx, (%rdi)
+;   shrq $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1042,9 +1023,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   shrq $3, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   shrq $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1062,9 +1041,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   sarq $0x3, %rdx
-;   movq %rdx, (%rdi)
+;   sarq $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1074,9 +1051,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   sarq $3, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   sarq $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1094,9 +1069,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   rolq $0x3, %rdx
-;   movq %rdx, (%rdi)
+;   rolq $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1106,9 +1079,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   rolq $3, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   rolq $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1126,9 +1097,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   rorq $0x3, %rdx
-;   movq %rdx, (%rdi)
+;   rorq $0x3, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1138,9 +1107,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   rorq $3, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   rorq $3, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1158,9 +1125,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   shll $1, %edx
-;   movl %edx, (%rdi)
+;   shll (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1170,9 +1135,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   shll $1, %edx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   shll (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1190,9 +1153,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movq (%rdi), %rdx
-;   shrq $1, %rdx
-;   movq %rdx, (%rdi)
+;   shrq (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1202,9 +1163,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movq (%rdi), %rdx ; trap: heap_oob
-;   shrq $1, %rdx
-;   movq %rdx, (%rdi) ; trap: heap_oob
+;   shrq (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1221,9 +1180,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movzbq (%rdi), %rdx
-;   notl %edx
-;   movb %dl, (%rdi)
+;   notb (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1233,9 +1190,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movzbq (%rdi), %rdx ; trap: heap_oob
-;   notl %edx
-;   movb %dl, (%rdi) ; trap: heap_oob
+;   notb (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1252,9 +1207,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movswq (%rdi), %rdx
-;   negl %edx
-;   movw %dx, (%rdi)
+;   negw (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1264,9 +1217,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movswq (%rdi), %rdx ; trap: heap_oob
-;   negl %edx
-;   movw %dx, (%rdi) ; trap: heap_oob
+;   negw (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1284,9 +1235,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   movl (%rdi), %edx
-;   shlq $0x4, %rdx
-;   movl %edx, (%rdi)
+;   shll $0x4, (%rdi)
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1296,9 +1245,7 @@ block0(v0: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl (%rdi), %edx ; trap: heap_oob
-;   shlq $4, %rdx
-;   movl %edx, (%rdi) ; trap: heap_oob
+;   shll $4, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1331,6 +1278,1627 @@ block0(v0: i64):
 ;   movzbq (%rdi), %rdx ; trap: heap_oob
 ;   shrl $1, %edx
 ;   movb %dl, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %ishl_istore8_large_not_fused(i64) {
+block0(v0: i64):
+    v1 = uload8.i64 v0
+    v2 = iconst.i32 33
+    v3 = ishl v1, v2
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %rdx
+;   shlq $0x21, %rdx
+;   movb %dl, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %rdx ; trap: heap_oob
+;   shlq $0x21, %rdx
+;   movb %dl, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %bnot_i8(i64) {
+block0(v0: i64):
+    v1 = load.i8 v0
+    v2 = bnot v1
+    store v2, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   notb (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   notb (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %sshr_imm_i16(i64) {
+block0(v0: i64):
+    v1 = load.i16 v0
+    v2 = iconst.i32 3
+    v3 = sshr v1, v2
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   sarw $0x3, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   sarw $3, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %rotl_imm_masked_i8(i64) {
+block0(v0: i64):
+    v1 = load.i8 v0
+    v2 = iconst.i32 9
+    v3 = rotl v1, v2
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   rolb (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   rolb (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %bnot_f32(i64) {
+block0(v0: i64):
+    v1 = load.f32 v0
+    v2 = bnot v1
+    store v2, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   notl (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   notl (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+;; Every combination of store and load of the same value type, folded
+;; into one memory operand only when the widths of both match.
+
+function %store_load_i8(i64, i8) {
+block0(v0: i64, v1: i8):
+    v2 = load.i8 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_load_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = load.i16 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload8_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = uload8.i16 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   addl %esi, %r8d
+;   movw %r8w, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addl %esi, %r8d
+;   movw %r8w, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload8_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = sload8.i16 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   addl %esi, %r8d
+;   movw %r8w, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addl %esi, %r8d
+;   movw %r8w, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_load_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = load.i16 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   addl %esi, %r8d
+;   movb %r8b, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addl %esi, %r8d
+;   movb %r8b, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload8_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = uload8.i16 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload8_i16(i64, i16) {
+block0(v0: i64, v1: i16):
+    v2 = sload8.i16 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_load_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = load.i32 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload8.i32 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload8.i32 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload16.i32 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload16.i32 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_load_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = load.i32 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addl (%rdi), %esi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addl (%rdi), %esi ; trap: heap_oob
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload8.i32 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload8.i32 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload16.i32 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload16.i32 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_load_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = load.i32 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addl (%rdi), %esi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addl (%rdi), %esi ; trap: heap_oob
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_uload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload8.i32 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_sload8_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload8.i32 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   leal (%r8, %rsi), %esi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addl %r8d, %esi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_uload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = uload16.i32 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_sload16_i32(i64, i32) {
+block0(v0: i64, v1: i32):
+    v2 = sload16.i32 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_load_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload8.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload8.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload16.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload16.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_uload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload32.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl (%rdi), %r8d
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl (%rdi), %r8d ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %store_sload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload32.i64 v0
+    v3 = iadd v2, v1
+    store v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movslq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movq %rsi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movslq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movq %rsi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_load_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addq (%rdi), %rsi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addq (%rdi), %rsi ; trap: heap_oob
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload8.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload8.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload16.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload16.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_uload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload32.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl (%rdi), %r8d
+;   leaq (%r8, %rsi), %rsi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl (%rdi), %r8d ; trap: heap_oob
+;   addq %r8, %rsi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore8_sload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload32.i64 v0
+    v3 = iadd v2, v1
+    istore8 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movslq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movb %sil, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movslq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movb %sil, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_load_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addq (%rdi), %rsi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addq (%rdi), %rsi ; trap: heap_oob
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_uload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload8.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_sload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload8.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_uload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload16.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_sload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload16.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_uload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload32.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl (%rdi), %r8d
+;   leaq (%r8, %rsi), %rsi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl (%rdi), %r8d ; trap: heap_oob
+;   addq %r8, %rsi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore16_sload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload32.i64 v0
+    v3 = iadd v2, v1
+    istore16 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movslq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movw %si, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movslq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movw %si, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_load_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addq (%rdi), %rsi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addq (%rdi), %rsi ; trap: heap_oob
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_uload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload8.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_sload8_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload8.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_uload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload16.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_sload16_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload16.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %r8
+;   leaq (%r8, %rsi), %rsi
+;   movl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %r8 ; trap: heap_oob
+;   addq %r8, %rsi
+;   movl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_uload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = uload32.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addl %esi, (%rdi) ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %istore32_sload32_i64(i64, i64) {
+block0(v0: i64, v1: i64):
+    v2 = sload32.i64 v0
+    v3 = iadd v2, v1
+    istore32 v3, v0
+    return
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   addl %esi, (%rdi)
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   addl %esi, (%rdi) ; trap: heap_oob
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
