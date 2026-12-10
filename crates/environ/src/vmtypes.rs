@@ -517,6 +517,14 @@ macro_rules! for_each_vm_type {
                 /// feature.
                 pub gc_heap_shadow: Option<VmPtr<VMMemoryDefinition>>,
 
+                /// When replaying with guest debugging, compiled code
+                /// increments this at each debug event (each Wasm sequence
+                /// point, where a breakpoint can be), before its breakpoint
+                /// check, and calls the `rr_debug_event` builtin if it wraps
+                /// to zero. Replay sets it to count events, or to the negated
+                /// number of events at which to stop.
+                pub debug_event_count: UnsafeCell<usize>,
+
                 /// Nonzero while the store records its execution.
                 ///
                 /// Trampolines compiled for record/replay engines check it

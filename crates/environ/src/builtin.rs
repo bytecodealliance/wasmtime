@@ -240,6 +240,10 @@ macro_rules! foreach_builtin_function {
             // to stop at the debug event that raising the pending error is,
             // before it is raised.
             rr_raise_event(vmctx: vmctx);
+            // During replay with guest debugging, stops the running
+            // activation at a debug event, where `VMStoreContext`'s
+            // `debug_event_count` reached zero.
+            rr_debug_event(vmctx: vmctx);
         }
     };
 }

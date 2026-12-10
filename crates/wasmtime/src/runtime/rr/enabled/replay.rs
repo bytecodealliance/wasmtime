@@ -12,16 +12,24 @@ use core::task::Poll;
 
 mod activation;
 mod checkpoint;
+#[cfg(feature = "debug")]
+mod count;
 mod image;
 mod init;
 mod radix_tree;
+#[cfg(feature = "debug")]
+mod reverse;
 mod stop;
 mod track;
 
 use activation::{Activation, Serial, Trampolines, Yield};
 pub use checkpoint::Checkpoint;
+#[cfg(feature = "debug")]
+pub(super) use count::EventCounter;
 pub(crate) use image::{History, Image};
 use objects::{GlobalId, MemoryId, RecordedModule};
+#[cfg(feature = "debug")]
+pub use reverse::Position;
 #[cfg(feature = "debug")]
 use stop::RaiseEvent;
 pub(super) use stop::{InterruptFlag, Stop};
@@ -64,10 +72,16 @@ pub struct Replay {
     pending_startup: Option<FuncId>,
     /// Why `run` should return, once the current step completes.
     stop: Option<ReplayStop>,
+    /// Whether the count of debug events reached its target.
+    at_target: bool,
+    /// Whether the paused activation is at the check of a debug event.
+    at_check: bool,
     /// Whether to leave single-stepping enabled after the interrupt that is
     /// being settled, if any.
     #[cfg(feature = "debug")]
     settling: Option<bool>,
+    #[cfg(feature = "debug")]
+    reverse: Option<reverse::Reverse>,
     /// Storage for encoding values to compare with the trace.
     scratch: TryVec<u8>,
     finished: bool,
@@ -114,12 +128,14 @@ pub enum ReplayStop {
     HostcallError,
     /// Replay was interrupted through [`Replay::set_interrupt_flag`].
     Interrupted,
+    /// Reverse execution reached the beginning of the replay.
+    Beginning,
     /// Replay reached output that was recorded (see
     /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
     /// `channel`. The output cannot affect the replay; it is up to the
     /// embedder what to do with it, such as printing a program's standard
     /// output again. Replay reaches it again if it is rewound to before it
-    /// (see [`Replay::restore`]).
+    /// (see [`Replay::restore`]), but not while it moves backward.
     Output {
         /// The channel that the output was recorded on.
         channel: u32,
@@ -191,6 +207,8 @@ impl Replay {
                 interrupt: None,
                 histories: Histories::default(),
                 created_instances: 0,
+                #[cfg(feature = "debug")]
+                counter: None,
             }),
             failure: None,
         })?);
@@ -215,8 +233,12 @@ impl Replay {
             pending_startup: None,
             stop: None,
             yield_now: false,
+            at_target: false,
+            at_check: false,
             #[cfg(feature = "debug")]
             settling: None,
+            #[cfg(feature = "debug")]
+            reverse: None,
             scratch: TryVec::new(),
             finished: false,
             failed: false,
@@ -299,11 +321,25 @@ impl Replay {
     /// calling this again. After an error, replay cannot be resumed.
     pub async fn run(&mut self) -> Result<ReplayStop> {
         loop {
+            #[cfg(feature = "debug")]
+            self.prepare_to_run_forward();
             let stop = self.run_to_stop().await?;
             #[cfg(feature = "debug")]
-            let Some(stop) = self.settle_interrupt(stop)? else {
+            let stop = match stop {
+                Some(stop) => self.settle_interrupt(stop)?,
+                // A snapshot is due.
+                None => {
+                    self.take_snapshot()?;
+                    None
+                }
+            };
+            let Some(stop) = stop else {
                 continue;
             };
+            #[cfg(feature = "debug")]
+            if stop != ReplayStop::Finished {
+                self.take_snapshot()?;
+            }
             return Ok(stop);
         }
     }
@@ -330,11 +366,13 @@ impl Replay {
         }))
     }
 
-    async fn run_to_stop(&mut self) -> Result<ReplayStop> {
+    /// Replays until the next stop, or to the target for the count of debug
+    /// events, for which this returns `None`.
+    async fn run_to_stop(&mut self) -> Result<Option<ReplayStop>> {
         core::future::poll_fn(|cx| {
             loop {
                 if self.finished && self.paused.is_none() {
-                    return Poll::Ready(Ok(ReplayStop::Finished));
+                    return Poll::Ready(Ok(Some(ReplayStop::Finished)));
                 }
                 let offset = self.replaying().offset;
                 if let Err(e) = self.step() {
@@ -342,7 +380,10 @@ impl Replay {
                     return Poll::Ready(Err(e));
                 }
                 if let Some(stop) = self.stop.take() {
-                    return Poll::Ready(Ok(stop));
+                    return Poll::Ready(Ok(Some(stop)));
+                }
+                if core::mem::take(&mut self.at_target) {
+                    return Poll::Ready(Ok(None));
                 }
                 if core::mem::take(&mut self.yield_now) {
                     cx.waker().wake_by_ref();
@@ -449,6 +490,7 @@ impl Replay {
         ensure!(!self.failed, "replay cannot continue after it failed");
         self.failed = true;
         if let Some(paused) = self.paused.take() {
+            self.at_check = false;
             let index = self
                 .activations
                 .iter()
@@ -812,6 +854,10 @@ impl Replay {
     /// Replays output, which stops the replay to report it.
     fn output(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let channel = body.u32()?;
+        #[cfg(feature = "debug")]
+        if self.store.as_context_mut().0.rr_moving_backward() {
+            return Ok(());
+        }
         let mut bytes = TryVec::new();
         bytes.extend_from_slice(body.rest())?;
         self.stop = Some(ReplayStop::Output {
@@ -849,7 +895,16 @@ impl Replay {
             self.paused = Some(activation.call);
             match store.rr_session().mode.replaying().stop.take() {
                 Some(Stop::Yield) => self.yield_now = true,
-                Some(Stop::Breakpoint) => self.stop = Some(ReplayStop::Breakpoint),
+                #[cfg(feature = "debug")]
+                Some(Stop::Breakpoint) => {
+                    self.at_check = true;
+                    self.stop = Some(ReplayStop::Breakpoint);
+                }
+                #[cfg(feature = "debug")]
+                Some(Stop::EventTarget) => {
+                    self.at_check = true;
+                    self.at_target = true;
+                }
                 #[cfg(feature = "debug")]
                 Some(Stop::Watchpoint(hit)) => self.stop = Some(ReplayStop::Watchpoint(hit)),
                 #[cfg(feature = "debug")]

@@ -3163,7 +3163,7 @@ fn debug_engine() -> Result<Engine> {
 /// Where the counter guest is stopped: its function, PC, loop index, and the
 /// replay's view of the counter.
 #[cfg(feature = "debug")]
-fn position(replay: &mut Replay) -> Result<(u32, u32, i32, i32)> {
+fn frame_state(replay: &mut Replay) -> Result<(u32, u32, i32, i32)> {
     let frames = replay.debug_exit_frames();
     assert_eq!(frames.len(), 1);
     let frame = &frames[0];
@@ -3196,7 +3196,7 @@ async fn single_stepping_and_breakpoints_on_replay() -> Result<()> {
     replay.edit_breakpoints(|b| b.single_step(true))?;
     let mut trail = Vec::new();
     while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
-        trail.push(position(&mut replay)?);
+        trail.push(frame_state(&mut replay)?);
     }
     assert!(trail.len() > 20, "{} steps", trail.len());
     assert_eq!(trail.last().unwrap().3, 4);
@@ -3210,7 +3210,7 @@ async fn single_stepping_and_breakpoints_on_replay() -> Result<()> {
     replay.edit_breakpoints(|b| b.add_breakpoint(&module, ModulePC::new(pc)))?;
     let mut hits = Vec::new();
     while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
-        hits.push(position(&mut replay)?);
+        hits.push(frame_state(&mut replay)?);
     }
     assert!(hits.iter().all(|h| h.1 == pc));
     let iterations = hits.iter().map(|h| h.2).collect::<Vec<_>>();
@@ -3303,7 +3303,7 @@ async fn preloaded_modules_take_breakpoints_before_replay() -> Result<()> {
     assert_eq!(run_to_step(&mut replay).await?, 0);
     replay.edit_breakpoints(|b| b.single_step(true))?;
     assert_eq!(replay.run().await?, ReplayStop::Breakpoint);
-    let (_, pc, _, _) = position(&mut replay)?;
+    let (_, pc, _, _) = frame_state(&mut replay)?;
     // While stopped, the store's own debug API sees the stopped frames, in
     // the module that was preloaded.
     let frames = replay.debug_exit_frames();
@@ -3321,7 +3321,7 @@ async fn preloaded_modules_take_breakpoints_before_replay() -> Result<()> {
         run_past_output(&mut replay, &mut vec![]).await?,
         ReplayStop::Breakpoint
     );
-    assert_eq!(position(&mut replay)?.1, pc);
+    assert_eq!(frame_state(&mut replay)?.1, pc);
     Ok(())
 }
 
@@ -3924,7 +3924,7 @@ async fn rewinding_while_debugging() -> Result<()> {
     let mut checkpoints = Vec::new();
     while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
         checkpoints.push(replay.checkpoint()?);
-        trail.push(position(&mut replay)?);
+        trail.push(frame_state(&mut replay)?);
     }
     assert!(trail.len() > 20, "{} steps", trail.len());
     assert_eq!(trail.last().unwrap().3, 4);
@@ -3935,7 +3935,7 @@ async fn rewinding_while_debugging() -> Result<()> {
     // previous stop's checkpoint: the guest is exactly where it was.
     for (k, checkpoint) in checkpoints.iter().enumerate().rev() {
         replay.restore(checkpoint)?;
-        assert_eq!(position(&mut replay)?, trail[k]);
+        assert_eq!(frame_state(&mut replay)?, trail[k]);
     }
 
     // From the middle, stepping forward again retraces the same path and
@@ -3945,7 +3945,7 @@ async fn rewinding_while_debugging() -> Result<()> {
     let mut seen = Vec::new();
     let mut again = Vec::new();
     while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
-        again.push(position(&mut replay)?);
+        again.push(frame_state(&mut replay)?);
     }
     assert_eq!(again, trail[middle + 1..]);
     let reports = trail[middle + 1..]
@@ -3973,7 +3973,7 @@ async fn rewinding_while_debugging() -> Result<()> {
     })?;
     let mut hits = Vec::new();
     while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
-        hits.push(position(&mut replay)?);
+        hits.push(frame_state(&mut replay)?);
     }
     assert!(hits.iter().all(|h| h.1 == pc));
     let iterations = hits.iter().map(|h| h.2).collect::<Vec<_>>();
@@ -3981,7 +3981,7 @@ async fn rewinding_while_debugging() -> Result<()> {
     replay.restore(&initial)?;
     let mut from_start = Vec::new();
     while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
-        from_start.push(position(&mut replay)?);
+        from_start.push(frame_state(&mut replay)?);
     }
     assert_eq!(from_start.len(), 4);
     assert!(from_start.ends_with(&hits));
@@ -4549,5 +4549,391 @@ async fn rewinding_to_raised_errors() -> Result<()> {
         }
         replay_output(&mut replay).await?;
     }
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_stepping_retraces_single_steps() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 5)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    // A small interval, so that snapshots are taken, thinned, and used.
+    replay.enable_reverse_execution(7)?;
+
+    // Single-step forward through the whole replay.
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    let mut trail = std::collections::BTreeMap::new();
+    let mut last = None::<rr::Position>;
+    let mut seen = Vec::new();
+    loop {
+        match run_past_output(&mut replay, &mut seen).await? {
+            ReplayStop::Breakpoint => {
+                let position = replay.position().unwrap();
+                assert!(last.is_none_or(|last| position > last));
+                last = Some(position);
+                trail.insert(position.events(), frame_state(&mut replay)?);
+            }
+            ReplayStop::Finished => break,
+            stop => panic!("unexpected stop {stop:?}"),
+        }
+    }
+    assert!(replay.position().unwrap().is_end());
+    assert_eq!(seen, [0, 1, 2, 3, 4]);
+    // Every operator was a step.
+    let steps = trail.keys().copied().collect::<Vec<_>>();
+    assert_eq!(steps, (1..=steps.len()).collect::<Vec<_>>());
+
+    // Step backward through every stop, from the end to the beginning,
+    // passing the output, which moving backward does not stop at.
+    for (&steps, state) in trail.iter().rev() {
+        assert_eq!(replay.reverse_step().await?, ReplayStop::Breakpoint);
+        assert_eq!(replay.position().unwrap().events(), steps);
+        assert_eq!(&frame_state(&mut replay)?, state);
+    }
+    assert_eq!(replay.reverse_step().await?, ReplayStop::Beginning);
+    assert!(replay.position().unwrap().is_beginning());
+
+    // Running forward again reaches the output again, and moving back to the
+    // beginning passes it.
+    replay.edit_breakpoints(|b| b.single_step(false))?;
+    let mut seen = Vec::new();
+    assert_eq!(
+        run_past_output(&mut replay, &mut seen).await?,
+        ReplayStop::Finished
+    );
+    assert_eq!(seen, [0, 1, 2, 3, 4]);
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Beginning);
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+
+    // Forward again, then back and forth around the middle.
+    let middle = trail.len() / 2;
+    for _ in 0..middle {
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+    }
+    assert_eq!(replay.position().unwrap().events(), middle);
+    for k in [middle - 1, middle - 2] {
+        replay.reverse_step().await?;
+        assert_eq!(replay.position().unwrap().events(), k);
+        assert_eq!(frame_state(&mut replay)?, trail[&k]);
+    }
+    assert_eq!(
+        run_past_output(&mut replay, &mut vec![]).await?,
+        ReplayStop::Breakpoint
+    );
+    assert_eq!(frame_state(&mut replay)?, trail[&(middle - 1)]);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_continuing_visits_breakpoints_backward() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 6)?;
+    // Find the PC of the loop's first instruction.
+    let pc = {
+        let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+        run_to_step(&mut replay).await?;
+        replay.edit_breakpoints(|b| b.single_step(true))?;
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+        frame_state(&mut replay)?.1
+    };
+
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.enable_reverse_execution(5)?;
+    let modules = replay.preload_modules()?;
+    replay.edit_breakpoints(|b| b.add_breakpoint(&modules[0], ModulePC::new(pc)))?;
+    let mut hits = Vec::new();
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        hits.push((replay.position().unwrap(), frame_state(&mut replay)?));
+    }
+    assert!(hits.len() >= 6, "{}", hits.len());
+
+    // From the end, back through every hit, then to the beginning.
+    for (position, state) in hits.iter().rev() {
+        assert_eq!(replay.reverse_continue().await?, ReplayStop::Breakpoint);
+        assert_eq!(replay.position().unwrap(), *position);
+        assert_eq!(&frame_state(&mut replay)?, state);
+    }
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Beginning);
+
+    // Forward and backward again from a hit in the middle.
+    for _ in 0..3 {
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+    }
+    assert_eq!(replay.position().unwrap(), hits[2].0);
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Breakpoint);
+    assert_eq!(replay.position().unwrap(), hits[1].0);
+    assert_eq!(
+        run_past_output(&mut replay, &mut vec![]).await?,
+        ReplayStop::Breakpoint
+    );
+    assert_eq!(replay.position().unwrap(), hits[2].0);
+
+    // Reverse stepping from a hit stops just before the previous operator.
+    replay.reverse_step().await?;
+    assert_eq!(replay.position().unwrap().events(), hits[2].0.events() - 1);
+    // And reverse continuing from there finds the hit before.
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Breakpoint);
+    assert_eq!(replay.position().unwrap(), hits[1].0);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_continuing_visits_watchpoints_and_breakpoints() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 5)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.enable_reverse_execution(1000)?;
+    let modules = replay.preload_modules()?;
+    // Stop at the report of step 0, where the memory exists, to watch the
+    // stores of steps 1 and 3; then also break at the next instruction.
+    run_to_step(&mut replay).await?;
+    let instance = replay.instances()[0];
+    let memory = instance.get_memory(replay.store(), "memory").unwrap();
+    replay.edit_breakpoints(|b| b.watch(memory, 4..8))?;
+    replay.edit_breakpoints(|b| b.watch(memory, 12..16))?;
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    assert_eq!(
+        run_past_output(&mut replay, &mut vec![]).await?,
+        ReplayStop::Breakpoint
+    );
+    let (_, pc, _, _) = frame_state(&mut replay)?;
+    replay.edit_breakpoints(|breakpoints| {
+        breakpoints.single_step(false)?;
+        breakpoints.add_breakpoint(&modules[0], ModulePC::new(pc))?;
+        Ok(())
+    })?;
+
+    // Forward to the end, noting every stop.
+    let mut stops = Vec::new();
+    loop {
+        let stop = run_past_output(&mut replay, &mut vec![]).await?;
+        if stop == ReplayStop::Finished {
+            break;
+        }
+        let watch = matches!(stop, ReplayStop::Watchpoint(_));
+        stops.push((replay.position().unwrap(), watch, frame_state(&mut replay)?));
+    }
+    assert_eq!(stops.iter().filter(|s| s.1).count(), 2);
+    assert!(stops.iter().filter(|s| !s.1).count() >= 4);
+
+    // Backward through the same stops, of both kinds.
+    for (position, watch, state) in stops.iter().rev() {
+        let stop = replay.reverse_continue().await?;
+        assert_eq!(
+            matches!(stop, ReplayStop::Watchpoint(_)),
+            *watch,
+            "{stop:?}"
+        );
+        assert_eq!(replay.position().unwrap(), *position);
+        assert_eq!(&frame_state(&mut replay)?, state);
+    }
+    // Breakpoints apply to the whole replay: before the first stop noted
+    // above is the hit in the first loop iteration, before the breakpoint was
+    // set.
+    let first = replay.reverse_continue().await?;
+    assert_eq!(first, ReplayStop::Breakpoint);
+    assert!(replay.position().unwrap() < stops[0].0);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_execution_keeps_objects_and_memory() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 6)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let modules = replay.preload_modules()?;
+    // A large interval: moving backward replays from the beginning,
+    // re-creating the instance.
+    replay.enable_reverse_execution(1_000_000)?;
+    run_to_step(&mut replay).await?;
+    let instance = replay.instances()[0];
+    let memory = instance.get_memory(replay.store(), "memory").unwrap();
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    run_past_output(&mut replay, &mut vec![]).await?;
+    let pc = frame_state(&mut replay)?.1;
+    replay.edit_breakpoints(|breakpoints| {
+        breakpoints.single_step(false)?;
+        breakpoints.add_breakpoint(&modules[0], ModulePC::new(pc))?;
+        Ok(())
+    })?;
+    // Hit the breakpoint a few times, stepping over it first as debuggers
+    // do, noting memory through the handle obtained at the start.
+    let mut hits = Vec::new();
+    for _ in 0..3 {
+        replay.edit_breakpoints(|b| b.single_step(true))?;
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+        replay.edit_breakpoints(|b| b.single_step(false))?;
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+        hits.push((
+            replay.position().unwrap(),
+            memory.data(replay.store())[..32].to_vec(),
+        ));
+    }
+    assert_ne!(hits[1].1, hits[2].1);
+
+    // Back to the previous hit, whose memory the same handle shows.
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Breakpoint);
+    assert_eq!(replay.position().unwrap(), hits[1].0);
+    assert_eq!(memory.data(replay.store())[..32], hits[1].1);
+    // All the way back, and forward again: the instance is the same object.
+    while replay.reverse_continue().await? != ReplayStop::Beginning {}
+    while replay.position().unwrap() < hits[2].0 {
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+    }
+    assert_eq!(replay.position().unwrap(), hits[2].0);
+    assert_eq!(memory.data(replay.store())[..32], hits[2].1);
+    let live_instance = replay.instances()[0];
+    let live = live_instance.get_memory(replay.store(), "memory").unwrap();
+    assert_eq!(live.debug_index_in_store(), memory.debug_index_in_store());
+    Ok(())
+}
+
+/// Breakpoints that are hit often are found without stopping at each.
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_continuing_past_many_breakpoints() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (global $g (export "g") (mut i32) (i32.const 0))
+        (func (export "run") (local $i i32)
+            loop
+                (global.set $g (local.get $i))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (br_if 0 (i32.lt_u (local.get $i) (i32.const 1000)))
+            end))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+    let trace = store.finish_recording()?;
+
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.enable_reverse_execution(100)?;
+    let modules = replay.preload_modules()?;
+    // Find the second instruction of the loop by stepping to it.
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    let mut pcs = std::collections::BTreeMap::new();
+    let pc = loop {
+        assert_eq!(
+            run_past_output(&mut replay, &mut vec![]).await?,
+            ReplayStop::Breakpoint
+        );
+        let frame = replay.debug_exit_frames().remove(0);
+        let (_, pc) = frame.wasm_function_index_and_pc(replay.store())?.unwrap();
+        *pcs.entry(pc).or_insert(0) += 1;
+        if pcs[&pc] == 2 {
+            break pc;
+        }
+    };
+    replay.edit_breakpoints(|b| {
+        b.single_step(false)?;
+        b.add_breakpoint(&modules[0], pc)
+    })?;
+    let mut positions = Vec::new();
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        positions.push(replay.position().unwrap());
+    }
+    assert_eq!(positions.len(), 998);
+    let instance = replay.instances()[0];
+    let g = instance.get_global(replay.store(), "g").unwrap();
+    assert_eq!(g.get(replay.store()).unwrap_i32(), 999);
+    for position in positions.iter().rev().take(50) {
+        assert_eq!(replay.reverse_continue().await?, ReplayStop::Breakpoint);
+        assert_eq!(replay.position().unwrap(), *position);
+    }
+    let expected = 998 - 49;
+    assert!((expected - 2..=expected).contains(&g.get(replay.store()).unwrap_i32()));
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn cancelled_reverse_execution_can_continue() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 6)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.enable_reverse_execution(1_000_000)?;
+    replay_output(&mut replay).await?;
+    for _ in 0..3 {
+        let mut step = std::pin::pin!(replay.reverse_step());
+        std::future::poll_fn(|cx| {
+            let _ = step.as_mut().poll(cx);
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+    replay_output(&mut replay).await?;
+    assert_eq!(replay.reverse_step().await?, ReplayStop::Breakpoint);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn reverse_execution_around_raised_errors() -> Result<()> {
+    let mut modules = Modules::default();
+    let mut config = Config::new();
+    config.rr(Some(RrConfig::Recording)).wasm_exceptions(true);
+    let recording = Engine::new(&config)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    run_raising(&mut store, &modules.compile(&recording, RAISING)?).await?;
+    let trace = store.finish_recording()?;
+
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.enable_reverse_execution(3)?;
+    let mut stops = Vec::new();
+    loop {
+        let stop = replay.run().await?;
+        if stop == ReplayStop::Finished {
+            break;
+        }
+        stops.push((stop, replay.position().unwrap()));
+    }
+    assert_eq!(stops.len(), 5);
+
+    // Moving backward passes where errors are raised, which forward replay
+    // then stops at in the same places again.
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Beginning);
+    for (stop, position) in &stops {
+        assert_eq!(replay.run().await?, *stop);
+        assert_eq!(replay.position().unwrap(), *position);
+    }
+    assert_eq!(replay.run().await?, ReplayStop::Finished);
+
+    // Stepping back from where an error is raised, and then forward again,
+    // stops there again.
+    assert_eq!(replay.reverse_continue().await?, ReplayStop::Beginning);
+    for _ in 0..3 {
+        replay.run().await?;
+    }
+    assert_eq!(replay.reverse_step().await?, ReplayStop::Breakpoint);
+    assert!(replay.position().unwrap() < stops[2].1);
+    assert_eq!(replay.run().await?, stops[2].0);
+    assert_eq!(replay.position().unwrap(), stops[2].1);
     Ok(())
 }

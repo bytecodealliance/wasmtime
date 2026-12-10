@@ -5888,6 +5888,9 @@ impl FuncEnvironment<'_> {
             let builtin = self.builtin_functions.patchable_breakpoint(builder.func);
             let vmctx = self.vmctx_val(&mut builder.cursor());
             self.fuel_sync_around(builder, |this, builder| {
+                if this.tunables.rr == Some(wasmtime_environ::RrConfig::Replaying) {
+                    this.count_debug_event(builder, vmctx);
+                }
                 this.call_builtin(builder, builtin, &[vmctx]);
             });
         }
@@ -5896,6 +5899,68 @@ impl FuncEnvironment<'_> {
         }
 
         Ok(())
+    }
+
+    /// Counts a debug event during replay, before its breakpoint check (see
+    /// `VMStoreContext::debug_event_count`):
+    ///
+    /// ```ignore
+    /// cx.debug_event_count += 1;
+    /// if cx.debug_event_count == 0 {
+    ///     rr_debug_event();
+    /// }
+    /// ```
+    ///
+    /// Note that this looks remarkably like a "fuel" mechanism. There
+    /// are a few main differences/reasons why we need this to be a
+    /// separate thing, because the semantic needs are different:
+    ///
+    /// - The debug-count needs to be sync'd with sequence points
+    ///   (breakpoints).
+    /// - The debug-count needs to be incremented by exactly 1
+    ///   (i.e. no bulk jumps > 1, and no debug-hooks without counter
+    ///   increments) to allow our reverse-execution algorithms to
+    ///   work.
+    /// - The debug-count needs to be checked at *every sequence
+    ///   point* (i.e., we *cannot* batch the updates). Doing so could
+    ///   miss the exact point at which we need to stop, e.g., a
+    ///   breakpoint in the middle of a basic block.
+    ///
+    /// - In contrast, fuel can take arbitrarily large jumps on bulk
+    ///   ops, and can be configured by the user to have different
+    ///   costs on different opcodes, and sometimes no cost; and its
+    ///   instrumentation explicitly batches updates at a block
+    ///   granularity (at least), for efficiency.
+    ///
+    /// Rather than try to override the existing fuel mechanism and
+    /// carefully satisfy the above with conditionals, we add the ~20
+    /// lines of code here for a purpose-built mechanism.
+    fn count_debug_event(&mut self, builder: &mut FunctionBuilder, vmctx: ir::Value) {
+        let stop_block = builder.create_block();
+        let done_block = builder.create_block();
+        builder.set_cold_block(stop_block);
+
+        let store_context = self.get_vmstore_context_ptr(builder);
+        let count = self
+            .alias_regions
+            .vm_store_context()
+            .debug_event_count()
+            .load(&mut builder.cursor(), store_context);
+        let count = builder.ins().iadd_imm_u(count, 1);
+        self.alias_regions
+            .vm_store_context()
+            .debug_event_count()
+            .store(&mut builder.cursor(), store_context, count);
+        builder.ins().brif(count, done_block, &[], stop_block, &[]);
+
+        builder.switch_to_block(stop_block);
+        builder.seal_block(stop_block);
+        let builtin = self.builtin_functions.rr_debug_event(builder.func);
+        self.call_builtin(builder, builtin, &[vmctx]);
+        builder.ins().jump(done_block, &[]);
+
+        builder.switch_to_block(done_block);
+        builder.seal_block(done_block);
     }
 
     pub fn after_translate_operator(

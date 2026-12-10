@@ -128,7 +128,14 @@ pub struct Checkpoint {
     next_module: RecordedModule,
     pending_startup: Option<FuncId>,
     finished: bool,
+    /// The number of debug events that were counted.
+    #[cfg(feature = "debug")]
+    events: usize,
+    /// See `EventCounter::landed`.
+    #[cfg(feature = "debug")]
+    landed: Option<usize>,
     paused: Option<RecordedCall>,
+    at_check: bool,
     activations: TryVec<ActivationImage>,
     memories: TryVec<Image>,
     /// The raw bytes of each table's elements.
@@ -201,7 +208,12 @@ impl Replay {
             next_module: self.next_module,
             pending_startup: self.pending_startup,
             finished: self.finished,
+            #[cfg(feature = "debug")]
+            events: self.store.as_context_mut().0.rr_event_count(),
+            #[cfg(feature = "debug")]
+            landed: self.store.as_context_mut().0.rr_landed(),
             paused: self.paused,
+            at_check: self.at_check,
             activations,
             memories,
             tables,
@@ -259,8 +271,16 @@ impl Replay {
         self.pending_startup = checkpoint.pending_startup;
         self.finished = checkpoint.finished;
         self.paused = checkpoint.paused;
+        self.at_check = checkpoint.at_check;
+        #[cfg(feature = "debug")]
+        {
+            let store = self.store.as_context_mut().0;
+            store.rr_set_event_count(checkpoint.events);
+            store.rr_set_landed(checkpoint.landed);
+        }
         self.observed = None;
         self.stop = None;
+        self.at_target = false;
         self.failed = false;
         Ok(())
     }
