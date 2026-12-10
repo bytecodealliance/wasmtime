@@ -103,16 +103,15 @@ in the preview1 suite above.
 
 These test programs use `wit-bindgen` to generate bindings to Wasi 0.2
 (invoked at the root of the `test-programs` crate), and then invoke those
-bindings directly in each test. The modules created from these test programs
-still have imports of Wasi 0.1 thanks to the Rust `std` library, so those
-imports are implemented by the same `wasi-preview1-component-adapter` as in
-the preview1 suite. (When Rust stabilizes the `wasm32-wasip2` target, this
-will finally get to be removed!) However, the tests themselves should be
-exercising the Wasi 0.2 interfaces directly - in some cases, such as the
-socket tests, its exercising functionality that Wasi 0.1 lacked.
+bindings directly in each test - in some cases, such as the socket tests,
+exercising functionality that Wasi 0.1 lacked.
 
-These tests are executed much like the component adapted preview1 test suite
-is, in `crates/wasi/tests/all/{sync,async_}.rs`.
+Test programs named `p2_*` are built with the `wasm32-wasip2` target, which
+produces a component directly, so they don't use the
+`wasi-preview1-component-adapter`. Only a `<TESTNAME>_COMPONENT` constant is
+generated for them, not a core module constant.
+
+These tests are executed in `crates/wasi/tests/all/{sync,async_}.rs`.
 
 ### p2adapted
 

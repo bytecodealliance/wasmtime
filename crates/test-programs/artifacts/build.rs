@@ -34,7 +34,17 @@ struct Test {
     /// only when running debuginfo tests does the error show up, for example.
     core_wasm: Option<PathBuf>,
 
+    /// Set for tests built directly as a component (`wasm32-wasip2`), which
+    /// have no `core_wasm`.
+    component: Option<PathBuf>,
+
     name: String,
+}
+
+/// `p2_*` tests are built with `wasm32-wasip2`; everything else with
+/// `wasm32-wasip1` plus an adapter.
+fn is_wasip2_test(name: &str) -> bool {
+    name.starts_with("p2_")
 }
 
 impl Artifacts {
@@ -46,11 +56,6 @@ impl Artifacts {
             &mut generated_code,
             "command",
             &["--no-default-features", "--features=command"],
-        );
-        let proxy_adapter = self.build_adapter(
-            &mut generated_code,
-            "proxy",
-            &["--no-default-features", "--features=proxy"],
         );
 
         // Build all test programs both in Rust and C/C++.
@@ -69,14 +74,16 @@ impl Artifacts {
             let shouty_snake = test.name.to_shouty_snake_case();
             let snake = test.name.to_snake_case();
 
-            let core_wasm = test.core_wasm.as_deref().unwrap_or(&missing_sdk_path);
-            generated_code +=
-                &format!("pub const {shouty_snake}: &'static str = {core_wasm:?};\n",);
-            generated_code += &format!(
-                "#[macro_export] macro_rules! {snake}_bytes {{
+            if test.component.is_none() {
+                let core_wasm = test.core_wasm.as_deref().unwrap_or(&missing_sdk_path);
+                generated_code +=
+                    &format!("pub const {shouty_snake}: &'static str = {core_wasm:?};\n",);
+                generated_code += &format!(
+                    "#[macro_export] macro_rules! {snake}_bytes {{
                     () => {{ include_bytes!({core_wasm:?}) }}
                 }}",
-            );
+                );
+            }
 
             // Bucket, based on the name of the test, into a "kind" which
             // generates a `foreach_*` macro below.
@@ -128,18 +135,18 @@ impl Artifacts {
             let (adapter, mtime) = match test.name.as_str() {
                 "reactor" => &reactor_adapter,
                 s if s.starts_with("p3_") => &reactor_adapter,
-                s if s.starts_with("p2_api_proxy") => &proxy_adapter,
                 _ => &command_adapter,
             };
-            let path = match &test.core_wasm {
-                Some(path) => {
+            let path = match (&test.component, &test.core_wasm) {
+                (Some(component), _) => component.clone(),
+                (None, Some(path)) => {
                     let out_dir = path.parent().unwrap();
                     let stem = path.file_stem().unwrap().to_str().unwrap();
                     let component_path = out_dir.join(format!("{stem}.component.wasm"));
                     components.push((path, adapter, mtime.as_ref(), component_path.clone()));
                     component_path
                 }
-                None => missing_sdk_path.clone(),
+                (None, None) => missing_sdk_path.clone(),
             };
             generated_code +=
                 &format!("pub const {shouty_snake}_COMPONENT: &'static str = {path:?};\n");
@@ -175,24 +182,6 @@ impl Artifacts {
         let release_mode = env::var_os("CARGO_FEATURE_RELEASE_ARTIFACTS").is_some()
             || env::var_os("MIRI_TEST_CWASM_DIR").is_some();
 
-        let mut cmd = cargo();
-        cmd.arg("build");
-        if release_mode {
-            // Keep line tables so profilers can map guest code to source
-            // lines.
-            cmd.arg("--release")
-                .env("CARGO_PROFILE_RELEASE_DEBUG", "line-tables-only");
-        }
-        cmd.arg("--target=wasm32-wasip1")
-            .arg("--package=test-programs")
-            .env("CARGO_TARGET_DIR", &self.out_dir)
-            .env("CARGO_PROFILE_DEV_DEBUG", "2")
-            .env("RUSTFLAGS", rustflags())
-            .env_remove("CARGO_ENCODED_RUSTFLAGS");
-        eprintln!("running: {cmd:?}");
-        let status = cmd.status().unwrap();
-        assert!(status.success());
-
         let meta = cargo_metadata::MetadataCommand::new().exec().unwrap();
         let targets = meta
             .packages
@@ -202,21 +191,58 @@ impl Artifacts {
             .targets
             .iter()
             .filter(move |t| t.kind == &[cargo_metadata::TargetKind::Bin])
-            .map(|t| &t.name)
+            .map(|t| t.name.as_str())
             .collect::<Vec<_>>();
+        let (wasip2, wasip1): (Vec<&str>, Vec<&str>) =
+            targets.into_iter().partition(|t| is_wasip2_test(t));
 
-        for target in targets {
-            let wasm = self
-                .out_dir
-                .join("wasm32-wasip1")
-                .join(if release_mode { "release" } else { "debug" })
-                .join(format!("{target}.wasm"));
-            self.read_deps_of(&wasm);
-            tests.push(Test {
-                core_wasm: Some(wasm),
-                name: target.to_string(),
-            })
+        self.cargo_build_tests("wasm32-wasip1", &wasip1, release_mode);
+        self.cargo_build_tests("wasm32-wasip2", &wasip2, release_mode);
+
+        let profile = if release_mode { "release" } else { "debug" };
+        for (target_triple, names) in [("wasm32-wasip1", &wasip1), ("wasm32-wasip2", &wasip2)] {
+            for name in names {
+                let wasm = self
+                    .out_dir
+                    .join(target_triple)
+                    .join(profile)
+                    .join(format!("{name}.wasm"));
+                self.read_deps_of(&wasm);
+                let (core_wasm, component) = if target_triple == "wasm32-wasip2" {
+                    (None, Some(wasm))
+                } else {
+                    (Some(wasm), None)
+                };
+                tests.push(Test {
+                    core_wasm,
+                    component,
+                    name: name.to_string(),
+                })
+            }
         }
+    }
+
+    fn cargo_build_tests(&self, target: &str, bins: &[&str], release_mode: bool) {
+        let mut cmd = cargo();
+        cmd.arg("build");
+        if release_mode {
+            // Keep line tables so profilers can map guest code to source
+            // lines.
+            cmd.arg("--release")
+                .env("CARGO_PROFILE_RELEASE_DEBUG", "line-tables-only");
+        }
+        cmd.arg(format!("--target={target}"))
+            .arg("--package=test-programs")
+            .env("CARGO_TARGET_DIR", &self.out_dir)
+            .env("CARGO_PROFILE_DEV_DEBUG", "2")
+            .env("RUSTFLAGS", rustflags())
+            .env_remove("CARGO_ENCODED_RUSTFLAGS");
+        for bin in bins {
+            cmd.arg(format!("--bin={bin}"));
+        }
+        eprintln!("running: {cmd:?}");
+        let status = cmd.status().unwrap();
+        assert!(status.success());
     }
 
     // Build the WASI Preview 1 adapter, and get the binary:
@@ -335,6 +361,7 @@ impl Artifacts {
                         Some(Test {
                             name,
                             core_wasm: Some(core_wasm),
+                            component: None,
                         })
                     }
 
@@ -376,6 +403,7 @@ impl Artifacts {
                 return Some(Test {
                     name,
                     core_wasm: None,
+                    component: None,
                 });
             }
         };
@@ -410,6 +438,7 @@ impl Artifacts {
         return Some(Test {
             name,
             core_wasm: Some(wasm_path),
+            component: None,
         });
     }
 
