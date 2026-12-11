@@ -14,7 +14,7 @@
 ;;       movq    0x10(%r11), %r11
 ;;       addq    $0x20, %r11
 ;;       cmpq    %rsp, %r11
-;;       ja      0x71
+;;       ja      0x70
 ;;   1c: movq    %rdi, %r14
 ;;       subq    $0x20, %rsp
 ;;       movq    %rdi, 0x18(%rsp)
@@ -22,11 +22,11 @@
 ;;       movl    %edx, 0xc(%rsp)
 ;;       movl    0xc(%rsp), %ecx
 ;;       movl    %ecx, %ecx
-;;       cmpq    $0, %rcx
-;;       jl      0x4e
-;;   44: cvtsi2ssq %rcx, %xmm0
-;;       jmp     0x68
-;;   4e: movq    %rcx, %r11
+;;       testq   %rcx, %rcx
+;;       jl      0x4d
+;;   43: cvtsi2ssq %rcx, %xmm0
+;;       jmp     0x67
+;;   4d: movq    %rcx, %r11
 ;;       shrq    $1, %r11
 ;;       movq    %rcx, %rax
 ;;       andq    $1, %rax
@@ -36,4 +36,4 @@
 ;;       addq    $0x20, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   71: ud2
+;;   70: ud2

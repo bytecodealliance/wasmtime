@@ -942,7 +942,7 @@ pub(crate) fn emit(
             //
             // Emit the following sequence:
             //
-            //  cmp 0, %src
+            //  test %src, %src
             //  jl handle_negative
             //
             //  ;; handle positive, which can't overflow
@@ -969,8 +969,7 @@ pub(crate) fn emit(
 
             // If x seen as a signed int64 is not negative, a signed-conversion will do the right
             // thing.
-            // TODO use tst src, src here.
-            asm::inst::cmpq_mi_sxb::new(src, 0).emit(sink, info, state);
+            Inst::test_self(OperandSize::Size64, Gpr::unwrap_new(src)).emit(sink, info, state);
 
             one_way_jmp(sink, CC::L, handle_negative);
 
@@ -1358,8 +1357,7 @@ pub(crate) fn emit(
 
             cvtt_op(dst, src).emit(sink, info, state);
 
-            let inst = Inst::cmp_mi_sxb(*dst_size, Gpr::unwrap_new(dst.to_reg()), 0);
-            inst.emit(sink, info, state);
+            Inst::test_self(*dst_size, Gpr::unwrap_new(dst.to_reg())).emit(sink, info, state);
 
             one_way_jmp(sink, CC::NL, done); // if dst >= 0, jump to done
 
@@ -1387,8 +1385,7 @@ pub(crate) fn emit(
 
             cvtt_op(dst, tmp_xmm2.to_reg()).emit(sink, info, state);
 
-            let inst = Inst::cmp_mi_sxb(*dst_size, Gpr::unwrap_new(dst.to_reg()), 0);
-            inst.emit(sink, info, state);
+            Inst::test_self(*dst_size, Gpr::unwrap_new(dst.to_reg())).emit(sink, info, state);
 
             if *is_saturating {
                 let next_is_large = sink.get_label();

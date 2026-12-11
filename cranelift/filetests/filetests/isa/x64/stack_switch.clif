@@ -511,10 +511,10 @@ block0(v0: i64, v1: i64):
 ;   leaq 6(%rip), %rcx
 ;   movq %rcx, 0x10(%rsi)
 ;   jmpq *%rax
-;   cmpq $0, %rdi
-;   jl 0x134
+;   testq %rdi, %rdi
+;   jl 0x133
 ;   cvtsi2sdq %rdi, %xmm0
-;   jmp 0x14e
+;   jmp 0x14d
 ;   movq %rdi, %rcx
 ;   shrq $1, %rcx
 ;   movq %rdi, %rax
