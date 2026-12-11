@@ -195,18 +195,24 @@ fn wast_reports_unexpected_trap() -> Result<()> {
     Ok(())
 }
 
+/// Whether this build of Wasmtime can replay, as the tests of `-R` and
+/// `wasmtime replay` require.
+pub fn replay_supported() -> bool {
+    let mut config = wasmtime::Config::new();
+    config.rr(Some(wasmtime::RrConfig::Replaying));
+    wasmtime::Engine::new(&config).is_ok()
+}
+
 /// Runs `wasmtime run -R path=...` with `args` (options, then the program and
 /// its arguments), then `wasmtime replay` on the trace, checking that replay
 /// succeeds and reproduces the program's output. The program is recorded
-/// twice: to a trace replayed with the program given as `--module`, and to a
+/// twice: to a trace replayed with the program given as `--wasm-binary`, and to a
 /// trace bundle replayed on its own. Returns the recorded run's output.
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 pub fn record_and_replay(args: &[&str]) -> Result<Output> {
     Ok(record_and_replay_details(args)?.recorded)
 }
 
 /// What `record_and_replay_details` returns.
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 pub struct RecordAndReplay {
     /// The recorded run's output.
     pub recorded: Output,
@@ -217,7 +223,6 @@ pub struct RecordAndReplay {
 }
 
 /// Like `record_and_replay`, with more details.
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 pub fn record_and_replay_details(args: &[&str]) -> Result<RecordAndReplay> {
     let dir = TempDir::new()?;
     let program = *args
@@ -239,7 +244,7 @@ pub fn record_and_replay_details(args: &[&str]) -> Result<RecordAndReplay> {
             // Components are translated with the same features as when
             // recording.
             replay.extend(args.iter().filter(|a| a.starts_with("-W")));
-            replay.extend(["--module", program]);
+            replay.extend(["--wasm-binary", program]);
         }
         let replayed = wasmtime(&replay)?.output()?;
         let (replayed_stderr, recorded_stderr) = (
@@ -284,8 +289,10 @@ pub fn record_and_replay_details(args: &[&str]) -> Result<RecordAndReplay> {
 }
 
 #[test]
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 fn record_and_replay_wasi_output_and_exit() -> Result<()> {
+    if !replay_supported() {
+        return Ok(());
+    }
     let r = record_and_replay_details(&["tests/all/cli_tests/hello_wasi_snapshot1.wat"])?;
     assert_eq!(r.recorded.stdout, b"Hello, world!\n");
     assert!(r.recorded.status.success());
@@ -306,8 +313,10 @@ fn record_and_replay_wasi_output_and_exit() -> Result<()> {
 }
 
 #[test]
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 fn replay_requires_the_recorded_modules() -> Result<()> {
+    if !replay_supported() {
+        return Ok(());
+    }
     let dir = TempDir::new()?;
     let trace = dir.path().join("trace");
     let wat = "tests/all/cli_tests/hello_wasi_snapshot1.wat";
@@ -319,7 +328,7 @@ fn replay_requires_the_recorded_modules() -> Result<()> {
         &[
             "replay",
             trace,
-            "--module",
+            "--wasm-binary",
             "tests/all/cli_tests/unreachable.wat",
         ],
     ] {
@@ -332,8 +341,10 @@ fn replay_requires_the_recorded_modules() -> Result<()> {
 }
 
 #[test]
-#[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
 fn record_with_timeout_and_fuel() -> Result<()> {
+    if !replay_supported() {
+        return Ok(());
+    }
     let dir = TempDir::new()?;
     let trace = dir.path().join("trace");
     let record = format!("-Rpath={}", trace.display());
@@ -345,7 +356,7 @@ fn record_with_timeout_and_fuel() -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     // The recording replays without them.
-    let output = wasmtime(&["replay", trace.to_str().unwrap(), "--module", wat])?.output()?;
+    let output = wasmtime(&["replay", trace.to_str().unwrap(), "--wasm-binary", wat])?.output()?;
     assert!(
         output.status.success(),
         "{}",
@@ -2942,9 +2953,11 @@ start a print 1234
     }
 
     #[test]
-    #[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
     fn record_and_replay_components() -> Result<()> {
-        use super::record_and_replay;
+        use super::{record_and_replay, replay_supported};
+        if !replay_supported() {
+            return Ok(());
+        }
         let output = record_and_replay(&["-Wcomponent-model", P2_CLI_HELLO_STDOUT_COMPONENT])?;
         assert_eq!(output.stdout, b"hello, world\n");
         let output = record_and_replay(&[P1_CLI_MUCH_STDOUT_COMPONENT, "abc", "100"])?;
@@ -3414,8 +3427,10 @@ start a print 1234
     }
 
     #[tokio::test]
-    #[cfg(all(feature = "rr", has_host_compiler_backend, not(asan)))]
     async fn record_serve_requests() -> Result<()> {
+        if !super::replay_supported() {
+            return Ok(());
+        }
         let mut cases = vec![(P2_CLI_SERVE_HELLO_WORLD_COMPONENT, vec!["-Scli"])];
         if cfg!(feature = "component-model-async") {
             cases.push((
@@ -3456,7 +3471,7 @@ start a print 1234
                 replay.args(["replay", &trace]);
                 if !bundle {
                     replay.args(args.iter().filter(|a| a.starts_with("-W")));
-                    replay.args(["--module", component]);
+                    replay.args(["--wasm-binary", component]);
                 }
                 let output = replay.output()?;
                 assert!(

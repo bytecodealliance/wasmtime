@@ -1,11 +1,14 @@
 //! The module that implements the `wasmtime replay` command.
 
+use crate::code_builder::configure_code_builder;
 use crate::common::RunCommon;
-use crate::rr::{load_replay, replayed_output};
+use crate::rr::files::{BUNDLE_MODULES, BUNDLE_TRACE};
+use crate::rr::{BundleModules, EXIT_CODE, STDERR, STDOUT};
 use clap::Parser;
-use std::path::PathBuf;
-use wasmtime::rr::{ReplayStop, Replayer};
-use wasmtime::{Engine, Result, RrConfig};
+use std::path::{Path, PathBuf};
+use wasmtime::rr::{ReplayStop, Replayer, Trace, checksum_hex, core_modules};
+use wasmtime::{CodeBuilder, Engine, Result, RrConfig, bail, error::Context as _};
+use wasmtime_cli_flags::CommonOptions;
 
 /// Replays an execution recorded with `wasmtime run -R path=...` or
 /// `wasmtime serve -R path=...`.
@@ -17,7 +20,7 @@ use wasmtime::{Engine, Result, RrConfig};
 ///
 /// Traces refer to the modules they instantiate by checksum. Replay finds
 /// them in a trace bundle (recorded with `-R bundle`), or in the Wasm given
-/// with `--module`.
+/// with `--wasm-binary`.
 #[derive(Parser)]
 pub struct ReplayCommand {
     #[command(flatten)]
@@ -29,8 +32,8 @@ pub struct ReplayCommand {
     /// for replay as well.
     ///
     /// Multiple such options may be given.
-    #[arg(long = "module", value_name = "WASM")]
-    pub modules: Vec<PathBuf>,
+    #[arg(short = 'w', long = "wasm-binary", value_name = "WASM")]
+    pub wasm_binaries: Vec<PathBuf>,
 
     /// The trace to replay: a trace file, or a trace bundle directory.
     #[arg(value_name = "TRACE")]
@@ -57,7 +60,8 @@ impl ReplayCommand {
         let mut config = self.run.common.config(None)?;
         config.rr(Some(RrConfig::Replaying));
         let engine = Engine::new(&config)?;
-        let (trace, bytecode) = load_replay(&engine, &trace_path, &self.modules)?;
+        let (trace, bytecode) =
+            load_replay(&self.run.common, &engine, &trace_path, &self.wasm_binaries)?;
         let mut replayer = Replayer::new(&engine, trace)?;
         for wasm in &bytecode {
             replayer.add_bytecode(wasm)?;
@@ -72,5 +76,97 @@ impl ReplayCommand {
             }
         }
         Ok(())
+    }
+}
+
+/// Reads the trace at `path`, a trace file or a trace bundle directory, and
+/// the bytecode of the modules it instantiates, from the bundle or from the
+/// modules and components in `wasm_binaries`, which take precedence.
+fn load_replay(
+    common: &CommonOptions,
+    engine: &Engine,
+    path: &Path,
+    wasm_binaries: &[PathBuf],
+) -> Result<(Trace, Vec<Vec<u8>>)> {
+    let bundle = path.is_dir();
+    let trace_path = if bundle {
+        path.join(BUNDLE_TRACE)
+    } else {
+        path.to_path_buf()
+    };
+    let bytes = std::fs::read(&trace_path)
+        .with_context(|| format!("failed to read trace `{}`", Path::display(&trace_path)))?;
+    let trace = Trace::from_bytes(bytes)?;
+    let mut provided = BundleModules::new();
+    for file in wasm_binaries {
+        let wasm = std::fs::read(file)
+            .with_context(|| format!("failed to read `{}`", Path::display(file)))?;
+        let mut code = CodeBuilder::new(engine);
+        code.wasm_binary_or_text(&wasm, Some(file))?;
+        configure_code_builder(common, &mut code)?;
+        let modules = core_modules(&code)
+            .with_context(|| format!("failed to find the modules of `{}`", Path::display(file)))?;
+        for (checksum, wasm) in modules {
+            provided.insert(checksum, wasm.into());
+        }
+    }
+    let mut bytecode = Vec::new();
+    let mut missing = Vec::new();
+    for checksum in trace.module_checksums()? {
+        if let Some(wasm) = provided.get(&checksum) {
+            bytecode.push(wasm.to_vec());
+            continue;
+        }
+        let name = format!("{}.wasm", checksum_hex(&checksum));
+        let file = path.join(BUNDLE_MODULES).join(&name);
+        if bundle && file.exists() {
+            bytecode.push(
+                std::fs::read(&file)
+                    .with_context(|| format!("failed to read `{}`", Path::display(&file)))?,
+            );
+            continue;
+        }
+        missing.push(name);
+    }
+    if !missing.is_empty() {
+        bail!(
+            "the trace instantiates modules that were not provided ({}); pass the \
+             program's Wasm with `--wasm-binary`, or record a trace bundle with `-R bundle`",
+            missing.join(", ")
+        );
+    }
+    Ok((trace, bytecode))
+}
+
+/// Handles output of the recorded program that replay reached on `channel`
+/// (see `ReplayStop::Output`): prints it again, and reports its WASI exit
+/// status. Errors writing it are ignored, since they cannot affect the replay.
+fn replayed_output(channel: u32, bytes: &[u8]) {
+    use std::io::Write;
+    fn write(mut out: impl Write, bytes: &[u8]) {
+        let _ = out.write_all(bytes).and_then(|()| out.flush());
+    }
+    match channel {
+        STDOUT => write(std::io::stdout(), bytes),
+        STDERR => write(std::io::stderr(), bytes),
+        // The replay reports the program's exit status via a message
+        // on stderr rather than exiting with it. This is for two main
+        // reasons:
+        //
+        // 1. We want the replay command's own status to reflect
+        //    whether the replay succeeded, not whether the original
+        //    program execution was successful.
+        //
+        // 2. We don't want to tear down the process in case we're
+        //    serving a debugging session.
+        EXIT_CODE => {
+            if let Ok(code) = <[u8; 4]>::try_from(bytes) {
+                eprintln!(
+                    "[ replayed guest WASI exit code: {} ]",
+                    i32::from_le_bytes(code)
+                );
+            }
+        }
+        _ => {}
     }
 }

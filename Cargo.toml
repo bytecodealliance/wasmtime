@@ -568,9 +568,10 @@ component-model-async = [
 # and `wasmtime replay`.
 rr = [
   "wasmtime/rr",
+  # Replay compiles the recorded modules.
+  "cranelift",
   "component-model",
   "wasmtime-cli-flags?/rr",
-  "wasmtime-wasi?/rr",
   "run",
 ]
 

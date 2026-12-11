@@ -1,41 +1,28 @@
-//! Support for recording executions (`-R`) and `wasmtime replay`.
+//! Support for recording executions with `-R`, and the parts of the trace
+//! format that `wasmtime replay` shares with it.
+//!
+//! This compiles without the `rr` feature as well; in that case `-R`
+//! is rejected as the engine is configured.
 
 use crate::common::RunCommon;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use wasmtime::rr::{Checksum, Trace, checksum_hex, core_modules};
-use wasmtime::{Engine, Result, Store, bail, error::Context as _, format_err};
+use wasmtime::{Engine, Result, Store, bail};
 use wasmtime_wasi::WasiCtx;
 
 /// The output channel on which `-R` records the guest's WASI stdout.
-const STDOUT: u32 = 0;
+pub(crate) const STDOUT: u32 = 0;
 
 /// The output channel on which `-R` records the guest's WASI stderr.
-const STDERR: u32 = 1;
+pub(crate) const STDERR: u32 = 1;
 
 /// The output channel on which `-R` records the status with which the guest
 /// exited through WASI, as the bytes of `i32::to_le_bytes`.
-const EXIT_CODE: u32 = 2;
+pub(crate) const EXIT_CODE: u32 = 2;
 
-/// Core module bytecode by checksum.
-pub(crate) type BundleModules = BTreeMap<Checksum, Arc<[u8]>>;
-
-/// Creates a store, which records its execution if `record`.
-pub fn new_store<T: 'static>(engine: &Engine, data: T, record: bool) -> Result<Store<T>> {
-    if record {
-        Store::new_recording(engine, data)
-    } else {
-        Ok(Store::new(engine, data))
-    }
-}
-
-/// The name of the trace in a trace bundle directory.
-const BUNDLE_TRACE: &str = "trace";
-
-/// The directory of a trace bundle holding the bytecode of the modules the
-/// trace instantiates, each in `<checksum>.wasm`.
-const BUNDLE_MODULES: &str = "modules";
+/// Core module bytecode by checksum (`wasmtime::rr::Checksum`).
+pub(crate) type BundleModules = BTreeMap<[u8; 32], Arc<[u8]>>;
 
 /// Where `-R` writes a recording.
 #[derive(Clone)]
@@ -51,6 +38,65 @@ impl RunCommon {
     /// Whether `-R` records the execution.
     pub fn recording(&self) -> bool {
         self.common.record.path.is_some()
+    }
+
+    /// Whether `-R bundle` records a trace bundle.
+    fn recording_bundle(&self) -> bool {
+        self.recording() && self.common.record.bundle == Some(true)
+    }
+
+    /// Checks that `-R` is not combined with options that it does not
+    /// support. Call this once any debugger has been set up.
+    pub fn check_recording(&self) -> Result<()> {
+        if !self.recording() {
+            return Ok(());
+        }
+        if self.common.debug.debugger.is_some() {
+            bail!("recording with -R cannot be combined with a debugger; debug the replay instead");
+        }
+        // Guest profiling runs host code at epoch deadlines. (A timeout or
+        // running out of fuel stops the guest at a point that the trace
+        // cannot represent, so that the recording fails.)
+        if self.profile.is_some() {
+            bail!("recording with -R cannot be combined with --profile");
+        }
+        Ok(())
+    }
+
+    /// Checks that `-R bundle` is not given precompiled code, whose modules it
+    /// cannot include.
+    pub(crate) fn check_bundle_precompiled(&self) -> Result<()> {
+        if self.recording_bundle() {
+            bail!("`-R bundle` requires Wasm input, not precompiled code");
+        }
+        Ok(())
+    }
+
+    /// With `-R bundle`, adds the modules that `code` compiles to the trace
+    /// bundle.
+    #[cfg(any(feature = "cranelift", feature = "winch"))]
+    pub(crate) fn add_bundle_modules(&mut self, code: &wasmtime::CodeBuilder<'_>) -> Result<()> {
+        if !self.recording_bundle() {
+            return Ok(());
+        }
+        #[cfg(feature = "rr")]
+        for (checksum, wasm) in wasmtime::rr::core_modules(code)? {
+            self.bundle_modules.insert(checksum, wasm.into());
+        }
+        #[cfg(not(feature = "rr"))]
+        let _ = code;
+        Ok(())
+    }
+
+    /// Creates a store, which records its execution with `-R`.
+    pub fn new_store<T: 'static>(&self, engine: &Engine, data: T) -> Result<Store<T>> {
+        if !self.recording() {
+            return Ok(Store::new(engine, data));
+        }
+        #[cfg(feature = "rr")]
+        return Store::new_recording(engine, data);
+        #[cfg(not(feature = "rr"))]
+        bail!("support for record/replay was disabled at compile time");
     }
 
     /// Records the guest's WASI stdout and stderr, as selected, if `-R` records
@@ -83,8 +129,7 @@ impl RunCommon {
         let path = self.common.record.path.as_ref()?;
         Some(RecordTarget {
             path: path.into(),
-            bundle: (self.common.record.bundle == Some(true))
-                .then(|| self.bundle_modules.lock().unwrap().clone()),
+            bundle: self.recording_bundle().then(|| self.bundle_modules.clone()),
         })
     }
 }
@@ -100,120 +145,66 @@ pub fn finish_recording<T: 'static>(
     exit_code: Option<i32>,
 ) -> Result<()> {
     if let Some(code) = exit_code {
-        wasmtime::rr::record_output(&mut *store, EXIT_CODE, &code.to_le_bytes())?;
+        store.rr_output_sink(EXIT_CODE)?.record(&code.to_le_bytes());
     }
-    let trace = store
-        .finish_recording()
-        .context("failed to record the execution")?;
-    let path = &target.path;
-    if path.as_os_str().is_empty() {
-        return Ok(());
+    #[cfg(feature = "rr")]
+    return files::write_trace(store, target);
+    #[cfg(not(feature = "rr"))]
+    {
+        let _ = (&target.path, &target.bundle);
+        bail!("support for record/replay was disabled at compile time");
     }
-    let Some(modules) = &target.bundle else {
-        return std::fs::write(path, trace.as_bytes())
-            .with_context(|| format!("failed to write trace to `{}`", Path::display(path)));
-    };
-    let dir = path.join(BUNDLE_MODULES);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("failed to create trace bundle `{}`", Path::display(path)))?;
-    for checksum in trace.module_checksums()? {
-        let name = format!("{}.wasm", checksum_hex(&checksum));
-        let wasm = modules.get(&checksum).ok_or_else(|| {
-            format_err!("the trace instantiates a module ({name}) that is not part of the program")
+}
+
+/// Trace files and bundles, which only exist with the `rr` feature.
+#[cfg(feature = "rr")]
+pub(crate) mod files {
+    use super::RecordTarget;
+    use std::path::Path;
+    use wasmtime::error::Context as _;
+    use wasmtime::rr::checksum_hex;
+    use wasmtime::{Result, Store, format_err};
+
+    /// The name of the trace in a trace bundle directory.
+    pub(crate) const BUNDLE_TRACE: &str = "trace";
+
+    /// The directory of a trace bundle holding the bytecode of the modules the
+    /// trace instantiates, each in `<checksum>.wasm`.
+    pub(crate) const BUNDLE_MODULES: &str = "modules";
+
+    /// Finishes `store`'s recording and writes the trace to `target`.
+    pub(super) fn write_trace<T: 'static>(
+        store: &mut Store<T>,
+        target: &RecordTarget,
+    ) -> Result<()> {
+        let trace = store
+            .finish_recording()
+            .context("failed to record the execution")?;
+        let path = &target.path;
+        if path.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let Some(modules) = &target.bundle else {
+            return std::fs::write(path, trace.as_bytes())
+                .with_context(|| format!("failed to write trace to `{}`", Path::display(path)));
+        };
+        let dir = path.join(BUNDLE_MODULES);
+        std::fs::create_dir_all(&dir)
+            .with_context(|| format!("failed to create trace bundle `{}`", Path::display(path)))?;
+        for checksum in trace.module_checksums()? {
+            let name = format!("{}.wasm", checksum_hex(&checksum));
+            let wasm = modules.get(&checksum).ok_or_else(|| {
+                format_err!(
+                    "the trace instantiates a module ({name}) that is not part of the program"
+                )
+            })?;
+            std::fs::write(dir.join(&name), wasm)
+                .with_context(|| format!("failed to write `{name}` to trace bundle"))?;
+        }
+        let trace_path = path.join(BUNDLE_TRACE);
+        std::fs::write(&trace_path, trace.as_bytes()).with_context(|| {
+            format!("failed to write trace to `{}`", Path::display(&trace_path))
         })?;
-        std::fs::write(dir.join(&name), wasm)
-            .with_context(|| format!("failed to write `{name}` to trace bundle"))?;
-    }
-    let trace_path = path.join(BUNDLE_TRACE);
-    std::fs::write(&trace_path, trace.as_bytes())
-        .with_context(|| format!("failed to write trace to `{}`", Path::display(&trace_path)))?;
-    Ok(())
-}
-
-/// Reads the trace at `path`, a trace file or a trace bundle directory, and
-/// the bytecode of the modules it instantiates, from the bundle or from the
-/// modules and components in `modules`, which take precedence.
-pub fn load_replay(
-    engine: &Engine,
-    path: &Path,
-    modules: &[PathBuf],
-) -> Result<(Trace, Vec<Vec<u8>>)> {
-    let bundle = path.is_dir();
-    let trace_path = if bundle {
-        path.join(BUNDLE_TRACE)
-    } else {
-        path.to_path_buf()
-    };
-    let bytes = std::fs::read(&trace_path)
-        .with_context(|| format!("failed to read trace `{}`", Path::display(&trace_path)))?;
-    let trace = Trace::from_bytes(bytes)?;
-    let mut provided = BundleModules::new();
-    for file in modules {
-        let wasm = std::fs::read(file)
-            .with_context(|| format!("failed to read `{}`", Path::display(file)))?;
-        let modules = core_modules(engine, &wasm)
-            .with_context(|| format!("failed to find the modules of `{}`", Path::display(file)))?;
-        for (checksum, wasm) in modules {
-            provided.insert(checksum, wasm.into());
-        }
-    }
-    let mut bytecode = Vec::new();
-    let mut missing = Vec::new();
-    for checksum in trace.module_checksums()? {
-        if let Some(wasm) = provided.get(&checksum) {
-            bytecode.push(wasm.to_vec());
-            continue;
-        }
-        let name = format!("{}.wasm", checksum_hex(&checksum));
-        let file = path.join(BUNDLE_MODULES).join(&name);
-        if bundle && file.exists() {
-            bytecode.push(
-                std::fs::read(&file)
-                    .with_context(|| format!("failed to read `{}`", Path::display(&file)))?,
-            );
-            continue;
-        }
-        missing.push(name);
-    }
-    if !missing.is_empty() {
-        bail!(
-            "the trace instantiates modules that were not provided ({}); pass the \
-             program's Wasm with `--module`, or record a trace bundle with `-R bundle`",
-            missing.join(", ")
-        );
-    }
-    Ok((trace, bytecode))
-}
-
-/// Handles output of the recorded program that replay reached on `channel`
-/// (see `ReplayStop::Output`): prints it again, and reports its WASI exit
-/// status. Errors writing it are ignored, since they cannot affect the replay.
-pub fn replayed_output(channel: u32, bytes: &[u8]) {
-    use std::io::Write;
-    fn write(mut out: impl Write, bytes: &[u8]) {
-        let _ = out.write_all(bytes).and_then(|()| out.flush());
-    }
-    match channel {
-        STDOUT => write(std::io::stdout(), bytes),
-        STDERR => write(std::io::stderr(), bytes),
-        // The replay reports the program's exit status via a message
-        // on stderr rather than exiting with it. This is for two main
-        // reasons:
-        //
-        // 1. We want the replay command's own status to reflect
-        //    whether the replay succeeded, not whether the original
-        //    program execution was successful.
-        //
-        // 2. We don't want to tear down the process in case we're
-        //    serving a debugging session.
-        EXIT_CODE => {
-            if let Ok(code) = <[u8; 4]>::try_from(bytes) {
-                eprintln!(
-                    "[ replayed guest WASI exit code: {} ]",
-                    i32::from_le_bytes(code)
-                );
-            }
-        }
-        _ => {}
+        Ok(())
     }
 }

@@ -498,15 +498,9 @@ https://github.com/bytecodealliance/wasmtime/issues/14937\
             }
         }
 
-        #[cfg(feature = "rr")]
-        let mut store = {
-            let mut store = crate::rr::new_store(engine, host, self.run.recording())?;
-            self.run
-                .record_wasi_output(&mut store, |host| &mut host.ctx, true, true)?;
-            store
-        };
-        #[cfg(not(feature = "rr"))]
-        let mut store = Store::new(engine, host);
+        let mut store = self.run.new_store(engine, host)?;
+        self.run
+            .record_wasi_output(&mut store, |host| &mut host.ctx, true, true)?;
         self.run.configure_store(&mut store, |t| &mut t.limits)?;
         Ok(store)
     }
@@ -602,17 +596,8 @@ https://github.com/bytecodealliance/wasmtime/issues/14937\
             None => {}
         }
 
-        #[cfg(feature = "rr")]
+        self.run.check_recording()?;
         if self.run.recording() {
-            #[cfg(feature = "debug")]
-            if debug_run.is_some() {
-                bail!(
-                    "recording with -R cannot be combined with a debugger; debug the replay instead"
-                );
-            }
-            if self.run.profile.is_some() {
-                bail!("recording with -R cannot be combined with --profile");
-            }
             // Record one request per trace, unless asked otherwise.
             self.max_instance_reuse_count.get_or_insert(1);
         }
@@ -957,7 +942,6 @@ impl WorkerExpiration for HostWorkerExpiration {
 struct HostWorkerState {
     instance_id: u64,
     /// Where to write the instance's trace, with `-R`.
-    #[cfg(feature = "rr")]
     record: Option<crate::rr::RecordTarget>,
     max_instance_reuse_count: usize,
     max_instance_concurrent_reuse_count: usize,
@@ -1003,7 +987,6 @@ impl WorkerState for HostWorkerState {
             write_serve_coredump(self, &mut store, &error);
         }
 
-        #[cfg(feature = "rr")]
         if let Some(target) = &self.record {
             match crate::rr::finish_recording(&mut store, target, None) {
                 Ok(()) => log::info!(
@@ -1101,7 +1084,6 @@ impl HandlerState for HostHandlerState {
                 sleep: tokio::time::sleep(Duration::MAX),
             },
             state: HostWorkerState {
-                #[cfg(feature = "rr")]
                 record: self.cmd.run.record_target().map(|mut target| {
                     target.path =
                         format!("{}.{instance_id}", std::path::Path::display(&target.path)).into();

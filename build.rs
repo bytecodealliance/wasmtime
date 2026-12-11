@@ -8,23 +8,11 @@ fn main() {
     set_commit_info_for_rustc();
 
     println!("cargo:rustc-check-cfg=cfg(asan)");
-    println!("cargo:rustc-check-cfg=cfg(has_host_compiler_backend)");
     match env::var("CARGO_CFG_SANITIZE") {
         Ok(s) if s == "address" => {
             println!("cargo:rustc-cfg=asan");
         }
         _ => {}
-    }
-
-    // Duplicated from `crates/wasmtime/build.rs`. This config option
-    // is necessary in `wasmtime-cli` as well because it gates various
-    // tests that rely on record/replay.
-    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    if matches!(
-        target_arch.as_str(),
-        "x86_64" | "riscv64" | "s390x" | "aarch64"
-    ) {
-        println!("cargo:rustc-cfg=has_host_compiler_backend");
     }
 }
 

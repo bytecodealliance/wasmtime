@@ -34,7 +34,7 @@ fn parse_preloads(s: &str) -> Result<(String, PathBuf)> {
 }
 
 /// Runs a WebAssembly module
-#[derive(Parser)]
+#[derive(Parser, Default)]
 pub struct RunCommand {
     #[command(flatten)]
     #[expect(missing_docs, reason = "don't want to mess with clap doc-strings")]
@@ -284,12 +284,7 @@ impl RunCommand {
 
             #[cfg(feature = "debug")]
             let debug_run = self.debugger_run()?;
-            #[cfg(all(feature = "debug", feature = "rr"))]
-            if debug_run.is_some() && self.run.recording() {
-                bail!(
-                    "recording with -R cannot be combined with a debugger; debug the replay instead"
-                );
-            }
+            self.run.check_recording()?;
 
             let engine = self.new_engine()?;
             let main = self.run.load_module(
@@ -378,16 +373,6 @@ impl RunCommand {
     pub fn new_engine(&mut self) -> Result<Engine> {
         let mut config = self.run.common.config(None)?;
 
-        #[cfg(feature = "rr")]
-        if self.run.recording() {
-            // Guest profiling runs host code at epoch deadlines. (A timeout or
-            // running out of fuel stops the guest at a point that the trace
-            // cannot represent, so that the recording fails.)
-            if self.run.profile.is_some() {
-                bail!("recording with -R cannot be combined with --profile");
-            }
-        }
-
         if self.run.common.wasm.timeout.is_some() {
             config.epoch_interruption(true);
         }
@@ -443,10 +428,7 @@ impl RunCommand {
 
         let host = Host::default();
 
-        #[cfg(feature = "rr")]
-        let mut store = crate::rr::new_store(engine, host, self.run.recording())?;
-        #[cfg(not(feature = "rr"))]
-        let mut store = Store::new(engine, host);
+        let mut store = self.run.new_store(engine, host)?;
 
         // The `run` subcommand of Wasmtime runs just a single component in its
         // own process, so we're not worried about resource exhaustion here
@@ -476,7 +458,7 @@ impl RunCommand {
     /// profiling, and performs the execution. The resulting instance is
     /// returned.
     pub async fn instantiate_and_run(
-        &self,
+        &mut self,
         engine: &Engine,
         linker: &mut CliLinker,
         main: &RunTarget,
@@ -549,7 +531,6 @@ impl RunCommand {
             Err(wasmtime::Error::from(wasmtime::Trap::Interrupt))
                 .with_context(|| format!("timed out after {elapsed}"))
         });
-        #[cfg(feature = "rr")]
         if let Some(target) = self.run.record_target() {
             // Compute the exit code to record, if any. We only record
             // actions of the guest itself, not the CLI's mapping of
@@ -1421,7 +1402,6 @@ https://github.com/bytecodealliance/wasmtime/issues/14937\
         self.run
             .configure_wasip2(&mut builder, self.run.common.wasm.timeout.is_none())?;
         store.data_mut().wasip1_ctx = Some(builder.build_p1());
-        #[cfg(feature = "rr")]
         self.run.record_wasi_output(
             store,
             |host| host.wasip1_ctx().ctx().ctx,

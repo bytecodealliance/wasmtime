@@ -25,11 +25,10 @@ pub mod commands;
 #[cfg(any(feature = "cranelift", feature = "winch"))]
 pub(crate) mod code_builder;
 
-#[cfg(feature = "rr")]
-mod rr;
-
 #[cfg(any(feature = "run", feature = "wizer"))]
 pub(crate) mod common;
+#[cfg(any(feature = "run", feature = "wizer"))]
+mod rr;
 
 #[cfg(any(feature = "objdump", all(feature = "hot-blocks", target_os = "linux")))]
 pub(crate) mod disas;

@@ -43,7 +43,7 @@ impl RunTarget {
 }
 
 /// Common command line arguments for run commands.
-#[derive(Parser)]
+#[derive(Parser, Default)]
 pub struct RunCommon {
     #[command(flatten)]
     pub common: CommonOptions,
@@ -112,9 +112,8 @@ pub struct RunCommon {
 
     /// The modules of the Wasm compiled by `load_module`, by checksum, which
     /// `-R bundle` includes in trace bundles.
-    #[cfg(feature = "rr")]
     #[arg(skip)]
-    pub(crate) bundle_modules: std::sync::Mutex<crate::rr::BundleModules>,
+    pub(crate) bundle_modules: crate::rr::BundleModules,
 }
 
 fn parse_env_var(s: &str) -> Result<(String, Option<String>)> {
@@ -159,6 +158,7 @@ impl std::fmt::Display for RunCommon {
 
 impl RunCommon {
     pub fn ensure_allow_precompiled(&self) -> Result<()> {
+        self.check_bundle_precompiled()?;
         if self.allow_precompiled {
             Ok(())
         } else {
@@ -176,7 +176,7 @@ impl RunCommon {
     }
 
     pub fn load_module(
-        &self,
+        &mut self,
         engine: &Engine,
         path: &Path,
         preloaded_bytes: Option<&[u8]>,
@@ -243,24 +243,13 @@ impl RunCommon {
     }
 
     pub fn load_module_contents(
-        &self,
+        &mut self,
         engine: &Engine,
         path: &Path,
         bytes: &[u8],
         deserialize_module: impl FnOnce() -> Result<Module>,
         #[cfg(feature = "component-model")] deserialize_component: impl FnOnce() -> Result<Component>,
     ) -> Result<RunTarget> {
-        #[cfg(feature = "rr")]
-        if self.recording() && self.common.record.bundle == Some(true) {
-            if Engine::detect_precompiled(bytes).is_some() {
-                bail!("`-R bundle` requires Wasm input, not precompiled code");
-            }
-            let modules = wasmtime::rr::core_modules(engine, bytes)?;
-            let mut bundle = self.bundle_modules.lock().unwrap();
-            for (checksum, wasm) in modules {
-                bundle.insert(checksum, wasm.into());
-            }
-        }
         Ok(match Engine::detect_precompiled(bytes) {
             Some(Precompiled::Module) => {
                 self.ensure_allow_precompiled()?;
@@ -281,6 +270,7 @@ impl RunCommon {
                 let mut code = wasmtime::CodeBuilder::new(engine);
                 code.wasm_binary_or_text(bytes, Some(path))?;
                 crate::code_builder::configure_code_builder(&self.common, &mut code)?;
+                self.add_bundle_modules(&code)?;
                 match code.hint() {
                     Some(wasmtime::CodeHint::Component) => {
                         #[cfg(feature = "component-model")]

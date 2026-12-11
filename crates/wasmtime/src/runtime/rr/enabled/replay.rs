@@ -178,7 +178,7 @@ impl Replayer {
     pub fn add_bytecode(&mut self, wasm: &[u8]) -> Result<()> {
         self.bytecode
             .0
-            .extend(core_modules(self.store.engine(), wasm)?);
+            .extend(core_modules_of(self.store.engine(), wasm)?);
         Ok(())
     }
 

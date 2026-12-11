@@ -56,6 +56,8 @@ pub use enabled::*;
 #[cfg(not(feature = "rr"))]
 mod disabled;
 #[cfg(not(feature = "rr"))]
+pub use disabled::OutputSink;
+#[cfg(not(feature = "rr"))]
 pub(crate) use disabled::*;
 
 /// An object that guest code can grow.

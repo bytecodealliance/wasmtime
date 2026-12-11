@@ -22,30 +22,30 @@ impl WasiCtx {
     /// [`ReplayStop::Output`](wasmtime::rr::ReplayStop::Output) on the sink's
     /// channel, for the embedder to write out again.
     ///
+    /// Without Wasmtime's `rr` feature, no store records, and there are no
+    /// sinks.
+    ///
     /// The sink comes from the recording store, with
     /// [`Store::rr_output_sink`](wasmtime::Store::rr_output_sink), so it is
     /// attached to a context that has already been built, typically one in the
     /// store's data. Call this before the guest runs: streams that the guest
     /// has already opened are not recorded.
     ///
-    /// ```no_run
-    /// # use wasmtime::{Config, Engine, RrConfig, Result, Store};
+    /// ```
+    /// # use wasmtime::{Result, Store};
     /// # use wasmtime_wasi::WasiCtx;
-    /// # fn main() -> Result<()> {
-    /// let mut config = Config::new();
-    /// config.rr(Some(RrConfig::Recording));
-    /// let engine = Engine::new(&config)?;
-    /// let wasi = WasiCtx::builder().inherit_stdio().build();
-    /// let mut store = Store::new_recording(&engine, wasi)?;
-    /// // The embedder's choice of channels, which its replay must know.
-    /// let (stdout_channel, stderr_channel) = (0, 1);
-    /// let stdout = store.rr_output_sink(stdout_channel)?;
-    /// let stderr = store.rr_output_sink(stderr_channel)?;
-    /// store.data_mut().rr_record_stdout(stdout);
-    /// store.data_mut().rr_record_stderr(stderr);
-    /// // ... instantiate and run the guest, then `store.finish_recording()`.
-    /// # Ok(())
-    /// # }
+    /// /// Records the stdio of the context in `store`, which was created with
+    /// /// `Store::new_recording` (with Wasmtime's `rr` feature), before the
+    /// /// guest runs.
+    /// fn record_stdio(store: &mut Store<WasiCtx>) -> Result<()> {
+    ///     // The embedder's choice of channels, which its replay must know.
+    ///     let (stdout_channel, stderr_channel) = (0, 1);
+    ///     let stdout = store.rr_output_sink(stdout_channel)?;
+    ///     let stderr = store.rr_output_sink(stderr_channel)?;
+    ///     store.data_mut().rr_record_stdout(stdout);
+    ///     store.data_mut().rr_record_stderr(stderr);
+    ///     Ok(())
+    /// }
     /// ```
     ///
     /// Each write that the stream accepts is recorded exactly once, in the
