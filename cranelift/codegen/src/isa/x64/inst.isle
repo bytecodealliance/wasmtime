@@ -1707,7 +1707,7 @@
 ;; Base case: xor with all ones
 (rule 0 (x64_not_vector ty x) (x64_xor_vector ty x (vector_all_ones)))
 
-;; AVX-512: vpternlogd will maps each bit of the output as a function of each
+;; AVX-512: vpternlogd will map each bit of the output as a function of each
 ;; corresponding bit in the 3 input operands. Specifically the 3 input bits
 ;; form an integer in the range 0-7 which indexes the immediate byte. By passing
 ;; `x` to all three it means that index 0 and 7 are the only ones that will get
