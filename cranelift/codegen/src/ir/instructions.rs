@@ -83,6 +83,15 @@ impl BlockCall {
         Self { values }
     }
 
+    /// Borrow a key that compares equal for separately allocated calls with
+    /// the same destination and ordered arguments.
+    pub(crate) fn content_key<'a>(
+        &self,
+        pool: &'a ValueListPool,
+    ) -> impl Eq + core::hash::Hash + use<'a> {
+        self.values.as_slice(pool)
+    }
+
     /// Return the block for this BlockCall.
     pub fn block(&self, pool: &ValueListPool) -> Block {
         let val = self.values.first(pool).unwrap();

@@ -208,6 +208,21 @@ impl BlockLoweringOrder {
             if block_out_count[block] > 1 {
                 let range = block_succ_range[block].clone();
 
+                // Entries of a `br_table` that branch to the same block with
+                // the same arguments need identical moves on their edges, so
+                // one critical-edge block can serve all of them. Jump tables
+                // often repeat a destination many times, and without sharing
+                // every repetition gets its own copy of the moves.
+                //
+                // Only `br_table` is handled, as it is the branch where one
+                // destination commonly appears many times.
+                let last = f.layout.last_inst(block).unwrap();
+                let table_calls = (f.dfg.insts[last].opcode() == Opcode::BrTable).then(|| {
+                    f.dfg.insts[last]
+                        .branch_destination(&f.dfg.jump_tables, &f.dfg.exception_tables)
+                });
+                let mut table_edges = FxHashMap::default();
+
                 // If chaos-mode is enabled in the control plane, iterate over
                 // the successors in an arbitrary order, which should have no
                 // impact on correctness. The order of the blocks is generally
@@ -220,12 +235,23 @@ impl BlockLoweringOrder {
                     if block_in_count[succ] > 1 {
                         // Mutate the successor to be a critical edge, as `block` has multiple
                         // edges leaving it, and `succ` has multiple edges entering it.
-                        *lb = LoweredBlock::CriticalEdge {
+                        let edge = LoweredBlock::CriticalEdge {
                             pred: block,
                             succ,
                             succ_idx: succ_ix as u32,
                         };
-                        lowered_order.push(*lb);
+                        *lb = match table_calls {
+                            // Use the edge of the first table entry seen with
+                            // this destination and these arguments.
+                            Some(calls) => {
+                                let key = calls[succ_ix].content_key(&f.dfg.value_lists);
+                                *table_edges.entry(key).or_insert(edge)
+                            }
+                            None => edge,
+                        };
+                        if *lb == edge {
+                            lowered_order.push(edge);
+                        }
                     }
                 }
             }
@@ -440,7 +466,7 @@ mod test {
     use crate::flowgraph::ControlFlowGraph;
     use crate::ir::UserFuncName;
     use crate::ir::types::*;
-    use crate::ir::{AbiParam, InstBuilder, Signature};
+    use crate::ir::{AbiParam, BlockArg, InstBuilder, JumpTableData, Signature};
     use crate::isa::CallConv;
 
     fn build_test_func(n_blocks: usize, edges: &[(usize, usize)]) -> BlockLoweringOrder {
@@ -646,5 +672,151 @@ mod test {
         assert_eq!(order.lowered_order[8].orig_block().unwrap().as_u32(), 5);
         assert!(order.lowered_order[8].in_edge().is_none());
         assert!(order.lowered_order[8].out_edge().is_none());
+    }
+
+    /// Builds a function whose entry block ends in a `br_table`.
+    ///
+    /// `calls` lists the `(destination, argument)` of the default target
+    /// followed by those of the table entries. The destination is block 1 or
+    /// block 2, which each take one parameter and return it. The argument is
+    /// function parameter 0 or 1.
+    fn build_br_table_func(calls: &[(usize, usize)]) -> Function {
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params.push(AbiParam::new(I32));
+        sig.params.push(AbiParam::new(I64));
+        sig.params.push(AbiParam::new(I64));
+        sig.returns.push(AbiParam::new(I64));
+        let mut func = Function::with_name_signature(UserFuncName::testcase("br_table"), sig);
+
+        let blocks = [0; 3].map(|_| func.dfg.make_block());
+        let index = func.dfg.append_block_param(blocks[0], I32);
+        let args = [0; 2].map(|_| func.dfg.append_block_param(blocks[0], I64));
+        let results = [1, 2].map(|i| func.dfg.append_block_param(blocks[i], I64));
+
+        let calls = calls
+            .iter()
+            .map(|&(block, arg)| func.dfg.block_call(blocks[block], &[args[arg].into()]))
+            .collect::<Vec<_>>();
+        let table = func.create_jump_table(JumpTableData::new(calls[0], &calls[1..]));
+
+        let mut pos = FuncCursor::new(&mut func);
+        pos.insert_block(blocks[0]);
+        pos.ins().br_table(index, table);
+        for (block, result) in blocks[1..].iter().zip(results) {
+            pos.insert_block(*block);
+            pos.ins().return_(&[result]);
+        }
+        func
+    }
+
+    fn lowering_order(func: &Function) -> BlockLoweringOrder {
+        let mut cfg = ControlFlowGraph::new();
+        cfg.compute(func);
+        let dom_tree = DominatorTree::with_function(func, &cfg);
+        let mut loops = LoopAnalysis::new();
+        loops.compute(func, &cfg, &dom_tree);
+        BlockLoweringOrder::new(func, &dom_tree, &loops, &mut Default::default())
+    }
+
+    #[test]
+    fn test_blockorder_br_table_shares_equal_edges() {
+        // Every call passes the same argument. Each destination needs its own
+        // edge block, shared by the two calls to that destination.
+        let func = build_br_table_func(&[(1, 0), (2, 0), (1, 0), (2, 0)]);
+        let order = lowering_order(&func);
+
+        let entry = order.lowered_index_for_block(Block::new(0)).unwrap();
+        let block1 = order.lowered_index_for_block(Block::new(1)).unwrap();
+        let block2 = order.lowered_index_for_block(Block::new(2)).unwrap();
+
+        // The branch keeps a successor for every table entry.
+        let (_, succs) = order.succ_indices(entry);
+        assert_eq!(succs.len(), 4);
+        assert_ne!(succs[0], succs[1]);
+        assert_eq!(succs[2], succs[0]);
+        assert_eq!(succs[3], succs[1]);
+
+        assert_eq!(order.lowered_order.len(), 5);
+        for (edge, dest) in [(succs[0], block1), (succs[1], block2)] {
+            assert_eq!(
+                order.lowered_order[edge.index()].in_edge(),
+                Some(Block::new(0))
+            );
+            assert_eq!(order.succ_indices(edge).1, [dest]);
+            assert!(order.is_indirect_branch_target(edge));
+        }
+    }
+
+    #[test]
+    fn test_blockorder_br_table_splits_edges_with_different_args() {
+        // All but one of the edges go to block 1, with one of two different
+        // arguments. Each argument needs its own moves and so its own edge
+        // block.
+        let func = build_br_table_func(&[(1, 0), (1, 1), (1, 0), (2, 0), (1, 1)]);
+        let order = lowering_order(&func);
+
+        let entry = order.lowered_index_for_block(Block::new(0)).unwrap();
+        let block1 = order.lowered_index_for_block(Block::new(1)).unwrap();
+        let block2 = order.lowered_index_for_block(Block::new(2)).unwrap();
+
+        let (_, succs) = order.succ_indices(entry);
+        assert_eq!(succs.len(), 5);
+        assert_ne!(succs[0], succs[1]);
+        assert_eq!(succs[2], succs[0]);
+        assert_eq!(succs[3], block2);
+        assert_eq!(succs[4], succs[1]);
+
+        assert_eq!(order.lowered_order.len(), 5);
+        for edge in [succs[0], succs[1]] {
+            assert_eq!(
+                order.lowered_order[edge.index()].out_edge(),
+                Some(Block::new(1))
+            );
+            assert_eq!(order.succ_indices(edge).1, [block1]);
+        }
+
+        // Each edge block passes on the argument of the entries it serves.
+        let args_of = |succ_idx: usize| {
+            let LoweredBlock::CriticalEdge { succ_idx, .. } =
+                order.lowered_order[succs[succ_idx].index()]
+            else {
+                panic!("expected a critical edge");
+            };
+            let branch = func.layout.last_inst(Block::new(0)).unwrap();
+            func.dfg.insts[branch]
+                .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
+                [succ_idx as usize]
+                .args(&func.dfg.value_lists)
+                .collect::<Vec<_>>()
+        };
+        let params = func.dfg.block_params(Block::new(0));
+        assert_eq!(args_of(0), [BlockArg::Value(params[1])]);
+        assert_eq!(args_of(2), [BlockArg::Value(params[1])]);
+        assert_eq!(args_of(1), [BlockArg::Value(params[2])]);
+        assert_eq!(args_of(4), [BlockArg::Value(params[2])]);
+    }
+
+    /// Shared edge blocks must leave regalloc with a CFG it accepts: no block
+    /// may be listed twice among the successors of the `br_table` block.
+    #[cfg(feature = "x86")]
+    #[test]
+    fn test_br_table_with_shared_edges_compiles() {
+        use crate::settings::Configurable;
+
+        let mut flags = crate::settings::builder();
+        flags.set("regalloc_checker", "true").unwrap();
+        let isa = crate::isa::lookup_by_name("x86_64")
+            .unwrap()
+            .finish(crate::settings::Flags::new(flags))
+            .unwrap();
+
+        for calls in [
+            &[(1, 0), (1, 0), (2, 0), (1, 0)][..],
+            &[(1, 0), (1, 1), (1, 0), (2, 0), (1, 1)][..],
+        ] {
+            crate::Context::for_function(build_br_table_func(calls))
+                .compile(&*isa, &mut Default::default())
+                .unwrap();
+        }
     }
 }
