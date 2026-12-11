@@ -1739,7 +1739,7 @@
         (sse_or ty b a)))
 
 ;; With AVX-512 `vpternlogd` takes corresponding bits of the operands, creates a
-;; 3-bit integer which then indexes into the instructions 8-bit immediate, and
+;; 3-bit integer which then indexes into the instruction's 8-bit immediate, and
 ;; that produces the bit of the result. The table of what we want for possible
 ;; bit combinations is:
 ;;
