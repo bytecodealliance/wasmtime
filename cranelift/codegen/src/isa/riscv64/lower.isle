@@ -1329,7 +1329,10 @@
     (value_regs result (imm $I64 0))))
 
 ;; Zvbb: vcpop.v
-(rule 5 (lower (popcnt (ty_supported_vec ty) x))
+(decl rv_vec_popcnt (Type VReg) VReg)
+(rule 4 (lower (popcnt (ty_supported_vec ty) x)) (rv_vec_popcnt ty x))
+
+(rule 1 (rv_vec_popcnt ty x)
   (if-let true (has_zvbb))
   (rv_vcpop_v x (unmasked) ty))
 
@@ -1345,7 +1348,7 @@
 ;;
 ;; TODO: LLVM generates a much better implementation for I8X16. See: https://godbolt.org/z/qr6vf9Gr3
 ;; For the other types it seems to be largely the same.
-(rule 4 (lower (popcnt (ty_supported_vec ty) x))
+(rule (rv_vec_popcnt ty x)
   (if-let one (u64_to_uimm5 1))
   (if-let two (u64_to_uimm5 2))
   (if-let four (u64_to_uimm5 4))
@@ -1376,6 +1379,97 @@
         (shift XReg (imm $I64 (u64_wrapping_sub (ty_bits (lane_type ty)) 8)))
         (res VReg (rv_vsrl_vx mul shift (unmasked) ty)))
     res))
+
+;; Each step copies the filled run of ones down by `shift` bits within
+;; each lane. Using shifts of 1, 2, 4, ... doubles the reach of that run
+;; at each step. Use a register for 32, which exceeds the 5-bit immediate.
+(decl rv_vec_fill_down (Type VReg u64) VReg)
+(rule 1 (rv_vec_fill_down ty x shift)
+  (if-let imm_shift (u64_to_uimm5 shift))
+  (rv_vor_vv x (rv_vsrl_vi x imm_shift (unmasked) ty) (unmasked) ty))
+(rule (rv_vec_fill_down ty x shift)
+  (rv_vor_vv x (rv_vsrl_vx x (imm $I64 shift) (unmasked) ty) (unmasked) ty))
+
+(decl rv_vec_fill_down_to_8 (Type VReg) VReg)
+(rule (rv_vec_fill_down_to_8 ty x)
+  (rv_vec_fill_down ty (rv_vec_fill_down ty (rv_vec_fill_down ty x 1) 2) 4))
+
+(decl rv_vec_fill_down_to_16 (Type VReg) VReg)
+(rule (rv_vec_fill_down_to_16 ty x)
+  (rv_vec_fill_down ty (rv_vec_fill_down_to_8 ty x) 8))
+
+(decl rv_vec_fill_down_to_32 (Type VReg) VReg)
+(rule (rv_vec_fill_down_to_32 ty x)
+  (rv_vec_fill_down ty (rv_vec_fill_down_to_16 ty x) 16))
+
+;; After filling, every bit from the highest set bit to the bottom of its
+;; lane is one. Only the original leading zeros remain zero. Invert and
+;; count the ones to get CLZ. An all-zero lane stays zero until inversion,
+;; yielding a count equal to its width.
+(decl rv_vec_clz (Type VReg) VReg)
+(rule 6 (rv_vec_clz ty x)
+  (if-let true (has_zvbb))
+  (rv_vclz_v x (unmasked) ty))
+(rule (rv_vec_clz ty @ $I8X16 x)
+  (rv_vec_popcnt ty (rv_vec_not ty (rv_vec_fill_down_to_8 ty x))))
+(rule 1 (rv_vec_clz ty @ $I16X8 x)
+  (rv_vec_popcnt ty (rv_vec_not ty (rv_vec_fill_down_to_16 ty x))))
+(rule 2 (rv_vec_clz ty @ $I32X4 x)
+  (rv_vec_popcnt ty (rv_vec_not ty (rv_vec_fill_down_to_32 ty x))))
+(rule 3 (rv_vec_clz ty @ $I64X2 x)
+  (rv_vec_popcnt ty (rv_vec_not ty (rv_vec_fill_down ty (rv_vec_fill_down_to_32 ty x) 32))))
+
+(decl rv_vec_not (Type VReg) VReg)
+(rule (rv_vec_not ty x)
+  (if-let minus_one (i64_to_imm5 -1))
+  (rv_vxor_vi x minus_one (unmasked) ty))
+
+(rule -1 (lower (clz (ty_supported_vec ty) x)) (rv_vec_clz ty x))
+;; Doubling shifts each lane left by one. XOR marks the upper bit of
+;; each adjacent pair that differs, so the zeros before the first mark
+;; count the redundant sign bits. Set bit zero to cap the count at
+;; lane width minus one when all bits of a lane are the same.
+(rule -1 (lower (cls (ty_supported_vec ty) x))
+  (if-let one (i64_to_imm5 1))
+  (let ((x VReg x)
+        (shifted VReg (rv_vadd_vv x x (unmasked) ty))
+        (changes VReg (rv_vxor_vv x shifted (unmasked) ty)))
+    (rv_vec_clz ty (rv_vor_vi changes one (unmasked) ty))))
+
+;; Reverse each lane by swapping adjacent groups of 1, 2, 4, ... bits.
+;; The mask selects the lower group in every pair (e.g., 0x55 selects
+;; alternating bits). Shift those groups up and move the upper groups
+;; down into the same mask. After the 4-bit step each byte is reversed.
+;; Wider lanes continue with byte, halfword, and word swaps as needed.
+(decl rv_vec_bitrev_step (Type VReg u64 u64) VReg)
+(rule (rv_vec_bitrev_step ty x n bits)
+  (let ((shift XReg (imm $I64 n))
+        (mask XReg (imm (lane_type ty) (u64_and bits (ty_mask (lane_type ty)))))
+        (lo VReg (rv_vsll_vx (rv_vand_vx x mask (unmasked) ty) shift (unmasked) ty))
+        (hi VReg (rv_vand_vx (rv_vsrl_vx x shift (unmasked) ty) mask (unmasked) ty)))
+    (rv_vor_vv lo hi (unmasked) ty)))
+
+(decl rv_vec_bitrev_bytes (Type VReg) VReg)
+(rule (rv_vec_bitrev_bytes ty x)
+  (let ((x VReg (rv_vec_bitrev_step ty x 1 0x55555555_55555555))
+        (x VReg (rv_vec_bitrev_step ty x 2 0x33333333_33333333)))
+    (rv_vec_bitrev_step ty x 4 0x0f0f0f0f_0f0f0f0f)))
+
+(decl rv_vec_bitrev_halfwords (Type VReg) VReg)
+(rule (rv_vec_bitrev_halfwords ty x)
+  (rv_vec_bitrev_step ty (rv_vec_bitrev_bytes ty x) 8 0x00ff00ff_00ff00ff))
+(decl rv_vec_bitrev_words (Type VReg) VReg)
+(rule (rv_vec_bitrev_words ty x)
+  (rv_vec_bitrev_step ty (rv_vec_bitrev_halfwords ty x) 16 0x0000ffff_0000ffff))
+
+(rule 2 (lower (bitrev (ty_supported_vec ty) x))
+  (if-let true (has_zvbb))
+  (rv_vbrev_v x (unmasked) ty))
+(rule -1 (lower (bitrev (ty_supported_vec ty @ $I8X16) x)) (rv_vec_bitrev_bytes ty x))
+(rule -1 (lower (bitrev (ty_supported_vec ty @ $I16X8) x)) (rv_vec_bitrev_halfwords ty x))
+(rule -1 (lower (bitrev (ty_supported_vec ty @ $I32X4) x)) (rv_vec_bitrev_words ty x))
+(rule -1 (lower (bitrev (ty_supported_vec ty @ $I64X2) x))
+  (rv_vec_bitrev_step ty (rv_vec_bitrev_words ty x) 32 0x00000000_ffffffff))
 
 ;;;; Rules for `ishl` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

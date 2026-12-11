@@ -774,14 +774,18 @@ where
         Opcode::Bitrev => unary(DataValueExt::reverse_bits, arg(0))?,
         Opcode::Bswap => unary(DataValueExt::swap_bytes, arg(0))?,
         Opcode::Clz => unary(DataValueExt::leading_zeros, arg(0))?,
-        Opcode::Cls => {
-            let count = if arg(0) < DataValueExt::int(0, ctrl_ty)? {
-                arg(0).leading_ones()?
-            } else {
-                arg(0).leading_zeros()?
-            };
-            assign(DataValueExt::sub(count, DataValueExt::int(1, ctrl_ty)?)?)
-        }
+        Opcode::Cls => unary(
+            |lane| {
+                let one = DataValueExt::int(1, lane.ty())?;
+                let count = if lane < DataValueExt::int(0, lane.ty())? {
+                    lane.leading_ones()?
+                } else {
+                    lane.leading_zeros()?
+                };
+                count.sub(one)
+            },
+            arg(0),
+        )?,
         Opcode::Ctz => unary(DataValueExt::trailing_zeros, arg(0))?,
         Opcode::Popcnt => {
             let count = if arg(0).ty().is_int() {
