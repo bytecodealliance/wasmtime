@@ -678,6 +678,41 @@ pub(crate) fn pending_unwind_failure() -> Option<Result<crate::runtime::rr::Fail
     })
 }
 
+/// The unwind that the running activation is about to perform, taken out of
+/// it by a replay activation that stops before raising it, and put back when
+/// it continues.
+#[cfg(feature = "rr")]
+pub(crate) struct PendingUnwind(UnwindReason);
+
+#[cfg(feature = "rr")]
+impl PendingUnwind {
+    /// Takes the unwind that the running activation is about to perform, if
+    /// any.
+    pub(crate) fn take() -> Option<Self> {
+        tls::with(|state| Some(Self(state?.unwind.take()?)))
+    }
+
+    /// Makes this the unwind that the running activation is about to perform,
+    /// as a host call's failure is, which the Wasm-to-host trampoline then
+    /// raises.
+    pub(crate) fn restore(self) {
+        record_host_unwind(self.0);
+    }
+
+    /// The error that this unwind raises, unless it is a trap in compiled
+    /// code, running out of memory, or a panic.
+    #[cfg(feature = "debug")]
+    pub(crate) fn error(&self) -> Option<&Error> {
+        match &self.0 {
+            UnwindReason::Trap(Ok(trap)) => match &trap.reason {
+                TrapReason::User(error) => Some(error),
+                TrapReason::Jit { .. } => None,
+            },
+            _ => None,
+        }
+    }
+}
+
 // Module to hide visibility of the `CallThreadState::prev` field and force
 // usage of its accessor methods.
 mod call_thread_state {

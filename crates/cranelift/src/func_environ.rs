@@ -1571,6 +1571,21 @@ impl TranslateTrap<VMOffsets<u8>> for FuncEnvironment<'_> {
     fn debug_tags(&self, srcloc: ir::SourceLoc) -> Vec<ir::DebugTag> {
         FuncEnvironment::debug_tags(self, srcloc)
     }
+
+    // During replay, a trap is a debug event, at which the activation stops in
+    // the trampoline of `rr_raise_event` before the trap is raised.
+    fn before_raise(&mut self, builder: &mut FunctionBuilder<'_>) {
+        if self.tunables.rr != Some(wasmtime_environ::RrConfig::Replaying)
+            || !self.tunables.debug_guest
+        {
+            return;
+        }
+        let debug_tags = self.debug_tags(builder.srcloc());
+        let event = self.builtin_funcref(builder, BuiltinFunctionIndex::rr_raise_event());
+        let vmctx = self.vmctx_val(&mut builder.cursor());
+        let inst = builder.ins().call(event, &[vmctx]);
+        builder.func.debug_tags.set(inst, debug_tags);
+    }
 }
 
 /// A place at which a call to a builtin function can be inserted:

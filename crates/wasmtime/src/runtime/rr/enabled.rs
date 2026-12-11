@@ -194,6 +194,10 @@ struct Replaying {
     /// (`Replayer::publish_parked`) before running anything that may collect
     /// garbage.
     parked: TryVec<ExitState>,
+    /// Why the running activation stopped.
+    stop: Option<replay::Stop>,
+    /// Set by the embedder to interrupt replay at the next epoch check.
+    interrupt: replay::InterruptFlag,
 }
 
 impl Replaying {
@@ -212,6 +216,19 @@ struct ExitState {
     pc: usize,
     trampoline_fp: usize,
     entry_fp: usize,
+}
+
+impl ExitState {
+    /// # Safety
+    ///
+    /// The activation's stack must be intact.
+    #[cfg(feature = "debug")]
+    unsafe fn activation(self) -> crate::runtime::vm::Activation {
+        // SAFETY: inherited from this function's contract.
+        unsafe {
+            crate::runtime::vm::Activation::from_exit(self.pc, self.trampoline_fp, self.entry_fp)
+        }
+    }
 }
 
 impl Mode {

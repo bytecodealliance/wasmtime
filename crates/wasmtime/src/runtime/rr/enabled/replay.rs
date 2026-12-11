@@ -5,15 +5,20 @@
 //! beneath a host function. Activations may complete in any order.
 
 use super::*;
-use crate::{AsContext, Extern, Instance, StoreContext, Val};
+use crate::{AsContext, Extern, Instance, Module, StoreContext, Val};
 use alloc::collections::BTreeMap;
+use core::sync::atomic::AtomicBool;
 use core::task::Poll;
 
 mod activation;
 mod init;
+mod stop;
 
 use activation::{Activation, Trampolines, Yield};
-use objects::{GlobalId, MemoryId};
+use objects::{GlobalId, MemoryId, RecordedModule};
+#[cfg(feature = "debug")]
+use stop::RaiseEvent;
+pub(super) use stop::{InterruptFlag, Stop};
 
 /// Replays a trace, one stop at a time, without calling the original host
 /// functions.
@@ -28,6 +33,9 @@ pub struct Replayer {
     store: Store<()>,
     trampolines: Trampolines,
     bytecode: Bytecode,
+    /// The next module to be instantiated. Those from here on in `Objects` were
+    /// preloaded.
+    next_module: RecordedModule,
     activations: TryVec<Activation>,
     /// The activation that stopped at a point that isn't in the trace, which
     /// continues before anything else.
@@ -43,6 +51,10 @@ pub struct Replayer {
     pending_startup: Option<FuncId>,
     /// Why `run` should return, once the current step completes.
     stop: Option<ReplayStop>,
+    /// Whether to leave single-stepping enabled after the interrupt that is
+    /// being settled, if any.
+    #[cfg(feature = "debug")]
+    settling: Option<bool>,
     /// Storage for encoding values to compare with the trace.
     scratch: TryVec<u8>,
     finished: bool,
@@ -67,6 +79,28 @@ impl core::fmt::Display for AtRecord {
 pub enum ReplayStop {
     /// The entire trace was replayed.
     Finished,
+    /// Guest code reached a breakpoint or single-stepped, as set with
+    /// [`Replayer::edit_breakpoints`]. The stopped frames are available from
+    /// [`Replayer::debug_exit_frames`].
+    Breakpoint,
+    /// Guest code is about to write to memory that is being watched. The write
+    /// happens when replay continues.
+    #[cfg(feature = "debug")]
+    Watchpoint(crate::WatchpointHit),
+    /// Guest code trapped. The trap unwinds when replay continues.
+    #[cfg(feature = "debug")]
+    Trap(crate::Trap),
+    /// Guest code threw an exception, which [`Replayer::pending_exception`]
+    /// shows. Handlers for it are searched for when replay continues.
+    #[cfg(feature = "debug")]
+    Exception,
+    /// A host function that guest code called failed with an error, other
+    /// than a trap or an exception, when it was recorded. The error unwinds
+    /// when replay continues.
+    #[cfg(feature = "debug")]
+    HostcallError,
+    /// Replay was interrupted through [`Replayer::set_interrupt_flag`].
+    Interrupted,
     /// Replay reached output that was recorded (see
     /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
     /// `channel`. The output cannot affect the replay; it is up to the
@@ -120,14 +154,6 @@ impl Replayer {
     /// incompatible with replay, or on allocation failure.
     pub fn new(engine: &Engine, trace: impl Into<Arc<Trace>>) -> Result<Self> {
         ensure!(engine.is_replaying(), "replay requires RrConfig::Replaying");
-        let tunables = engine.tunables();
-        ensure!(
-            !tunables.debug_guest,
-            "replay does not support guest debugging"
-        );
-        // Fuel would stop or suspend replay where the recording did not.
-        // Recordings made with it replay without it.
-        ensure!(!tunables.consume_fuel, "replay does not support fuel");
         let trampolines = Trampolines::new(engine)?;
         let mut store = Store::try_new(engine, ())?;
         store.as_context_mut().0.rr.session = Some(try_new::<Box<_>>(Session {
@@ -137,26 +163,31 @@ impl Replayer {
                 // `Trace` checks the header.
                 offset: codec::HEADER_LEN,
                 parked: TryVec::new(),
+                stop: None,
+                interrupt: None,
             }),
             failure: None,
         })?);
         // Guest code yields at every epoch, as with
         // `Store::epoch_deadline_async_yield_and_update(1)`.
         #[cfg(target_has_atomic = "64")]
-        if tunables.epoch_interruption {
+        if engine.tunables().epoch_interruption {
             store.as_context_mut().0.set_epoch_deadline(1);
         }
         Ok(Replayer {
             store,
             trampolines,
             bytecode: Bytecode::default(),
+            next_module: RecordedModule::from_u32(0),
             activations: TryVec::new(),
             paused: None,
-            yield_now: false,
             observed: None,
             instances: TryVec::new(),
             pending_startup: None,
             stop: None,
+            yield_now: false,
+            #[cfg(feature = "debug")]
+            settling: None,
             scratch: TryVec::new(),
             finished: false,
             failed: false,
@@ -182,6 +213,49 @@ impl Replayer {
         Ok(())
     }
 
+    /// Makes replay stop with [`ReplayStop::Interrupted`] once `flag` is set,
+    /// and clear it.
+    ///
+    /// This requires an engine that enables
+    /// [`Config::epoch_interruption`](crate::Config::epoch_interruption). Guest
+    /// code checks the flag when the engine's epoch advances, so call
+    /// [`Engine::increment_epoch`] after setting it.
+    pub fn set_interrupt_flag(&mut self, flag: Arc<AtomicBool>) {
+        self.replaying().interrupt = Some(flag);
+    }
+
+    /// Compiles every module in the trace now, rather than when replay reaches
+    /// it, and returns them in the order of the trace. Their bytecode must
+    /// already have been provided.
+    ///
+    /// With guest debugging enabled, they are also registered for debugging, as
+    /// with [`Store::debug_register_module`], so that a debugger can set
+    /// breakpoints in them before replay starts.
+    pub fn preload_modules(&mut self) -> Result<Vec<Module>> {
+        let trace = self.replaying().trace.clone();
+        let mut reader = Reader::at(&trace.bytes, codec::HEADER_LEN);
+        loop {
+            let (tag, mut body) = reader.record()?;
+            match tag {
+                Tag::End => break,
+                Tag::Module => {
+                    let id = body.decode()?;
+                    self.compile(id, &mut body)?;
+                }
+                _ => {}
+            }
+        }
+        let modules = &self.store.as_context().0.rr_objects().modules;
+        let modules = modules.values().cloned().collect::<Vec<_>>();
+        #[cfg(feature = "debug")]
+        if self.store.engine().tunables().debug_guest {
+            for module in &modules {
+                self.store.debug_register_module(module)?;
+            }
+        }
+        Ok(modules)
+    }
+
     /// Replays until the next stop.
     ///
     /// If the engine enables
@@ -190,11 +264,44 @@ impl Replayer {
     /// (see [`Engine::increment_epoch`]), as with
     /// [`Store::epoch_deadline_async_yield_and_update(1)`](crate::Store::epoch_deadline_async_yield_and_update).
     /// Yielding does not affect what replay does: guest code never traps or
-    /// runs callbacks at an epoch deadline, as the recording did not.
+    /// runs callbacks, as the recording did not.
     ///
     /// Dropping the future cancels replay, which can then be resumed by
     /// calling this again. After an error, replay cannot be resumed.
     pub async fn run(&mut self) -> Result<ReplayStop> {
+        loop {
+            let stop = self.run_to_stop().await?;
+            #[cfg(feature = "debug")]
+            let Some(stop) = self.settle_interrupt(stop)? else {
+                continue;
+            };
+            return Ok(stop);
+        }
+    }
+
+    /// Interrupts stop at epoch checks, where frames cannot be inspected, so
+    /// with guest debugging this single-steps to the next instruction. Returns
+    /// `None` if replay should continue.
+    #[cfg(feature = "debug")]
+    fn settle_interrupt(&mut self, stop: ReplayStop) -> Result<Option<ReplayStop>> {
+        if stop == ReplayStop::Interrupted && self.store.engine().tunables().debug_guest {
+            if self.settling.is_none() {
+                self.settling = Some(self.store().is_single_step());
+                self.edit_breakpoints(|b| b.single_step(true))?;
+            }
+            return Ok(None);
+        }
+        let Some(single_step) = self.settling.take() else {
+            return Ok(Some(stop));
+        };
+        self.edit_breakpoints(|b| b.single_step(single_step))?;
+        Ok(Some(match stop {
+            ReplayStop::Breakpoint => ReplayStop::Interrupted,
+            stop => stop,
+        }))
+    }
+
+    async fn run_to_stop(&mut self) -> Result<ReplayStop> {
         core::future::poll_fn(|cx| {
             loop {
                 if self.finished && self.paused.is_none() {
@@ -226,17 +333,67 @@ impl Replayer {
     /// The store being replayed into, for inspection.
     ///
     /// Only the replay may change the store's state, so this gives only shared
-    /// access to it. A `Replayer` can also be used directly as an
-    /// [`AsContext`]. GC objects are read as [`Unrooted`](crate::Unrooted)
+    /// access to it, but see [`Replayer::edit_breakpoints`]. A `Replayer` can
+    /// also be used directly as an [`AsContext`]. GC objects are read as
+    /// [`Unrooted`](crate::Unrooted)
     /// references, which are valid until replay continues.
     pub fn store(&self) -> StoreContext<'_, ()> {
         self.store.as_context()
     }
 
-    /// The exception that the most recent call into Wasm threw to the host, if
-    /// guest code has not run since.
+    /// The exception that guest code is throwing, when stopped at
+    /// [`ReplayStop::Exception`], or otherwise that the most recent call into
+    /// Wasm threw to the host, if guest code has not run since.
     pub fn pending_exception(&self) -> Option<crate::Unrooted<crate::ExnRef>> {
         self.store.as_context().0.peek_pending_exception()
+    }
+
+    /// Edits the store's breakpoints, single-stepping, and watchpoints, as
+    /// [`Store::edit_breakpoints`] does. These are not part of the replay's
+    /// state.
+    #[cfg(feature = "debug")]
+    pub fn edit_breakpoints<R>(
+        &mut self,
+        f: impl FnOnce(&mut crate::BreakpointState<'_>) -> Result<R>,
+    ) -> Result<R> {
+        self.store.edit_breakpoints(f)
+    }
+
+    /// The exit frames of the activation that stopped, as for
+    /// [`Store::debug_exit_frames`], and then of those suspended in host calls,
+    /// most recently started first. For nested calls, where a host function
+    /// calls back into the guest, this is the order of the calls.
+    ///
+    /// This is empty unless [`Replayer::run`] stopped within guest code. The
+    /// frames can be inspected with [`Replayer::store`] until replay continues.
+    #[cfg(feature = "debug")]
+    pub fn debug_exit_frames(&mut self) -> Vec<crate::FrameHandle> {
+        let Some(paused) = self.paused else {
+            return Vec::new();
+        };
+        let (paused, parked) = self
+            .activations
+            .iter()
+            .rev()
+            .filter(|a| a.call == paused || a.host_call().is_some())
+            .partition::<Vec<_>, _>(|a| a.call == paused);
+        // SAFETY: suspended activations' stacks are intact until replay
+        // continues, which invalidates the frames.
+        unsafe {
+            let activations = paused
+                .into_iter()
+                .chain(parked)
+                .map(|a| a.exit_state().activation());
+            let store = self.store.as_context_mut().0;
+            store.debug_exit_frames_of(activations).collect()
+        }
+    }
+
+    /// Looks up a function in `instance`'s function index space, as
+    /// [`Instance::debug_function`] does. See [`Replayer::get_export`].
+    #[cfg(feature = "debug")]
+    pub fn debug_function(&mut self, instance: Instance, function_index: u32) -> Option<Func> {
+        instance.debug_function(&mut self.store, function_index)
     }
 
     /// Looks up `instance`'s export `name`, as [`Instance::get_export`] does.
@@ -291,7 +448,6 @@ impl Replayer {
         init::Init {
             store: self.store.as_context_mut(),
             trampolines: &self.trampolines,
-            bytecode: &self.bytecode,
         }
     }
 
@@ -312,7 +468,7 @@ impl Replayer {
             Tag::LeaveHost => self.leave_host(body),
             Tag::LeaveWasm => self.leave_wasm(body),
             Tag::Host => self.init().host(body),
-            Tag::Module => self.init().module(body),
+            Tag::Module => self.module(body),
             Tag::Global => self.init().global(body),
             Tag::Memory => self.init().memory(body),
             Tag::Table => self.init().table(body),
@@ -343,6 +499,47 @@ impl Replayer {
         }
     }
 
+    /// Replays a module's first instantiation, which the instance's record
+    /// follows.
+    fn module(&mut self, body: &mut Reader<'_>) -> Result<()> {
+        let id: RecordedModule = body.decode()?;
+        self.compile(id, body)?;
+        ensure!(id == self.next_module, "invalid module ID in trace");
+        self.next_module = RecordedModule::from_u32(id.as_u32() + 1);
+        Ok(())
+    }
+
+    /// Compiles the trace's module with the given ID, if it has not been, from
+    /// the rest of its `MODULE` record, `body`: the bytecode that it embeds,
+    /// or that the embedder provided.
+    fn compile(&mut self, id: RecordedModule, body: &mut Reader<'_>) -> Result<()> {
+        let checksum: Checksum = body.decode()?;
+        let embedded = match body.decode()? {
+            codec::ModuleSource::Provided => None,
+            codec::ModuleSource::Embedded => Some(body.blob()?.rest()),
+        };
+        body.end()?;
+        let modules = &self.store.as_context().0.rr_objects().modules;
+        if modules.is_valid(id) {
+            return Ok(());
+        }
+        ensure!(id == modules.next_key(), "invalid module ID in trace");
+        let bytecode = match embedded {
+            Some(wasm) => {
+                ensure!(
+                    *wasmtime_environ::WasmChecksum::from_binary(wasm, true) == checksum,
+                    "embedded module does not match its checksum in trace"
+                );
+                wasm
+            }
+            None => self.bytecode.get(&checksum)?,
+        };
+        let module = init::compile_module(self.store.engine(), bytecode)?;
+        let store = self.store.as_context_mut().0;
+        store.rr_session().objects.modules.push(module)?;
+        Ok(())
+    }
+
     /// Starts a recorded call into Wasm.
     fn enter_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let func: FuncId = body.decode()?;
@@ -370,6 +567,7 @@ impl Replayer {
         self.activations.reserve(1)?;
         let activation = Activation::new(store, &self.trampolines, func, call, &args)?;
         self.activations.push(activation)?;
+        self.drop_pending_exception();
         self.resume(self.activations.len() - 1, None)
     }
 
@@ -432,6 +630,7 @@ impl Replayer {
             }
             Err(e) => Some(e),
         };
+        self.drop_pending_exception();
         self.resume(index, pending)
     }
 
@@ -463,7 +662,8 @@ impl Replayer {
                 Err(e) => format!(" ({e:#})"),
             }
         );
-        let activation = self.activations.swap_remove(index);
+        // Keep these in the order in which they started.
+        let activation = self.activations.drain(index..=index).next().unwrap();
         activation.dispose(self.store.as_context_mut().0);
         Ok(())
     }
@@ -530,17 +730,22 @@ impl Replayer {
 
     /// Runs the activation at `index`, which is new, parked at a host call, or
     /// stopped, until its next yield; see [`Activation::resume`].
-    fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
-        self.publish_parked(Some(index))?;
-        // Drop any exception that the most recent call into Wasm
-        // threw to the host, so that `Replayer::pending_exception`
-        // only shows it until guest code runs again. Otherwise, we
-        // would present a stale pending exception upon the next
-        // return.
+    /// Drops any exception that the most recent call into Wasm threw to the
+    /// host, before guest code starts or returns from a host call, so that
+    /// `Replayer::pending_exception` only shows it until guest code runs
+    /// again. Otherwise, we would present a stale pending exception upon the
+    /// next return.
+    ///
+    /// An activation that stopped, by contrast, may be about to raise the
+    /// pending exception, which it must still be there for.
+    fn drop_pending_exception(&mut self) {
         crate::RootScope::new(&mut self.store)
             .as_context_mut()
             .take_pending_exception();
+    }
 
+    fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
+        self.publish_parked(Some(index))?;
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
         let yielded = activation.resume(store, pending)?;
@@ -549,16 +754,31 @@ impl Replayer {
         if let Some(e) = store.rr_session().failure.take() {
             return Err(e);
         }
+        if let Yield::Stopped = yielded {
+            self.paused = Some(activation.call);
+            match store.rr_session().mode.replaying().stop.take() {
+                Some(Stop::Yield) => self.yield_now = true,
+                Some(Stop::Breakpoint) => self.stop = Some(ReplayStop::Breakpoint),
+                #[cfg(feature = "debug")]
+                Some(Stop::Watchpoint(hit)) => self.stop = Some(ReplayStop::Watchpoint(hit)),
+                #[cfg(feature = "debug")]
+                Some(Stop::Raise(event)) => {
+                    self.stop = Some(match event {
+                        RaiseEvent::Trap(trap) => ReplayStop::Trap(trap),
+                        RaiseEvent::Exception => ReplayStop::Exception,
+                        RaiseEvent::HostcallError => ReplayStop::HostcallError,
+                    })
+                }
+                Some(Stop::Interrupt) => self.stop = Some(ReplayStop::Interrupted),
+                None => bail!("replay activation stopped for no reason"),
+            }
+            return Ok(());
+        }
         let activation = activation.call;
         self.observed = Some(match yielded {
             Yield::Host(func) => Observed::Host { activation, func },
             Yield::Complete(result) => Observed::Complete { activation, result },
-            // Only epoch checks stop activations, to yield.
-            Yield::Stopped => {
-                self.paused = Some(activation);
-                self.yield_now = true;
-                return Ok(());
-            }
+            Yield::Stopped => unreachable!("handled above"),
         });
         Ok(())
     }
@@ -588,23 +808,6 @@ impl Replayer {
             }
         }
         Ok(())
-    }
-}
-
-impl StoreOpaque {
-    /// Handles an epoch deadline during replay, returning the new deadline, or
-    /// `None` when not replaying. Replay never traps or runs callbacks at epoch
-    /// deadlines, as the recording did not: it stops the running activation,
-    /// so that `Replayer::run` yields to the async executor, and continues at
-    /// the next epoch.
-    #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
-        if !self.rr.replaying() {
-            return None;
-        }
-        activation::request_stop(self);
-        self.set_epoch_deadline(1);
-        Some(self.get_epoch_deadline())
     }
 }
 

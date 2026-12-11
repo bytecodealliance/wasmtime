@@ -98,6 +98,19 @@ pub struct RunCommon {
     #[arg(long = "env", number_of_values = 1, value_name = "NAME[=VAL]", value_parser = parse_env_var)]
     pub vars: Vec<(String, Option<String>)>,
 
+    #[command(flatten)]
+    pub gdbstub: GdbstubOption,
+
+    /// The modules of the Wasm compiled by `load_module`, by checksum, which
+    /// `-R bundle` includes in trace bundles.
+    #[arg(skip)]
+    pub(crate) bundle_modules: crate::rr::BundleModules,
+}
+
+/// The option to attach the built-in gdbstub debugger, which the commands that
+/// can be debugged share.
+#[derive(Parser, Default, Clone)]
+pub struct GdbstubOption {
     /// Attach the built-in gdbstub debugger component, listening on
     /// the given TCP address. Accepts a port number (e.g. `1234`) or
     /// a full `address:port`. A bare port number will bind on
@@ -107,13 +120,13 @@ pub struct RunCommon {
     /// A debugger (e.g. LLDB) can then connect via `process connect
     /// --plugin=wasm connect://<ADDR>:<PORT>`.
     #[cfg(feature = "gdbstub")]
-    #[arg(short = 'g', long = "gdbstub", value_name = "[ADDR:]PORT")]
-    pub gdbstub: Option<String>,
-
-    /// The modules of the Wasm compiled by `load_module`, by checksum, which
-    /// `-R bundle` includes in trace bundles.
-    #[arg(skip)]
-    pub(crate) bundle_modules: crate::rr::BundleModules,
+    #[arg(
+        id = "gdbstub",
+        short = 'g',
+        long = "gdbstub",
+        value_name = "[ADDR:]PORT"
+    )]
+    pub addr: Option<String>,
 }
 
 fn parse_env_var(s: &str) -> Result<(String, Option<String>)> {
