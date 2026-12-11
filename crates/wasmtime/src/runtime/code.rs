@@ -1,6 +1,8 @@
 use crate::Engine;
 use crate::Module;
 use crate::Result;
+#[cfg(feature = "debug")]
+use crate::code_memory::CodeMapping;
 use crate::module::ModuleRegistry;
 use crate::vm::ModuleMemoryImageSource;
 use crate::{code_memory::CodeMemory, type_registry::TypeCollection};
@@ -318,95 +320,87 @@ impl From<Arc<ComponentTypes>> for Types {
 ///
 /// This type is designed to be uniquely owned, unlike `EngineCode`
 /// above. The runtime data structures will have scattered `Arc`s to
-/// the `EngineCode` but only one
-pub struct StoreCode(StoreCodeStorage);
-
-enum StoreCodeStorage {
-    Shared(Arc<CodeMemory>),
-    /// Private copy of the given code memory.
-    ///
-    /// This is the only reference to this CodeMemory. The StoreCode
-    /// is owned directly by the Store's ModuleRegistry.
+/// the `EngineCode` but only one owner for each store's private code.
+pub struct StoreCode {
+    original: Arc<CodeMemory>,
     #[cfg(feature = "debug")]
-    Private(Box<CodeMemory>),
+    private: Option<Box<CodeMapping>>,
 }
 
 impl StoreCode {
-    /// Create a new StoreCode for a given Store from a given
-    /// EngineCode, given the engine's settings (tunables).
-    pub fn new(engine: &Engine, engine_code: &Arc<EngineCode>) -> Result<Self> {
-        // Enabled guest-debugging causes us to allocate private
-        // copies of code in every store, to allow individual enabling
-        // of breakpoints (by code patching) independently in each
-        // one.
+    /// Create the code mapping for a store, retaining the engine's metadata.
+    pub fn new(_engine: &Engine, engine_code: &Arc<EngineCode>) -> Result<Self> {
+        let original = &engine_code.original_code;
         #[cfg(feature = "debug")]
-        let code = if engine.tunables().debug_guest {
-            // TODO(#12104): we should be able to clone only `.text`;
-            // this clones the whole image.
-            let mut private_copy = engine_code.original_code.deep_clone(engine)?;
-            private_copy.publish()?;
-            crate::module::register_code(
-                &engine_code.original_code,
-                private_copy.raw_addr_range(),
-            )?;
-            StoreCodeStorage::Private(Box::new(private_copy))
+        let private = if _engine.tunables().debug_guest {
+            let mapping = original.private_copy()?;
+            crate::module::register_code(original, mapping.raw_addr_range())?;
+            Some(Box::new(mapping))
         } else {
-            StoreCodeStorage::Shared(engine_code.original_code.clone())
+            None
         };
-
-        #[cfg(not(feature = "debug"))]
-        let code = StoreCodeStorage::Shared(engine_code.original_code.clone());
-        // Avoid unused-variable warning in build without debugging
-        // support.
-        let _ = engine;
-
-        Ok(StoreCode(code))
-    }
-
-    /// Provide the underlying CodeMemory.
-    pub fn code_memory(&self) -> &CodeMemory {
-        match &self.0 {
-            StoreCodeStorage::Shared(m) => m,
+        Ok(Self {
+            original: original.clone(),
             #[cfg(feature = "debug")]
-            StoreCodeStorage::Private(m) => m,
-        }
+            private,
+        })
     }
 
-    /// Provide a mutable reference to a CodeMemory that is privately
-    /// owned only by this StoreCode.
+    /// Store-independent metadata for program counters in either copy.
+    pub fn code_memory(&self) -> &CodeMemory {
+        &self.original
+    }
+
     #[cfg(feature = "debug")]
-    pub fn code_memory_mut(&mut self) -> Option<&mut CodeMemory> {
-        match &mut self.0 {
-            StoreCodeStorage::Shared(_) => None,
-            StoreCodeStorage::Private(m) => Some(m),
-        }
+    pub(crate) fn private_code_mut(&mut self) -> Option<&mut CodeMapping> {
+        self.private.as_deref_mut()
     }
 
     /// Provide the address range for this StoreCode.
     pub fn text_range(&self) -> Range<StoreCodePC> {
-        let raw = self.code_memory().raw_addr_range();
-        StoreCodePC(raw.start)..StoreCodePC(raw.end)
+        let text = self.text().as_ptr_range();
+        StoreCodePC(text.start.addr())..StoreCodePC(text.end.addr())
     }
 
     /// Provide the actual text segment for this StoreCode.
     pub fn text(&self) -> &[u8] {
-        self.code_memory().text()
+        #[cfg(feature = "debug")]
+        if let Some(private) = &self.private {
+            return private.text();
+        }
+        self.original.text()
     }
 }
 
+#[cfg(feature = "debug")]
 impl Drop for StoreCode {
     fn drop(&mut self) {
-        match &self.0 {
-            StoreCodeStorage::Shared(_) => {
-                // Drop impl for EngineCode will de-register (see
-                // above).
-            }
-            #[cfg(feature = "debug")]
-            StoreCodeStorage::Private(mem) => {
-                crate::module::unregister_code(mem.raw_addr_range());
-            }
+        if let Some(private) = &self.private {
+            crate::module::unregister_code(private.raw_addr_range());
         }
     }
+}
+
+#[cfg(all(test, feature = "debug", feature = "cranelift", feature = "wat"))]
+#[test]
+#[cfg_attr(miri, ignore)]
+fn private_code_shares_module_data() -> Result<()> {
+    let engine = Engine::new(crate::Config::new().guest_debug(true))?;
+    let module = Module::new(
+        &engine,
+        r#"(module (memory 1) (data (i32.const 0) "shared") (func (export "f")))"#,
+    )?;
+    let original = module.engine_code();
+    let store = StoreCode::new(&engine, original)?;
+    assert!(!original.wasm_data().is_empty());
+    assert!(core::ptr::eq(
+        original.wasm_data(),
+        store.code_memory().wasm_data()
+    ));
+    assert!(!original.text().is_empty());
+    assert_ne!(original.text().as_ptr(), store.text().as_ptr());
+    assert_eq!(original.text(), store.text());
+    Ok(())
 }
 
 /// A wrapper for a Module together with a StoreCode. Allows fetching

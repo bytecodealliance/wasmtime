@@ -21,22 +21,12 @@ use wasmtime_unwinder::ExceptionTable;
 /// This type consumes ownership of a region of memory and will manage the
 /// executable permissions of the contained JIT code as necessary.
 pub struct CodeMemory {
-    mmap: MmapVec,
-    #[cfg(has_host_compiler_backend)]
-    unwind_registration: Option<crate::runtime::vm::UnwindRegistration>,
-    #[cfg(feature = "debug-builtins")]
-    debug_registration: Option<crate::runtime::vm::GdbJitImageRegistration>,
-    published: bool,
-    registered: bool,
-    enable_branch_protection: bool,
-    needs_executable: bool,
+    mapping: CodeMapping,
     #[cfg(feature = "debug-builtins")]
     has_native_debug_info: bool,
-    custom_code_memory: Option<Arc<dyn CustomCodeMemory>>,
-
-    // Ranges within `self.mmap` of where the particular sections lie.
-    text: Range<usize>,
-    unwind: Range<usize>,
+    // End of the code and its PC-relative companion sections in the original ELF.
+    #[cfg(feature = "debug")]
+    code_end: usize,
     trap_data: Range<usize>,
     wasm_data: Range<usize>,
     address_map_data: Range<usize>,
@@ -50,7 +40,26 @@ pub struct CodeMemory {
     wasm_bytecode_ends: Range<usize>,
 }
 
-impl Drop for CodeMemory {
+/// An executable mapping and its platform registrations. A store-private
+/// mapping contains just the code and the data that must move with it.
+pub(crate) struct CodeMapping {
+    mmap: MmapVec,
+    #[cfg(has_host_compiler_backend)]
+    unwind_registration: Option<crate::runtime::vm::UnwindRegistration>,
+    #[cfg(feature = "debug-builtins")]
+    debug_registration: Option<crate::runtime::vm::GdbJitImageRegistration>,
+    published: bool,
+    registered: bool,
+    enable_branch_protection: bool,
+    needs_executable: bool,
+    custom_code_memory: Option<Arc<dyn CustomCodeMemory>>,
+
+    // Offsets in this mapping. Unwind records refer to addresses in the code.
+    text: Range<usize>,
+    unwind: Range<usize>,
+}
+
+impl Drop for CodeMapping {
     fn drop(&mut self) {
         // If there is a custom code memory handler, restore the
         // original (non-executable) state of the memory.
@@ -264,21 +273,25 @@ impl CodeMemory {
         }
 
         Ok(Self {
-            mmap,
-            #[cfg(has_host_compiler_backend)]
-            unwind_registration: None,
-            #[cfg(feature = "debug-builtins")]
-            debug_registration: None,
-            published: false,
-            registered: false,
-            enable_branch_protection: enable_branch_protection
-                .ok_or_else(|| format_err!("missing `{}` section", obj::ELF_WASM_BTI))?,
-            needs_executable,
+            #[cfg(feature = "debug")]
+            code_end: text.end.max(constants.end).max(unwind.end),
+            mapping: CodeMapping {
+                mmap,
+                #[cfg(has_host_compiler_backend)]
+                unwind_registration: None,
+                #[cfg(feature = "debug-builtins")]
+                debug_registration: None,
+                published: false,
+                registered: false,
+                enable_branch_protection: enable_branch_protection
+                    .ok_or_else(|| format_err!("missing `{}` section", obj::ELF_WASM_BTI))?,
+                needs_executable,
+                custom_code_memory: engine.custom_code_memory().cloned(),
+                text,
+                unwind,
+            },
             #[cfg(feature = "debug-builtins")]
             has_native_debug_info,
-            custom_code_memory: engine.custom_code_memory().cloned(),
-            text,
-            unwind,
             trap_data,
             address_map_data,
             stack_map_data,
@@ -296,26 +309,26 @@ impl CodeMemory {
     /// Returns a reference to the underlying `MmapVec` this memory owns.
     #[inline]
     pub fn mmap(&self) -> &MmapVec {
-        &self.mmap
+        &self.mapping.mmap
     }
 
     /// Returns the contents of the text section of the ELF executable this
     /// represents.
     #[inline]
     pub fn text(&self) -> &[u8] {
-        &self.mmap[self.text.clone()]
+        self.mapping.text()
     }
 
     /// Returns the contents of the `ELF_WASMTIME_DWARF` section.
     #[inline]
     pub fn wasm_dwarf(&self) -> &[u8] {
-        &self.mmap[self.wasm_dwarf.clone()]
+        &self.mmap()[self.wasm_dwarf.clone()]
     }
 
     /// Returns the data in the `ELF_NAME_DATA` section.
     #[inline]
     pub fn func_name_data(&self) -> &[u8] {
-        &self.mmap[self.func_name_data.clone()]
+        &self.mmap()[self.func_name_data.clone()]
     }
 
     /// Returns the concatenated list of all data associated with this wasm
@@ -325,57 +338,57 @@ impl CodeMemory {
     /// in a `Module` are relative to the slice returned here.
     #[inline]
     pub fn wasm_data(&self) -> &[u8] {
-        &self.mmap[self.wasm_data.clone()]
+        &self.mmap()[self.wasm_data.clone()]
     }
 
     /// Returns the encoded address map section used to pass to
     /// `wasmtime_environ::lookup_file_pos`.
     #[inline]
     pub fn address_map_data(&self) -> &[u8] {
-        &self.mmap[self.address_map_data.clone()]
+        &self.mmap()[self.address_map_data.clone()]
     }
 
     /// Returns the encoded stack map section used to pass to
     /// `wasmtime_environ::StackMap::lookup`.
     pub fn stack_map_data(&self) -> &[u8] {
-        &self.mmap[self.stack_map_data.clone()]
+        &self.mmap()[self.stack_map_data.clone()]
     }
 
     /// Returns the encoded exception-tables section to pass to
     /// `wasmtime_unwinder::ExceptionTable::parse`.
     pub fn exception_tables(&self) -> &[u8] {
-        &self.mmap[self.exception_data.clone()]
+        &self.mmap()[self.exception_data.clone()]
     }
 
     /// Returns the encoded frame-tables section to pass to
     /// `wasmtime_environ::FrameTable::parse`.
     pub fn frame_tables(&self) -> &[u8] {
-        &self.mmap[self.frame_tables_data.clone()]
+        &self.mmap()[self.frame_tables_data.clone()]
     }
 
     /// Returns the concatenated Wasm bytecode section, or an empty slice if
     /// the artifact was not compiled with `guest-debug` enabled.
     pub fn wasm_bytecode(&self) -> &[u8] {
-        &self.mmap[self.wasm_bytecode.clone()]
+        &self.mmap()[self.wasm_bytecode.clone()]
     }
 
     /// Returns the Wasm bytecode section end-offset array.
     pub fn wasm_bytecode_ends(&self) -> &[u8] {
-        &self.mmap[self.wasm_bytecode_ends.clone()]
+        &self.mmap()[self.wasm_bytecode_ends.clone()]
     }
 
     /// Returns the contents of the `ELF_WASMTIME_INFO` section, or an empty
     /// slice if it wasn't found.
     #[inline]
     pub fn wasmtime_info(&self) -> &[u8] {
-        &self.mmap[self.info_data.clone()]
+        &self.mmap()[self.info_data.clone()]
     }
 
     /// Returns the contents of the `ELF_WASMTIME_TRAPS` section, or an empty
     /// slice if it wasn't found.
     #[inline]
     pub fn trap_data(&self) -> &[u8] {
-        &self.mmap[self.trap_data.clone()]
+        &self.mmap()[self.trap_data.clone()]
     }
 
     /// Returns the Wasm bytecode section end-offset for a given core
@@ -410,7 +423,7 @@ impl CodeMemory {
 
     /// Publishes the internal ELF image to be ready for execution.
     ///
-    /// This method can only be when the image is not published (its
+    /// This method can only be called when the image is not published (its
     /// default state) and will panic if called when already
     /// published. This will parse the ELF image from the original
     /// `MmapVec` and do everything necessary to get it ready for
@@ -425,6 +438,143 @@ impl CodeMemory {
     /// The action may be reversed by calling [`Self::unpublish`], as long
     /// as that method's safety requirements are upheld.
     pub fn publish(&mut self) -> Result<()> {
+        self.mapping.publish()?;
+        #[cfg(feature = "debug-builtins")]
+        if self.mapping.debug_registration.is_none() {
+            self.mapping.debug_registration = self.register_debug_image(self.text())?;
+        }
+        Ok(())
+    }
+
+    /// "Unpublish" code memory (transition it from executable to read/writable).
+    ///
+    /// This may be used to edit the code image, as long as the
+    /// overall size of the memory remains the same. Note the hazards
+    /// inherent in editing code that may have been executed: any
+    /// stack frames with PC still active in this code must be
+    /// suspended (e.g., called into a hostcall that is then invoking
+    /// this method, or async-yielded) and any active PC values must
+    /// point to valid instructions. Thus this is mostly useful for
+    /// patching in-place at particular sites, such as by the use of
+    /// Cranelift's `patchable_call` instruction.
+    ///
+    /// If this fails, then the memory remains executable.
+    pub fn unpublish(&mut self) -> Result<()> {
+        self.mapping.unpublish()
+    }
+
+    /// Return a mutable borrow to the code, suitable for editing.
+    ///
+    /// Must not be published.
+    ///
+    /// # Panics
+    ///
+    /// This method panics if the code has been published (and not
+    /// subsequently unpublished).
+    pub fn text_mut(&mut self) -> &mut [u8] {
+        self.mapping.text_mut()
+    }
+
+    #[cfg(feature = "debug-builtins")]
+    fn register_debug_image(
+        &self,
+        text: &[u8],
+    ) -> Result<Option<crate::runtime::vm::GdbJitImageRegistration>> {
+        if !self.has_native_debug_info || text.is_empty() {
+            return Ok(None);
+        }
+
+        // TODO-DebugInfo: we're copying the whole image here, which is pretty wasteful.
+        // Use the existing memory by teaching code here about relocations in DWARF sections
+        // and anything else necessary that is done in "create_gdbjit_image" right now.
+        let image = self.mmap().to_vec();
+        let bytes = crate::native_debug::create_gdbjit_image(image, (text.as_ptr(), text.len()))?;
+        let reg = crate::runtime::vm::GdbJitImageRegistration::register(bytes);
+        Ok(Some(reg))
+    }
+
+    /// Looks up the given offset within this module's text section and returns
+    /// the trap code associated with that instruction, if there is one.
+    pub fn lookup_trap_code(&self, text_offset: usize) -> Option<CompiledTrap> {
+        lookup_trap_code(self.trap_data(), text_offset)
+    }
+
+    pub(crate) fn raw_addr_range(&self) -> Range<usize> {
+        self.mapping.raw_addr_range()
+    }
+
+    /// The original retains the ELF metadata for every store. Only machine
+    /// code, PC-relative constants, and platform unwind records need the same
+    /// relative layout in the private mapping (including Windows `.xdata`
+    /// between the code and `.pdata`).
+    #[cfg(feature = "debug")]
+    pub(crate) fn private_copy(&self) -> Result<CodeMapping> {
+        let original = &self.mapping;
+        let mut start = original.text.start;
+        if !original.unwind.is_empty() {
+            start = start.min(original.unwind.start);
+        }
+        let (mmap, offset_in_copy) = original.mmap.clone_range(start..self.code_end)?;
+        let original_base = start - offset_in_copy;
+        let rebase = |range: &Range<usize>| {
+            if range.is_empty() {
+                0..0
+            } else {
+                range.start - original_base..range.end - original_base
+            }
+        };
+        let mut mapping = CodeMapping {
+            mmap,
+            text: rebase(&original.text),
+            unwind: rebase(&original.unwind),
+            #[cfg(has_host_compiler_backend)]
+            unwind_registration: None,
+            #[cfg(feature = "debug-builtins")]
+            debug_registration: None,
+            registered: false,
+            published: false,
+            enable_branch_protection: original.enable_branch_protection,
+            needs_executable: original.needs_executable,
+            custom_code_memory: original.custom_code_memory.clone(),
+        };
+        mapping.publish()?;
+        #[cfg(feature = "debug-builtins")]
+        {
+            mapping.debug_registration = self.register_debug_image(mapping.text())?;
+        }
+        Ok(mapping)
+    }
+
+    /// Obtain a frame-table parser on this module's frame state slot
+    /// (debug instrumentation) metadata.
+    #[cfg(feature = "debug")]
+    pub(crate) fn frame_table(&self) -> Option<wasmtime_environ::FrameTable<'_>> {
+        let data = self.frame_tables();
+        if data.is_empty() {
+            None
+        } else {
+            let orig_text = self.text();
+            Some(
+                wasmtime_environ::FrameTable::parse(data, orig_text)
+                    .expect("Frame tables were validated on module load"),
+            )
+        }
+    }
+}
+
+impl CodeMapping {
+    pub(crate) fn text(&self) -> &[u8] {
+        &self.mmap[self.text.clone()]
+    }
+
+    /// Get the raw address range of this CodeMemory.
+    pub(crate) fn raw_addr_range(&self) -> Range<usize> {
+        let start = self.text().as_ptr().addr();
+        let end = start + self.text().len();
+        start..end
+    }
+
+    pub(crate) fn publish(&mut self) -> Result<()> {
         assert!(!self.published);
         self.published = true;
 
@@ -477,8 +627,6 @@ impl CodeMemory {
                 // our just-published JIT functions.
                 self.register_unwind_info()?;
 
-                #[cfg(feature = "debug-builtins")]
-                self.register_debug_image()?;
                 self.registered = true;
             }
         }
@@ -520,20 +668,7 @@ impl CodeMemory {
         }
     }
 
-    /// "Unpublish" code memory (transition it from executable to read/writable).
-    ///
-    /// This may be used to edit the code image, as long as the
-    /// overall size of the memory remains the same. Note the hazards
-    /// inherent in editing code that may have been executed: any
-    /// stack frames with PC still active in this code must be
-    /// suspended (e.g., called into a hostcall that is then invoking
-    /// this method, or async-yielded) and any active PC values must
-    /// point to valid instructions. Thus this is mostly useful for
-    /// patching in-place at particular sites, such as by the use of
-    /// Cranelift's `patchable_call` instruction.
-    ///
-    /// If this fails, then the memory remains executable.
-    pub fn unpublish(&mut self) -> Result<()> {
+    pub(crate) fn unpublish(&mut self) -> Result<()> {
         assert!(self.published);
         self.published = false;
 
@@ -576,15 +711,7 @@ impl CodeMemory {
         }
     }
 
-    /// Return a mutable borrow to the code, suitable for editing.
-    ///
-    /// Must not be published.
-    ///
-    /// # Panics
-    ///
-    /// This method panics if the code has been published (and not
-    /// subsequently unpublished).
-    pub fn text_mut(&mut self) -> &mut [u8] {
+    pub(crate) fn text_mut(&mut self) -> &mut [u8] {
         assert!(!self.published);
         // SAFETY: we assert !published, which means we either have
         // not yet applied readonly + execute permissions, or we have
@@ -614,62 +741,6 @@ impl CodeMemory {
         #[cfg(not(has_host_compiler_backend))]
         {
             bail!("should not have unwind info for non-native backend")
-        }
-    }
-
-    #[cfg(feature = "debug-builtins")]
-    fn register_debug_image(&mut self) -> Result<()> {
-        if !self.has_native_debug_info {
-            return Ok(());
-        }
-
-        // TODO-DebugInfo: we're copying the whole image here, which is pretty wasteful.
-        // Use the existing memory by teaching code here about relocations in DWARF sections
-        // and anything else necessary that is done in "create_gdbjit_image" right now.
-        let image = self.mmap().to_vec();
-        let text: &[u8] = self.text();
-        let bytes = crate::native_debug::create_gdbjit_image(image, (text.as_ptr(), text.len()))?;
-        let reg = crate::runtime::vm::GdbJitImageRegistration::register(bytes);
-        self.debug_registration = Some(reg);
-        Ok(())
-    }
-
-    /// Looks up the given offset within this module's text section and returns
-    /// the trap code associated with that instruction, if there is one.
-    pub fn lookup_trap_code(&self, text_offset: usize) -> Option<CompiledTrap> {
-        lookup_trap_code(self.trap_data(), text_offset)
-    }
-
-    /// Get the raw address range of this CodeMemory.
-    pub(crate) fn raw_addr_range(&self) -> Range<usize> {
-        let start = self.text().as_ptr().addr();
-        let end = start + self.text().len();
-        start..end
-    }
-
-    /// Create a "deep clone": a separate CodeMemory for the same code
-    /// that can be patched or mutated independently. Also returns a
-    /// "metadata and location" handle that can be registered with the
-    /// global module registry and used for trap metadata lookups.
-    #[cfg(feature = "debug")]
-    pub(crate) fn deep_clone(self: &Arc<Self>, engine: &Engine) -> Result<CodeMemory> {
-        let mmap = self.mmap.deep_clone()?;
-        Self::new(engine, mmap)
-    }
-
-    /// Obtain a frame-table parser on this module's frame state slot
-    /// (debug instrumentation) metadata.
-    #[cfg(feature = "debug")]
-    pub(crate) fn frame_table(&self) -> Option<wasmtime_environ::FrameTable<'_>> {
-        let data = self.frame_tables();
-        if data.is_empty() {
-            None
-        } else {
-            let orig_text = self.text();
-            Some(
-                wasmtime_environ::FrameTable::parse(data, orig_text)
-                    .expect("Frame tables were validated on module load"),
-            )
         }
     }
 }

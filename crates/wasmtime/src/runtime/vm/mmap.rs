@@ -203,7 +203,17 @@ impl Mmap<UnalignedLength> {
     /// The memory mapping and the length of the file within the mapping are
     /// returned.
     pub fn from_file(file: Arc<File>) -> Result<Self> {
-        let sys = mmap::Mmap::from_file(&file)?;
+        let len = file
+            .metadata()
+            .context("failed to get file metadata")?
+            .len();
+        let len = usize::try_from(len).map_err(|_| crate::format_err!("file too large to map"))?;
+        Self::from_file_prefix(file, len)
+    }
+
+    /// Map a prefix of a file whose length has already been checked.
+    pub(super) fn from_file_prefix(file: Arc<File>, len: usize) -> Result<Self> {
+        let sys = mmap::Mmap::from_file(&file, len)?;
         Ok(Mmap {
             sys,
             data: UnalignedLength { file: Some(file) },

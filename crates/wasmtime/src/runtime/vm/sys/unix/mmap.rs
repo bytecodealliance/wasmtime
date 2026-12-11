@@ -83,12 +83,7 @@ impl Mmap {
     }
 
     #[cfg(feature = "std")]
-    pub fn from_file(file: &File) -> Result<Self> {
-        let len = file
-            .metadata()
-            .context("failed to get file metadata")?
-            .len();
-        let len = usize::try_from(len).map_err(|_| crate::format_err!("file too large to map"))?;
+    pub fn from_file(file: &File, len: usize) -> Result<Self> {
         let ptr = unsafe {
             rustix::mm::mmap(
                 ptr::null_mut(),

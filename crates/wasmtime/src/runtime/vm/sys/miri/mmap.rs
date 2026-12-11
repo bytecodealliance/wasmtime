@@ -58,12 +58,12 @@ impl Mmap {
         Ok(Mmap { memory })
     }
 
-    pub fn from_file(mut file: &File) -> Result<Self> {
+    pub fn from_file(mut file: &File, len: usize) -> Result<Self> {
         // Read the file and copy it in to a fresh "mmap" to have allocation for
         // an mmap only in one location.
         let mut dst = Vec::new();
         file.seek(SeekFrom::Start(0))?;
-        file.read_to_end(&mut dst)?;
+        file.take(u64::try_from(len)?).read_to_end(&mut dst)?;
         let count = HostAlignedByteCount::new_rounded_up(dst.len())?;
         let result = Mmap::new(count)?;
         unsafe {

@@ -47,7 +47,7 @@ impl Mmap {
     }
 
     #[cfg(feature = "std")]
-    pub fn from_file(_file: &File) -> Result<Self> {
+    pub fn from_file(_file: &File, _len: usize) -> Result<Self> {
         crate::bail!("not supported on this platform");
     }
 
