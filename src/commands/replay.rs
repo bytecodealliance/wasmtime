@@ -1,13 +1,12 @@
 //! The module that implements the `wasmtime replay` command.
 
 use crate::code_builder::configure_code_builder;
-use crate::common::RunCommon;
 use crate::rr::files::{BUNDLE_MODULES, BUNDLE_TRACE};
 use crate::rr::{BundleModules, EXIT_CODE, STDERR, STDOUT};
 use clap::Parser;
 use std::path::{Path, PathBuf};
 use wasmtime::rr::{ReplayStop, Replayer, Trace, checksum_hex, core_modules};
-use wasmtime::{CodeBuilder, Engine, Result, RrConfig, bail, error::Context as _};
+use wasmtime::{CodeBuilder, Engine, Result, RrConfig, bail, error::Context as _, format_err};
 use wasmtime_cli_flags::CommonOptions;
 
 /// Replays an execution recorded with `wasmtime run -R path=...` or
@@ -25,7 +24,7 @@ use wasmtime_cli_flags::CommonOptions;
 pub struct ReplayCommand {
     #[command(flatten)]
     #[expect(missing_docs, reason = "don't want to mess with clap doc-strings")]
-    pub run: RunCommon,
+    pub common: CommonOptions,
 
     /// A Wasm module or component needed for replay. Unless the trace
     /// is a bundle, this command requires all original Wasm modules
@@ -51,17 +50,17 @@ impl ReplayCommand {
     }
 
     async fn replay(mut self) -> Result<()> {
-        if self.run.recording() {
-            wasmtime::bail!("a replay cannot be recorded");
+        if self.common.record.path.is_some() {
+            bail!("a replay cannot be recorded");
         }
         let trace_path = self.trace;
-        self.run.common.init_logging()?;
+        self.common.init_logging()?;
 
-        let mut config = self.run.common.config(None)?;
+        let mut config = self.common.config(None)?;
         config.rr(Some(RrConfig::Replaying));
         let engine = Engine::new(&config)?;
         let (trace, bytecode) =
-            load_replay(&self.run.common, &engine, &trace_path, &self.wasm_binaries)?;
+            load_replay(&self.common, &engine, &trace_path, &self.wasm_binaries)?;
         let mut replayer = Replayer::new(&engine, trace)?;
         for wasm in &bytecode {
             replayer.add_bytecode(wasm)?;
@@ -71,7 +70,7 @@ impl ReplayCommand {
         loop {
             match replayer.run().await? {
                 ReplayStop::Finished => break,
-                ReplayStop::Output { channel, bytes } => replayed_output(channel, &bytes),
+                ReplayStop::Output { channel, bytes } => replayed_output(channel, &bytes)?,
                 _ => {}
             }
         }
@@ -140,15 +139,17 @@ fn load_replay(
 
 /// Handles output of the recorded program that replay reached on `channel`
 /// (see `ReplayStop::Output`): prints it again, and reports its WASI exit
-/// status. Errors writing it are ignored, since they cannot affect the replay.
-fn replayed_output(channel: u32, bytes: &[u8]) {
+/// status.
+fn replayed_output(channel: u32, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
-    fn write(mut out: impl Write, bytes: &[u8]) {
-        let _ = out.write_all(bytes).and_then(|()| out.flush());
+    fn write(mut out: impl Write, bytes: &[u8]) -> Result<()> {
+        out.write_all(bytes)?;
+        out.flush()?;
+        Ok(())
     }
     match channel {
-        STDOUT => write(std::io::stdout(), bytes),
-        STDERR => write(std::io::stderr(), bytes),
+        STDOUT => write(std::io::stdout(), bytes).context("failed to write replayed stdout"),
+        STDERR => write(std::io::stderr(), bytes).context("failed to write replayed stderr"),
         // The replay reports the program's exit status via a message
         // on stderr rather than exiting with it. This is for two main
         // reasons:
@@ -160,13 +161,15 @@ fn replayed_output(channel: u32, bytes: &[u8]) {
         // 2. We don't want to tear down the process in case we're
         //    serving a debugging session.
         EXIT_CODE => {
-            if let Ok(code) = <[u8; 4]>::try_from(bytes) {
-                eprintln!(
-                    "[ replayed guest WASI exit code: {} ]",
-                    i32::from_le_bytes(code)
-                );
-            }
+            let code = <[u8; 4]>::try_from(bytes)
+                .map_err(|_| format_err!("invalid exit code in trace"))?;
+            let message = format!(
+                "[ replayed guest WASI exit code: {} ]\n",
+                i32::from_le_bytes(code)
+            );
+            write(std::io::stderr(), message.as_bytes())
+                .context("failed to write replayed exit code")
         }
-        _ => {}
+        _ => bail!("output on unknown channel {channel} in trace"),
     }
 }
