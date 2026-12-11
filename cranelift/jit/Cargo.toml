@@ -24,6 +24,7 @@ libc = { workspace = true }
 target-lexicon = { workspace = true }
 log = { workspace = true }
 wasmtime-jit-icache-coherence = { workspace = true }
+wasmtime-core = { workspace = true, features = ["anyhow"] }
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 workspace = true

@@ -1,7 +1,7 @@
 use std::io;
 use std::ptr;
 
-use cranelift_module::ModuleResult;
+use cranelift_module::{ModuleError, ModuleResult};
 
 use super::sys::{self, Protection};
 use super::{BranchProtection, JITMemoryKind, JITMemoryProvider};
@@ -21,7 +21,7 @@ struct Segment {
 }
 
 impl Segment {
-    fn new(ptr: *mut u8, len: usize, target_prot: Protection) -> Self {
+    fn new(ptr: *mut u8, len: usize, target_prot: Protection) -> io::Result<Self> {
         // Segments are created on page boundaries.
         debug_assert_eq!(ptr as usize % sys::page_size(), 0);
         debug_assert_eq!(len % sys::page_size(), 0);
@@ -34,34 +34,35 @@ impl Segment {
         };
         // Set segment to read-write for initialization. The target permissions
         // will be applied in `finalize`.
-        segment.set_rw();
-        segment
+        segment.set_rw()?;
+        Ok(segment)
     }
 
-    fn set_rw(&mut self) {
-        unsafe {
-            sys::commit(self.ptr, self.len)
-                .expect("unable to change memory protection for jit memory segment");
-        }
+    fn set_rw(&mut self) -> io::Result<()> {
+        unsafe { sys::commit(self.ptr, self.len) }
     }
 
-    fn finalize(&mut self, branch_protection: BranchProtection) {
+    fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()> {
         if self.finalized {
-            return;
+            return Ok(());
         }
 
         // Executable regions are handled separately to correctly deal with
         // branch protection and cache coherence.
         if self.target_prot == Protection::ReadExecute {
-            super::set_readable_and_executable(self.ptr, self.len, branch_protection)
-                .expect("unable to set memory protection for jit memory segment");
+            super::set_readable_and_executable(self.ptr, self.len, branch_protection)?;
         } else {
             unsafe {
-                sys::protect(self.ptr, self.len, self.target_prot)
-                    .expect("unable to change memory protection for jit memory segment");
+                sys::protect(self.ptr, self.len, self.target_prot).map_err(|e| {
+                    ModuleError::Backend(
+                        anyhow::Error::new(e)
+                            .context("unable to change memory protection for jit memory segment"),
+                    )
+                })?;
             }
         }
         self.finalized = true;
+        Ok(())
     }
 
     // Note: We do pointer arithmetic on `ptr` passed to `Segment::new` here.
@@ -144,8 +145,15 @@ impl ArenaMemoryProvider {
                 // If our reserved arena can fit the additional size, extend the
                 // last segment.
                 if self.position + additional_size <= self.size {
+                    let previous_len = segment.len;
                     segment.len += additional_size;
-                    segment.set_rw();
+                    if let Err(e) = segment.set_rw() {
+                        // Only advertise the extra bytes once they are actually
+                        // writable, otherwise a later allocation would hand out
+                        // a pointer into still-inaccessible memory.
+                        segment.len = previous_len;
+                        return Err(e);
+                    }
                     self.position += additional_size;
                     return Ok(segment.allocate(size, align));
                 }
@@ -167,18 +175,22 @@ impl ArenaMemoryProvider {
                 "pre-allocated jit memory region exhausted",
             ));
         }
+        let segment = Segment::new(ptr, size, target_prot)?;
         self.position += size;
-        self.segments.push(Segment::new(ptr, size, target_prot));
+        self.segments.push(segment);
         Ok(())
     }
 
-    pub(crate) fn finalize(&mut self, branch_protection: BranchProtection) {
+    pub(crate) fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()> {
         for segment in &mut self.segments {
-            segment.finalize(branch_protection);
+            segment.finalize(branch_protection)?;
         }
 
         // Flush any in-flight instructions from the pipeline
-        wasmtime_jit_icache_coherence::pipeline_flush_mt().expect("Failed pipeline flush");
+        wasmtime_jit_icache_coherence::pipeline_flush_mt()
+            .map_err(|e| super::icache_error("Failed pipeline flush", e))?;
+
+        Ok(())
     }
 
     /// Frees the allocated memory region, which would be leaked otherwise.
@@ -227,8 +239,7 @@ impl JITMemoryProvider for ArenaMemoryProvider {
     }
 
     fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()> {
-        self.finalize(branch_protection);
-        Ok(())
+        self.finalize(branch_protection)
     }
 }
 
@@ -261,7 +272,7 @@ mod tests {
         let mut arena = ArenaMemoryProvider::new_with_size(reserve_size).unwrap();
         let ptr = arena.allocate(1, 1, JITMemoryKind::Writable).unwrap();
         assert_eq!(ptr.addr(), arena.ptr.addr());
-        arena.finalize(BranchProtection::None);
+        arena.finalize(BranchProtection::None).unwrap();
         unsafe { ptr.write_volatile(42) };
         unsafe { arena.free_memory() };
     }
