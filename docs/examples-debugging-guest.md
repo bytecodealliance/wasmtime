@@ -35,9 +35,8 @@ single instruction stepping at the Wasm bytecode level.
    a debugger to connect. Execution will not start until the debugger
    connects and issues a "continue" command.
 
-   When debugging a core module, `--file-backed` lets the engine and the
-   guest store share the unmodified pages of the compiled image.
-   
+   For large core modules, see [Memory use with guest debugging](#memory-use-with-guest-debugging).
+
 4. Run LLDB, connect and debug.
 
    You'll need a recent version of LLDB (v32 or later) with Wasm
@@ -64,4 +63,21 @@ native system debugging interfaces or introspection capabilities; and
 is supported on all native-compilation ISAs and on Pulley, Wasmtime's
 bytecode platform that runs everywhere.
    
+## Memory use with guest debugging
+
+When `wasmtime run -g` compiles a core module, the guest store normally copies
+the whole compiled image so it can patch breakpoints. For a module with a large
+data segment, this can mean copying megabytes before the first instruction runs,
+even with just one store.
+
+With `wasmtime run -g <port number> -D file-backed <file_name.wasm>`, the CLI writes the compiled
+image to a temporary file. The engine and the store map that file copy-on-write.
+When the store sets a breakpoint, only the page it patches needs a private copy.
+Writing and mapping the file takes time and temporary storage. A small module
+may use more memory with this option.
+
+Without guest debugging, stores already share the engine's code. A precompiled
+`.cwasm` loaded from disk already has file backing. `wasmtime serve` takes a
+component and uses a separate loading path.
+
 [wasi-sdk]: https://github.com/WebAssembly/wasi-sdk/

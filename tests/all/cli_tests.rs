@@ -56,11 +56,12 @@ fn build_wasm(wat_path: impl AsRef<Path>) -> Result<NamedTempFile> {
     Ok(wasm_file)
 }
 
+#[cfg(feature = "debug")]
 #[test]
 fn run_wasmtime_file_backed() -> Result<()> {
     let output = run_wasmtime(&[
         "run",
-        "--file-backed",
+        "-Dguest-debug,file-backed",
         "--invoke",
         "simple",
         "tests/all/cli_tests/simple.wat",

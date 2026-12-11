@@ -1124,7 +1124,6 @@ mod test {
             run: RunCommon {
                 common: wasmtime_cli_flags::CommonOptions::default(),
                 allow_precompiled: false,
-                file_backed: false,
                 profile: None,
                 dirs: Vec::new(),
                 vars: Vec::new(),
