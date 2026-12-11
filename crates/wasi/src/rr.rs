@@ -1,53 +1,7 @@
-//! Capturing WASI output in record/replay traces.
-//!
-//! Wasmtime's record/replay ([`wasmtime::rr`]) replays guest execution without
-//! running host code, so a replayed guest's writes to stdout and stderr go
-//! nowhere. This module records that output in the trace, on the
-//! [`STDOUT`](wasmtime::rr::STDOUT) and [`STDERR`](wasmtime::rr::STDERR) output
-//! channels. Replay then reports it as
-//! [`ReplayStop::Output`](wasmtime::rr::ReplayStop::Output), for the embedder
-//! to write out again.
-//!
-//! To record, wrap the stdout and stderr streams given to
-//! [`WasiCtxBuilder`](crate::WasiCtxBuilder) in [`RecordedOutput`], using the
-//! sink of an [`output_channel`](wasmtime::rr::output_channel), and attach the
-//! channel's receiver to the store:
-//!
-//! ```no_run
-//! # use wasmtime::{Config, Engine, RrConfig, Result, Store};
-//! # use wasmtime_wasi::WasiCtxBuilder;
-//! # use wasmtime_wasi::rr::{OutputKind, RecordedOutput};
-//! # fn main() -> Result<()> {
-//! let mut config = Config::new();
-//! config.rr(Some(RrConfig::Recording));
-//! let engine = Engine::new(&config)?;
-//! let (sink, receiver) = wasmtime::rr::output_channel();
-//! let wasi = WasiCtxBuilder::new()
-//!     .stdout(RecordedOutput::new(
-//!         wasmtime_wasi::cli::stdout(),
-//!         sink.clone(),
-//!         OutputKind::Stdout,
-//!     ))
-//!     .stderr(RecordedOutput::new(
-//!         wasmtime_wasi::cli::stderr(),
-//!         sink,
-//!         OutputKind::Stderr,
-//!     ))
-//!     .build();
-//! let mut store = Store::new_recording(&engine, wasi)?;
-//! store.rr_attach_output(receiver)?;
-//! // ... instantiate and run the guest, then `store.finish_recording()`.
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! Output is recorded when the guest's write is accepted by the stream: for
-//! WASIp1 and WASIp2 streams that is inside the host call performing the
-//! write, so the output appears in the trace right after that call. WASIp3
-//! output is written by host tasks, and enters the trace at the store's next
-//! call or return to Wasm, or at the end of the recording. Output
-//! written after the recording has finished is not recorded.
+//! Capturing WASI output in record/replay traces; see
+//! [`WasiCtx::rr_record_stdout`].
 
+use crate::WasiCtx;
 use crate::cli::{IsTerminal, StdoutStream};
 use bytes::Bytes;
 use std::pin::Pin;
@@ -57,52 +11,81 @@ use wasmtime::rr::OutputSink;
 use wasmtime_wasi_io::poll::Pollable;
 use wasmtime_wasi_io::streams::{OutputStream, StreamResult};
 
-/// Which standard output stream a guest wrote to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum OutputKind {
-    /// The guest's standard output.
-    Stdout,
-    /// The guest's standard error.
-    Stderr,
-}
+impl WasiCtx {
+    /// Records the guest's writes to stdout in a record/replay trace, through
+    /// `sink`, as well as writing them to the stdout stream that this context
+    /// was built with.
+    ///
+    /// Wasmtime's record/replay ([`wasmtime::rr`]) replays guest execution
+    /// without running host code, so a replayed guest's writes to stdout and
+    /// stderr would otherwise go nowhere. With this, replay reports them as
+    /// [`ReplayStop::Output`](wasmtime::rr::ReplayStop::Output) on the sink's
+    /// channel, for the embedder to write out again.
+    ///
+    /// The sink comes from the recording store, with
+    /// [`Store::rr_output_sink`](wasmtime::Store::rr_output_sink), so it is
+    /// attached to a context that has already been built, typically one in the
+    /// store's data. Call this before the guest runs: streams that the guest
+    /// has already opened are not recorded.
+    ///
+    /// ```no_run
+    /// # use wasmtime::{Config, Engine, RrConfig, Result, Store};
+    /// # use wasmtime_wasi::WasiCtx;
+    /// # fn main() -> Result<()> {
+    /// let mut config = Config::new();
+    /// config.rr(Some(RrConfig::Recording));
+    /// let engine = Engine::new(&config)?;
+    /// let wasi = WasiCtx::builder().inherit_stdio().build();
+    /// let mut store = Store::new_recording(&engine, wasi)?;
+    /// // The embedder's choice of channels, which its replay must know.
+    /// let (stdout_channel, stderr_channel) = (0, 1);
+    /// let stdout = store.rr_output_sink(stdout_channel)?;
+    /// let stderr = store.rr_output_sink(stderr_channel)?;
+    /// store.data_mut().rr_record_stdout(stdout);
+    /// store.data_mut().rr_record_stderr(stderr);
+    /// // ... instantiate and run the guest, then `store.finish_recording()`.
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// Each write that the stream accepts is recorded exactly once, in the
+    /// order they were accepted, whichever WASI version performs it. For
+    /// WASIp1 and WASIp2 that is inside the host call performing the write, so
+    /// the output appears in the trace right after that call. WASIp3 output is
+    /// written by host tasks, and enters the trace at the store's next call or
+    /// return to Wasm, or at the end of the recording. Output written after the
+    /// recording has finished is not recorded.
+    pub fn rr_record_stdout(&mut self, sink: OutputSink) {
+        record(&mut self.cli.stdout, sink);
+    }
 
-impl OutputKind {
-    /// The output channel of this stream in traces.
-    pub fn channel(self) -> u32 {
-        match self {
-            OutputKind::Stdout => wasmtime::rr::STDOUT,
-            OutputKind::Stderr => wasmtime::rr::STDERR,
-        }
+    /// Records the guest's writes to stderr in a record/replay trace, through
+    /// `sink`; see [`WasiCtx::rr_record_stdout`].
+    pub fn rr_record_stderr(&mut self, sink: OutputSink) {
+        record(&mut self.cli.stderr, sink);
     }
 }
 
-/// A [`StdoutStream`] that records everything written to it on its output
-/// channel, and forwards it to an inner stream.
-///
-/// Each write that the stream accepts is recorded exactly once, in the order
-/// they were accepted, whichever WASI version performs it.
-pub struct RecordedOutput<S> {
-    inner: S,
+/// Wraps `stream` so that writes to it are recorded through `sink`.
+fn record(stream: &mut Box<dyn StdoutStream>, sink: OutputSink) {
+    let inner = core::mem::replace(stream, Box::new(tokio::io::empty()));
+    *stream = Box::new(RecordedOutput { inner, sink });
+}
+
+/// A [`StdoutStream`] that records everything written to it through an
+/// [`OutputSink`], on the sink's channel, and forwards it to an inner stream.
+struct RecordedOutput {
+    inner: Box<dyn StdoutStream>,
     sink: OutputSink,
-    kind: OutputKind,
 }
 
-impl<S> RecordedOutput<S> {
-    /// Records writes to `inner` through `sink` (from
-    /// [`output_channel`](wasmtime::rr::output_channel)) as output of kind
-    /// `kind`.
-    pub fn new(inner: S, sink: OutputSink, kind: OutputKind) -> Self {
-        RecordedOutput { inner, sink, kind }
-    }
-}
-
-impl<S: IsTerminal> IsTerminal for RecordedOutput<S> {
+impl IsTerminal for RecordedOutput {
     fn is_terminal(&self) -> bool {
         self.inner.is_terminal()
     }
 }
 
-impl<S: StdoutStream> StdoutStream for RecordedOutput<S> {
+impl StdoutStream for RecordedOutput {
     // Both methods wrap the corresponding inner stream, so that an inner
     // `p2_stream` implemented with `async_stream` cannot record twice.
     fn p2_stream(&self) -> Box<dyn OutputStream> {
@@ -120,18 +103,16 @@ impl<S: StdoutStream> StdoutStream for RecordedOutput<S> {
     }
 }
 
-impl<S> RecordedOutput<S> {
+impl RecordedOutput {
     fn recorder(&self) -> Recorder {
         Recorder {
             sink: self.sink.clone(),
-            kind: self.kind,
         }
     }
 }
 
 struct Recorder {
     sink: OutputSink,
-    kind: OutputKind,
 }
 
 impl Recorder {
@@ -139,7 +120,7 @@ impl Recorder {
         if bytes.is_empty() {
             return;
         }
-        self.sink.record(self.kind.channel(), bytes);
+        self.sink.record(bytes);
     }
 }
 

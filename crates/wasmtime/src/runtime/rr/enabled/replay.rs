@@ -50,6 +50,17 @@ pub struct Replayer {
     failed: bool,
 }
 
+/// The context of an error in replaying a trace record: its offset. Formatted
+/// only when displayed, so that it does not allocate when replay runs out of
+/// memory.
+struct AtRecord(usize);
+
+impl core::fmt::Display for AtRecord {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "replaying the trace record at byte {}", self.0)
+    }
+}
+
 /// Why [`Replayer::run`] returned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -59,8 +70,8 @@ pub enum ReplayStop {
     /// Replay reached output that was recorded (see
     /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
     /// `channel`. The output cannot affect the replay; it is up to the
-    /// embedder what to do with it, such as printing a program's
-    /// [`STDOUT`](crate::rr::STDOUT) again.
+    /// embedder what to do with it, such as printing a program's standard
+    /// output again.
     Output {
         /// The channel that the output was recorded on.
         channel: u32,
@@ -191,7 +202,7 @@ impl Replayer {
                 }
                 let offset = self.replaying().offset;
                 if let Err(e) = self.step() {
-                    let e = e.context(format!("replaying the trace record at byte {offset}"));
+                    let e = e.context(AtRecord(offset));
                     return Poll::Ready(Err(e));
                 }
                 if let Some(stop) = self.stop.take() {
@@ -508,9 +519,11 @@ impl Replayer {
     /// Replays output, which stops the replay to report it.
     fn output(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let channel = body.u32()?;
+        let mut bytes = TryVec::new();
+        bytes.extend_from_slice(body.rest())?;
         self.stop = Some(ReplayStop::Output {
             channel,
-            bytes: body.rest().to_vec(),
+            bytes: bytes.into(),
         });
         Ok(())
     }
