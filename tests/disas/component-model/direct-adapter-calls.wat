@@ -66,11 +66,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @003b                               jump block1
-;;
-;;                                 block1:
 ;; @0038                               v3 = iconst.i32 42
-;;                                     v4 = iadd.i32 v2, v3  ; v3 = 42
+;; @003a                               v4 = iadd v2, v3  ; v3 = 42
 ;; @003b                               return v4
 ;; }
 ;;
@@ -89,9 +86,6 @@
 ;; @00ee                               v3 = load.i64 notrap aligned readonly can_move region2 v0+72
 ;; @00eb                               v2 = iconst.i32 1234
 ;; @00ee                               v4 = call fn0(v3, v0, v2)  ; v2 = 1234
-;; @00f0                               jump block1
-;;
-;;                                 block1:
 ;; @00f0                               return v4
 ;; }
 ;;
@@ -126,17 +120,8 @@
 ;; @00a0                               try_call fn0(v9, v0, v2), sig1, block9(ret0), [ context v0, default: block6(exn0) ]
 ;;
 ;;                                 block9(v10: i32):
-;; @00a6                               jump block5
-;;
-;;                                 block5:
-;; @00a7                               jump block2
+;; @00a6                               return v10
 ;;
 ;;                                 block3:
 ;; @00aa                               trap user52
-;;
-;;                                 block2:
-;; @00ae                               jump block1
-;;
-;;                                 block1:
-;; @00ae                               return v10
 ;; }

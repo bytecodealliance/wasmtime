@@ -69,9 +69,6 @@
 ;; @0038                               v4 = iconst.i32 0
 ;; @003c                               v21 = select_spectre_guard v11, v22, v7  ; v22 = 0
 ;; @003c                               call fn0(v0, v18, v4, v21)  ; v4 = 0
-;; @003f                               jump block1
-;;
-;;                                 block1:
 ;; @003f                               return
 ;; }
 ;;
@@ -101,9 +98,6 @@
 ;; @0044                               v4 = iconst.i32 0
 ;; @0048                               v17 = select_spectre_guard v9, v18, v3  ; v18 = 0
 ;; @0048                               call fn0(v0, v15, v4, v17)  ; v4 = 0
-;; @004b                               jump block1
-;;
-;;                                 block1:
 ;; @004b                               return
 ;; }
 ;;
@@ -133,9 +127,6 @@
 ;; @0050                               v4 = iconst.i32 0
 ;; @0054                               v21 = select_spectre_guard v11, v22, v7  ; v22 = 0
 ;; @0054                               call fn0(v0, v18, v4, v21)  ; v4 = 0
-;; @0057                               jump block1
-;;
-;;                                 block1:
 ;; @0057                               return
 ;; }
 ;;
@@ -165,9 +156,6 @@
 ;; @005c                               v4 = iconst.i32 0
 ;; @0060                               v17 = select_spectre_guard v9, v18, v3  ; v18 = 0
 ;; @0060                               call fn0(v0, v15, v4, v17)  ; v4 = 0
-;; @0063                               jump block1
-;;
-;;                                 block1:
 ;; @0063                               return
 ;; }
 ;;
@@ -197,8 +185,5 @@
 ;; @0068                               v4 = iconst.i32 0
 ;; @006c                               v21 = select_spectre_guard v11, v22, v7  ; v22 = 0
 ;; @006c                               call fn0(v0, v18, v4, v21)  ; v4 = 0
-;; @006f                               jump block1
-;;
-;;                                 block1:
 ;; @006f                               return
 ;; }

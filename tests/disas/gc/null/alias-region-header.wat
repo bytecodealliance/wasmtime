@@ -121,9 +121,6 @@
 ;; @003a                               jump block6(v78)
 ;;
 ;;                                 block6(v79: i32):
-;; @003d                               jump block1
-;;
-;;                                 block1:
 ;; @002b                               v119 = iconst.i32 1
 ;; @003d                               return v119, v47, v79  ; v119 = 1
 ;; }

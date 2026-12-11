@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target x86_64
 
 ;; Everything in the same block does not rely on inheriting a sole predecessor's

@@ -27,8 +27,5 @@
 ;; @0020                               v7 = iadd v6, v3
 ;; @0020                               v9 = select_spectre_guard v5, v8, v7  ; v8 = 0
 ;; @0020                               v10 = load.i32 little region4 v9
-;; @0023                               jump block1
-;;
-;;                                 block1:
 ;; @0023                               return v10
 ;; }

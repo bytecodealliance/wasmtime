@@ -124,17 +124,14 @@
 ;; @001f                               v85 = ireduce.i32 v84
 ;; @001f                               v5 = iconst.i64 4
 ;; @001f                               v86 = iadd v71, v151
-;; @001f                               brif v88, block6, block5(v71)
+;; @001f                               brif v88, block1, block5(v71)
 ;;
 ;;                                 block5(v89: i64):
 ;; @001f                               store.i32 notrap aligned little region13 v85, v89
 ;; @001f                               v152 = iconst.i64 4
 ;; @001f                               v153 = iadd v89, v152  ; v152 = 4
 ;; @001f                               v92 = icmp eq v153, v86
-;; @001f                               brif v92, block6, block5(v153)
-;;
-;;                                 block6:
-;; @0022                               jump block1
+;; @001f                               brif v92, block1, block5(v153)
 ;;
 ;;                                 block1:
 ;;                                     v94 = load.i32 notrap aligned region14 v101

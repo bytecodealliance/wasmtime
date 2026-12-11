@@ -1,0 +1,335 @@
+test optimize precise-output
+set opt_level=speed
+target x86_64
+
+;; Both `brif` edges go through jump-only blocks; they are redirected to the
+;; final destinations with the jump-only blocks' arguments.
+function %thread_brif(i32, i64, i64) -> i64 {
+block0(v0: i32, v1: i64, v2: i64):
+    brif v0, block1, block2
+block1:
+    jump block3(v1, v2)
+block2:
+    jump block4(v2, v1)
+block3(v5: i64, v6: i64):
+    v7 = iadd v5, v6
+    v8 = iadd v7, v5
+    return v8
+block4(v9: i64, v10: i64):
+    v11 = isub v9, v10
+    v12 = isub v11, v10
+    return v12
+}
+
+; function %thread_brif(i32, i64, i64) -> i64 fast {
+; block0(v0: i32, v1: i64, v2: i64):
+;     brif v0, block3, block4
+;
+; block3:
+;     v7 = iadd.i64 v1, v2
+;     v8 = iadd v7, v1
+;     return v8
+;
+; block4:
+;     v11 = isub.i64 v2, v1
+;     v12 = isub v11, v1
+;     return v12
+; }
+
+;; A chain of jump-only blocks is threaded all the way through.
+function %thread_chain(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    brif v0, block1, block4
+block1:
+    jump block2
+block2:
+    jump block3(v1)
+block3(v4: i64):
+    v100 = iconst.i64 1
+    v5 = iadd v4, v100
+    v101 = imul v5, v4
+    return v101
+block4:
+    v6 = iconst.i64 0
+    return v6
+}
+
+; function %thread_chain(i32, i64) -> i64 fast {
+; block0(v0: i32, v1: i64):
+;     brif v0, block3, block4
+;
+; block3:
+;     v100 = iconst.i64 1
+;     v5 = iadd.i64 v1, v100  ; v100 = 1
+;     v101 = imul v5, v1
+;     return v101
+;
+; block4:
+;     v6 = iconst.i64 0
+;     return v6  ; v6 = 0
+; }
+
+;; `br_table` edges are threaded too.
+function %thread_br_table(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    br_table v0, block1, [block2, block1]
+block1:
+    jump block3(v1)
+block2:
+    v2 = iconst.i64 7
+    jump block3(v2)
+block3(v3: i64):
+    v101 = iconst.i64 1
+    v4 = iadd v3, v101
+    return v4
+}
+
+; function %thread_br_table(i32, i64) -> i64 fast {
+; block0(v0: i32, v1: i64):
+;     br_table v0, block3(v1), [block2, block3(v1)]
+;
+; block2:
+;     v2 = iconst.i64 7
+;     jump block3(v2)  ; v2 = 7
+;
+; block3(v3: i64):
+;     v101 = iconst.i64 1
+;     v4 = iadd v3, v101  ; v101 = 1
+;     return v4
+; }
+
+;; A jump into a return-only block becomes a `return`.
+function %duplicate_return(i32, i64, i64) -> i64 {
+block0(v0: i32, v1: i64, v2: i64):
+    brif v0, block1, block2
+block1:
+    v3 = iadd v1, v2
+    jump block3(v3)
+block2:
+    v4 = isub v1, v2
+    jump block3(v4)
+block3(v5: i64):
+    return v5
+}
+
+; function %duplicate_return(i32, i64, i64) -> i64 fast {
+; block0(v0: i32, v1: i64, v2: i64):
+;     brif v0, block1, block2
+;
+; block1:
+;     v3 = iadd.i64 v1, v2
+;     return v3
+;
+; block2:
+;     v4 = isub.i64 v1, v2
+;     return v4
+; }
+
+;; A return-only block with more than four `jump` predecessors is kept.
+function %too_many_returns(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    br_table v0, block1, [block2, block3, block4, block5]
+block1:
+    v102 = iconst.i64 1
+    v2 = iadd v1, v102
+    jump block6(v2)
+block2:
+    v103 = iconst.i64 2
+    v3 = iadd v1, v103
+    jump block6(v3)
+block3:
+    v104 = iconst.i64 3
+    v4 = iadd v1, v104
+    jump block6(v4)
+block4:
+    v105 = iconst.i64 4
+    v5 = iadd v1, v105
+    jump block6(v5)
+block5:
+    v106 = iconst.i64 5
+    v6 = iadd v1, v106
+    jump block6(v6)
+block6(v7: i64):
+    return v7
+}
+
+; function %too_many_returns(i32, i64) -> i64 fast {
+; block0(v0: i32, v1: i64):
+;     br_table v0, block1, [block2, block3, block4, block5]
+;
+; block1:
+;     v102 = iconst.i64 1
+;     v2 = iadd.i64 v1, v102  ; v102 = 1
+;     jump block6(v2)
+;
+; block2:
+;     v103 = iconst.i64 2
+;     v3 = iadd.i64 v1, v103  ; v103 = 2
+;     jump block6(v3)
+;
+; block3:
+;     v104 = iconst.i64 3
+;     v4 = iadd.i64 v1, v104  ; v104 = 3
+;     jump block6(v4)
+;
+; block4:
+;     v105 = iconst.i64 4
+;     v5 = iadd.i64 v1, v105  ; v105 = 4
+;     jump block6(v5)
+;
+; block5:
+;     v106 = iconst.i64 5
+;     v6 = iadd.i64 v1, v106  ; v106 = 5
+;     jump block6(v6)
+;
+; block6(v7: i64):
+;     return v7
+; }
+
+;; A cycle of jump-only blocks does not loop forever.
+function %jump_cycle(i32) {
+block0(v0: i32):
+    brif v0, block1, block3
+block1:
+    jump block2
+block2:
+    jump block1
+block3:
+    return
+}
+
+; function %jump_cycle(i32) fast {
+; block0(v0: i32):
+;     brif v0, block2, block3
+;
+; block2:
+;     jump block2
+;
+; block3:
+;     return
+; }
+
+;; Jump-only blocks with parameters are not threaded around: here `block1`'s
+;; parameter `v2` is used by `block2`.
+function %escaping_param(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    jump block1(v1)
+block1(v2: i32):
+    jump block2
+block2:
+    v3 = iadd v0, v2
+    brif v3, block1(v3), block3
+block3:
+    return v3
+}
+
+; function %escaping_param(i32, i32) -> i32 fast {
+; block0(v0: i32, v1: i32):
+;     jump block1(v1)
+;
+; block1(v2: i32):
+;     jump block2
+;
+; block2:
+;     v3 = iadd.i32 v0, v2
+;     brif v3, block1(v3), block3
+;
+; block3:
+;     return v3
+; }
+
+;; `block2` only jumps to the loop header `block3`; it is kept as the loop's
+;; preheader so that the invariant constant is hoisted into it and not into
+;; `block0`, which also leads to the early return.
+function %keep_preheader(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = iconst.i64 0x7ff9_0000_0000_0000
+    brif v0, block2, block1
+block1:
+    v10 = iconst.i64 0
+    return v10
+block2:
+    jump block3(v1)
+block3(v4: i64):
+    store v3, v2
+    v5 = iadd v4, v3
+    brif v5, block3(v5), block4
+block4:
+    return v5
+}
+
+; function %keep_preheader(i64, i64, i64) -> i64 fast {
+; block0(v0: i64, v1: i64, v2: i64):
+;     brif v0, block2, block1
+;
+; block1:
+;     v10 = iconst.i64 0
+;     return v10  ; v10 = 0
+;
+; block2:
+;     v3 = iconst.i64 0x7ff9_0000_0000_0000
+;     jump block3(v1)
+;
+; block3(v4: i64):
+;     v11 = iconst.i64 0x7ff9_0000_0000_0000
+;     store v11, v2  ; v11 = 0x7ff9_0000_0000_0000
+;     v12 = iadd v4, v11  ; v11 = 0x7ff9_0000_0000_0000
+;     brif v12, block3(v12), block4
+;
+; block4:
+;     v13 = iadd.i64 v4, v11  ; v11 = 0x7ff9_0000_0000_0000
+;     return v13
+; }
+
+;; Both `brif` edges end up identical, so the `brif` becomes a `jump`.
+function %merge_brif(i32, i64) -> i64 {
+block0(v0: i32, v1: i64):
+    brif v0, block1, block2
+block1:
+    jump block3(v1)
+block2:
+    jump block3(v1)
+block3(v2: i64):
+    v3 = iconst.i64 1
+    v4 = iadd v2, v3
+    return v4
+}
+
+; function %merge_brif(i32, i64) -> i64 fast {
+; block0(v0: i32, v1: i64):
+;     jump block3
+;
+; block3:
+;     v3 = iconst.i64 1
+;     v4 = iadd.i64 v1, v3  ; v3 = 1
+;     return v4
+; }
+
+;; The `brif` edges would reach the same block with different arguments, so
+;; only the first one is threaded.
+function %brif_distinct_args(i32, i64, i64) -> i64 {
+block0(v0: i32, v1: i64, v2: i64):
+    brif v0, block1, block2
+block1:
+    jump block3(v1)
+block2:
+    jump block3(v2)
+block3(v3: i64):
+    v4 = iconst.i64 1
+    v5 = iadd v3, v4
+    return v5
+}
+
+; function %brif_distinct_args(i32, i64, i64) -> i64 fast {
+; block0(v0: i32, v1: i64, v2: i64):
+;     brif v0, block3(v1), block2
+;
+; block2:
+;     jump block3(v2)
+;
+; block3(v3: i64):
+;     v4 = iconst.i64 1
+;     v5 = iadd v3, v4  ; v4 = 1
+;     return v5
+; }
+

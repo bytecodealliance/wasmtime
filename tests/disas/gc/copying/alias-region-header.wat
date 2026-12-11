@@ -88,8 +88,5 @@
 ;; @002e                               v42 = iadd v70, v39
 ;; @002e                               v44 = iadd v42, v37  ; v37 = 16
 ;; @002e                               v45 = load.i32 user2 little region11 v44
-;; @0032                               jump block1
-;;
-;;                                 block1:
 ;; @0032                               return v45
 ;; }

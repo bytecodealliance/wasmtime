@@ -56,8 +56,5 @@
 ;; @0098                               v4 = load.i64 notrap aligned readonly can_move region2 v0+136
 ;; @0098                               call fn2(v4, v0)
 ;; @009a                               call fn3(v4, v0)
-;; @009c                               jump block1
-;;
-;;                                 block1:
 ;; @009c                               return
 ;; }

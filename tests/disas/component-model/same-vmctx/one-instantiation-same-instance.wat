@@ -43,8 +43,5 @@
 ;; @0082                               call fn0(v2, v0)
 ;; @0084                               call fn1(v2, v0)
 ;; @0086                               call fn2(v2, v0)
-;; @0088                               jump block1
-;;
-;;                                 block1:
 ;; @0088                               return
 ;; }

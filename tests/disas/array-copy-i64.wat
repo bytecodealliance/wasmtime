@@ -70,8 +70,5 @@
 ;; @002b                               v81 = icmp ugt v80, v72
 ;; @002b                               trapnz v81, user2
 ;; @002b                               call fn0(v0, v32, v58, v89)
-;; @002f                               jump block1
-;;
-;;                                 block1:
 ;; @002f                               return
 ;; }

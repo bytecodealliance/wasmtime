@@ -99,8 +99,5 @@
 ;; @0022                               v48 = iadd v40, v47  ; v47 = 8
 ;; @0022                               store.i64 little region7 v3, v48
 ;; <ss0, 37, 4294967295> @0025         call fn1(v0)
-;; @0025                               jump block1
-;;
-;;                                 block1:
 ;; @0025                               return
 ;; }

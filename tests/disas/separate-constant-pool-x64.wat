@@ -25,9 +25,9 @@
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       movdqu  0xfe4(%rip), %xmm5
-;;       paddd   %xmm5, %xmm0
-;;       pxor    %xmm5, %xmm0
+;;       movdqu  0xfe4(%rip), %xmm4
+;;       paddd   %xmm4, %xmm0
+;;       pxor    %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -35,10 +35,10 @@
 ;; wasm[0]::function[2]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       movdqu  0xfd4(%rip), %xmm6
-;;       paddd   %xmm6, %xmm0
-;;       movdqu  0xfd8(%rip), %xmm6
-;;       pxor    %xmm6, %xmm0
+;;       movdqu  0xfd4(%rip), %xmm5
+;;       paddd   %xmm5, %xmm0
+;;       movdqu  0xfd8(%rip), %xmm5
+;;       pxor    %xmm5, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq

@@ -32,9 +32,6 @@
 ;; @0022                               v7 = iconst.i64 16
 ;; @0022                               v8 = iadd v6, v7  ; v7 = 16
 ;; @0022                               v9 = load.i8x16 user2 little region4 v8
-;; @002e                               jump block1
-;;
-;;                                 block1:
 ;;                                     v18 = vconst.i8x16 const0
 ;; @002e                               return v18  ; v18 = const0
 ;; }

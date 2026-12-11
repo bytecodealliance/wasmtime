@@ -19,9 +19,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @001f                               jump block1
-;;
-;;                                 block1:
 ;; @001c                               v3 = iconst.i32 0
 ;; @001f                               return v3  ; v3 = 0
 ;; }
@@ -35,11 +32,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0027                               jump block1
-;;
-;;                                 block1:
 ;; @0024                               v3 = iconst.i32 0
-;; @0024                               v4 = icmp.i32 eq v2, v3  ; v3 = 0
+;; @0024                               v4 = icmp eq v2, v3  ; v3 = 0
 ;; @0024                               v5 = uextend.i32 v4
 ;; @0027                               return v5
 ;; }

@@ -75,9 +75,6 @@
 ;;                                 block0(v0: i64, v1: i64):
 ;; @009b                               v4 = load.i64 notrap aligned readonly can_move region2 v0+56
 ;; @009b                               v6 = load.i32 little region4 v4
-;; @009e                               jump block1
-;;
-;;                                 block1:
 ;; @009e                               return v6
 ;; }
 ;;
@@ -92,9 +89,6 @@
 ;;
 ;;                                 block0(v0: i64, v1: i64):
 ;; @00a1                               v2 = load.i32 notrap aligned region2 v0+96
-;; @00a3                               jump block1
-;;
-;;                                 block1:
 ;; @00a3                               return v2
 ;; }
 ;;
@@ -131,9 +125,6 @@
 ;; @00a8                               jump block3(v19)
 ;;
 ;;                                 block3(v16: i64):
-;; @00aa                               jump block1
-;;
-;;                                 block1:
 ;; @00aa                               return v16
 ;; }
 ;;
@@ -153,9 +144,6 @@
 ;; @012c                               v4 = load.i64 notrap aligned readonly can_move region2 v0+48
 ;; @012c                               v5 = load.i64 notrap aligned readonly can_move region3 v4
 ;; @012c                               v7 = load.i32 little region5 v5
-;; @012f                               jump block1
-;;
-;;                                 block1:
 ;; @012f                               return v7
 ;; }
 ;;
@@ -172,9 +160,6 @@
 ;;                                 block0(v0: i64, v1: i64):
 ;; @0132                               v2 = load.i64 notrap aligned readonly can_move region2 v0+96
 ;; @0132                               v3 = load.i32 notrap aligned region3 v2
-;; @0134                               jump block1
-;;
-;;                                 block1:
 ;; @0134                               return v3
 ;; }
 ;;
@@ -213,8 +198,5 @@
 ;; @0139                               jump block3(v21)
 ;;
 ;;                                 block3(v18: i64):
-;; @013b                               jump block1
-;;
-;;                                 block1:
 ;; @013b                               return v18
 ;; }

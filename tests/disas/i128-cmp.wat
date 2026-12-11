@@ -108,11 +108,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @0034                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp slt v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @0034                               return v23
@@ -127,11 +124,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @0047                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp ult v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @0047                               return v23
@@ -146,11 +140,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @005a                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp sle v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @005a                               return v23
@@ -165,11 +156,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @006d                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp ule v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @006d                               return v23
@@ -184,11 +172,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @0080                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp sgt v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @0080                               return v23
@@ -203,11 +188,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @0093                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp ugt v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @0093                               return v23
@@ -222,11 +204,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @00a6                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp sge v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @00a6                               return v23
@@ -241,11 +220,8 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64):
-;; @00b9                               jump block1
-;;
-;;                                 block1:
-;;                                     v15 = iconcat.i64 v2, v3
-;;                                     v16 = iconcat.i64 v4, v5
+;;                                     v15 = iconcat v2, v3
+;;                                     v16 = iconcat v4, v5
 ;;                                     v17 = icmp uge v15, v16
 ;;                                     v23 = uextend.i32 v17
 ;; @00b9                               return v23

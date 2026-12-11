@@ -64,9 +64,6 @@
 ;; @003c                               v16 = iadd v13, v2
 ;; @0038                               v4 = iconst.i32 0
 ;; @003c                               call fn0(v0, v16, v4, v3)  ; v4 = 0
-;; @003f                               jump block1
-;;
-;;                                 block1:
 ;; @003f                               return
 ;; }
 ;;
@@ -88,9 +85,6 @@
 ;; @0044                               v4 = iconst.i32 0
 ;; @0048                               v14 = ireduce.i32 v3
 ;; @0048                               call fn0(v0, v13, v4, v14)  ; v4 = 0
-;; @004b                               jump block1
-;;
-;;                                 block1:
 ;; @004b                               return
 ;; }
 ;;
@@ -112,9 +106,6 @@
 ;; @0054                               v16 = iadd v13, v2
 ;; @0050                               v4 = iconst.i32 0
 ;; @0054                               call fn0(v0, v16, v4, v3)  ; v4 = 0
-;; @0057                               jump block1
-;;
-;;                                 block1:
 ;; @0057                               return
 ;; }
 ;;
@@ -136,9 +127,6 @@
 ;; @005c                               v4 = iconst.i32 0
 ;; @0060                               v14 = ireduce.i32 v3
 ;; @0060                               call fn0(v0, v13, v4, v14)  ; v4 = 0
-;; @0063                               jump block1
-;;
-;;                                 block1:
 ;; @0063                               return
 ;; }
 ;;
@@ -160,8 +148,5 @@
 ;; @006c                               v16 = iadd v13, v2
 ;; @0068                               v4 = iconst.i32 0
 ;; @006c                               call fn0(v0, v16, v4, v3)  ; v4 = 0
-;; @006f                               jump block1
-;;
-;;                                 block1:
 ;; @006f                               return
 ;; }

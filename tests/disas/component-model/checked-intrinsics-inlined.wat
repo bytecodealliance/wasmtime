@@ -85,8 +85,5 @@
 ;; @01bc                               v21 = iconst.i32 1
 ;; @01be                               v22 = iadd v17, v21  ; v21 = 1
 ;; @01bf                               store notrap aligned region4 v22, v31
-;; @01c1                               jump block1
-;;
-;;                                 block1:
 ;; @01c1                               return
 ;; }

@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target aarch64
 
 ;; `v3` and `v4` sit after two independent joins, with `block4`'s store in

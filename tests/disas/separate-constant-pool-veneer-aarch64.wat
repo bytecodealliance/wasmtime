@@ -23,9 +23,9 @@
 ;; wasm[0]::function[1]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       adrp    x4, #0xf010000
-;;       ldr     q6, [x4]
-;;       add     v0.16b, v0.16b, v6.16b
+;;       adrp    x3, #0xf010000
+;;       ldr     q5, [x3]
+;;       add     v0.16b, v0.16b, v5.16b
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;

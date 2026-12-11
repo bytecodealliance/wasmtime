@@ -51,8 +51,5 @@
 ;; @003d                               v20 = iadd v6, v19  ; v19 = 0xffff_ffff
 ;; @003d                               v22 = select_spectre_guard v16, v21, v20  ; v21 = 0
 ;; @003d                               istore8 little region4 v3, v22  ; v3 = 0
-;; @0044                               jump block1
-;;
-;;                                 block1:
 ;; @0044                               return
 ;; }

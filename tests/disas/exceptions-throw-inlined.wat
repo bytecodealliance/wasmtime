@@ -52,7 +52,7 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0042                               jump block3
+;; @0042                               jump block7
 ;;
 ;;                                 block5(v3: i64):
 ;;                                     v86 = load.i64 notrap aligned readonly can_move region0 v0+8
@@ -63,10 +63,7 @@
 ;;                                     v88 = iconst.i64 24
 ;; @0042                               v10 = iadd v8, v88  ; v88 = 24
 ;; @0042                               v11 = load.i32 user2 little region4 v10
-;; @0042                               jump block2(v11)
-;;
-;;                                 block3:
-;; @004a                               jump block7
+;; @0042                               return v11
 ;;
 ;;                                 block7:
 ;;                                     v16 = iconst.i32 10
@@ -138,19 +135,7 @@
 ;;                                     jump block8
 ;;
 ;;                                 block8:
-;;                                     jump block6
-;;
-;;                                 block6:
-;; @004c                               jump block4
-;;
-;;                                 block4:
 ;;                                     v58 = iconst.i32 1
 ;;                                     v59 = iadd.i32 v2, v58  ; v58 = 1
-;; @004d                               jump block2(v59)
-;;
-;;                                 block2(v13: i32):
-;; @004e                               jump block1
-;;
-;;                                 block1:
-;; @004e                               return v13
+;;                                     return v59
 ;; }

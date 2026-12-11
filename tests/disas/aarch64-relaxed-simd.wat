@@ -53,25 +53,25 @@
 ;; wasm[0]::function[2]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       fcvtzs  v4.2d, v0.2d
-;;       sqxtn   v0.2s, v4.2d
+;;       fcvtzs  v3.2d, v0.2d
+;;       sqxtn   v0.2s, v3.2d
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;
 ;; wasm[0]::function[3]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       fcvtzu  v4.2d, v0.2d
-;;       uqxtn   v0.2s, v4.2d
+;;       fcvtzu  v3.2d, v0.2d
+;;       uqxtn   v0.2s, v3.2d
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;
 ;; wasm[0]::function[4]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       smull   v6.8h, v0.8b, v1.8b
-;;       smull2  v7.8h, v0.16b, v1.16b
-;;       addp    v0.8h, v6.8h, v7.8h
+;;       smull   v5.8h, v0.8b, v1.8b
+;;       smull2  v6.8h, v0.16b, v1.16b
+;;       addp    v0.8h, v5.8h, v6.8h
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;

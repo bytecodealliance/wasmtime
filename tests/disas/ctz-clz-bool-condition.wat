@@ -90,11 +90,13 @@
 ;;       testl   $1, %edx
 ;;       jne     0x1a
 ;;   10: movl    $0xc8, %eax
-;;       jmp     0x1f
-;;   1a: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   1a: movl    $0x64, %eax
+;;   1f: movq    %rbp, %rsp
+;;   22: popq    %rbp
+;;   23: retq
 ;;
 ;; wasm[0]::function[1]::if_ctz_ne0_i32:
 ;;       pushq   %rbp
@@ -102,11 +104,13 @@
 ;;       testl   $1, %edx
 ;;       je      0x5a
 ;;   50: movl    $0xc8, %eax
-;;       jmp     0x5f
-;;   5a: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   5a: movl    $0x64, %eax
+;;   5f: movq    %rbp, %rsp
+;;   62: popq    %rbp
+;;   63: retq
 ;;
 ;; wasm[0]::function[2]::if_ctz_bare_i32:
 ;;       pushq   %rbp
@@ -114,11 +118,13 @@
 ;;       testl   $1, %edx
 ;;       je      0x9a
 ;;   90: movl    $0xc8, %eax
-;;       jmp     0x9f
-;;   9a: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   9a: movl    $0x64, %eax
+;;   9f: movq    %rbp, %rsp
+;;   a2: popq    %rbp
+;;   a3: retq
 ;;
 ;; wasm[0]::function[3]::select_ctz_eq0_i32:
 ;;       pushq   %rbp
@@ -146,11 +152,13 @@
 ;;       testq   $1, %rdx
 ;;       jne     0x11b
 ;;  111: movl    $0xc8, %eax
-;;       jmp     0x120
-;;  11b: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  11b: movl    $0x64, %eax
+;;  120: movq    %rbp, %rsp
+;;  123: popq    %rbp
+;;  124: retq
 ;;
 ;; wasm[0]::function[6]::if_ctz_ne0_i64:
 ;;       pushq   %rbp
@@ -158,11 +166,13 @@
 ;;       testq   $1, %rdx
 ;;       je      0x15b
 ;;  151: movl    $0xc8, %eax
-;;       jmp     0x160
-;;  15b: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  15b: movl    $0x64, %eax
+;;  160: movq    %rbp, %rsp
+;;  163: popq    %rbp
+;;  164: retq
 ;;
 ;; wasm[0]::function[7]::if_ctz_bare_i64:
 ;;       pushq   %rbp
@@ -170,11 +180,13 @@
 ;;       testq   $1, %rdx
 ;;       je      0x19b
 ;;  191: movl    $0xc8, %eax
-;;       jmp     0x1a0
-;;  19b: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  19b: movl    $0x64, %eax
+;;  1a0: movq    %rbp, %rsp
+;;  1a3: popq    %rbp
+;;  1a4: retq
 ;;
 ;; wasm[0]::function[8]::select_ctz_eq0_i64:
 ;;       pushq   %rbp
@@ -192,11 +204,13 @@
 ;;       testl   %edx, %edx
 ;;       jl      0x1f6
 ;;  1ec: movl    $0xc8, %eax
-;;       jmp     0x1fb
-;;  1f6: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  1f6: movl    $0x64, %eax
+;;  1fb: movq    %rbp, %rsp
+;;  1fe: popq    %rbp
+;;  1ff: retq
 ;;
 ;; wasm[0]::function[10]::if_clz_ne0_i32:
 ;;       pushq   %rbp
@@ -204,11 +218,13 @@
 ;;       testl   %edx, %edx
 ;;       jge     0x216
 ;;  20c: movl    $0xc8, %eax
-;;       jmp     0x21b
-;;  216: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  216: movl    $0x64, %eax
+;;  21b: movq    %rbp, %rsp
+;;  21e: popq    %rbp
+;;  21f: retq
 ;;
 ;; wasm[0]::function[11]::if_clz_bare_i32:
 ;;       pushq   %rbp
@@ -216,11 +232,13 @@
 ;;       testl   %edx, %edx
 ;;       jge     0x236
 ;;  22c: movl    $0xc8, %eax
-;;       jmp     0x23b
-;;  236: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  236: movl    $0x64, %eax
+;;  23b: movq    %rbp, %rsp
+;;  23e: popq    %rbp
+;;  23f: retq
 ;;
 ;; wasm[0]::function[12]::select_clz_eq0_i32:
 ;;       pushq   %rbp
@@ -238,11 +256,13 @@
 ;;       testq   %rdx, %rdx
 ;;       jl      0x277
 ;;  26d: movl    $0xc8, %eax
-;;       jmp     0x27c
-;;  277: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  277: movl    $0x64, %eax
+;;  27c: movq    %rbp, %rsp
+;;  27f: popq    %rbp
+;;  280: retq
 ;;
 ;; wasm[0]::function[14]::if_clz_ne0_i64:
 ;;       pushq   %rbp
@@ -250,11 +270,13 @@
 ;;       testq   %rdx, %rdx
 ;;       jge     0x2b7
 ;;  2ad: movl    $0xc8, %eax
-;;       jmp     0x2bc
-;;  2b7: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  2b7: movl    $0x64, %eax
+;;  2bc: movq    %rbp, %rsp
+;;  2bf: popq    %rbp
+;;  2c0: retq
 ;;
 ;; wasm[0]::function[15]::if_clz_bare_i64:
 ;;       pushq   %rbp
@@ -262,23 +284,27 @@
 ;;       testq   %rdx, %rdx
 ;;       jge     0x2f7
 ;;  2ed: movl    $0xc8, %eax
-;;       jmp     0x2fc
-;;  2f7: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  2f7: movl    $0x64, %eax
+;;  2fc: movq    %rbp, %rsp
+;;  2ff: popq    %rbp
+;;  300: retq
 ;;
 ;; wasm[0]::function[16]::if_ctz_eq4_i32:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movl    $0x20, %esi
-;;       bsfl    %edx, %r8d
-;;       cmovel  %esi, %r8d
-;;       cmpl    $4, %r8d
-;;       je      0x345
-;;  33b: movl    $0xc8, %eax
-;;       jmp     0x34a
-;;  345: movl    $0x64, %eax
+;;       bsfl    %edx, %edi
+;;       cmovel  %esi, %edi
+;;       cmpl    $4, %edi
+;;       je      0x342
+;;  338: movl    $0xc8, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  342: movl    $0x64, %eax
+;;  347: movq    %rbp, %rsp
+;;  34a: popq    %rbp
+;;  34b: retq

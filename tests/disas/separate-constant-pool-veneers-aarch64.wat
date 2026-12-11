@@ -24,10 +24,10 @@
 ;;       b.lo    #0x3c
 ;;   1c: mov     x3, x2
 ;;       bl      #0x80
-;;   24: adrp    x6, #0x10000
-;;       ldr     q16, [x6]
-;;       mov     w7, v16.s[0]
-;;       add     w2, w7, w2
+;;   24: adrp    x5, #0x10000
+;;       ldr     q7, [x5]
+;;       mov     w6, v7.s[0]
+;;       add     w2, w6, w2
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;   3c: udf     #0xc11f
@@ -42,10 +42,10 @@
 ;;       b.lo    #0x7c
 ;;   5c: mov     x3, x2
 ;;       bl      #0xbc
-;;   64: adrp    x6, #0x10000
-;;       ldr     q16, [x6, #0x10]
-;;       mov     w7, v16.s[1]
-;;       add     w2, w7, w2
+;;   64: adrp    x5, #0x10000
+;;       ldr     q7, [x5, #0x10]
+;;       mov     w6, v7.s[1]
+;;       add     w2, w6, w2
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;   7c: udf     #0xc11f
@@ -53,9 +53,9 @@
 ;; wasm[0]::function[2]::c:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       adrp    x2, #0x10000
-;;       ldr     q4, [x2, #0x20]
-;;       mov     w2, v4.s[2]
+;;       adrp    x1, #0x10000
+;;       ldr     q3, [x1, #0x20]
+;;       mov     w2, v3.s[2]
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;

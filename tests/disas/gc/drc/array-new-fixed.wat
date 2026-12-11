@@ -52,8 +52,5 @@
 ;; @0025                               v8 = iconst.i64 8
 ;; @0025                               v108 = isub v51, v8  ; v8 = 8
 ;; @0025                               store user2 little region7 v4, v108
-;; @0029                               jump block1
-;;
-;;                                 block1:
 ;; @0029                               return v18
 ;; }

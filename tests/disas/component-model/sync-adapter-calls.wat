@@ -90,27 +90,12 @@
 ;;                                     jump block12
 ;;
 ;;                                 block12:
-;;                                     jump block13
-;;
-;;                                 block13:
 ;;                                     jump block11
 ;;
 ;;                                 block11:
 ;;                                     jump block7
 ;;
 ;;                                 block7:
-;;                                     jump block4
-;;
-;;                                 block4:
-;;                                     jump block3
-;;
-;;                                 block3:
-;;                                     jump block14
-;;
-;;                                 block14:
-;; @00f0                               jump block1
-;;
-;;                                 block1:
 ;;                                     v15 = iconst.i32 1276
-;; @00f0                               return v15  ; v15 = 1276
+;;                                     return v15  ; v15 = 1276
 ;; }

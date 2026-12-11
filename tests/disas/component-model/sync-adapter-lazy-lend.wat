@@ -192,26 +192,14 @@
 ;; @0106                               store notrap aligned region9 v65, v13+120
 ;; @0106                               v66 = load.i32 notrap aligned region12 v12+20
 ;; @0106                               store notrap aligned region11 v66, v13+124
-;; @0106                               jump block19
+;; @0106                               return v57
 ;;
 ;;                                 block18 cold:
 ;; @0106                               v67 = load.i64 notrap aligned readonly can_move region23 v0+184
 ;; @00f4                               v80 = load.i64 notrap aligned readonly can_move region4 v0+104
 ;; @0106                               call_indirect sig0, v67(v80, v0)
-;; @0106                               jump block19
-;;
-;;                                 block19:
-;; @010a                               jump block5
-;;
-;;                                 block5:
-;; @010b                               jump block2
+;; @0106                               return v57
 ;;
 ;;                                 block3:
 ;; @010e                               trap user52
-;;
-;;                                 block2:
-;; @0112                               jump block1
-;;
-;;                                 block1:
-;; @0112                               return v57
 ;; }

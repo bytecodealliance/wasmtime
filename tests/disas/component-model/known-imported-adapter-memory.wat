@@ -68,9 +68,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32, v5: i32):
-;; @0055                               jump block1
-;;
-;;                                 block1:
 ;; @0053                               v6 = iconst.i32 0
 ;; @0055                               return v6  ; v6 = 0
 ;; }
@@ -94,9 +91,6 @@
 ;;                                     v16 = iconst.i64 12
 ;;                                     v21 = iadd v5, v16  ; v16 = 12
 ;; @0063                               store little region4 v2, v21
-;; @0068                               jump block1
-;;
-;;                                 block1:
 ;; @0058                               v3 = iconst.i32 8
 ;; @0068                               return v3  ; v3 = 8
 ;; }
@@ -110,9 +104,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32, v5: i32):
-;; @013e                               jump block1
-;;
-;;                                 block1:
 ;; @013c                               v6 = iconst.i32 0
 ;; @013e                               return v6  ; v6 = 0
 ;; }
@@ -140,9 +131,6 @@
 ;; @01b3                               v7 = load.i64 notrap aligned readonly can_move region3 v0+48
 ;; @01b3                               v8 = load.i64 notrap aligned readonly can_move region4 v7
 ;; @01b3                               v10 = load.i32 little region6 v8
-;; @01b6                               jump block1
-;;
-;;                                 block1:
 ;; @01b6                               return v10
 ;; }
 ;;
@@ -199,13 +187,8 @@
 ;;                                     v71 = iconst.i64 8
 ;; @0124                               v26 = iadd v23, v71  ; v71 = 8
 ;; @0125                               v27 = icmp uge v22, v26
-;; @0126                               brif v27, block12, block14
-;;
-;;                                 block14:
-;; @0128                               jump block13
-;;
-;;                                 block13:
-;; @0129                               trap user4
+;; @0126                               trapz v27, user4
+;; @0126                               jump block12
 ;;
 ;;                                 block12:
 ;; @010b                               v72 = iconst.i32 3
@@ -225,13 +208,8 @@
 ;;                                     v77 = iconst.i64 8
 ;; @0148                               v78 = iadd v41, v77  ; v77 = 8
 ;; @0149                               v45 = icmp uge v76, v78
-;; @014a                               brif v45, block17, block19
-;;
-;;                                 block19:
-;; @014c                               jump block18
-;;
-;;                                 block18:
-;; @014d                               trap user4
+;; @014a                               trapz v45, user4
+;; @014a                               jump block17
 ;;
 ;;                                 block17:
 ;; @0155                               v50 = load.i64 notrap aligned readonly can_move region6 v15
@@ -245,17 +223,8 @@
 ;; @0160                               v63 = load.i32 little region8 v62
 ;; @0163                               v69 = iadd v56, v61  ; v61 = 4
 ;; @0163                               store little region9 v63, v69
-;; @0167                               jump block5
-;;
-;;                                 block5:
-;; @0168                               jump block2
+;; @0167                               return
 ;;
 ;;                                 block3:
 ;; @016b                               trap user52
-;;
-;;                                 block2:
-;; @016f                               jump block1
-;;
-;;                                 block1:
-;; @016f                               return
 ;; }

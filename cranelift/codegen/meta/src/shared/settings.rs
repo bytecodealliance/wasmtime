@@ -68,6 +68,19 @@ pub(crate) fn define() -> SettingGroup {
     );
 
     settings.add_bool(
+        "enable_jump_threading",
+        "Thread jumps through jump-only blocks and duplicate small returns.",
+        r#"
+            This enables a pass before the egraph pass that redirects branches
+            through blocks containing only a `jump` to their final destination,
+            and replaces jumps to blocks containing only a `return` with a copy
+            of that `return`.
+            Only effective when `opt_level` is `speed` or `speed_and_size`.
+        "#,
+        true,
+    );
+
+    settings.add_bool(
         "enable_licm",
         "Hoist loop-invariant computations out of loops.",
         r#"

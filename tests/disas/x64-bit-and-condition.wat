@@ -92,11 +92,13 @@
 ;;       testl   $0x100000, %edx
 ;;       jne     0x1a
 ;;   10: movl    $0xc8, %eax
-;;       jmp     0x1f
-;;   1a: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   1a: movl    $0x64, %eax
+;;   1f: movq    %rbp, %rsp
+;;   22: popq    %rbp
+;;   23: retq
 ;;
 ;; wasm[0]::function[1]::select_b20:
 ;;       pushq   %rbp
@@ -124,11 +126,13 @@
 ;;       btq     $0x28, %rdx
 ;;       jb      0x99
 ;;   8f: movl    $0x190, %eax
-;;       jmp     0x9e
-;;   99: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   99: movl    $0x64, %eax
+;;   9e: movq    %rbp, %rsp
+;;   a1: popq    %rbp
+;;   a2: retq
 ;;
 ;; wasm[0]::function[4]::select_b40:
 ;;       pushq   %rbp
@@ -156,11 +160,13 @@
 ;;       btl     %ecx, %edx
 ;;       jb      0x117
 ;;  10d: movl    $0xc8, %eax
-;;       jmp     0x11c
-;;  117: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  117: movl    $0x64, %eax
+;;  11c: movq    %rbp, %rsp
+;;  11f: popq    %rbp
+;;  120: retq
 ;;
 ;; wasm[0]::function[7]::select_bit32:
 ;;       pushq   %rbp
@@ -188,11 +194,13 @@
 ;;       btq     %rcx, %rdx
 ;;       jb      0x198
 ;;  18e: movl    $0xc8, %eax
-;;       jmp     0x19d
-;;  198: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  198: movl    $0x64, %eax
+;;  19d: movq    %rbp, %rsp
+;;  1a0: popq    %rbp
+;;  1a1: retq
 ;;
 ;; wasm[0]::function[10]::select_bit64:
 ;;       pushq   %rbp

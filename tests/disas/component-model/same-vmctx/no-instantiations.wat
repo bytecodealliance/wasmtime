@@ -36,8 +36,5 @@
 ;; @003f                               call_indirect sig0, v5(v2, v0)
 ;; @0041                               v7 = load.i64 notrap aligned readonly can_move region3 v0+120
 ;; @0041                               call_indirect sig0, v7(v2, v0)
-;; @0043                               jump block1
-;;
-;;                                 block1:
 ;; @0043                               return
 ;; }

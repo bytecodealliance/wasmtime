@@ -40,28 +40,13 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @004d                               brif v2, block2, block4
-;;
-;;                                 block2:
-;; @004f                               jump block5
+;; @004d                               brif v2, block5, block4
 ;;
 ;;                                 block5:
-;;                                     jump block6
-;;
-;;                                 block6:
-;;                                     jump block7
-;;
-;;                                 block7:
 ;;                                     v7 = iconst.i32 42
-;; @0051                               jump block3(v7)  ; v7 = 42
+;;                                     return v7  ; v7 = 42
 ;;
 ;;                                 block4 cold:
 ;; @0052                               v4 = call fn1(v0, v0)
-;; @0054                               jump block3(v4)
-;;
-;;                                 block3(v5: i32):
-;; @0055                               jump block1
-;;
-;;                                 block1:
-;; @0055                               return v5
+;; @0054                               return v4
 ;; }

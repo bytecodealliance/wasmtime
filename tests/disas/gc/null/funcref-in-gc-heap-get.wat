@@ -33,8 +33,5 @@
 ;; @0020                               v10 = load.i32 user2 little region4 v8
 ;; @0020                               v9 = iconst.i32 -1
 ;; @0020                               v11 = call fn0(v0, v10, v9)  ; v9 = -1
-;; @0024                               jump block1
-;;
-;;                                 block1:
 ;; @0024                               return v11
 ;; }

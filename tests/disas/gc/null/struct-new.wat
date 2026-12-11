@@ -72,14 +72,10 @@
 ;; @002a                               v35 = iconst.i64 16
 ;; @002a                               v36 = iadd v26, v35  ; v35 = 16
 ;; @002a                               store user2 little region12 v38, v36
-;; @002d                               jump block1
+;; @002d                               return v59
 ;;
 ;;                                 block3 cold:
 ;; @002a                               v21 = isub.i64 v17, v19
 ;; @002a                               v22 = call fn0(v0, v21), stack_map=[i32 @ ss0+0]
 ;; @002a                               jump block2
-;;
-;;                                 block1:
-;; @002a                               v61 = band.i32 v13, v52  ; v52 = -8
-;; @002d                               return v61
 ;; }

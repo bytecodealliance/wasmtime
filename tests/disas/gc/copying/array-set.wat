@@ -50,8 +50,5 @@
 ;; @0024                               v26 = uextend.i64 v25
 ;; @0024                               v31 = isub v30, v26
 ;; @0024                               store user2 little region5 v4, v31
-;; @0027                               jump block1
-;;
-;;                                 block1:
 ;; @0027                               return
 ;; }

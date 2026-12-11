@@ -71,9 +71,6 @@
 ;; @0030                               brif v50, block3, block2(v59)
 ;;
 ;;                                 block3:
-;; @0033                               jump block1
-;;
-;;                                 block1:
 ;; @0033                               return
 ;; }
 ;;
@@ -121,9 +118,6 @@
 ;; @0041                               trapnz v43, user2
 ;; @0041                               v44 = iconst.i32 0
 ;; @0041                               call fn0(v0, v31, v44, v50)  ; v44 = 0
-;; @0044                               jump block1
-;;
-;;                                 block1:
 ;; @0044                               return
 ;; }
 ;;
@@ -183,8 +177,5 @@
 ;; @0052                               brif v50, block3, block2(v60)
 ;;
 ;;                                 block3:
-;; @0055                               jump block1
-;;
-;;                                 block1:
 ;; @0055                               return
 ;; }

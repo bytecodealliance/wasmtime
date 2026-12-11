@@ -38,14 +38,15 @@
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;   18: mov     w2, #0xa
-;;   1c: b       #0x10
+;;   1c: ldp     x29, x30, [sp], #0x10
+;;   20: ret
 ;;
 ;; wasm[0]::function[1]::br_if_likely:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
 ;;       mov     w2, #0xa
-;;       cbz     w4, #0x38
-;;   30: ldp     x29, x30, [sp], #0x10
+;;       cbz     w4, #0x58
+;;   50: ldp     x29, x30, [sp], #0x10
 ;;       ret
-;;   38: mov     w2, #0x14
-;;   3c: b       #0x30
+;;   58: mov     w2, #0x14
+;;   5c: b       #0x50

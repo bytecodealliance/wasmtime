@@ -64,6 +64,7 @@ define_passes! {
     licm: "Loop invariant code motion",
     unreachable_code: "Remove unreachable blocks",
     remove_constant_phis: "Remove constant phi-nodes",
+    jump_threading: "Jump threading",
 
     vcode_lower: "VCode lowering",
     vcode_emit: "VCode emission",

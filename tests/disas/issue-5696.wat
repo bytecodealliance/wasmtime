@@ -18,9 +18,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64):
-;; @001e                               jump block1
-;;
-;;                                 block1:
 ;;                                     v6 = iconst.i64 0
 ;; @001e                               return v6  ; v6 = 0
 ;; }

@@ -71,9 +71,6 @@
 ;; @0030                               brif v50, block3, block2(v59)
 ;;
 ;;                                 block3:
-;; @0033                               jump block1
-;;
-;;                                 block1:
 ;; @0033                               return
 ;; }
 ;;
@@ -133,9 +130,6 @@
 ;; @003e                               brif v50, block3, block2(v60)
 ;;
 ;;                                 block3:
-;; @0041                               jump block1
-;;
-;;                                 block1:
 ;; @0041                               return
 ;; }
 ;;
@@ -195,8 +189,5 @@
 ;; @004e                               brif v54, block3, block2(v70)
 ;;
 ;;                                 block3:
-;; @0051                               jump block1
-;;
-;;                                 block1:
 ;; @0051                               return
 ;; }

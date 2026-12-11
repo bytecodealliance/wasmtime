@@ -62,8 +62,5 @@
 ;; @0022                               v36 = isub v35, v29
 ;; @0022                               v38 = select_spectre_guard v32, v12, v36  ; v12 = 0
 ;; @0022                               v39 = load.i64 user2 little region5 v38
-;; @0025                               jump block1
-;;
-;;                                 block1:
 ;; @0025                               return v39
 ;; }

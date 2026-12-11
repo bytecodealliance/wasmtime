@@ -35,9 +35,6 @@
 ;; @0029                               v14 = iconst.i64 12
 ;; @0029                               v15 = iadd v6, v14  ; v14 = 12
 ;; @0029                               v16 = load.i8 user2 little region5 v15
-;; @002d                               jump block1
-;;
-;;                                 block1:
 ;; @0029                               v17 = sextend.i32 v16
 ;; @002d                               return v9, v17
 ;; }

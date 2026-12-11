@@ -43,9 +43,6 @@
 ;; @0033                               v7 = iconst.i64 24
 ;; @0033                               v8 = iadd v6, v7  ; v7 = 24
 ;; @0033                               v9 = load.f32 user2 little region4 v8
-;; @0037                               jump block1
-;;
-;;                                 block1:
 ;; @0037                               return v9
 ;; }
 ;;
@@ -69,9 +66,6 @@
 ;; @003c                               v7 = iconst.i64 28
 ;; @003c                               v8 = iadd v6, v7  ; v7 = 28
 ;; @003c                               v9 = load.i8 user2 little region4 v8
-;; @0040                               jump block1
-;;
-;;                                 block1:
 ;; @003c                               v10 = sextend.i32 v9
 ;; @0040                               return v10
 ;; }
@@ -96,9 +90,6 @@
 ;; @0045                               v7 = iconst.i64 28
 ;; @0045                               v8 = iadd v6, v7  ; v7 = 28
 ;; @0045                               v9 = load.i8 user2 little region4 v8
-;; @0049                               jump block1
-;;
-;;                                 block1:
 ;; @0045                               v10 = uextend.i32 v9
 ;; @0049                               return v10
 ;; }
@@ -142,7 +133,7 @@
 ;; @004e                               v13 = icmp eq v9, v12  ; v12 = 0
 ;; @004e                               v14 = uextend.i32 v13
 ;; @004e                               v15 = bor v11, v14
-;; @004e                               brif v15, block4, block2
+;; @004e                               brif v15, block1, block2
 ;;
 ;;                                 block2:
 ;; @004e                               v16 = uextend.i64 v9
@@ -150,7 +141,7 @@
 ;; @004e                               v20 = load.i32 user2 region5 v19
 ;; @004e                               v21 = iconst.i32 2
 ;; @004e                               v22 = band v20, v21  ; v21 = 2
-;; @004e                               brif v22, block4, block3
+;; @004e                               brif v22, block1, block3
 ;;
 ;;                                 block3:
 ;; @004e                               v23 = load.i64 notrap aligned readonly can_move region6 v0+32
@@ -177,17 +168,11 @@
 ;; @004e                               v59 = iconst.i32 1024
 ;; @004e                               v60 = umax v58, v59  ; v59 = 1024
 ;; @004e                               v61 = icmp uge v85, v60
-;; @004e                               brif v61, block5, block6
+;; @004e                               brif v61, block5, block1
 ;;
 ;;                                 block5 cold:
 ;; @004e                               v62 = call fn0(v0), stack_map=[i32 @ ss0+0]
-;; @004e                               jump block6
-;;
-;;                                 block6:
-;; @004e                               jump block4
-;;
-;;                                 block4:
-;; @0052                               jump block1
+;; @004e                               jump block1
 ;;
 ;;                                 block1:
 ;;                                     v64 = load.i32 notrap aligned region12 v81

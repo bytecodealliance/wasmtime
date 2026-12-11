@@ -49,23 +49,25 @@
   )
 )
 ;; wasm[0]::function[0]::fib:
-;;       push_frame_save 16, x16, x21
-;;       br_if_xeq32_i8 x2, 0, 0x47    // target = 0x4c
-;;       br_if_xeq32_i8 x2, 1, 0x39    // target = 0x45
-;;   13: xsub32_u8 x13, x2, 1
+;;       push_frame_save 16, x16, x19
+;;       br_if_xeq32_i8 x2, 0, 0x49    // target = 0x4e
+;;       br_if_xeq32_i8 x2, 1, 0x3a    // target = 0x46
+;;   13: xsub32_u8 x11, x2, 1
 ;;       xmov x16, x2
-;;       xmov x21, x0
-;;       call3 x21, x21, x13, -0x1d    // target = 0x0
+;;       xmov x19, x0
+;;       call3 x19, x19, x11, -0x1d    // target = 0x0
 ;;       xmov x2, x16
 ;;       xmov x16, x0
-;;       xmov x0, x21
-;;       xsub32_u8 x13, x2, 2
-;;       call3 x0, x0, x13, -0x32    // target = 0x0
+;;       xmov x0, x19
+;;       xsub32_u8 x11, x2, 2
+;;       call3 x0, x0, x11, -0x32    // target = 0x0
 ;;       xmov x1, x16
 ;;       xadd32 x0, x1, x0
-;;       jump 0xe    // target = 0x4e
-;;   45: xone x0
-;;       jump 0x7    // target = 0x4e
-;;   4c: xone x0
-;;       pop_frame_restore 16, x16, x21
+;;       pop_frame_restore 16, x16, x19
 ;;       ret
+;;   46: xone x0
+;;   48: pop_frame_restore 16, x16, x19
+;;   4d: ret
+;;   4e: xone x0
+;;   50: pop_frame_restore 16, x16, x19
+;;   55: ret

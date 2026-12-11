@@ -48,11 +48,11 @@
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorps   %xmm7, %xmm7
-;;       maxps   %xmm7, %xmm0
-;;       pcmpeqd %xmm7, %xmm7
-;;       psrld   $1, %xmm7
-;;       cvtdq2ps %xmm7, %xmm2
+;;       xorps   %xmm6, %xmm6
+;;       maxps   %xmm6, %xmm0
+;;       pcmpeqd %xmm6, %xmm6
+;;       psrld   $1, %xmm6
+;;       cvtdq2ps %xmm6, %xmm2
 ;;       cvttps2dq %xmm0, %xmm1
 ;;       subps   %xmm2, %xmm0
 ;;       cmpleps %xmm0, %xmm2
@@ -76,12 +76,12 @@
 ;; wasm[0]::function[3]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorpd   %xmm4, %xmm4
-;;       maxpd   %xmm4, %xmm0
+;;       xorpd   %xmm3, %xmm3
+;;       maxpd   %xmm3, %xmm0
 ;;       minpd   0x1c(%rip), %xmm0
 ;;       roundpd $3, %xmm0, %xmm0
 ;;       addpd   0x1e(%rip), %xmm0
-;;       shufps  $0x88, %xmm4, %xmm0
+;;       shufps  $0x88, %xmm3, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -93,9 +93,9 @@
 ;; wasm[0]::function[4]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       movdqa  %xmm0, %xmm5
+;;       movdqa  %xmm0, %xmm4
 ;;       movdqa  %xmm1, %xmm0
-;;       pmaddubsw %xmm5, %xmm0
+;;       pmaddubsw %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq

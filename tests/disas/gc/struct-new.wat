@@ -88,8 +88,5 @@
 ;; @002a                               v41 = iconst.i64 24
 ;; @002a                               v42 = iadd v36, v41  ; v41 = 24
 ;; @002a                               store user2 little region13 v44, v42
-;; @002d                               jump block1
-;;
-;;                                 block1:
 ;; @002d                               return v35
 ;; }

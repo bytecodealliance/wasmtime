@@ -62,9 +62,6 @@
 ;; @0024                               jump block4(v32)
 ;;
 ;;                                 block4(v33: i32):
-;; @0027                               jump block1
-;;
-;;                                 block1:
 ;; @0027                               return v33
 ;; }
 ;;
@@ -117,8 +114,5 @@
 ;;
 ;;                                 block4(v33: i32):
 ;; @002c                               trapz v33, user19
-;; @002f                               jump block1
-;;
-;;                                 block1:
 ;; @002f                               return v2
 ;; }

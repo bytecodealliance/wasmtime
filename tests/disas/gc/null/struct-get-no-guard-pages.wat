@@ -49,9 +49,6 @@
 ;; @0033                               v14 = iconst.i64 8
 ;; @0033                               v15 = iadd v13, v14  ; v14 = 8
 ;; @0033                               v16 = load.f32 user2 little region4 v15
-;; @0037                               jump block1
-;;
-;;                                 block1:
 ;; @0037                               return v16
 ;; }
 ;;
@@ -81,9 +78,6 @@
 ;; @003c                               v14 = iconst.i64 12
 ;; @003c                               v15 = iadd v13, v14  ; v14 = 12
 ;; @003c                               v16 = load.i8 user2 little region4 v15
-;; @0040                               jump block1
-;;
-;;                                 block1:
 ;; @003c                               v17 = sextend.i32 v16
 ;; @0040                               return v17
 ;; }
@@ -114,9 +108,6 @@
 ;; @0045                               v14 = iconst.i64 12
 ;; @0045                               v15 = iadd v13, v14  ; v14 = 12
 ;; @0045                               v16 = load.i8 user2 little region4 v15
-;; @0049                               jump block1
-;;
-;;                                 block1:
 ;; @0045                               v17 = uextend.i32 v16
 ;; @0049                               return v17
 ;; }
@@ -147,8 +138,5 @@
 ;; @004e                               v14 = iconst.i64 16
 ;; @004e                               v15 = iadd v13, v14  ; v14 = 16
 ;; @004e                               v16 = load.i32 user2 little region4 v15
-;; @0052                               jump block1
-;;
-;;                                 block1:
 ;; @0052                               return v16
 ;; }

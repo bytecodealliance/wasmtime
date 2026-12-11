@@ -88,9 +88,6 @@
 ;; @0067                               return v3  ; v3 = 1
 ;;
 ;;                                 block2 cold:
-;; @006b                               jump block1
-;;
-;;                                 block1:
 ;; @0069                               v4 = iconst.i32 2
 ;; @006b                               return v4  ; v4 = 2
 ;; }
@@ -111,9 +108,6 @@
 ;; @0076                               return v3  ; v3 = 1
 ;;
 ;;                                 block2:
-;; @007a                               jump block1
-;;
-;;                                 block1:
 ;; @0078                               v4 = iconst.i32 2
 ;; @007a                               return v4  ; v4 = 2
 ;; }
@@ -131,17 +125,11 @@
 ;;
 ;;                                 block2 cold:
 ;; @0081                               v3 = iconst.i32 1
-;; @0083                               jump block3(v3)  ; v3 = 1
+;; @0083                               return v3  ; v3 = 1
 ;;
 ;;                                 block4:
 ;; @0084                               v4 = iconst.i32 2
-;; @0086                               jump block3(v4)  ; v4 = 2
-;;
-;;                                 block3(v5: i32):
-;; @0087                               jump block1
-;;
-;;                                 block1:
-;; @0087                               return v5
+;; @0086                               return v4  ; v4 = 2
 ;; }
 ;;
 ;; function u0:3(i64 vmctx, i64, i32) -> i32 tail {
@@ -157,17 +145,11 @@
 ;;
 ;;                                 block2:
 ;; @008e                               v3 = iconst.i32 1
-;; @0090                               jump block3(v3)  ; v3 = 1
+;; @0090                               return v3  ; v3 = 1
 ;;
 ;;                                 block4 cold:
 ;; @0091                               v4 = iconst.i32 2
-;; @0093                               jump block3(v4)  ; v4 = 2
-;;
-;;                                 block3(v5: i32):
-;; @0094                               jump block1
-;;
-;;                                 block1:
-;; @0094                               return v5
+;; @0093                               return v4  ; v4 = 2
 ;; }
 ;;
 ;; function u0:4(i64 vmctx, i64, i32) tail {
@@ -185,16 +167,10 @@
 ;;                                 block2:
 ;; @009b                               v3 = iconst.i32 1
 ;; @009d                               store notrap aligned region2 v3, v0+48  ; v3 = 1
-;; @009f                               jump block3
+;; @009f                               return
 ;;
 ;;                                 block4 cold:
 ;; @00a0                               v4 = iconst.i32 2
 ;; @00a2                               store notrap aligned region2 v4, v0+48  ; v4 = 2
-;; @00a4                               jump block3
-;;
-;;                                 block3:
-;; @00a5                               jump block1
-;;
-;;                                 block1:
-;; @00a5                               return
+;; @00a4                               return
 ;; }

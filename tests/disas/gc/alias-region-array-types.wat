@@ -28,9 +28,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0027                               jump block1
-;;
-;;                                 block1:
 ;; @0027                               return
 ;; }
 ;;
@@ -102,8 +99,5 @@
 ;; @0037                               v60 = isub v59, v55
 ;; @0037                               v61 = load.i32 user2 little region6 v60
 ;; @003a                               call fn0(v0, v0, v61)
-;; @003c                               jump block1
-;;
-;;                                 block1:
 ;; @003c                               return
 ;; }

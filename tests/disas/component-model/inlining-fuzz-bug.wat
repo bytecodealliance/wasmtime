@@ -67,30 +67,18 @@
 ;;                                     jump block4
 ;;
 ;;                                 block4:
-;;                                     jump block5
-;;
-;;                                 block5:
 ;;                                     jump block6
 ;;
 ;;                                 block6:
 ;;                                     jump block7
 ;;
 ;;                                 block7:
-;;                                     jump block8
-;;
-;;                                 block8:
 ;;                                     jump block9
 ;;
 ;;                                 block9:
-;;                                     jump block3
-;;
-;;                                 block3:
 ;;                                     jump block10
 ;;
 ;;                                 block10:
-;; @00c6                               jump block1
-;;
-;;                                 block1:
 ;;                                     v20 = iconst.i32 301
 ;; @00c6                               return v20  ; v20 = 301
 ;; }

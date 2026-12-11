@@ -26,8 +26,5 @@
 ;; @0022                               v3 = iconst.i32 16
 ;; @0024                               v4 = isub v2, v3  ; v3 = 16
 ;; @0025                               store notrap aligned region2 v4, v0+48
-;; @0027                               jump block1
-;;
-;;                                 block1:
 ;; @0027                               return
 ;; }

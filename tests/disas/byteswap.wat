@@ -80,10 +80,7 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0057                               jump block1
-;;
-;;                                 block1:
-;;                                     v18 = bswap.i32 v2
+;;                                     v18 = bswap v2
 ;; @0057                               return v18
 ;; }
 ;;
@@ -96,9 +93,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i64):
-;; @00ad                               jump block1
-;;
-;;                                 block1:
-;;                                     v38 = bswap.i64 v2
+;;                                     v38 = bswap v2
 ;; @00ad                               return v38
 ;; }

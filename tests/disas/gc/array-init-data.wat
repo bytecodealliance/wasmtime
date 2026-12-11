@@ -65,8 +65,5 @@
 ;; @002a                               v42 = iadd v40, v34
 ;; @002a                               v44 = select_spectre_guard v39, v61, v42  ; v61 = 0
 ;; @002a                               call fn0(v0, v31, v44, v49)
-;; @002e                               jump block1
-;;
-;;                                 block1:
 ;; @002e                               return
 ;; }

@@ -63,9 +63,6 @@
 ;;                                     v14 = iconst.i64 0x0010_0000
 ;; @005e                               v7 = iadd v6, v14  ; v14 = 0x0010_0000
 ;; @005e                               v8 = load.i32 little region4 v7
-;; @0061                               jump block1
-;;
-;;                                 block1:
 ;; @0061                               return v8
 ;; }
 ;;
@@ -107,8 +104,5 @@
 ;; @0090                               v25 = iadd v8, v36  ; v36 = 0x0010_0000
 ;; @0090                               store little region5 v10, v25
 ;; @0098                               store notrap aligned region2 v4, v0+128
-;; @009c                               jump block1
-;;
-;;                                 block1:
 ;; @009c                               return v10
 ;; }

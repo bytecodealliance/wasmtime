@@ -103,8 +103,5 @@
 ;; @002b                               brif v116, block5, block4(v128, v127, v130)
 ;;
 ;;                                 block5:
-;; @002f                               jump block1
-;;
-;;                                 block1:
 ;; @002f                               return
 ;; }

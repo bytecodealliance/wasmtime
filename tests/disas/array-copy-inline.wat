@@ -80,8 +80,5 @@
 ;; @002a                               store notrap little region5 v82, v32
 ;; @002a                               store notrap little region5 v83, v32+16
 ;; @002a                               store notrap little region5 v84, v32+24
-;; @002e                               jump block1
-;;
-;;                                 block1:
 ;; @002e                               return
 ;; }

@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target x86_64
 
 ;; The constant is first elaborated in one arm of the branch. In the other

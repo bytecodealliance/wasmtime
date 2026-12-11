@@ -64,9 +64,6 @@
 ;; @0051                               v24 = iconst.i64 0x000f_ffff
 ;; @0051                               v25 = iadd v7, v24  ; v24 = 0x000f_ffff
 ;; @0051                               v26 = load.i32 little region4 v25
-;; @0056                               jump block1
-;;
-;;                                 block1:
 ;; @0056                               return v8, v16, v26
 ;; }
 ;;
@@ -99,8 +96,5 @@
 ;; @006b                               v25 = iconst.i64 0x000f_ffff
 ;; @006b                               v26 = iadd v10, v25  ; v25 = 0x000f_ffff
 ;; @006b                               store little region4 v5, v26
-;; @0070                               jump block1
-;;
-;;                                 block1:
 ;; @0070                               return
 ;; }

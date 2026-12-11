@@ -34,9 +34,6 @@
 ;; @002f                               jump block3
 ;;
 ;;                                 block3:
-;; @0033                               jump block1
-;;
-;;                                 block1:
 ;; @0033                               return
 ;; }
 ;;
@@ -55,8 +52,5 @@
 ;; @0039                               jump block3
 ;;
 ;;                                 block3:
-;; @003d                               jump block1
-;;
-;;                                 block1:
 ;; @003d                               return
 ;; }

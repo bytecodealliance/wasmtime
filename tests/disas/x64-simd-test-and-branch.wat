@@ -56,58 +56,66 @@
 ;; wasm[0]::function[0]::i8x16.all_true:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm6, %xmm6
-;;       pcmpeqb %xmm6, %xmm0
+;;       pxor    %xmm5, %xmm5
+;;       pcmpeqb %xmm5, %xmm0
 ;;       ptest   %xmm0, %xmm0
 ;;       je      0x21
 ;;   17: movl    $0xc8, %eax
-;;       jmp     0x26
-;;   21: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   21: movl    $0x64, %eax
+;;   26: movq    %rbp, %rsp
+;;   29: popq    %rbp
+;;   2a: retq
 ;;
 ;; wasm[0]::function[1]::i16x8.all_true:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm6, %xmm6
-;;       pcmpeqw %xmm6, %xmm0
+;;       pxor    %xmm5, %xmm5
+;;       pcmpeqw %xmm5, %xmm0
 ;;       ptest   %xmm0, %xmm0
 ;;       je      0x61
 ;;   57: movl    $0xc8, %eax
-;;       jmp     0x66
-;;   61: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   61: movl    $0x64, %eax
+;;   66: movq    %rbp, %rsp
+;;   69: popq    %rbp
+;;   6a: retq
 ;;
 ;; wasm[0]::function[2]::i32x4.all_true:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm6, %xmm6
-;;       pcmpeqd %xmm6, %xmm0
+;;       pxor    %xmm5, %xmm5
+;;       pcmpeqd %xmm5, %xmm0
 ;;       ptest   %xmm0, %xmm0
 ;;       je      0xa1
 ;;   97: movl    $0xc8, %eax
-;;       jmp     0xa6
-;;   a1: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   a1: movl    $0x64, %eax
+;;   a6: movq    %rbp, %rsp
+;;   a9: popq    %rbp
+;;   aa: retq
 ;;
 ;; wasm[0]::function[3]::i64x2.all_true:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm6, %xmm6
-;;       pcmpeqq %xmm6, %xmm0
+;;       pxor    %xmm5, %xmm5
+;;       pcmpeqq %xmm5, %xmm0
 ;;       ptest   %xmm0, %xmm0
 ;;       je      0xe2
 ;;   d8: movl    $0xc8, %eax
-;;       jmp     0xe7
-;;   e2: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   e2: movl    $0x64, %eax
+;;   e7: movq    %rbp, %rsp
+;;   ea: popq    %rbp
+;;   eb: retq
 ;;
 ;; wasm[0]::function[4]::v128.any_true:
 ;;       pushq   %rbp
@@ -115,8 +123,10 @@
 ;;       ptest   %xmm0, %xmm0
 ;;       jne     0x119
 ;;  10f: movl    $0xc8, %eax
-;;       jmp     0x11e
-;;  119: movl    $0x64, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;  119: movl    $0x64, %eax
+;;  11e: movq    %rbp, %rsp
+;;  121: popq    %rbp
+;;  122: retq

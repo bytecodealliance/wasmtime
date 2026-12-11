@@ -128,22 +128,13 @@
 ;; @0041                               v17 = iconst.i64 24
 ;; @0041                               v18 = iadd v9, v17  ; v17 = 24
 ;; @0041                               v19 = load.i64 user2 little region5 v18
-;; @0041                               jump block2(v12, v19)
+;; @0041                               return v12, v19
 ;;
 ;;                                 block3:
 ;; @004b                               try_call fn0(v0, v0, v2, v3), sig0, block6, [ context v0, tag0: block5(exn0) ]
 ;;
 ;;                                 block6:
-;; @0052                               jump block4
-;;
-;;                                 block4:
 ;; @004d                               v20 = iconst.i32 42
 ;; @004f                               v21 = iconst.i64 100
-;; @0053                               jump block2(v20, v21)  ; v20 = 42, v21 = 100
-;;
-;;                                 block2(v22: i32, v23: i64):
-;; @0054                               jump block1
-;;
-;;                                 block1:
-;; @0054                               return v22, v23
+;; @0052                               return v20, v21  ; v20 = 42, v21 = 100
 ;; }

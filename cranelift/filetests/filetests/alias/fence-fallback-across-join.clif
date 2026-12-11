@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target aarch64
 
 function %fence_fallback_survives_join(i64, i32) -> i32, i32 {

@@ -42,8 +42,5 @@
 ;;                                 block3:
 ;; @0031                               v10 = iconst.i32 2
 ;; @0033                               store little region5 v10, v7  ; v10 = 2
-;; @0036                               jump block1
-;;
-;;                                 block1:
 ;; @0036                               return
 ;; }

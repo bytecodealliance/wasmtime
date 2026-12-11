@@ -40,11 +40,11 @@
 ;; wasm[0]::function[0]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vcmpeqps %xmm0, %xmm0, %xmm3
-;;       vandps  %xmm3, %xmm0, %xmm5
-;;       vpxor   %xmm5, %xmm3, %xmm7
-;;       vcvttps2dq %xmm5, %xmm0
-;;       vpand   %xmm7, %xmm0, %xmm1
+;;       vcmpeqps %xmm0, %xmm0, %xmm2
+;;       vandps  %xmm2, %xmm0, %xmm4
+;;       vpxor   %xmm4, %xmm2, %xmm6
+;;       vcvttps2dq %xmm4, %xmm0
+;;       vpand   %xmm6, %xmm0, %xmm1
 ;;       vpsrad  $0x1f, %xmm1, %xmm1
 ;;       vpxor   %xmm0, %xmm1, %xmm0
 ;;       movq    %rbp, %rsp
@@ -54,13 +54,13 @@
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vxorps  %xmm3, %xmm3, %xmm5
-;;       vmaxps  %xmm5, %xmm0, %xmm7
-;;       vpcmpeqd %xmm5, %xmm5, %xmm0
+;;       vxorps  %xmm2, %xmm2, %xmm4
+;;       vmaxps  %xmm4, %xmm0, %xmm6
+;;       vpcmpeqd %xmm4, %xmm4, %xmm0
 ;;       vpsrld  $1, %xmm0, %xmm0
 ;;       vcvtdq2ps %xmm0, %xmm1
-;;       vcvttps2dq %xmm7, %xmm0
-;;       vsubps  %xmm1, %xmm7, %xmm2
+;;       vcvttps2dq %xmm6, %xmm0
+;;       vsubps  %xmm1, %xmm6, %xmm2
 ;;       vcmpleps %xmm2, %xmm1, %xmm1
 ;;       vcvttps2dq %xmm2, %xmm2
 ;;       vpxor   %xmm1, %xmm2, %xmm1
@@ -74,10 +74,10 @@
 ;; wasm[0]::function[2]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vcmpeqpd %xmm0, %xmm0, %xmm3
-;;       vandps  0xf(%rip), %xmm3, %xmm5
-;;       vminpd  %xmm5, %xmm0, %xmm7
-;;       vcvttpd2dq %xmm7, %xmm0
+;;       vcmpeqpd %xmm0, %xmm0, %xmm2
+;;       vandps  0xf(%rip), %xmm2, %xmm4
+;;       vminpd  %xmm4, %xmm0, %xmm6
+;;       vcvttpd2dq %xmm6, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -88,12 +88,12 @@
 ;; wasm[0]::function[3]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vxorpd  %xmm3, %xmm3, %xmm5
-;;       vmaxpd  %xmm5, %xmm0, %xmm7
-;;       vminpd  0x1c(%rip), %xmm7, %xmm0
+;;       vxorpd  %xmm2, %xmm2, %xmm4
+;;       vmaxpd  %xmm4, %xmm0, %xmm6
+;;       vminpd  0x1c(%rip), %xmm6, %xmm0
 ;;       vroundpd $3, %xmm0, %xmm0
 ;;       vaddpd  0x1e(%rip), %xmm0, %xmm0
-;;       vshufps $0x88, %xmm5, %xmm0, %xmm0
+;;       vshufps $0x88, %xmm4, %xmm0, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq

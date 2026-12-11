@@ -87,14 +87,10 @@
 ;; @0025                               v8 = iconst.i64 4
 ;; @0025                               v124 = isub v67, v8  ; v8 = 4
 ;; @0025                               store user2 little region11 v126, v124
-;; @0029                               jump block1
+;; @0029                               return v253
 ;;
 ;;                                 block3 cold:
 ;; @0025                               v29 = isub.i64 v25, v27
 ;; @0025                               v30 = call fn0(v0, v29), stack_map=[i32 @ ss2+0, i32 @ ss1+0, i32 @ ss0+0]
 ;; @0025                               jump block2
-;;
-;;                                 block1:
-;; @0025                               v256 = band.i32 v21, v157  ; v157 = -8
-;; @0029                               return v256
 ;; }

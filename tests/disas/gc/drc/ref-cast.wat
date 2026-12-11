@@ -57,8 +57,5 @@
 ;;
 ;;                                 block4(v33: i32):
 ;; @001e                               trapz v33, user19
-;; @0021                               jump block1
-;;
-;;                                 block1:
 ;; @0021                               return v2
 ;; }

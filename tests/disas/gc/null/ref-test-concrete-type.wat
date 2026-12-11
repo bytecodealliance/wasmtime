@@ -56,8 +56,5 @@
 ;; @001d                               jump block4(v32)
 ;;
 ;;                                 block4(v33: i32):
-;; @0020                               jump block1
-;;
-;;                                 block1:
 ;; @0020                               return v33
 ;; }

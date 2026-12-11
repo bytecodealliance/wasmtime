@@ -45,9 +45,6 @@
 ;; @0022                               v25 = uextend.i64 v24
 ;; @0022                               v30 = isub v29, v25
 ;; @0022                               v31 = load.i8 user2 little region5 v30
-;; @0025                               jump block1
-;;
-;;                                 block1:
 ;; @0022                               v32 = uextend.i32 v31
 ;; @0025                               return v32
 ;; }

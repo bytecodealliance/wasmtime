@@ -92,14 +92,11 @@
 ;; @0022                               brif v84, block5, block4(v125)
 ;;
 ;;                                 block5:
-;; @0025                               jump block1
+;; @0022                               v126 = band.i32 v19, v102  ; v102 = -8
+;; @0025                               return v126
 ;;
 ;;                                 block3 cold:
 ;; @0022                               v27 = isub.i64 v23, v25
 ;; @0022                               v28 = call fn0(v0, v27)
 ;; @0022                               jump block2
-;;
-;;                                 block1:
-;; @0022                               v126 = band.i32 v19, v102  ; v102 = -8
-;; @0025                               return v126
 ;; }

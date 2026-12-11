@@ -62,8 +62,5 @@
 ;; @0027                               brif v50, block3, block2(v59)
 ;;
 ;;                                 block3:
-;; @002a                               jump block1
-;;
-;;                                 block1:
 ;; @002a                               return
 ;; }

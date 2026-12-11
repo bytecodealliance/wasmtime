@@ -27,9 +27,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64):
-;; @002c                               jump block1
-;;
-;;                                 block1:
 ;; @002c                               return
 ;; }
 ;;
@@ -80,8 +77,5 @@
 ;; @0031                               v24 = load.i64 notrap aligned readonly region7 v15+8
 ;; @0031                               v25 = load.i64 notrap aligned readonly region8 v15+24
 ;; @0031                               call_indirect sig0, v24(v25, v0)
-;; @0034                               jump block1
-;;
-;;                                 block1:
 ;; @0034                               return
 ;; }

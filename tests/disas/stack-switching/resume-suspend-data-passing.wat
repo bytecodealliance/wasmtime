@@ -168,13 +168,7 @@
 ;; @004d                               brif v111, block2(v111), block12
 ;;
 ;;                                 block12:
-;; @004f                               jump block3
-;;
-;;                                 block3:
-;; @0050                               jump block1
-;;
-;;                                 block1:
-;; @0050                               return
+;; @004f                               return
 ;; }
 ;;
 ;; function u0:1(i64 vmctx, i64) tail {

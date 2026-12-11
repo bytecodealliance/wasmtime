@@ -20,10 +20,7 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i8x16):
-;; @0025                               jump block1
-;;
-;;                                 block1:
 ;;                                     v8 = vconst.i8x16 const0
-;; @0023                               v5 = icmp.i8x16 ne v2, v8  ; v8 = const0
+;; @0023                               v5 = icmp ne v2, v8  ; v8 = const0
 ;; @0025                               return v5
 ;; }

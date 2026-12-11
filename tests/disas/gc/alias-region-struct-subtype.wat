@@ -41,8 +41,5 @@
 ;; @0039                               v21 = iconst.i64 12
 ;; @0039                               v22 = iadd v6, v21  ; v21 = 12
 ;; @0039                               v23 = load.i32 user2 little region5 v22
-;; @003d                               jump block1
-;;
-;;                                 block1:
 ;; @003d                               return v9, v9, v23
 ;; }

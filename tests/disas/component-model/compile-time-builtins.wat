@@ -589,15 +589,6 @@
 ;;                                     jump block16(v114)
 ;;
 ;;                                 block16(v22: i32):
-;;                                     jump block26
-;;
-;;                                 block26:
-;;                                     jump block28
-;;
-;;                                 block28:
-;;                                     jump block30
-;;
-;;                                 block30:
 ;;                                     jump block32
 ;;
 ;;                                 block32:
@@ -610,34 +601,19 @@
 ;;                                     v407 = iconst.i64 8
 ;;                                     v83 = iadd v81, v407  ; v407 = 8
 ;;                                     v85 = load.i64 notrap aligned region25 v83
-;;                                     jump block38
-;;
-;;                                 block38:
 ;;                                     jump block39
 ;;
 ;;                                 block39:
 ;;                                     v78 = uextend.i64 v22
 ;;                                     v86 = icmp ult v78, v85
 ;;                                     trapz v86, user12
-;;                                     jump block34
-;;
-;;                                 block34:
-;;                                     jump block40
-;;
-;;                                 block40:
 ;;                                     jump block41
 ;;
 ;;                                 block41:
 ;;                                     v94 = load.i64 notrap aligned region25 v81
-;;                                     jump block42
-;;
-;;                                 block42:
 ;;                                     jump block43
 ;;
 ;;                                 block43:
-;;                                     jump block31
-;;
-;;                                 block31:
 ;;                                     jump block44
 ;;
 ;;                                 block44:
@@ -647,15 +623,9 @@
 ;;                                     v408 = iconst.i64 8
 ;;                                     v409 = iadd v98, v408  ; v408 = 8
 ;;                                     v102 = load.i64 notrap aligned region25 v409
-;;                                     jump block29
-;;
-;;                                 block29:
 ;;                                     jump block45
 ;;
 ;;                                 block45:
-;;                                     jump block27
-;;
-;;                                 block27:
 ;;                                     jump block22
 ;;
 ;;                                 block22:
@@ -672,24 +642,12 @@
 ;;                                     store notrap aligned region10 v110, v37+120
 ;;                                     v111 = load.i32 notrap aligned region13 v36+20
 ;;                                     store notrap aligned region12 v111, v37+124
-;;                                     jump block25
+;;                                     jump block46
 ;;
 ;;                                 block24 cold:
 ;;                                     v112 = load.i64 notrap aligned readonly can_move region3 v5+184
 ;;                                     v410 = load.i64 notrap aligned readonly can_move region2 v5+104
 ;;                                     call_indirect sig4, v112(v410, v5)
-;;                                     jump block25
-;;
-;;                                 block25:
-;;                                     jump block11
-;;
-;;                                 block11:
-;;                                     jump block8
-;;
-;;                                 block8:
-;;                                     jump block7
-;;
-;;                                 block7:
 ;;                                     jump block46
 ;;
 ;;                                 block46:
@@ -793,18 +751,6 @@
 ;;                                     jump block57(v245)
 ;;
 ;;                                 block57(v117: i32):
-;;                                     jump block67
-;;
-;;                                 block67:
-;;                                     jump block69
-;;
-;;                                 block69:
-;;                                     jump block74
-;;
-;;                                 block74:
-;;                                     jump block76
-;;
-;;                                 block76:
 ;;                                     jump block78
 ;;
 ;;                                 block78:
@@ -813,34 +759,19 @@
 ;;                                 block83:
 ;;                                     v437 = iadd.i64 v81, v407  ; v407 = 8
 ;;                                     v183 = load.i64 notrap aligned region25 v437
-;;                                     jump block84
-;;
-;;                                 block84:
 ;;                                     jump block85
 ;;
 ;;                                 block85:
 ;;                                     v176 = uextend.i64 v117
 ;;                                     v184 = icmp ult v176, v183
 ;;                                     trapz v184, user12
-;;                                     jump block80
-;;
-;;                                 block80:
-;;                                     jump block86
-;;
-;;                                 block86:
 ;;                                     jump block87
 ;;
 ;;                                 block87:
 ;;                                     v192 = load.i64 notrap aligned region25 v81
-;;                                     jump block88
-;;
-;;                                 block88:
 ;;                                     jump block89
 ;;
 ;;                                 block89:
-;;                                     jump block77
-;;
-;;                                 block77:
 ;;                                     jump block90
 ;;
 ;;                                 block90:
@@ -850,71 +781,35 @@
 ;;                                     v440 = iconst.i64 8
 ;;                                     v441 = iadd v196, v440  ; v440 = 8
 ;;                                     v200 = load.i64 notrap aligned region25 v441
-;;                                     jump block75
-;;
-;;                                 block75:
 ;;                                     jump block91
 ;;
 ;;                                 block91:
 ;;                                     v201 = icmp.i64 ult v7, v200
 ;;                                     trapz v201, user12
-;;                                     jump block71
-;;
-;;                                 block71:
-;;                                     jump block92
-;;
-;;                                 block92:
-;;                                     jump block93
-;;
-;;                                 block93:
-;;                                     jump block95
-;;
-;;                                 block95:
 ;;                                     jump block97
 ;;
 ;;                                 block97:
 ;;                                     jump block102
 ;;
 ;;                                 block102:
-;;                                     jump block103
-;;
-;;                                 block103:
 ;;                                     jump block104
 ;;
 ;;                                 block104:
-;;                                     jump block99
-;;
-;;                                 block99:
-;;                                     jump block105
-;;
-;;                                 block105:
 ;;                                     jump block106
 ;;
 ;;                                 block106:
-;;                                     jump block107
-;;
-;;                                 block107:
 ;;                                     jump block108
 ;;
 ;;                                 block108:
-;;                                     jump block96
-;;
-;;                                 block96:
 ;;                                     jump block109
 ;;
 ;;                                 block109:
 ;;                                     v227 = load.i64 notrap aligned region25 v196
-;;                                     jump block94
-;;
-;;                                 block94:
 ;;                                     jump block110
 ;;
 ;;                                 block110:
 ;;                                     v228 = iadd.i64 v227, v7
 ;;                                     v230 = load.i8 notrap aligned region25 v228
-;;                                     jump block68
-;;
-;;                                 block68:
 ;;                                     jump block63
 ;;
 ;;                                 block63:
@@ -939,15 +834,6 @@
 ;;                                     jump block66
 ;;
 ;;                                 block66:
-;;                                     jump block52
-;;
-;;                                 block52:
-;;                                     jump block49
-;;
-;;                                 block49:
-;;                                     jump block48
-;;
-;;                                 block48:
 ;;                                     jump block111
 ;;
 ;;                                 block111:
@@ -1024,18 +910,6 @@
 ;;                                     jump block122(v373)
 ;;
 ;;                                 block122(v248: i32):
-;;                                     jump block132
-;;
-;;                                 block132:
-;;                                     jump block134
-;;
-;;                                 block134:
-;;                                     jump block139
-;;
-;;                                 block139:
-;;                                     jump block141
-;;
-;;                                 block141:
 ;;                                     jump block143
 ;;
 ;;                                 block143:
@@ -1044,34 +918,19 @@
 ;;                                 block148:
 ;;                                     v459 = iadd.i64 v81, v407  ; v407 = 8
 ;;                                     v314 = load.i64 notrap aligned region25 v459
-;;                                     jump block149
-;;
-;;                                 block149:
 ;;                                     jump block150
 ;;
 ;;                                 block150:
 ;;                                     v307 = uextend.i64 v248
 ;;                                     v315 = icmp ult v307, v314
 ;;                                     trapz v315, user12
-;;                                     jump block145
-;;
-;;                                 block145:
-;;                                     jump block151
-;;
-;;                                 block151:
 ;;                                     jump block152
 ;;
 ;;                                 block152:
 ;;                                     v323 = load.i64 notrap aligned region25 v81
-;;                                     jump block153
-;;
-;;                                 block153:
 ;;                                     jump block154
 ;;
 ;;                                 block154:
-;;                                     jump block142
-;;
-;;                                 block142:
 ;;                                     jump block155
 ;;
 ;;                                 block155:
@@ -1081,63 +940,30 @@
 ;;                                     v462 = iconst.i64 8
 ;;                                     v463 = iadd v327, v462  ; v462 = 8
 ;;                                     v331 = load.i64 notrap aligned region25 v463
-;;                                     jump block140
-;;
-;;                                 block140:
 ;;                                     jump block156
 ;;
 ;;                                 block156:
 ;;                                     v332 = icmp.i64 ult v7, v331
 ;;                                     trapz v332, user12
-;;                                     jump block136
-;;
-;;                                 block136:
-;;                                     jump block157
-;;
-;;                                 block157:
-;;                                     jump block158
-;;
-;;                                 block158:
-;;                                     jump block160
-;;
-;;                                 block160:
 ;;                                     jump block162
 ;;
 ;;                                 block162:
 ;;                                     jump block167
 ;;
 ;;                                 block167:
-;;                                     jump block168
-;;
-;;                                 block168:
 ;;                                     jump block169
 ;;
 ;;                                 block169:
-;;                                     jump block164
-;;
-;;                                 block164:
-;;                                     jump block170
-;;
-;;                                 block170:
 ;;                                     jump block171
 ;;
 ;;                                 block171:
-;;                                     jump block172
-;;
-;;                                 block172:
 ;;                                     jump block173
 ;;
 ;;                                 block173:
-;;                                     jump block161
-;;
-;;                                 block161:
 ;;                                     jump block174
 ;;
 ;;                                 block174:
 ;;                                     v358 = load.i64 notrap aligned region25 v327
-;;                                     jump block159
-;;
-;;                                 block159:
 ;;                                     jump block175
 ;;
 ;;                                 block175:
@@ -1145,9 +971,6 @@
 ;;                                     v465 = iadd.i8 v230, v464  ; v464 = 1
 ;;                                     v359 = iadd.i64 v358, v7
 ;;                                     store notrap aligned region25 v465, v359
-;;                                     jump block133
-;;
-;;                                 block133:
 ;;                                     jump block128
 ;;
 ;;                                 block128:
@@ -1164,23 +987,11 @@
 ;;                                     store notrap aligned region10 v369, v37+120
 ;;                                     v370 = load.i32 notrap aligned region13 v263+20
 ;;                                     store notrap aligned region12 v370, v37+124
-;;                                     jump block131
+;;                                     jump block176
 ;;
 ;;                                 block130 cold:
 ;;                                     v466 = load.i64 notrap aligned readonly can_move region3 v5+184
 ;;                                     call_indirect sig44, v466(v415, v5)
-;;                                     jump block131
-;;
-;;                                 block131:
-;;                                     jump block117
-;;
-;;                                 block117:
-;;                                     jump block114
-;;
-;;                                 block114:
-;;                                     jump block113
-;;
-;;                                 block113:
 ;;                                     jump block176
 ;;
 ;;                                 block176:

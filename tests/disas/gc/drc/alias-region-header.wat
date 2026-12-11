@@ -120,7 +120,7 @@
 ;; @0035                               v172 = icmp eq v64, v171  ; v171 = 0
 ;; @0035                               v69 = uextend.i32 v172
 ;; @0035                               v70 = bor v170, v69
-;; @0035                               brif v70, block10, block8
+;; @0035                               brif v70, block1, block8
 ;;
 ;;                                 block8:
 ;; @0035                               v71 = uextend.i64 v64
@@ -128,7 +128,7 @@
 ;; @0035                               v75 = load.i32 user2 region6 v74
 ;; @0035                               v76 = iconst.i32 2
 ;; @0035                               v77 = band v75, v76  ; v76 = 2
-;; @0035                               brif v77, block10, block9
+;; @0035                               brif v77, block1, block9
 ;;
 ;;                                 block9:
 ;; @0035                               v78 = load.i64 notrap aligned readonly can_move region7 v0+32
@@ -155,17 +155,11 @@
 ;; @0035                               v114 = iconst.i32 1024
 ;; @0035                               v115 = umax v113, v114  ; v114 = 1024
 ;; @0035                               v116 = icmp uge v178, v115
-;; @0035                               brif v116, block11, block12
+;; @0035                               brif v116, block11, block1
 ;;
 ;;                                 block11 cold:
 ;; @0035                               v117 = call fn1(v0), stack_map=[i32 @ ss0+0]
-;; @0035                               jump block12
-;;
-;;                                 block12:
-;; @0035                               jump block10
-;;
-;;                                 block10:
-;; @0039                               jump block1
+;; @0035                               jump block1
 ;;
 ;;                                 block1:
 ;;                                     v119 = load.i32 notrap aligned region12 v145

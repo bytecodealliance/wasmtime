@@ -80,8 +80,5 @@
 ;; @00ee                               v3 = load.i64 notrap aligned readonly can_move region2 v0+72
 ;; @00eb                               v2 = iconst.i32 1234
 ;; @00ee                               v5 = call_indirect sig0, v4(v3, v0, v2)  ; v2 = 1234
-;; @00f0                               jump block1
-;;
-;;                                 block1:
 ;; @00f0                               return v5
 ;; }

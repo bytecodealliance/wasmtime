@@ -36,9 +36,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32, v5: i32):
-;; @004a                               jump block1
-;;
-;;                                 block1:
 ;; @0048                               v6 = iconst.i32 0
 ;; @004a                               return v6  ; v6 = 0
 ;; }
@@ -59,8 +56,5 @@
 ;; @0051                               v4 = uextend.i64 v2
 ;; @0051                               v6 = iadd v5, v4
 ;; @0051                               store little region4 v3, v6
-;; @0054                               jump block1
-;;
-;;                                 block1:
 ;; @0054                               return
 ;; }

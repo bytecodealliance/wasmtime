@@ -46,7 +46,7 @@
 ;; @0034                               v8 = icmp eq v4, v7  ; v7 = 0
 ;; @0034                               v9 = uextend.i32 v8
 ;; @0034                               v10 = bor v6, v9
-;; @0034                               brif v10, block4, block2
+;; @0034                               brif v10, block1, block2
 ;;
 ;;                                 block2:
 ;; @0034                               v12 = load.i64 notrap aligned readonly can_move region0 v0+8
@@ -56,7 +56,7 @@
 ;; @0034                               v15 = load.i32 user2 region5 v14
 ;; @0034                               v16 = iconst.i32 2
 ;; @0034                               v17 = band v15, v16  ; v16 = 2
-;; @0034                               brif v17, block4, block3
+;; @0034                               brif v17, block1, block3
 ;;
 ;;                                 block3:
 ;; @0034                               v18 = load.i64 notrap aligned readonly can_move region6 v0+32
@@ -83,17 +83,11 @@
 ;; @0034                               v54 = iconst.i32 1024
 ;; @0034                               v55 = umax v53, v54  ; v54 = 1024
 ;; @0034                               v56 = icmp uge v80, v55
-;; @0034                               brif v56, block5, block6
+;; @0034                               brif v56, block5, block1
 ;;
 ;;                                 block5 cold:
 ;; @0034                               v57 = call fn0(v0), stack_map=[i32 @ ss0+0]
-;; @0034                               jump block6
-;;
-;;                                 block6:
-;; @0034                               jump block4
-;;
-;;                                 block4:
-;; @0036                               jump block1
+;; @0034                               jump block1
 ;;
 ;;                                 block1:
 ;;                                     v59 = load.i32 notrap aligned region12 v76
@@ -174,8 +168,5 @@
 ;; @003b                               jump block7
 ;;
 ;;                                 block7:
-;; @003d                               jump block1
-;;
-;;                                 block1:
 ;; @003d                               return
 ;; }

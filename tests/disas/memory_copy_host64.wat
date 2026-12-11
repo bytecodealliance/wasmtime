@@ -81,9 +81,6 @@
 ;; @0042                               v35 = select_spectre_guard v11, v38, v7  ; v38 = 0
 ;; @0042                               v37 = select_spectre_guard v25, v38, v35  ; v38 = 0
 ;; @0042                               call fn0(v0, v18, v32, v37)
-;; @0046                               jump block1
-;;
-;;                                 block1:
 ;; @0046                               return
 ;; }
 ;;
@@ -121,9 +118,6 @@
 ;; @004f                               v35 = select_spectre_guard v11, v38, v7  ; v38 = 0
 ;; @004f                               v37 = select_spectre_guard v25, v38, v35  ; v38 = 0
 ;; @004f                               call fn0(v0, v18, v32, v37)
-;; @0053                               jump block1
-;;
-;;                                 block1:
 ;; @0053                               return
 ;; }
 ;;
@@ -162,9 +156,6 @@
 ;; @005c                               v33 = select_spectre_guard v10, v36, v5  ; v36 = 0
 ;; @005c                               v35 = select_spectre_guard v23, v36, v33  ; v36 = 0
 ;; @005c                               call fn0(v0, v16, v30, v35)
-;; @0060                               jump block1
-;;
-;;                                 block1:
 ;; @0060                               return
 ;; }
 ;;
@@ -201,9 +192,6 @@
 ;; @0069                               v28 = select_spectre_guard v9, v31, v4  ; v31 = 0
 ;; @0069                               v30 = select_spectre_guard v20, v31, v28  ; v31 = 0
 ;; @0069                               call fn0(v0, v15, v26, v30)
-;; @006d                               jump block1
-;;
-;;                                 block1:
 ;; @006d                               return
 ;; }
 ;;
@@ -242,9 +230,6 @@
 ;; @0076                               v28 = select_spectre_guard v9, v31, v4  ; v31 = 0
 ;; @0076                               v30 = select_spectre_guard v20, v31, v28  ; v31 = 0
 ;; @0076                               call fn0(v0, v15, v26, v30)
-;; @007a                               jump block1
-;;
-;;                                 block1:
 ;; @007a                               return
 ;; }
 ;;
@@ -283,8 +268,5 @@
 ;; @0083                               v33 = select_spectre_guard v12, v36, v5  ; v36 = 0
 ;; @0083                               v35 = select_spectre_guard v24, v36, v33  ; v36 = 0
 ;; @0083                               call fn0(v0, v19, v30, v35)
-;; @0087                               jump block1
-;;
-;;                                 block1:
 ;; @0087                               return
 ;; }

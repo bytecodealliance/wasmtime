@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target x86_64
 
 ;; Removing a dead store must expose the *previous* memory version to the store

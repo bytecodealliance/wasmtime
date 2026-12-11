@@ -78,9 +78,6 @@
 ;; @003b                               brif v52, block3, block2(v61)
 ;;
 ;;                                 block3:
-;; @003e                               jump block1
-;;
-;;                                 block1:
 ;; @003e                               return
 ;; }
 ;;
@@ -142,9 +139,6 @@
 ;; @0049                               brif v52, block3, block2(v60)
 ;;
 ;;                                 block3:
-;; @004c                               jump block1
-;;
-;;                                 block1:
 ;; @004c                               return
 ;; }
 ;;
@@ -225,9 +219,6 @@
 ;; @0057                               brif v57, block3, block2(v66)
 ;;
 ;;                                 block3:
-;; @005a                               jump block1
-;;
-;;                                 block1:
 ;; @005a                               return
 ;; }
 ;;
@@ -240,8 +231,5 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64):
-;; @005d                               jump block1
-;;
-;;                                 block1:
 ;; @005d                               return
 ;; }

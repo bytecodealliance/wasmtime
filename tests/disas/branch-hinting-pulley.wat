@@ -37,13 +37,14 @@
 ;;       pop_frame
 ;;       ret
 ;;    c: xconst8 x0, 10
-;;    f: jump -0x5    // target = 0xa
+;;    f: pop_frame
+;;   10: ret
 ;;
 ;; wasm[0]::function[1]::br_if_likely:
 ;;       push_frame
 ;;       xconst8 x0, 10
-;;       br_if_not32 x2, 0x8    // target = 0x20
-;;   1e: pop_frame
+;;       br_if_not32 x2, 0x8    // target = 0x1d
+;;   1b: pop_frame
 ;;       ret
-;;   20: xconst8 x0, 20
-;;   23: jump -0x5    // target = 0x1e
+;;   1d: xconst8 x0, 20
+;;   20: jump -0x5    // target = 0x1b

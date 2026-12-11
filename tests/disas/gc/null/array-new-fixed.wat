@@ -72,14 +72,10 @@
 ;; @0025                               store.i64 user2 little region11 v3, v96
 ;; @0025                               v124 = isub v67, v8  ; v8 = 8
 ;; @0025                               store.i64 user2 little region11 v4, v124
-;; @0029                               jump block1
+;; @0029                               return v242
 ;;
 ;;                                 block3 cold:
 ;; @0025                               v29 = isub.i64 v25, v27
 ;; @0025                               v30 = call fn0(v0, v29)
 ;; @0025                               jump block2
-;;
-;;                                 block1:
-;; @0025                               v245 = band.i32 v21, v148  ; v148 = -8
-;; @0029                               return v245
 ;; }

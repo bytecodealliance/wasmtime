@@ -130,8 +130,5 @@
 ;; @0025                               v125 = uextend.i64 v124
 ;; @0025                               v130 = isub v73, v125
 ;; @0025                               store user2 little region13 v132, v130
-;; @0029                               jump block1
-;;
-;;                                 block1:
 ;; @0029                               return v43
 ;; }

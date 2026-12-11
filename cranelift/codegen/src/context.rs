@@ -20,6 +20,7 @@ use crate::loop_analysis::LoopAnalysis;
 use crate::machinst::{CompiledCode, CompiledCodeStencil};
 use crate::nan_canonicalization::do_nan_canonicalization;
 use crate::remove_constant_phis::do_remove_constant_phis;
+use crate::jump_threading::do_jump_threading;
 use crate::result::{CodegenResult, CompileResult};
 use crate::settings::{FlagsOrIsa, OptLevel};
 use crate::trace;
@@ -185,6 +186,10 @@ impl Context {
 
         self.verify_if(isa)?;
 
+        if opt_level != OptLevel::None && isa.flags().enable_jump_threading() {
+            self.jump_threading(isa)?;
+        }
+
         self.compute_cfg();
         self.compute_domtree();
         self.eliminate_unreachable_code(isa)?;
@@ -286,6 +291,20 @@ impl Context {
     ) -> CodegenResult<()> {
         do_remove_constant_phis(&mut self.func, &mut self.domtree);
         self.verify_if(fisa)?;
+        Ok(())
+    }
+
+    /// Perform jump threading. This invalidates the CFG and dominator tree,
+    /// and may leave unreachable blocks behind.
+    pub fn jump_threading<'a, FOI: Into<FlagsOrIsa<'a>>>(
+        &mut self,
+        fisa: FOI,
+    ) -> CodegenResult<()> {
+        if do_jump_threading(&mut self.func) {
+            self.cfg.clear();
+            self.domtree.clear();
+            self.verify_if(fisa)?;
+        }
         Ok(())
     }
 

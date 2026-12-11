@@ -30,8 +30,5 @@
 ;; @0029                               v4 = uextend.i64 v2
 ;; @0029                               v6 = iadd v5, v4
 ;; @0030                               store little region4 v3, v6
-;; @0033                               jump block1
-;;
-;;                                 block1:
 ;; @0033                               return
 ;; }

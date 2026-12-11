@@ -122,9 +122,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32, v5: i32):
-;; @0039                               jump block1
-;;
-;;                                 block1:
 ;; @0039                               return v2
 ;; }
 ;;
@@ -155,10 +152,7 @@
 ;; @005d                               v33 = load.i64 user16 aligned readonly region4 v32+8
 ;; @005d                               v34 = load.i64 notrap aligned readonly region5 v32+24
 ;; @005d                               v35 = call_indirect sig0, v33(v34, v0, v2, v3, v4, v5)
-;; @0066                               jump block1
-;;
-;;                                 block1:
-;; @0061                               v36 = iadd.i32 v35, v20
+;; @0061                               v36 = iadd v35, v20
 ;; @0066                               return v36
 ;; }
 ;;
@@ -189,10 +183,7 @@
 ;; @0087                               v33 = load.i64 user7 aligned readonly region4 v32+8
 ;; @0087                               v34 = load.i64 notrap aligned readonly region5 v32+24
 ;; @0087                               v35 = call_indirect sig0, v33(v34, v0, v2, v3, v4, v5)
-;; @0091                               jump block1
-;;
-;;                                 block1:
-;; @008c                               v36 = iadd.i32 v35, v20
+;; @008c                               v36 = iadd v35, v20
 ;; @0091                               return v36
 ;; }
 ;;
@@ -218,9 +209,6 @@
 ;; @00b1                               v13 = load.i64 user16 aligned readonly region3 v12+8
 ;; @00b1                               v14 = load.i64 notrap aligned readonly region4 v12+24
 ;; @00b1                               v15 = call_indirect sig0, v13(v14, v0, v2, v3, v4, v5)
-;; @00ba                               jump block1
-;;
-;;                                 block1:
-;; @00b5                               v16 = iadd.i32 v15, v10
+;; @00b5                               v16 = iadd v15, v10
 ;; @00ba                               return v16
 ;; }

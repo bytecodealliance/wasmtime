@@ -71,8 +71,5 @@
 ;; @0025                               jump block4
 ;;
 ;;                                 block4:
-;; @0029                               jump block1
-;;
-;;                                 block1:
 ;; @0029                               return
 ;; }

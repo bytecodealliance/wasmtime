@@ -23,9 +23,6 @@
 ;; @0034                               v2 = iconst.i64 48
 ;; @0034                               v3 = iadd v0, v2  ; v2 = 48
 ;; @0034                               v4 = load.i32 notrap aligned region2 v3
-;; @0036                               jump block1
-;;
-;;                                 block1:
 ;; @0036                               return v4
 ;; }
 ;;
@@ -42,8 +39,5 @@
 ;; @003b                               v3 = iconst.i64 48
 ;; @003b                               v4 = iadd v0, v3  ; v3 = 48
 ;; @003b                               store notrap aligned region2 v2, v4
-;; @003d                               jump block1
-;;
-;;                                 block1:
 ;; @003d                               return
 ;; }

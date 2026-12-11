@@ -28,8 +28,5 @@
 ;; @001f                               v7 = iconst.i64 16
 ;; @001f                               v8 = iadd v6, v7  ; v7 = 16
 ;; @001f                               v9 = load.i32 user2 readonly region4 v8
-;; @0021                               jump block1
-;;
-;;                                 block1:
 ;; @0021                               return v9
 ;; }

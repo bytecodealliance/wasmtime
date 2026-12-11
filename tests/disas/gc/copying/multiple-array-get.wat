@@ -59,8 +59,5 @@
 ;; @002b                               v54 = uextend.i64 v53
 ;; @002b                               v59 = isub v30, v54
 ;; @002b                               v60 = load.i64 user2 little region5 v59
-;; @002e                               jump block1
-;;
-;;                                 block1:
 ;; @002e                               return v32, v60
 ;; }

@@ -202,9 +202,9 @@
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       por     %xmm0, %xmm1
-;;       pcmpeqd %xmm7, %xmm7
+;;       pcmpeqd %xmm6, %xmm6
 ;;       movdqa  %xmm1, %xmm0
-;;       pcmpeqb %xmm7, %xmm0
+;;       pcmpeqb %xmm6, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -212,11 +212,11 @@
 ;; wasm[0]::function[9]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm0, %xmm0
-;;       pcmpeqd %xmm0, %xmm1
-;;       pcmpeqd %xmm2, %xmm2
+;;       pxor    %xmm7, %xmm7
+;;       pcmpeqd %xmm7, %xmm1
+;;       pcmpeqd %xmm7, %xmm7
 ;;       movdqa  %xmm1, %xmm0
-;;       pxor    %xmm2, %xmm0
+;;       pxor    %xmm7, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -224,9 +224,9 @@
 ;; wasm[0]::function[10]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm5, %xmm5
+;;       pxor    %xmm4, %xmm4
 ;;       movdqa  %xmm1, %xmm0
-;;       pcmpeqd %xmm5, %xmm0
+;;       pcmpeqd %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -234,8 +234,8 @@
 ;; wasm[0]::function[11]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm5, %xmm5
-;;       pcmpeqd %xmm5, %xmm0
+;;       pxor    %xmm4, %xmm4
+;;       pcmpeqd %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -243,11 +243,11 @@
 ;; wasm[0]::function[12]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm0, %xmm0
-;;       pcmpeqw %xmm0, %xmm1
-;;       pcmpeqd %xmm2, %xmm2
+;;       pxor    %xmm7, %xmm7
+;;       pcmpeqw %xmm7, %xmm1
+;;       pcmpeqd %xmm7, %xmm7
 ;;       movdqa  %xmm1, %xmm0
-;;       pxor    %xmm2, %xmm0
+;;       pxor    %xmm7, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -264,9 +264,9 @@
 ;; wasm[0]::function[14]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm5, %xmm5
+;;       pxor    %xmm4, %xmm4
 ;;       movdqa  %xmm1, %xmm0
-;;       pcmpeqd %xmm5, %xmm0
+;;       pcmpeqd %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -274,8 +274,8 @@
 ;; wasm[0]::function[15]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       pxor    %xmm5, %xmm5
-;;       pcmpeqd %xmm5, %xmm0
+;;       pxor    %xmm4, %xmm4
+;;       pcmpeqd %xmm4, %xmm0
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq

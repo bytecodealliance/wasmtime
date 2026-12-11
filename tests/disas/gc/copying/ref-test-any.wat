@@ -18,9 +18,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0025                               jump block1
-;;
-;;                                 block1:
 ;; @0022                               v7 = iconst.i32 1
 ;; @0022                               v3 = iconst.i32 0
 ;;                                     v13 = select v2, v7, v3  ; v7 = 1, v3 = 0
@@ -36,9 +33,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @002d                               jump block1
-;;
-;;                                 block1:
 ;; @002a                               v5 = iconst.i32 1
 ;; @002d                               return v5  ; v5 = 1
 ;; }

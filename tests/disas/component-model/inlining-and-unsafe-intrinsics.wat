@@ -66,8 +66,5 @@
 ;;                                     v18 = iconst.i8 1
 ;;                                     v19 = iadd v7, v18  ; v18 = 1
 ;; @0160                               store notrap aligned region4 v19, v5
-;; @0162                               jump block1
-;;
-;;                                 block1:
 ;; @0162                               return
 ;; }

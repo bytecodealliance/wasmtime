@@ -15,8 +15,8 @@
 ;; wasm[0]::function[0]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       mov     v6.16b, v0.16b
+;;       mov     v5.16b, v0.16b
 ;;       mov     v0.16b, v2.16b
-;;       sdot    v0.4s, v6.16b, v1.16b
+;;       sdot    v0.4s, v5.16b, v1.16b
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret

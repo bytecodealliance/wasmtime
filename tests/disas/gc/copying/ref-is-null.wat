@@ -18,12 +18,9 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0023                               jump block1
-;;
-;;                                 block1:
-;;                                     v3 = iconst.i32 0
-;;                                     v4 = icmp.i32 eq v2, v3  ; v3 = 0
-;;                                     v5 = uextend.i32 v4
+;; @0022                               v3 = iconst.i32 0
+;; @0022                               v4 = icmp eq v2, v3  ; v3 = 0
+;; @0022                               v5 = uextend.i32 v4
 ;; @0023                               return v5
 ;; }
 ;;
@@ -36,9 +33,6 @@
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):
-;; @0029                               jump block1
-;;
-;;                                 block1:
-;;                                     v3 = iconst.i32 0
+;; @0028                               v3 = iconst.i32 0
 ;; @0029                               return v3  ; v3 = 0
 ;; }

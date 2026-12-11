@@ -101,16 +101,10 @@
 ;;                                 block4(v33: i32, v34: i64):
 ;;                                     v87 = stack_addr.i64 ss0
 ;;                                     store notrap aligned region16 v33, v87
-;; @004a                               jump block6
+;; @004a                               jump block9
 ;;
 ;;                                 block8(v35: i64):
-;; @004a                               jump block5
-;;
-;;                                 block6:
-;; @0054                               jump block11
-;;
-;;                                 block11:
-;; @005a                               jump block9
+;; @004a                               return v86
 ;;
 ;;                                 block9:
 ;; @0061                               v78 = load.i64 notrap aligned readonly can_move region15 v0+56
@@ -127,10 +121,4 @@
 ;;                                 block7:
 ;; @0040                               v2 = iconst.i32 0
 ;; @0066                               return v2  ; v2 = 0
-;;
-;;                                 block5:
-;; @006a                               jump block1
-;;
-;;                                 block1:
-;; @006a                               return v86
 ;; }

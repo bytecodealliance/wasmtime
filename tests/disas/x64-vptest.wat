@@ -32,10 +32,10 @@
 ;; wasm[0]::function[0]::e1:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vpxor   %xmm1, %xmm0, %xmm5
-;;       vptest  %xmm5, %xmm5
-;;       sete    %r8b
-;;       movzbl  %r8b, %eax
+;;       vpxor   %xmm1, %xmm0, %xmm4
+;;       vptest  %xmm4, %xmm4
+;;       sete    %dil
+;;       movzbl  %dil, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
@@ -43,10 +43,10 @@
 ;; wasm[0]::function[1]::e2:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       vpxor   %xmm1, %xmm0, %xmm5
-;;       vptest  %xmm5, %xmm5
-;;       sete    %r8b
-;;       movzbl  %r8b, %eax
+;;       vpxor   %xmm1, %xmm0, %xmm4
+;;       vptest  %xmm4, %xmm4
+;;       sete    %dil
+;;       movzbl  %dil, %eax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq

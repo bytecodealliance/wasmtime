@@ -41,8 +41,5 @@
 ;; @0024                               v16 = iadd v12, v6
 ;; @0024                               v18 = select_spectre_guard v11, v40, v16  ; v40 = 0
 ;; @0024                               store notrap little region4 v38, v18
-;; @0028                               jump block1
-;;
-;;                                 block1:
 ;; @0028                               return
 ;; }

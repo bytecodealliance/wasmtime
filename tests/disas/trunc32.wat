@@ -23,59 +23,58 @@
 ;;       movdqu  (%rsp), %xmm1
 ;;       cvtss2sd %xmm1, %xmm0
 ;;       ucomisd %xmm0, %xmm0
-;;       jp      0xf7
-;;       jne     0xf7
+;;       jp      0xfb
+;;       jne     0xfb
 ;;   47: movq    %rbx, %rdi
 ;;       callq   0x25d
 ;;       movabsq $13830554455654793216, %rax
 ;;       movq    %rax, %xmm1
 ;;       ucomisd %xmm0, %xmm1
-;;       jae     0xe0
+;;       jae     0xe4
 ;;   68: ucomisd 0xb0(%rip), %xmm0
-;;       jae     0xc9
+;;       jae     0xcd
 ;;   76: movdqu  (%rsp), %xmm2
-;;       movl    $0x4f000000, %ecx
-;;       movd    %ecx, %xmm1
+;;       movl    $0x4f000000, %eax
+;;       movd    %eax, %xmm1
 ;;       ucomiss %xmm1, %xmm2
 ;;       jae     0xa2
-;;       jp      0x10e
-;;   93: cvttss2si %xmm2, %eax
-;;       cmpl    $0, %eax
-;;       jge     0xbb
+;;       jp      0x112
+;;   93: cvttss2si %xmm2, %ecx
+;;       cmpl    $0, %ecx
+;;       jge     0xbc
 ;;   a0: ud2
 ;;       movaps  %xmm2, %xmm0
 ;;       subss   %xmm1, %xmm0
-;;       cvttss2si %xmm0, %eax
-;;       cmpl    $0, %eax
-;;       jl      0x110
-;;   b6: addl    $0x80000000, %eax
+;;       cvttss2si %xmm0, %ecx
+;;       cmpl    $0, %ecx
+;;       jl      0x114
+;;   b6: addl    $0x80000000, %ecx
+;;       movq    %rcx, %rax
 ;;       movq    0x10(%rsp), %rbx
 ;;       addq    $0x20, %rsp
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   c9: movl    $6, %esi
-;;   ce: movq    %rbx, %rdi
-;;   d1: callq   0x28a
-;;   d6: movq    %rbx, %rdi
-;;   d9: callq   0x2bb
-;;   de: ud2
-;;   e0: movl    $6, %esi
-;;   e5: movq    %rbx, %rdi
-;;   e8: callq   0x28a
-;;   ed: movq    %rbx, %rdi
-;;   f0: callq   0x2bb
-;;   f5: ud2
-;;   f7: movl    $8, %esi
-;;   fc: movq    %rbx, %rdi
-;;   ff: callq   0x28a
-;;  104: movq    %rbx, %rdi
-;;  107: callq   0x2bb
-;;  10c: ud2
-;;  10e: ud2
+;;   cd: movl    $6, %esi
+;;   d2: movq    %rbx, %rdi
+;;   d5: callq   0x28a
+;;   da: movq    %rbx, %rdi
+;;   dd: callq   0x2bb
+;;   e2: ud2
+;;   e4: movl    $6, %esi
+;;   e9: movq    %rbx, %rdi
+;;   ec: callq   0x28a
+;;   f1: movq    %rbx, %rdi
+;;   f4: callq   0x2bb
+;;   f9: ud2
+;;   fb: movl    $8, %esi
+;;  100: movq    %rbx, %rdi
+;;  103: callq   0x28a
+;;  108: movq    %rbx, %rdi
+;;  10b: callq   0x2bb
 ;;  110: ud2
-;;  112: addb    %al, (%rax)
-;;  114: addb    %al, (%rax)
+;;  112: ud2
+;;  114: ud2
 ;;  116: addb    %al, (%rax)
 ;;  118: addb    %al, (%rax)
 ;;  11a: addb    %al, (%rax)

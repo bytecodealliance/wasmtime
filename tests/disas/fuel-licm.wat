@@ -99,10 +99,7 @@
 ;;                                 block13(v48: i64):
 ;; @0046                               v80 = iconst.i64 2
 ;; @0052                               v81 = iadd v48, v80  ; v80 = 2
-;; @0052                               brif.i32 v3, block8(v81), block14
-;;
-;;                                 block14:
-;; @0054                               jump block9
+;; @0052                               brif.i32 v3, block8(v81), block9
 ;;
 ;;                                 block9:
 ;;                                     v68 = iconst.i64 3

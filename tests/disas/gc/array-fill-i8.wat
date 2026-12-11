@@ -49,8 +49,5 @@
 ;; @0027                               v43 = icmp ugt v42, v41
 ;; @0027                               trapnz v43, user2
 ;; @0027                               call fn0(v0, v31, v4, v34)
-;; @002a                               jump block1
-;;
-;;                                 block1:
 ;; @002a                               return
 ;; }

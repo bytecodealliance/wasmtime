@@ -1,5 +1,6 @@
 test optimize precise-output
 set opt_level=speed
+set enable_jump_threading=false
 target aarch64
 
 ;; A call on one path clobbers all regions, so the store is kept.

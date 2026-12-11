@@ -71,9 +71,6 @@
 ;; @0042                               v16 = iadd v13, v2
 ;; @0042                               v28 = iadd v13, v3
 ;; @0042                               call fn0(v0, v16, v28, v4)
-;; @0046                               jump block1
-;;
-;;                                 block1:
 ;; @0046                               return
 ;; }
 ;;
@@ -102,9 +99,6 @@
 ;; @004f                               v16 = iadd v13, v2
 ;; @004f                               v28 = iadd v25, v3
 ;; @004f                               call fn0(v0, v16, v28, v4)
-;; @0053                               jump block1
-;;
-;;                                 block1:
 ;; @0053                               return
 ;; }
 ;;
@@ -133,9 +127,6 @@
 ;; @005c                               v14 = iadd v10, v11
 ;; @005c                               v26 = iadd v23, v3
 ;; @005c                               call fn0(v0, v14, v26, v4)
-;; @0060                               jump block1
-;;
-;;                                 block1:
 ;; @0060                               return
 ;; }
 ;;
@@ -161,9 +152,6 @@
 ;; @0069                               v22 = iadd v9, v19
 ;; @0069                               v23 = ireduce.i32 v4
 ;; @0069                               call fn0(v0, v13, v22, v23)
-;; @006d                               jump block1
-;;
-;;                                 block1:
 ;; @006d                               return
 ;; }
 ;;
@@ -192,9 +180,6 @@
 ;; @0076                               v22 = iadd v18, v19
 ;; @0076                               v23 = ireduce.i32 v4
 ;; @0076                               call fn0(v0, v13, v22, v23)
-;; @007a                               jump block1
-;;
-;;                                 block1:
 ;; @007a                               return
 ;; }
 ;;
@@ -223,8 +208,5 @@
 ;; @0083                               v23 = ireduce.i32 v3
 ;; @0083                               v26 = iadd v22, v23
 ;; @0083                               call fn0(v0, v17, v26, v4)
-;; @0087                               jump block1
-;;
-;;                                 block1:
 ;; @0087                               return
 ;; }
