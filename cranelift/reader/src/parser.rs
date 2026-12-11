@@ -101,6 +101,8 @@ pub struct ParseOptions<'a> {
     pub target: Option<&'a str>,
     /// Default calling convention used when none is specified for a parsed function.
     pub default_calling_convention: CallConv,
+    /// Use the host default instead for files containing a `test run` command.
+    pub use_host_calling_convention_for_run: bool,
     /// Default for unwind-info setting (enabled or disabled).
     pub unwind_info: bool,
     /// Default for machine_code_cfg_info setting (enabled or disabled).
@@ -113,6 +115,7 @@ impl Default for ParseOptions<'_> {
             passes: None,
             target: None,
             default_calling_convention: CallConv::Fast,
+            use_host_calling_convention_for_run: true,
             unwind_info: false,
             machine_code_cfg_info: false,
         }
@@ -151,7 +154,9 @@ pub fn parse_test<'a>(text: &'a str, options: ParseOptions<'a>) -> ParseResult<T
     // Decide between using the calling convention passed in the options or using the
     // host's calling convention--if any tests are to be run on the host we should default to the
     // host's calling convention.
-    parser = if commands.iter().any(|tc| tc.command == "run") {
+    parser = if options.use_host_calling_convention_for_run
+        && commands.iter().any(|tc| tc.command == "run")
+    {
         let host_default_calling_convention = CallConv::triple_default(&Triple::host());
         parser.with_default_calling_convention(host_default_calling_convention)
     } else {
