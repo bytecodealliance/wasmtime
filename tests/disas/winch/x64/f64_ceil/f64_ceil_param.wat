@@ -26,7 +26,7 @@
 ;;       subq    $8, %rsp
 ;;       movq    %r14, %rdi
 ;;       movsd   8(%rsp), %xmm0
-;;       callq   0xd4
+;;       callq   0xd0
 ;;       addq    $0x10, %rsp
 ;;       movq    0x18(%rsp), %r14
 ;;       addq    $0x20, %rsp

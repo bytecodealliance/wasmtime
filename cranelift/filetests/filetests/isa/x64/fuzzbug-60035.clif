@@ -22,7 +22,6 @@ block0:
 ;   call    *%rbx
 ;   call    *%rbx
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -38,7 +37,6 @@ block0:
 ;   callq *%rbx
 ;   callq *%rbx
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

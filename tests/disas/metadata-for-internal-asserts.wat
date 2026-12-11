@@ -19,7 +19,7 @@
 ;;       movq    %rbx, (%rsp)
 ;;       movl    (%rsi), %eax
 ;;       cmpl    $0x65726f63, %eax
-;;       jne     0x70
+;;       jne     0x6c
 ;;   22: movq    %rbp, %rcx
 ;;       movq    8(%rsi), %rax
 ;;       movq    %rcx, 0x28(%rax)
@@ -32,17 +32,16 @@
 ;;       movq    %rsi, %rbx
 ;;       callq   *%r8
 ;;       testb   %al, %al
-;;       je      0x5e
+;;       je      0x5a
 ;;   51: movq    (%rsp), %rbx
-;;       addq    $0x10, %rsp
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   5e: movq    0x10(%rbx), %rax
-;;   62: movq    0x140(%rax), %rax
-;;   69: movq    %rbx, %rdi
-;;   6c: callq   *%rax
-;;   6e: ud2
+;;   5a: movq    0x10(%rbx), %rax
+;;   5e: movq    0x140(%rax), %rax
+;;   65: movq    %rbx, %rdi
+;;   68: callq   *%rax
+;;   6a: ud2
 ;;       ╰─╼ trap: InternalAssert
-;;   70: ud2
+;;   6c: ud2
 ;;       ╰─╼ trap: InternalAssert

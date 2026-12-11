@@ -24,7 +24,6 @@ block0(v0: i64):
 ;   xorq %rcx, %rcx
 ;   lock cmpxchg16b (%rdi) ;; implicit: %rax, %rdx, %rbx, %rcx
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -42,7 +41,6 @@ block0(v0: i64):
 ;   xorq %rcx, %rcx
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -64,7 +62,6 @@ block0(v0: i128, v1: i64):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%r8):8(%r8); 0(%r8):8(%r8) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -84,7 +81,6 @@ block0(v0: i128, v1: i64):
 ;   lock cmpxchg16b (%r8) ; trap: heap_oob
 ;   jne 0x1c
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -106,7 +102,6 @@ block0(v0: i64, v1: i128, v2: i128):
 ;   movq %rsi, %rax
 ;   lock cmpxchg16b (%rdi) ;; implicit: %rax, %rdx, %rbx, %rcx
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -123,7 +118,6 @@ block0(v0: i64, v1: i128, v2: i128):
 ;   movq %rsi, %rax
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -143,7 +137,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Add %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -165,7 +158,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -185,7 +177,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Sub %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -207,7 +198,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -227,7 +217,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax And %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -249,7 +238,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -269,7 +257,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Nand %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -293,7 +280,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -313,7 +299,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Or %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -335,7 +320,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -355,7 +339,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Xor %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -377,7 +360,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -398,7 +380,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rsi, %rbx
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -417,7 +398,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x19
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -437,7 +417,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Umin %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -462,7 +441,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -482,7 +460,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Umax %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -507,7 +484,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -527,7 +503,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Smin %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -552,7 +527,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -572,7 +546,6 @@ block0(v0: i64, v1: i128):
 ;   movq %rdx, %r8
 ;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Smax %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -597,7 +570,6 @@ block0(v0: i64, v1: i128):
 ;   lock cmpxchg16b (%rdi) ; trap: heap_oob
 ;   jne 0x16
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

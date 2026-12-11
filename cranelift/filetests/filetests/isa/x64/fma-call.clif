@@ -106,7 +106,6 @@ block0(v0: f32x4, v1: f32x4, v2: f32x4):
 ;   insertps $0x20, %xmm1, %xmm0
 ;   movdqa %xmm2, %xmm4
 ;   insertps $0x30, %xmm4, %xmm0
-;   addq $0x60, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -157,7 +156,6 @@ block0(v0: f32x4, v1: f32x4, v2: f32x4):
 ;   insertps $0x20, %xmm1, %xmm0
 ;   movdqa %xmm2, %xmm4
 ;   insertps $0x30, %xmm4, %xmm0
-;   addq $0x60, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -190,7 +188,6 @@ block0(v0: f64x2, v1: f64x2, v2: f64x2):
 ;   movdqa %xmm0, %xmm1
 ;   movdqu <offset:1>+0x30(%rsp), %xmm0
 ;   movlhps %xmm1, %xmm0
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -218,7 +215,6 @@ block0(v0: f64x2, v1: f64x2, v2: f64x2):
 ;   movdqa %xmm0, %xmm1
 ;   movdqu 0x30(%rsp), %xmm0
 ;   movlhps %xmm1, %xmm0
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

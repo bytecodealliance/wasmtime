@@ -435,7 +435,6 @@ block0:
 ;   movq 0x80(%rsp), %r13
 ;   movq 0x88(%rsp), %r14
 ;   movq 0x90(%rsp), %r15
-;   addq $0xa0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   jmpq *%r10

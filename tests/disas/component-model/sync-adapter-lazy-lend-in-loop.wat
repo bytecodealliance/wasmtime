@@ -79,7 +79,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x90, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x2a1
+;;       ja      0x29a
 ;;   3c: subq    $0x80, %rsp
 ;;       movq    %rbx, 0x50(%rsp)
 ;;       movq    %r12, 0x58(%rsp)
@@ -96,7 +96,7 @@
 ;;       movq    0x88(%r13), %r14
 ;;       movl    (%r8), %eax
 ;;       testl   %eax, %eax
-;;       je      0x2a3
+;;       je      0x29c
 ;;   8c: movq    0x80(%r13), %rax
 ;;       movq    %rax, (%rsp)
 ;;       movl    $0, 8(%rsp)
@@ -111,18 +111,18 @@
 ;;       movq    %r9, 0x18(%rsp)
 ;;       movq    %rsi, 0x80(%r13)
 ;;       cmpq    $8, %r9
-;;       jae     0x1a6
+;;       jae     0x19f
 ;;   e4: movq    0x78(%r15), %rax
 ;;       cmpq    %rax, %rdi
-;;       jae     0x1c4
+;;       jae     0x1bd
 ;;   f1: movq    0x70(%r15), %rax
 ;;       movl    $0xffffffff, %r10d
 ;;       addl    (%rax, %r12), %r10d
 ;;       cmpl    $1, %r10d
-;;       ja      0x1e2
+;;       ja      0x1db
 ;;  109: movl    4(%rax, %r12), %r10d
 ;;       cmpl    $2, %r10d
-;;       jne     0x200
+;;       jne     0x1f9
 ;;  118: movl    8(%rax, %r12), %eax
 ;;       movl    $2, (%r14, %r9, 8)
 ;;       movl    %edx, 4(%r14, %r9, 8)
@@ -130,7 +130,7 @@
 ;;       movq    %r9, 0x90(%r13)
 ;;       movq    0x80(%r13), %r9
 ;;       cmpq    %rsi, %r9
-;;       jne     0x250
+;;       jne     0x249
 ;;  148: movq    (%rsp), %r9
 ;;       movq    %r9, 0x80(%r13)
 ;;       movq    0x18(%rsp), %r9
@@ -148,61 +148,60 @@
 ;;       movq    0x60(%rsp), %r13
 ;;       movq    0x68(%rsp), %r14
 ;;       movq    0x70(%rsp), %r15
-;;       addq    $0x80, %rsp
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  1a6: movq    %rdx, 0x20(%rsp)
-;;  1ab: movq    %rcx, 0x30(%rsp)
-;;  1b0: movq    %rdi, 0x38(%rsp)
-;;  1b5: movq    %rsi, 0x40(%rsp)
-;;  1ba: movq    %r8, 0x48(%rsp)
-;;  1bf: jmp     0x219
-;;  1c4: movq    %rdx, 0x20(%rsp)
-;;  1c9: movq    %rcx, 0x30(%rsp)
-;;  1ce: movq    %rdi, 0x38(%rsp)
-;;  1d3: movq    %rsi, 0x40(%rsp)
-;;  1d8: movq    %r8, 0x48(%rsp)
-;;  1dd: jmp     0x219
-;;  1e2: movq    %rdx, 0x20(%rsp)
-;;  1e7: movq    %rcx, 0x30(%rsp)
-;;  1ec: movq    %rdi, 0x38(%rsp)
-;;  1f1: movq    %rsi, 0x40(%rsp)
-;;  1f6: movq    %r8, 0x48(%rsp)
-;;  1fb: jmp     0x219
-;;  200: movq    %rdx, 0x20(%rsp)
-;;  205: movq    %rcx, 0x30(%rsp)
-;;  20a: movq    %rdi, 0x38(%rsp)
-;;  20f: movq    %rsi, 0x40(%rsp)
-;;  214: movq    %r8, 0x48(%rsp)
-;;  219: movq    0x98(%rbx), %rcx
-;;  220: movq    0x20(%rsp), %rdx
-;;  225: movq    %rbx, %rsi
-;;  228: movq    %r15, %rdi
-;;  22b: callq   *%rcx
-;;  22d: movq    %rax, 0x28(%rsp)
-;;  232: movq    0x30(%rsp), %rcx
-;;  237: movq    0x20(%rsp), %rdx
-;;  23c: movq    0x40(%rsp), %rsi
-;;  241: movq    0x38(%rsp), %rdi
-;;  246: movq    0x48(%rsp), %r8
-;;  24b: jmp     0x138
-;;  250: movq    %rdx, 0x20(%rsp)
-;;  255: movq    %rax, 0x28(%rsp)
-;;  25a: movq    %rcx, 0x30(%rsp)
-;;  25f: movq    %rdi, 0x38(%rsp)
-;;  264: movq    %rsi, 0x40(%rsp)
-;;  269: movq    %r8, 0x48(%rsp)
-;;  26e: movq    0xb8(%rbx), %r11
-;;  275: movq    %rbx, %rsi
-;;  278: movq    %r15, %rdi
-;;  27b: callq   *%r11
-;;  27e: movq    0x28(%rsp), %rax
-;;  283: movq    0x30(%rsp), %rcx
-;;  288: movq    0x20(%rsp), %rdx
-;;  28d: movq    0x40(%rsp), %rsi
-;;  292: movq    0x38(%rsp), %rdi
-;;  297: movq    0x48(%rsp), %r8
-;;  29c: jmp     0x171
-;;  2a1: ud2
-;;  2a3: ud2
+;;  19f: movq    %rdx, 0x20(%rsp)
+;;  1a4: movq    %rcx, 0x30(%rsp)
+;;  1a9: movq    %rdi, 0x38(%rsp)
+;;  1ae: movq    %rsi, 0x40(%rsp)
+;;  1b3: movq    %r8, 0x48(%rsp)
+;;  1b8: jmp     0x212
+;;  1bd: movq    %rdx, 0x20(%rsp)
+;;  1c2: movq    %rcx, 0x30(%rsp)
+;;  1c7: movq    %rdi, 0x38(%rsp)
+;;  1cc: movq    %rsi, 0x40(%rsp)
+;;  1d1: movq    %r8, 0x48(%rsp)
+;;  1d6: jmp     0x212
+;;  1db: movq    %rdx, 0x20(%rsp)
+;;  1e0: movq    %rcx, 0x30(%rsp)
+;;  1e5: movq    %rdi, 0x38(%rsp)
+;;  1ea: movq    %rsi, 0x40(%rsp)
+;;  1ef: movq    %r8, 0x48(%rsp)
+;;  1f4: jmp     0x212
+;;  1f9: movq    %rdx, 0x20(%rsp)
+;;  1fe: movq    %rcx, 0x30(%rsp)
+;;  203: movq    %rdi, 0x38(%rsp)
+;;  208: movq    %rsi, 0x40(%rsp)
+;;  20d: movq    %r8, 0x48(%rsp)
+;;  212: movq    0x98(%rbx), %rcx
+;;  219: movq    0x20(%rsp), %rdx
+;;  21e: movq    %rbx, %rsi
+;;  221: movq    %r15, %rdi
+;;  224: callq   *%rcx
+;;  226: movq    %rax, 0x28(%rsp)
+;;  22b: movq    0x30(%rsp), %rcx
+;;  230: movq    0x20(%rsp), %rdx
+;;  235: movq    0x40(%rsp), %rsi
+;;  23a: movq    0x38(%rsp), %rdi
+;;  23f: movq    0x48(%rsp), %r8
+;;  244: jmp     0x138
+;;  249: movq    %rdx, 0x20(%rsp)
+;;  24e: movq    %rax, 0x28(%rsp)
+;;  253: movq    %rcx, 0x30(%rsp)
+;;  258: movq    %rdi, 0x38(%rsp)
+;;  25d: movq    %rsi, 0x40(%rsp)
+;;  262: movq    %r8, 0x48(%rsp)
+;;  267: movq    0xb8(%rbx), %r11
+;;  26e: movq    %rbx, %rsi
+;;  271: movq    %r15, %rdi
+;;  274: callq   *%r11
+;;  277: movq    0x28(%rsp), %rax
+;;  27c: movq    0x30(%rsp), %rcx
+;;  281: movq    0x20(%rsp), %rdx
+;;  286: movq    0x40(%rsp), %rsi
+;;  28b: movq    0x38(%rsp), %rdi
+;;  290: movq    0x48(%rsp), %r8
+;;  295: jmp     0x171
+;;  29a: ud2
+;;  29c: ud2

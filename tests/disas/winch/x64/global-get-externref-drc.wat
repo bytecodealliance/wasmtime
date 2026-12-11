@@ -62,7 +62,7 @@
 ;;       jb      0xff
 ;;   e4: subq    $0xc, %rsp
 ;;       movq    %r14, %rdi
-;;       callq   0x230
+;;       callq   0x224
 ;;       addq    $0xc, %rsp
 ;;       ╰─╼ stack_map: frame_size=32, frame_offsets=[12]
 ;;       movq    0xc(%rsp), %r14

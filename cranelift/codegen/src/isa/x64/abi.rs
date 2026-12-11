@@ -854,16 +854,19 @@ impl ABIMachineSpec for X64ABIMachineSpec {
             cur_offset += ty.bytes();
         }
 
-        let stack_size = frame_layout.fixed_frame_storage_size
-            + frame_layout.clobber_size
-            + frame_layout.outgoing_args_size;
-
-        // Adjust RSP back upward.
-        if stack_size > 0 {
-            let rsp = Writable::from_reg(regs::rsp());
-            let stack_size = i32::try_from(stack_size)
-                .expect("`stack_size` is too large to fit in a 32-bit immediate");
-            insts.push(Inst::addq_mi(rsp, stack_size));
+        // Adjust RSP back upward. With a frame pointer this is skipped: every
+        // caller follows this with `gen_epilogue_frame_restore`, whose
+        // `mov %rbp, %rsp` resets RSP anyway.
+        if frame_layout.setup_area_size == 0 {
+            let stack_size = frame_layout.fixed_frame_storage_size
+                + frame_layout.clobber_size
+                + frame_layout.outgoing_args_size;
+            if stack_size > 0 {
+                let rsp = Writable::from_reg(regs::rsp());
+                let stack_size = i32::try_from(stack_size)
+                    .expect("`stack_size` is too large to fit in a 32-bit immediate");
+                insts.push(Inst::addq_mi(rsp, stack_size));
+            }
         }
 
         insts

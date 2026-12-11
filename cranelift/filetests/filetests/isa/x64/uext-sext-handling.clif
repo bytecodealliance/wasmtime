@@ -53,7 +53,6 @@ block0(v0: i8):
 ;   load_ext_name userextname0+0, %rsi
 ;   call    *%rsi
 ;   movq 0x20(%rsp), %rsi
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -69,7 +68,6 @@ block0(v0: i8):
 ;   movabsq $0, %rsi ; reloc_external Abs8 u0:0 0
 ;   callq *%rsi
 ;   movq 0x20(%rsp), %rsi
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

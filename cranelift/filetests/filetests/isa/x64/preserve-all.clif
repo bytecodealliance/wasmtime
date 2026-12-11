@@ -100,7 +100,6 @@ block0(v0: i64):
 ;   movdqu 0x120(%rsp), %xmm13
 ;   movdqu 0x130(%rsp), %xmm14
 ;   movdqu 0x140(%rsp), %xmm15
-;   addq $0x150, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -163,7 +162,6 @@ block0(v0: i64):
 ;   movdqu 0x120(%rsp), %xmm13
 ;   movdqu 0x130(%rsp), %xmm14
 ;   movdqu 0x140(%rsp), %xmm15
-;   addq $0x150, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

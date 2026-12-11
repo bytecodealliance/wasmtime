@@ -379,7 +379,6 @@ block0(v0: i128, v1: i128):
 ;   movq 8(%rsp), %r12
 ;   movq 0x10(%rsp), %r13
 ;   movq 0x18(%rsp), %r14
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -450,7 +449,6 @@ block0(v0: i128, v1: i128):
 ;   movq 8(%rsp), %r12
 ;   movq 0x10(%rsp), %r13
 ;   movq 0x18(%rsp), %r14
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1193,7 +1191,6 @@ block0(v0: i128, v1: i128, v2: i64, v3: i128, v4: i128, v5: i128):
 ;   adcq %rsi, %rdx
 ;   movq (%rsp), %rbx
 ;   movq 8(%rsp), %r12
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1226,7 +1223,6 @@ block0(v0: i128, v1: i128, v2: i64, v3: i128, v4: i128, v5: i128):
 ;   adcq %rsi, %rdx
 ;   movq (%rsp), %rbx
 ;   movq 8(%rsp), %r12
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1296,7 +1292,6 @@ block0(v0: i128, v1: i128):
 ;   movq %r12, (%rdi)
 ;   movq 0x10(%rsp), %r12
 ;   movq 0x18(%rsp), %r13
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1318,7 +1313,6 @@ block0(v0: i128, v1: i128):
 ;   movq %r12, (%rdi)
 ;   movq 0x10(%rsp), %r12
 ;   movq 0x18(%rsp), %r13
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

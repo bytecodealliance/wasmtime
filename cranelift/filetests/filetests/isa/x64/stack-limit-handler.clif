@@ -130,7 +130,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   leaq (%rsi, %rdx), %rax
 ;   movq (%rsp), %r12
 ;   movq 8(%rsp), %r13
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -156,7 +155,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   leaq (%rsi, %rdx), %rax
 ;   movq (%rsp), %r12
 ;   movq 8(%rsp), %r13
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -183,7 +181,6 @@ block0(v0: i64):
 ;   movq %rsp, %rbp
 ;   subq $0xb0, %rsp
 ; block0:
-;   addq $0xb0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -199,7 +196,6 @@ block0(v0: i64):
 ;   movq %rsp, %rbp
 ;   subq $0xb0, %rsp
 ; block1: ; offset 0x22
-;   addq $0xb0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -227,7 +223,6 @@ block0(v0: i64):
 ;   movq %rsp, %rbp
 ;   subq $0x61a80, %rsp
 ; block0:
-;   addq $0x61a80, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -245,7 +240,6 @@ block0(v0: i64):
 ;   movq %rsp, %rbp
 ;   subq $0x61a80, %rsp
 ; block1: ; offset 0x2b
-;   addq $0x61a80, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -279,7 +273,6 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   leaq (%rsi, %rdx), %rsi
 ;   movq %rsi, <offset:1>+(%rsp)
 ;   movq <offset:1>+(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq $0x30
@@ -299,7 +292,6 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   addq %rdx, %rsi
 ;   movq %rsi, (%rsp)
 ;   movq (%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq $0x30
@@ -348,7 +340,6 @@ block0(v0: i64):
 ;   movq %r10, %r9
 ;   movq (%rsp), %r12
 ;   movq 8(%rsp), %r13
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -385,7 +376,6 @@ block0(v0: i64):
 ;   movq %r10, %r9
 ;   movq (%rsp), %r12
 ;   movq 8(%rsp), %r13
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

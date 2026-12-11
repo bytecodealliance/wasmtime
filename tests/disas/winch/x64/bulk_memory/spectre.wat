@@ -79,7 +79,7 @@
 ;;       movq    0x18(%rsp), %rsi
 ;;       movq    0x10(%rsp), %rdx
 ;;       movq    8(%rsp), %rcx
-;;       callq   0x396
+;;       callq   0x38e
 ;;       addq    $0x20, %rsp
 ;;       movq    0x28(%rsp), %r14
 ;;       addq    $0x30, %rsp
@@ -132,7 +132,7 @@
 ;;       movq    0x18(%rsp), %rsi
 ;;       movl    0x14(%rsp), %edx
 ;;       movq    0xc(%rsp), %rcx
-;;       callq   0x3bf
+;;       callq   0x3b7
 ;;       addq    $0x20, %rsp
 ;;       movq    0x18(%rsp), %r14
 ;;       addq    $0x20, %rsp
@@ -198,7 +198,7 @@
 ;;       movq    0x18(%rsp), %rsi
 ;;       movq    0x10(%rsp), %rdx
 ;;       movl    0xc(%rsp), %ecx
-;;       callq   0x396
+;;       callq   0x38e
 ;;       addq    $0x20, %rsp
 ;;       movq    0x18(%rsp), %r14
 ;;       addq    $0x20, %rsp

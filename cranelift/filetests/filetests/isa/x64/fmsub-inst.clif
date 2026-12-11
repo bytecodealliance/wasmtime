@@ -460,7 +460,6 @@ block0(v0: f64, v1: f64, v2: f64):
 ;   leaq <offset:1>+(%rsp), %rsi
 ;   vmovsd %xmm2, <offset:1>+(%rsp)
 ;   vfnmsub213sd (%rsi), %xmm1, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -474,7 +473,6 @@ block0(v0: f64, v1: f64, v2: f64):
 ;   leaq (%rsp), %rsi
 ;   vmovsd %xmm2, (%rsp)
 ;   vfnmsub213sd (%rsi), %xmm1, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -498,7 +496,6 @@ block0(v0: f64, v1: f64, v2: f64):
 ;   leaq <offset:1>+(%rsp), %rsi
 ;   vmovsd %xmm2, <offset:1>+(%rsp)
 ;   vfmsub213sd (%rsi), %xmm1, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -512,7 +509,6 @@ block0(v0: f64, v1: f64, v2: f64):
 ;   leaq (%rsp), %rsi
 ;   vmovsd %xmm2, (%rsp)
 ;   vfmsub213sd (%rsi), %xmm1, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -536,7 +532,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   leaq <offset:1>+(%rsp), %rsi
 ;   vmovss %xmm1, <offset:1>+(%rsp)
 ;   vfmsub132ss (%rsi), %xmm2, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -550,7 +545,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   leaq (%rsp), %rsi
 ;   vmovss %xmm1, (%rsp)
 ;   vfmsub132ss (%rsi), %xmm2, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -576,7 +570,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   leaq <offset:1>+(%rsp), %rsi
 ;   vmovss %xmm1, <offset:1>+(%rsp)
 ;   vfnmsub132ss (%rsi), %xmm2, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -590,7 +583,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   leaq (%rsp), %rsi
 ;   vmovss %xmm1, (%rsp)
 ;   vfnmsub132ss (%rsi), %xmm2, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -622,7 +614,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   vxorps %xmm3, %xmm1, %xmm1
 ;   vmovss %xmm1, <offset:1>+(%rsp)
 ;   vfmsub132ss (%r8), %xmm2, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -639,7 +630,6 @@ block0(v0: f32, v1: f32, v2: f32):
 ;   vxorps %xmm3, %xmm1, %xmm1
 ;   vmovss %xmm1, (%rsp)
 ;   vfmsub132ss (%r8), %xmm2, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -664,7 +654,6 @@ block0(v0: f32x4, v1: f32x4, v2: f32x4):
 ;   vmovups %xmm0, <offset:1>+(%rsp)
 ;   movdqa %xmm1, %xmm0
 ;   vfmsub132ps (%rsi), %xmm2, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -679,7 +668,6 @@ block0(v0: f32x4, v1: f32x4, v2: f32x4):
 ;   vmovups %xmm0, (%rsp)
 ;   movdqa %xmm1, %xmm0
 ;   vfmsub132ps (%rsi), %xmm2, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

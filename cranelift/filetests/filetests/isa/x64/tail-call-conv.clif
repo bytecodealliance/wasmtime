@@ -96,7 +96,6 @@ block0:
 ;   movq 0x70(%rsp), %r13
 ;   movq 0x78(%rsp), %r14
 ;   movq 0x80(%rsp), %r15
-;   addq $0x90, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -146,7 +145,6 @@ block0:
 ;   movq 0x70(%rsp), %r13
 ;   movq 0x78(%rsp), %r14
 ;   movq 0x80(%rsp), %r15
-;   addq $0x90, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -271,7 +269,6 @@ block0:
 ;   movq 0x80(%rsp), %r13
 ;   movq 0x88(%rsp), %r14
 ;   movq 0x90(%rsp), %r15
-;   addq $0xa0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -364,7 +361,6 @@ block0:
 ;   movq 0x80(%rsp), %r13
 ;   movq 0x88(%rsp), %r14
 ;   movq 0x90(%rsp), %r15
-;   addq $0xa0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -395,7 +391,6 @@ block0:
 ;   movq 0x110(%rsp), %r13
 ;   movq 0x118(%rsp), %r14
 ;   movq 0x120(%rsp), %r15
-;   addq $0x130, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -450,7 +445,6 @@ block0:
 ;   movq 0x110(%rsp), %r13
 ;   movq 0x118(%rsp), %r14
 ;   movq 0x120(%rsp), %r15
-;   addq $0x130, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -543,7 +537,6 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   movq 0x80(%rsp), %r13
 ;   movq 0x88(%rsp), %r14
 ;   movq 0x90(%rsp), %r15
-;   addq $0xa0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq $0xb0
@@ -629,7 +622,6 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   movq 0x80(%rsp), %r13
 ;   movq 0x88(%rsp), %r14
 ;   movq 0x90(%rsp), %r15
-;   addq $0xa0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq $0xb0
@@ -760,7 +752,6 @@ block0:
 ;   movq 0x1c0(%rsp), %r13
 ;   movq 0x1c8(%rsp), %r14
 ;   movq 0x1d0(%rsp), %r15
-;   addq $0x1e0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -890,7 +881,6 @@ block0:
 ;   movq 0x1c0(%rsp), %r13
 ;   movq 0x1c8(%rsp), %r14
 ;   movq 0x1d0(%rsp), %r15
-;   addq $0x1e0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

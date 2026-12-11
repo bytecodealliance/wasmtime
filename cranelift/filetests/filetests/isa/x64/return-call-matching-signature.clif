@@ -56,10 +56,9 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   movq %r8, %rcx
 ;   movq %rbx, %r8
 ;   movq (%rsp), %rbx
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
-;   jmp 0x4f ; reloc_external CallPCRel4 %direct -4
+;   jmp 0x4b ; reloc_external CallPCRel4 %direct -4
 
 function %indirect(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v {
     sig0 = (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 system_v
@@ -118,7 +117,6 @@ block0(v0: i64, v1: i64, v2: i64, v3: i64, v4: i64, v5: i64, v6: i64, v7: i64, v
 ;   movq %rbx, %r8
 ;   movq (%rsp), %rbx
 ;   movq 8(%rsp), %r12
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   jmpq *%r10
