@@ -34,12 +34,12 @@ impl Segment {
         };
         // Set segment to read-write for initialization. The target permissions
         // will be applied in `finalize`.
-        segment.set_rw()?;
+        segment.set_rw(len)?;
         Ok(segment)
     }
 
-    fn set_rw(&mut self) -> io::Result<()> {
-        unsafe { sys::commit(self.ptr, self.len) }
+    fn set_rw(&mut self, len: usize) -> io::Result<()> {
+        unsafe { sys::commit(self.ptr, len) }
     }
 
     fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()> {
@@ -145,15 +145,8 @@ impl ArenaMemoryProvider {
                 // If our reserved arena can fit the additional size, extend the
                 // last segment.
                 if self.position + additional_size <= self.size {
-                    let previous_len = segment.len;
+                    segment.set_rw(segment.len + additional_size)?;
                     segment.len += additional_size;
-                    if let Err(e) = segment.set_rw() {
-                        // Only advertise the extra bytes once they are actually
-                        // writable, otherwise a later allocation would hand out
-                        // a pointer into still-inaccessible memory.
-                        segment.len = previous_len;
-                        return Err(e);
-                    }
                     self.position += additional_size;
                     return Ok(segment.allocate(size, align));
                 }
