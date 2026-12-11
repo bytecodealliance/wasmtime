@@ -67,5 +67,8 @@ pub fn list() -> Vec<Inst> {
         // FIXME: uncomment when avx512vpopcntdq is bound in cranelift
         // inst("vpopcntd", fmt("A", [w(xmm1), r(xmm_m128)]), evex(L128, Full)._66()._0f38().w0().op(0x55).r(), (_64b | compat) & avx512vl & avx512vpopcntdq),
         // inst("vpopcntq", fmt("A", [w(xmm1), r(xmm_m128)]), evex(L128, Full)._66()._0f38().w1().op(0x55).r(), (_64b | compat) & avx512vl & avx512vpopcntdq),
+
+        // Ternary bitwise logic where the immediate is a truth table.
+        inst("vpternlogd", fmt("A", [rw(xmm1), r(xmm2), r(xmm_m128), r(imm8)]), evex(L128, Full)._66()._0f3a().w0().op(0x25).r().ib(), (_64b | compat) & avx512vl & avx512f),
     ]
 }

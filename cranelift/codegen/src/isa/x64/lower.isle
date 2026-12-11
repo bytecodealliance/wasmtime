@@ -1723,11 +1723,11 @@
 ;; Special case for vector-types where bit-negation is an xor against an
 ;; all-one value
 (rule -1 (lower (bnot ty @ (multi_lane _bits _lanes) x))
-      (x64_xor_vector ty x (vector_all_ones)))
+      (x64_not_vector ty x))
 
 ;;;; Rules for `bitselect` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (bitselect ty @ (multi_lane _bits _lanes) condition
+(rule -1 (lower (bitselect ty @ (multi_lane _bits _lanes) condition
                                   if_true
                                   if_false))
       ;; a = and if_true, condition
@@ -1737,6 +1737,30 @@
             (a Xmm (sse_and ty if_true cond_xmm))
             (b Xmm (sse_and_not ty cond_xmm if_false)))
         (sse_or ty b a)))
+
+;; With AVX-512 `vpternlogd` takes corresponding bits of the operands, creates a
+;; 3-bit integer which then indexes into the instruction's 8-bit immediate, and
+;; that produces the bit of the result. The table of what we want for possible
+;; bit combinations is:
+;;
+;;  | condition | if_true | if_false | output |
+;;  |-----------|---------|----------|--------|
+;;  |         0 |       0 |        0 |      0 |
+;;  |         0 |       0 |        1 |      1 |
+;;  |         0 |       1 |        0 |      0 |
+;;  |         0 |       1 |        1 |      1 |
+;;  |         1 |       0 |        0 |      0 |
+;;  |         1 |       0 |        1 |      0 |
+;;  |         1 |       1 |        0 |      1 |
+;;  |         1 |       1 |        1 |      1 |
+;;
+;; and the output column, 0b11001010 == 0xca, is our immediate.
+(rule 0 (lower (bitselect ty @ (multi_lane _bits _lanes) condition
+                                    if_true
+                                    if_false))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpternlogd condition if_true if_false 0xca))
 
 ;; If every byte of the condition is guaranteed to be all ones or all zeroes,
 ;; we can use x64_blend.
@@ -2233,9 +2257,7 @@
 ;; To lower a not-equals comparison, we perform an equality comparison
 ;; (PCMPEQ*) and then invert the bits (PXOR with all 1s).
 (rule (lower (icmp _ (IntCC.NotEqual) a @ (value_type (ty_vec128 ty)) b))
-      (let ((checked Xmm (x64_pcmpeq ty a b))
-            (all_ones Xmm (vector_all_ones)))
-           (x64_pxor checked all_ones)))
+      (x64_not_vector ty (x64_pcmpeq ty a b)))
 
 ;; SSE `sgt`
 
@@ -2257,7 +2279,7 @@
               (b Xmm b)
               (max Xmm (x64_pmaxu ty a b))
               (eq Xmm (x64_pcmpeq ty max b)))
-             (x64_pxor eq (vector_all_ones))))
+             (x64_not_vector ty eq)))
 
 ;; Flip the upper bit of each lane so the result of a signed comparison is the
 ;; same as the result of an unsigned comparison (see docs on `pcmpgt` for more)
@@ -2276,7 +2298,7 @@
               (b Xmm b)
               (min Xmm (x64_pminu ty a b))
               (eq Xmm (x64_pcmpeq ty min b)))
-             (x64_pxor eq (vector_all_ones))))
+             (x64_not_vector ty eq)))
 
 ;; Flip the upper bit of `a` and `b` so the signed comparison result will
 ;; be the same as the unsigned comparison result (see docs on `pcmpgt` for more).
@@ -2296,7 +2318,7 @@
 ;; Without `pmaxs*` use a `pcmpgt*` with reversed operands and invert the
 ;; result.
 (rule (lower (icmp _ (IntCC.SignedGreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_pxor (x64_pcmpgt ty b a) (vector_all_ones)))
+      (x64_not_vector ty (x64_pcmpgt ty b a)))
 
 ;; SSE `sle`
 
@@ -2307,7 +2329,7 @@
 
 ;; Without `pmins*` perform a greater-than test and invert the result.
 (rule (lower (icmp _ (IntCC.SignedLessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_pxor (x64_pcmpgt ty a b) (vector_all_ones)))
+      (x64_not_vector ty (x64_pcmpgt ty a b)))
 
 ;; SSE `uge`
 
@@ -2330,7 +2352,7 @@
           (b_masked Xmm (x64_pxor b mask))
           (cmp Xmm (x64_pcmpgt ty b_masked a_masked))
         )
-        (x64_pxor cmp (vector_all_ones))))
+        (x64_not_vector ty cmp)))
 
 ;; SSE `ule`
 
@@ -2356,7 +2378,7 @@
           (b_masked Xmm (x64_pxor b mask))
           (cmp Xmm (x64_pcmpgt ty a_masked b_masked))
         )
-        (x64_pxor cmp (vector_all_ones))))
+        (x64_not_vector ty cmp)))
 
 ;;;; Rules for `fcmp` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -3969,6 +3991,14 @@
 (rule (lower (fcvt_from_uint ty val @ (value_type $I64)))
       (cvt_u64_to_float_seq ty val))
 
+(rule 2 (lower (fcvt_from_uint $F32 val @ (value_type $I64)))
+      (if-let true (has_avx512f))
+      (x64_vcvtusi2ss (xmm_zero $F32X4) val))
+
+(rule 2 (lower (fcvt_from_uint $F64 val @ (value_type $I64)))
+      (if-let true (has_avx512f))
+      (x64_vcvtusi2sd (xmm_zero $F64X2) val))
+
 ;; Base case of u64x2 being converted to f64x2. No native instruction for this
 ;; is available so it's emulated through a series of instructions that exploit
 ;; the binary representation of 64-bit floats. This sequence of instructions is
@@ -4025,6 +4055,15 @@
       (if-let true (has_avx512f))
       (x64_vcvtudq2ps src))
 
+;; Like above, but note that `put_in_xmm` is required here because the
+;; instruction will only load 8 bytes yet `val` is 16-bytes wide. A memory
+;; operation could mean that a trapping load becomes not a trap if the first 8
+;; bytes are inbounds.
+(rule 2 (lower (fcvt_from_uint $F64X2 (uwiden_low _ val @ (value_type $I32X4))))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvtudq2pd (put_in_xmm val)))
+
 ;; Converting packed unsigned integers to packed floats
 ;; requires a few steps. There is no single instruction
 ;; lowering for converting unsigned floats but there is for
@@ -4077,6 +4116,16 @@
 
 (rule (lower (fcvt_to_uint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
       (cvt_float_to_uint_seq out_ty val true))
+
+;; With AVX-512 out-of-range values convert to the maximum unsigned integer so
+;; only negative values and NaN need to be clamped to zero beforehand.
+(rule 1 (lower (fcvt_to_uint_sat (ty_32_or_64 out_ty) val @ (value_type $F32)))
+      (if-let true (has_avx512f))
+      (x64_vcvttss2usi out_ty (x64_maxss val (xmm_zero $F32X4))))
+
+(rule 1 (lower (fcvt_to_uint_sat (ty_32_or_64 out_ty) val @ (value_type $F64)))
+      (if-let true (has_avx512f))
+      (x64_vcvttsd2usi out_ty (x64_maxsd val (xmm_zero $F64X2))))
 
 (rule (lower (fcvt_to_sint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
       (cvt_float_to_sint_seq out_ty val false))
@@ -4257,6 +4306,13 @@
         ;; values greater than max signed int.
         (x64_paddd tmp1 dst)))
 
+;; With AVX-512 out-of-range values convert to `UINT_MAX` so only negative
+;; values and NaN need to be clamped to zero beforehand.
+(rule 3 (lower (fcvt_to_uint_sat $I32X4 val @ (value_type $F32X4)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvttps2udq (x64_maxps val (xmm_zero $F32X4))))
+
 ;; Rules for `x86_cvtt2dq` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (x86_cvtt2dq $I32X4 val @ (value_type $F32X4)))
@@ -4373,14 +4429,14 @@
                            (imul _ (swiden_high _ x) (swiden_high _ y))))
       (x64_pmaddwd x y))
 
-;; AVX-VNNI: fold `i32x4.dot_i16x8_s` plus an accumulator into one `vpdpwssd`.
+;; AVX-VNNI or AVX512-VNNI: fold `i32x4.dot_i16x8_s` plus an accumulator into one `vpdpwssd`.
 (rule 8 (lower (has_type $I32X4
                 (iadd _
                   (iadd_pairwise _
                     (imul _ (swiden_low _ x) (swiden_low _ y))
                     (imul _ (swiden_high _ x) (swiden_high _ y)))
                   c)))
-      (if-let true (use_avx_vnni))
+      (if-let true (use_vnni))
       (x64_vpdpwssd c x y))
 (rule 6 (lower (has_type $I32X4
                 (iadd _
@@ -4388,7 +4444,7 @@
                   (iadd_pairwise _
                     (imul _ (swiden_low _ x) (swiden_low _ y))
                     (imul _ (swiden_high _ x) (swiden_high _ y))))))
-      (if-let true (use_avx_vnni))
+      (if-let true (use_vnni))
       (x64_vpdpwssd c x y))
 
 ;; AVX-VNNI-INT8: fold the i8*i8 widening dot-accumulate tree into one
@@ -5167,10 +5223,28 @@
       (if-let true (has_avx512vbmi))
       (x64_vpermi2b (x64_xmm_load_const $I8X16 (perm_from_mask mask)) a b))
 
+;; Without AVX512VBMI shuffles of 32-bit lanes can still use `vpermi2d`.
+(rule -4 (lower (shuffle _ a b (vpermi2d_mask mask)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpermi2d (x64_xmm_load_const $I32X4 (emit_u128_le_const mask)) a b))
+
+(decl vpermi2d_mask (u128) Immediate)
+(extern extractor vpermi2d_mask vpermi2d_mask)
+
+;; Like `vpermi2d` above, but for 16-bit lanes instead.
+(rule -5 (lower (shuffle _ a b (vpermi2w_mask mask)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512bw))
+      (x64_vpermi2w (x64_xmm_load_const $I16X8 (emit_u128_le_const mask)) a b))
+
+(decl vpermi2w_mask (u128) Immediate)
+(extern extractor vpermi2w_mask vpermi2w_mask)
+
 ;; If `lhs` and `rhs` are different, we must shuffle each separately and then OR
 ;; them together. This is necessary due to PSHUFB semantics. As in the case
 ;; above, we build the `constructed_mask` for each case statically.
-(rule -4 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -6 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (x64_por
         (lower_pshufb a (const_to_xmm_mem_128 (shuffle_0_15_mask mask)))
         (lower_pshufb b (const_to_xmm_mem_128 (shuffle_16_31_mask mask)))))
@@ -5611,6 +5685,14 @@
 
         ;; SHUFPS xmm_y, xmm_xmp, 0x88
         (x64_shufps dst zeros 0x88)))
+
+;; With AVX-512 out-of-range values convert to `UINT_MAX` so only negative
+;; values and NaN need to be clamped to zero beforehand.
+(rule 1 (lower (uunarrow _ (fcvt_to_uint_sat _ src @ (value_type $F64X2))
+                         (vconst _ (u128_from_constant 0))))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vcvttpd2udq (x64_maxpd src (xmm_zero $F64X2))))
 
 ;; Rules for `get_exception_handler_address` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

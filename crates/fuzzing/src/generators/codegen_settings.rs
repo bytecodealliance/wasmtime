@@ -128,6 +128,7 @@ impl<'a> Arbitrary<'a> for CodegenSettings {
                     std:"avx512dq" => clif:"has_avx512dq" ratio: 1 in 1000,
                     std:"avx512f" => clif:"has_avx512f" ratio: 1 in 1000,
                     std:"avx512vl" => clif:"has_avx512vl" ratio: 1 in 1000,
+                    std:"avx512bw" => clif:"has_avx512bw" ratio: 1 in 1000,
                     std:"avx512vbmi" => clif:"has_avx512vbmi" ratio: 1 in 1000,
                 },
                 "aarch64" => {

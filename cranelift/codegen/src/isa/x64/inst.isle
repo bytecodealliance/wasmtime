@@ -1306,6 +1306,9 @@
 (decl pure has_avx512vl () bool)
 (extern constructor has_avx512vl has_avx512vl)
 
+(decl pure has_avx512bw () bool)
+(extern constructor has_avx512bw has_avx512bw)
+
 (decl pure has_avx512dq () bool)
 (extern constructor has_avx512dq has_avx512dq)
 
@@ -1341,6 +1344,12 @@
 
 (decl pure use_avx512vnni () bool)
 (extern constructor use_avx512vnni use_avx512vnni)
+
+;; Either `use_avx_vnni` or `use_avx512vnni`.
+(decl pure use_vnni () bool)
+(rule 2 (use_vnni) (if-let true (use_avx_vnni)) true)
+(rule 1 (use_vnni) (if-let true (use_avx512vnni)) true)
+(rule 0 (use_vnni) false)
 
 (decl pure use_gfni () bool)
 (extern constructor use_gfni use_gfni)
@@ -1687,6 +1696,27 @@
 (rule 1 (x64_xor_vector $F32X4 x y) (x64_xorps x y))
 (rule 1 (x64_xor_vector $F64X2 x y) (x64_xorpd x y))
 (rule 0 (x64_xor_vector (multi_lane _ _) x y) (x64_pxor x y))
+
+;; Helper for creating `vpternlogd` instructions.
+(decl x64_vpternlogd (Xmm Xmm XmmMem128 u8) Xmm)
+(rule (x64_vpternlogd a b c imm) (x64_vpternlogd_a a b c imm))
+
+;; Bitwise-not of a vector
+(decl x64_not_vector (Type Xmm) Xmm)
+
+;; Base case: xor with all ones
+(rule 0 (x64_not_vector ty x) (x64_xor_vector ty x (vector_all_ones)))
+
+;; AVX-512: vpternlogd will map each bit of the output as a function of each
+;; corresponding bit in the 3 input operands. Specifically the 3 input bits
+;; form an integer in the range 0-7 which indexes the immediate byte. By passing
+;; `x` to all three it means that index 0 and 7 are the only ones that will get
+;; used, but apparently the manual says 0x0f is the standard spelling for
+;; "invert the first operand" so go with that as it works too.
+(rule 1 (x64_not_vector _ x)
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (x64_vpternlogd x x x 0x0f))
 
 ;; Generates a register value which has an all-ones pattern.
 ;;
@@ -3047,9 +3077,14 @@
 (decl x64_vpdpbssd (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpdpbssd acc a b) (x64_vpdpbssd_a acc a b))
 
-;; AVX-VNNI `vpdpwssd acc, a, b`
+;; Helper for `vpdpwssd acc, a, b`
+;;
+;; Note that the AVX-VNNI encoding is preferred as it's slightly smaller.
 (decl x64_vpdpwssd (Xmm Xmm XmmMem128) Xmm)
-(rule (x64_vpdpwssd acc a b) (x64_vpdpwssd_a acc a b))
+(rule 1 (x64_vpdpwssd acc a b)
+        (if-let true (use_avx_vnni))
+        (x64_vpdpwssd_a acc a b))
+(rule 0 (x64_vpdpwssd acc a b) (x64_vpdpwssd_b acc a b))
 
 ;; EVEX AVX512-VNNI form of the same op, for hosts with AVX512VNNI+AVX512VL but
 ;; not the VEX AVX-VNNI (e.g. Ice Lake, Cascade Lake).
@@ -3097,6 +3132,16 @@
 (decl x64_vcvtudq2ps (XmmMem128) Xmm)
 (rule (x64_vcvtudq2ps src) (x64_vcvtudq2ps_a src))
 
+;; Helper for creating `vcvtudq2pd` instructions.
+(decl x64_vcvtudq2pd (XmmMem64) Xmm)
+(rule (x64_vcvtudq2pd src) (x64_vcvtudq2pd_a src))
+
+;; Helpers for creating `vcvttps2udq` and `vcvttpd2udq` instructions.
+(decl x64_vcvttps2udq (XmmMem128) Xmm)
+(rule (x64_vcvttps2udq src) (x64_vcvttps2udq_a src))
+(decl x64_vcvttpd2udq (XmmMem128) Xmm)
+(rule (x64_vcvttpd2udq src) (x64_vcvttpd2udq_a src))
+
 ;; Helper for creating `vpabsq` instructions.
 (decl x64_vpabsq (XmmMem128) Xmm)
 (rule (x64_vpabsq src) (x64_vpabsq_c src))
@@ -3112,6 +3157,14 @@
 ;; Helper for creating `vpermi2b` instructions.
 (decl x64_vpermi2b (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpermi2b src1 src2 src3) (x64_vpermi2b_a src1 src2 src3))
+
+;; Helper for creating `vpermi2w` instructions.
+(decl x64_vpermi2w (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpermi2w src1 src2 src3) (x64_vpermi2w_a src1 src2 src3))
+
+;; Helper for creating `vpermi2d` instructions.
+(decl x64_vpermi2d (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpermi2d src1 src2 src3) (x64_vpermi2d_a src1 src2 src3))
 
 ;; Helpers for creating vector `shift` instructions.
 (decl x64_psllw (Xmm XmmMemImm) Xmm)
@@ -3629,6 +3682,18 @@
         (x64_vcvtsi2sdq_b x (gpr_mem_64_for_ty ty y)))
 (rule 0 (x64_cvtsi2sd ty @ $I32 x y) (x64_cvtsi2sdl_a x (gpr_mem_32_for_ty ty y)))
 (rule 0 (x64_cvtsi2sd ty @ $I64 x y) (x64_cvtsi2sdq_a x (gpr_mem_64_for_ty ty y)))
+
+;; Helpers for creating AVX-512 scalar unsigned conversion instructions.
+(decl x64_vcvtusi2ss (Xmm GprMem64) Xmm)
+(rule (x64_vcvtusi2ss x y) (x64_vcvtusi2ssq_a x y))
+(decl x64_vcvtusi2sd (Xmm GprMem64) Xmm)
+(rule (x64_vcvtusi2sd x y) (x64_vcvtusi2sdq_a x y))
+(decl x64_vcvttss2usi (Type XmmMem32) Gpr)
+(rule (x64_vcvttss2usi $I32 x) (x64_vcvttss2usi_a x))
+(rule (x64_vcvttss2usi $I64 x) (x64_vcvttss2usi_aq x))
+(decl x64_vcvttsd2usi (Type XmmMem64) Gpr)
+(rule (x64_vcvttsd2usi $I32 x) (x64_vcvttsd2usi_a x))
+(rule (x64_vcvttsd2usi $I64 x) (x64_vcvttsd2usi_aq x))
 
 ;; Helper for creating `cvttps2dq` instructions.
 (decl x64_cvttps2dq (XmmMem128) Xmm)

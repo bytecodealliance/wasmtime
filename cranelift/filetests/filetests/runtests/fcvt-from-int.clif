@@ -2,6 +2,7 @@ test interpret
 test run
 target aarch64
 target x86_64
+target x86_64 has_avx has_avx512f
 target s390x
 target riscv64
 target riscv64 has_c has_zcb
@@ -93,6 +94,8 @@ block0(v0: i64):
 ; run: %u64_to_f32(0) == 0.0
 ; run: %u64_to_f32(1) == 0x1.0
 ; run: %u64_to_f32(-1) == 0x1.0p64
+; run: %u64_to_f32(0x80000000_00000000) == 0x1.0p63
+; run: %u64_to_f32(16777217) == 0x1.0p24
 
 function %i8_to_f64(i8) -> f64 {
 block0(v0: i8):
@@ -177,3 +180,5 @@ block0(v0: i64):
 ; run: %u64_to_f64(0) == 0.0
 ; run: %u64_to_f64(1) == 0x1.0
 ; run: %u64_to_f64(-1) == 0x1.0p64
+; run: %u64_to_f64(0x80000000_00000000) == 0x1.0p63
+; run: %u64_to_f64(9007199254740993) == 0x1.0p53

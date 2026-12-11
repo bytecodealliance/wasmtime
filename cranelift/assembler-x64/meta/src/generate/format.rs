@@ -307,7 +307,7 @@ impl dsl::Format {
         let bcast = false;
         let is4 = false;
 
-        let length_bytes = match evex.length {
+        let length_bytes = || match evex.length {
             dsl::Length::LZ | dsl::Length::LIG => unimplemented!(),
             dsl::Length::L128 => 16,
             dsl::Length::L256 => 32,
@@ -332,24 +332,30 @@ impl dsl::Format {
             Some(match evex.tuple_type {
                 dsl::TupleType::Full => {
                     assert!(!bcast);
-                    length_bytes
+                    length_bytes()
                 }
                 dsl::TupleType::Half => {
                     assert!(!bcast);
-                    length_bytes / 2
+                    length_bytes() / 2
                 }
-                dsl::TupleType::FullMem => length_bytes,
-                // FIXME: according to table 2-35 this needs to take into account
-                // "InputSize" which isn't accounted for in our `Evex` structure at
-                // this time.
-                dsl::TupleType::Tuple1Scalar => unimplemented!(),
-                dsl::TupleType::Tuple1Fixed => unimplemented!(),
+                dsl::TupleType::FullMem => length_bytes(),
+                // FIXME: according to table 2-35 this needs to take into
+                // account "InputSize" which isn't accounted for in our `Evex`
+                // structure at this time.
+                //
+                // Using the memory size is workable enough for now for the two
+                // variants currently used, but as more evex instructions get
+                // added this is going to need some careful management.
+                dsl::TupleType::Tuple1Scalar | dsl::TupleType::Tuple1Fixed => {
+                    let mem = self.uses_memory().unwrap();
+                    i8::try_from(mem.bytes()).unwrap()
+                }
                 dsl::TupleType::Tuple2 => unimplemented!(),
                 dsl::TupleType::Tuple4 => unimplemented!(),
                 dsl::TupleType::Tuple8 => 32,
-                dsl::TupleType::HalfMem => length_bytes / 2,
-                dsl::TupleType::QuarterMem => length_bytes / 4,
-                dsl::TupleType::EigthMem => length_bytes / 8,
+                dsl::TupleType::HalfMem => length_bytes() / 2,
+                dsl::TupleType::QuarterMem => length_bytes() / 4,
+                dsl::TupleType::EigthMem => length_bytes() / 8,
                 dsl::TupleType::Mem128 => 16,
                 dsl::TupleType::Movddup => match evex.length {
                     dsl::Length::LZ | dsl::Length::LIG => unimplemented!(),

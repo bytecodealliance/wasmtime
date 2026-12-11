@@ -6,6 +6,7 @@ target x86_64
 target x86_64 sse41
 target x86_64 sse42
 target x86_64 sse42 has_avx
+target x86_64 sse42 has_avx has_avx512vl has_avx512f
 set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb
@@ -23,6 +24,22 @@ block0(v0:f32x4):
 ; run: %fcvt_to_uint_sat([-0x8.1 -0x0.0 0x0.0 -0x1.0p100]) == [0 0 0 0]
 ; run: %fcvt_to_uint_sat([0xB2D05E00.0 0.0 0.0 0.0]) == [3000000000 0 0 0]
 ; run: %fcvt_to_uint_sat([+NaN +NaN +NaN +NaN]) == [0 0 0 0]
+; run: %fcvt_to_uint_sat([-NaN +Inf -Inf 0x0.8]) == [0 0xFFFFFFFF 0 0]
+; run: %fcvt_to_uint_sat([0x1.fffffep31 0x1.0p32 0x1.0p31 -0x0.8]) == [0xFFFFFF00 0xFFFFFFFF 0x80000000 0]
+
+function %fcvt_to_uint_sat_f64x2_zero(f64x2) -> i32x4 {
+block0(v0: f64x2):
+    v1 = fcvt_to_uint_sat.i64x2 v0
+    v2 = vconst.i64x2 [0 0]
+    v3 = uunarrow v1, v2
+    return v3
+}
+; run: %fcvt_to_uint_sat_f64x2_zero([0x1.0 0x4.6]) == [1 4 0 0]
+; run: %fcvt_to_uint_sat_f64x2_zero([-0x8.1 -0x0.0]) == [0 0 0 0]
+; run: %fcvt_to_uint_sat_f64x2_zero([0x1.fffffffep31 0x1.0p32]) == [0xFFFFFFFF 0xFFFFFFFF 0 0]
+; run: %fcvt_to_uint_sat_f64x2_zero([0x1.ffffffffp31 0x1.0p100]) == [0xFFFFFFFF 0xFFFFFFFF 0 0]
+; run: %fcvt_to_uint_sat_f64x2_zero([+NaN -NaN]) == [0 0 0 0]
+; run: %fcvt_to_uint_sat_f64x2_zero([+Inf -Inf]) == [0xFFFFFFFF 0 0 0]
 
 function %fcvt_low_from_sint(i32x4) -> f64x2 {
 block0(v0: i32x4):
@@ -32,3 +49,13 @@ block0(v0: i32x4):
 }
 ; run: %fcvt_low_from_sint([0 1 -1 65535]) == [0x0.0 0x1.0]
 ; run: %fcvt_low_from_sint([-1 123456789 0 1]) == [-0x1.0 0x1.d6f3454p26]
+
+function %fcvt_low_from_uint(i32x4) -> f64x2 {
+block0(v0: i32x4):
+    v1 = uwiden_low v0
+    v2 = fcvt_from_uint.f64x2 v1
+    return v2
+}
+; run: %fcvt_low_from_uint([0 1 -1 65535]) == [0x0.0 0x1.0]
+; run: %fcvt_low_from_uint([-1 0x80000000 0 1]) == [0x1.fffffffep31 0x1.0p31]
+; run: %fcvt_low_from_uint([0x7fffffff 123456789 -1 -1]) == [0x1.fffffffcp30 0x1.d6f3454p26]

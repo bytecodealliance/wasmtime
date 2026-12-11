@@ -1,0 +1,41 @@
+test compile precise-output
+target x86_64 sse42 has_avx has_avx512vl has_avx512f has_avx512bw
+
+function %vpermi2w(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+  v2 = shuffle v0, v1, [2 3 16 17 6 7 20 21 10 11 28 29 14 15 0 1]
+  return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movdqa %xmm0, %xmm5
+;   vmovdqu (%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2w %xmm1, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm0, %xmm5
+;   vmovdqu 0x10(%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2w %xmm1, %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rcx)
+;   addb %cl, (%rax)
+;   addb %al, (%rbx)
+;   addb %cl, (%rdx)
+;   addb %al, 0x7000e00(%rip)
+;   addb %al, (%rax)
+;   .byte 0x00
+

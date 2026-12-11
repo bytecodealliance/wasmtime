@@ -1,0 +1,239 @@
+test compile precise-output
+target x86_64 sse42 has_avx has_avx512f
+
+function %fcvt_from_uint_i64_f32(i64) -> f32 {
+block0(v0: i64):
+  v1 = fcvt_from_uint.f32 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vcvtusi2ssq %rdi, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vcvtusi2ssq %rdi, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcvt_from_uint_i64_f64(i64) -> f64 {
+block0(v0: i64):
+  v1 = fcvt_from_uint.f64 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vcvtusi2sdq %rdi, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vcvtusi2sdq %rdi, %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcvt_to_uint_sat_f32_i32(f32) -> i32 {
+block0(v0: f32):
+  v1 = fcvt_to_uint_sat.i32 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vmaxss %xmm4, %xmm0, %xmm6
+;   vcvttss2usi %xmm6, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vmaxss %xmm4, %xmm0, %xmm6
+;   vcvttss2usi %xmm6, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcvt_to_uint_sat_f32_i64(f32) -> i64 {
+block0(v0: f32):
+  v1 = fcvt_to_uint_sat.i64 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vmaxss %xmm4, %xmm0, %xmm6
+;   vcvttss2usi %xmm6, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vmaxss %xmm4, %xmm0, %xmm6
+;   vcvttss2usi %xmm6, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcvt_to_uint_sat_f64_i32(f64) -> i32 {
+block0(v0: f64):
+  v1 = fcvt_to_uint_sat.i32 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vmaxsd %xmm4, %xmm0, %xmm6
+;   vcvttsd2usi %xmm6, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vmaxsd %xmm4, %xmm0, %xmm6
+;   vcvttsd2usi %xmm6, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcvt_to_uint_sat_f64_i64(f64) -> i64 {
+block0(v0: f64):
+  v1 = fcvt_to_uint_sat.i64 v0
+  return v1
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vmaxsd %xmm4, %xmm0, %xmm6
+;   vcvttsd2usi %xmm6, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vmaxsd %xmm4, %xmm0, %xmm6
+;   vcvttsd2usi %xmm6, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+
+function %fcvt_from_uint_i64_f64_load(i64) -> f64 {
+block0(v0: i64):
+  v1 = load.i64 v0+16
+  v2 = fcvt_from_uint.f64 v1
+  return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vcvtusi2sdq 0x10(%rdi), %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorpd %xmm2, %xmm2, %xmm4
+;   vcvtusi2sdq 0x10(%rdi), %xmm4, %xmm0 ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+
+function %fcvt_from_uint_i64_f32_load(i64) -> f32 {
+block0(v0: i64):
+  v1 = load.i64 v0+16
+  v2 = fcvt_from_uint.f32 v1
+  return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   uninit  %xmm2
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vcvtusi2ssq 0x10(%rdi), %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vxorps %xmm2, %xmm2, %xmm4
+;   vcvtusi2ssq 0x10(%rdi), %xmm4, %xmm0 ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
