@@ -139,12 +139,7 @@ fn thread_jumps(func: &mut Function) -> bool {
 
 /// Thread the `i`th destination of `term` through its target if the target is
 /// a parameterless jump-only block. Returns `true` if `term` was changed.
-fn thread_edge(
-    func: &mut Function,
-    loop_headers: &EntitySet<Block>,
-    term: Inst,
-    i: usize,
-) -> bool {
+fn thread_edge(func: &mut Function, loop_headers: &EntitySet<Block>, term: Inst, i: usize) -> bool {
     let dfg = &func.dfg;
     let call = dfg.insts[term].branch_destination(&dfg.jump_tables, &dfg.exception_tables)[i];
     let target = call.block(&dfg.value_lists);
@@ -173,7 +168,11 @@ fn thread_edge(
         if other.block(&dfg.value_lists) == next {
             let pool = &dfg.value_lists;
             let resolve = |arg: BlockArg| arg.as_value().map(|v| dfg.resolve_aliases(v));
-            if !other.args(pool).map(resolve).eq(destination.args(pool).map(resolve)) {
+            if !other
+                .args(pool)
+                .map(resolve)
+                .eq(destination.args(pool).map(resolve))
+            {
                 return false;
             }
             trace!("jump threading: {term} becomes a jump to {next}");
@@ -252,7 +251,9 @@ fn duplicate_returns_round(func: &mut Function) -> bool {
             continue;
         };
         let params = func.dfg.block_params(target);
-        let values: Vec<Value> = func.dfg.inst_args(ret)
+        let values: Vec<Value> = func
+            .dfg
+            .inst_args(ret)
             .iter()
             .map(|&v| substitute(func, v, params, &args))
             .collect();
