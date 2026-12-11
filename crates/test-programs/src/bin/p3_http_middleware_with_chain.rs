@@ -1,31 +1,21 @@
 mod bindings {
     wit_bindgen::generate!({
         path: "../wasi-http/src/p3/wit",
-        inline: r#"
-            package my:bindings;
-
-            world my-world {
-                import wasi:http/handler@0.3.3;
-            }
-        "#,
-        with: {
-            "wasi:http/handler@0.3.3": generate,
-            "wasi:http/types@0.3.3": wasip3::http::types,
-            "wasi:clocks/types@0.3.3": wasip3::clocks::types,
-        },
+        world: "wasi:http/middleware",
+        generate_all,
     });
 }
 
+use bindings::wasi::clocks::monotonic_clock;
 use bindings::wasi::http::handler;
+use bindings::wasi::http::types::{ErrorCode, Request, Response};
 use std::time::Duration;
-use wasip3::clocks::monotonic_clock;
-use wasip3::http::types::{ErrorCode, Request, Response};
 
 struct Component;
 
-wasip3::http::service::export!(Component);
+bindings::export!(Component with_types_in bindings);
 
-impl wasip3::exports::http::handler::Guest for Component {
+impl bindings::exports::wasi::http::handler::Guest for Component {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         // First, sleep briefly.  This will ensure the next call happens via a
         // host->guest call to the `wit_bindgen_rt::async_support::callback`
