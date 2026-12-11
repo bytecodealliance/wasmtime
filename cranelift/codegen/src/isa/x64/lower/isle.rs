@@ -473,6 +473,11 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
     }
 
     #[inline]
+    fn has_avx512bw(&mut self) -> bool {
+        self.backend.x64_flags.has_avx512bw()
+    }
+
+    #[inline]
     fn has_avx512dq(&mut self) -> bool {
         self.backend.x64_flags.has_avx512dq()
     }
@@ -1756,6 +1761,20 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         } else {
             None
         }
+    }
+
+    fn vpermi2w_mask(&mut self, imm: Immediate) -> Option<u128> {
+        let (a, b, c, d, e, f, g, h) = self.shuffle16_from_imm(imm)?;
+        Some(
+            u128::from(a)
+                | (u128::from(b) << 16)
+                | (u128::from(c) << 32)
+                | (u128::from(d) << 48)
+                | (u128::from(e) << 64)
+                | (u128::from(f) << 80)
+                | (u128::from(g) << 96)
+                | (u128::from(h) << 112),
+        )
     }
 
     fn vpermi2d_mask(&mut self, imm: Immediate) -> Option<u128> {

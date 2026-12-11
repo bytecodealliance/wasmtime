@@ -1306,6 +1306,9 @@
 (decl pure has_avx512vl () bool)
 (extern constructor has_avx512vl has_avx512vl)
 
+(decl pure has_avx512bw () bool)
+(extern constructor has_avx512bw has_avx512bw)
+
 (decl pure has_avx512dq () bool)
 (extern constructor has_avx512dq has_avx512dq)
 
@@ -3143,6 +3146,10 @@
 ;; Helper for creating `vpermi2b` instructions.
 (decl x64_vpermi2b (Xmm Xmm XmmMem128) Xmm)
 (rule (x64_vpermi2b src1 src2 src3) (x64_vpermi2b_a src1 src2 src3))
+
+;; Helper for creating `vpermi2w` instructions.
+(decl x64_vpermi2w (Xmm Xmm XmmMem128) Xmm)
+(rule (x64_vpermi2w src1 src2 src3) (x64_vpermi2w_a src1 src2 src3))
 
 ;; Helper for creating `vpermi2d` instructions.
 (decl x64_vpermi2d (Xmm Xmm XmmMem128) Xmm)

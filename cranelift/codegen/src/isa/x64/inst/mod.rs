@@ -1635,6 +1635,10 @@ impl asm::AvailableFeatures for &EmitInfo {
         self.isa_flags.has_avx512vl()
     }
 
+    fn avx512bw(&self) -> bool {
+        self.isa_flags.has_avx512bw()
+    }
+
     fn cmpxchg16b(&self) -> bool {
         self.isa_flags.has_cmpxchg16b()
     }

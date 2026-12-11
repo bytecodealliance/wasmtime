@@ -5213,10 +5213,19 @@
 (decl vpermi2d_mask (u128) Immediate)
 (extern extractor vpermi2d_mask vpermi2d_mask)
 
+;; Like `vpermi2d` above, but for 16-bit lanes instead.
+(rule -5 (lower (shuffle _ a b (vpermi2w_mask mask)))
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512bw))
+      (x64_vpermi2w (x64_xmm_load_const $I16X8 (emit_u128_le_const mask)) a b))
+
+(decl vpermi2w_mask (u128) Immediate)
+(extern extractor vpermi2w_mask vpermi2w_mask)
+
 ;; If `lhs` and `rhs` are different, we must shuffle each separately and then OR
 ;; them together. This is necessary due to PSHUFB semantics. As in the case
 ;; above, we build the `constructed_mask` for each case statically.
-(rule -5 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
+(rule -6 (lower (shuffle _ a b (vec_mask_from_immediate mask)))
       (x64_por
         (lower_pshufb a (const_to_xmm_mem_128 (shuffle_0_15_mask mask)))
         (lower_pshufb b (const_to_xmm_mem_128 (shuffle_16_31_mask mask)))))

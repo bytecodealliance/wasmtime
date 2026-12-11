@@ -96,6 +96,7 @@ pub fn list() -> Vec<Inst> {
 
         // AVX-512 permutations
         inst("vpermi2b", fmt("A", [rw(xmm1), r(xmm2), r(xmm_m128)]), evex(L128, FullMem)._66()._0f38().w0().op(0x75).r(), (_64b | compat) & avx512vl & avx512vbmi),
+        inst("vpermi2w", fmt("A", [rw(xmm1), r(xmm2), r(xmm_m128)]), evex(L128, FullMem)._66()._0f38().w1().op(0x75).r(), (_64b | compat) & avx512vl & avx512bw),
         inst("vpermi2d", fmt("A", [rw(xmm1), r(xmm2), r(xmm_m128)]), evex(L128, Full)._66()._0f38().w0().op(0x76).r(), (_64b | compat) & avx512vl & avx512f),
     ]
 }

@@ -10,6 +10,7 @@ target x86_64 sse42 has_avx
 target x86_64 sse42 has_avx has_avx2
 target x86_64 sse42 has_avx has_avx512vl has_avx512vbmi
 target x86_64 sse42 has_avx has_avx512vl has_avx512f
+target x86_64 sse42 has_avx has_avx512vl has_avx512f has_avx512bw
 set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb
@@ -892,3 +893,33 @@ block0(v0: i32x4, v1: i32x4):
     return v5
 }
 ; run: %vpermi2d_4407([1 2 3 4], [5 6 7 8]) == [5 5 1 8]
+
+function %vpermi2w_1_8_3_10_5_14_7_0(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [2 3 16 17 6 7 20 21 10 11 28 29 14 15 0 1]
+    v5 = bitcast.i16x8 little v4
+    return v5
+}
+; run: %vpermi2w_1_8_3_10_5_14_7_0([1 2 3 4 5 6 7 8], [9 10 11 12 13 14 15 16]) == [2 9 4 11 6 15 8 1]
+
+function %vpermi2w_15_0_14_1_13_2_12_3(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [30 31 0 1 28 29 2 3 26 27 4 5 24 25 6 7]
+    v5 = bitcast.i16x8 little v4
+    return v5
+}
+; run: %vpermi2w_15_0_14_1_13_2_12_3([1 2 3 4 5 6 7 8], [9 10 11 12 13 14 15 16]) == [16 1 15 2 14 3 13 4]
+
+function %vpermi2w_9_9_0_7_6_15_2_8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = bitcast.i8x16 little v0
+    v3 = bitcast.i8x16 little v1
+    v4 = shuffle v2, v3, [18 19 18 19 0 1 14 15 12 13 30 31 4 5 16 17]
+    v5 = bitcast.i16x8 little v4
+    return v5
+}
+; run: %vpermi2w_9_9_0_7_6_15_2_8([1 2 3 4 5 6 7 8], [9 10 11 12 13 14 15 16]) == [10 10 1 8 7 16 3 9]

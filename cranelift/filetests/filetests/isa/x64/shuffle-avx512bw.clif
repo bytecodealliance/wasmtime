@@ -1,5 +1,5 @@
 test compile precise-output
-target x86_64 sse42 has_avx has_avx512vl has_avx512f
+target x86_64 sse42 has_avx has_avx512vl has_avx512f has_avx512bw
 
 function %vpermi2w(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -11,9 +11,10 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   vpshufb (%rip), %xmm0, %xmm3
-;   vpshufb (%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   movdqa %xmm0, %xmm5
+;   vmovdqu (%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2w %xmm1, %xmm6, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -23,17 +24,18 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   vpshufb 0x13(%rip), %xmm0, %xmm3
-;   vpshufb 0x1a(%rip), %xmm1, %xmm5
-;   vpor %xmm5, %xmm3, %xmm0
+;   movdqa %xmm0, %xmm5
+;   vmovdqu 0x10(%rip), %xmm0
+;   movdqa %xmm5, %xmm6
+;   vpermi2w %xmm1, %xmm6, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rdx)
-;   addl -0x7ff8f980(%rax), %eax
-;   orb $0xb, (%rdx)
-;   addb $0x80, 0x1000f0e(%rax)
-;   addb $1, (%rax)
-;   addb $0xc, -0x7f7ffafc(%rax)
-;   orl $0x80808080, %eax
+;   addb %al, (%rcx)
+;   addb %cl, (%rax)
+;   addb %al, (%rbx)
+;   addb %cl, (%rdx)
+;   addb %al, 0x7000e00(%rip)
+;   addb %al, (%rax)
+;   .byte 0x00
 
