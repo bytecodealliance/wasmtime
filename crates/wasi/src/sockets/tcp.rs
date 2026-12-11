@@ -614,12 +614,59 @@ impl TcpListenStream {
     }
 }
 
+/// Waits until `stream` is ready for `interest` (either `READABLE` or `WRITABLE`).
+///
+/// Tokio caches readiness and only clears it once an operation fails with `WouldBlock`, so after a
+/// short `try_read`/`try_write` `poll_{read,write}_ready` would keep reporting the socket as ready
+/// even though it has been drained / its send buffer is full. To avoid reporting stale readiness,
+/// re-check the socket with a non-blocking `poll(2)` (`WSAPoll` on Windows) and clear tokio's cached
+/// readiness if it isn't actually ready.
+///
+/// Unlike a `MSG_PEEK` read, `poll` doesn't consume a pending socket error (e.g. `ECONNRESET`);
+/// errors, hang-ups and EOF all count as ready and are left for the subsequent read or write to report.
+fn poll_ready_uncached(
+    stream: &tokio::net::TcpStream,
+    cx: &mut std::task::Context<'_>,
+    interest: tokio::io::Interest,
+) -> Poll<()> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+    let flags = if interest.is_readable() {
+        PollFlags::IN
+    } else {
+        PollFlags::OUT
+    };
+    loop {
+        let ready = if interest.is_readable() {
+            stream.poll_read_ready(cx)
+        } else {
+            stream.poll_write_ready(cx)
+        };
+        if ready!(ready).is_err() {
+            return Poll::Ready(());
+        }
+        let result = stream.try_io(interest, || {
+            let mut fds = [PollFd::new(stream, flags)];
+            match poll(&mut fds, Some(&Timespec::default())) {
+                Ok(0) => Err(std::io::ErrorKind::WouldBlock.into()),
+                // On error, report readiness and let the read or write surface it.
+                _ => Ok(()),
+            }
+        });
+        match result {
+            // `try_io` cleared the stale readiness; wait for the next readiness event.
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+            _ => return Poll::Ready(()),
+        }
+    }
+}
+
 pub(crate) struct TcpSendStream {
     inner: Arc<tokio::net::TcpStream>,
 }
 impl TcpSendStream {
     pub(crate) fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<()> {
-        self.inner.poll_write_ready(cx).map(|_| ())
+        poll_ready_uncached(&self.inner, cx, tokio::io::Interest::WRITABLE)
     }
 
     pub(crate) fn poll_write(
@@ -663,7 +710,7 @@ pub(crate) struct TcpReceiveStream {
 }
 impl TcpReceiveStream {
     pub(crate) fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> Poll<()> {
-        self.inner.poll_read_ready(cx).map(|_| ())
+        poll_ready_uncached(&self.inner, cx, tokio::io::Interest::READABLE)
     }
 
     pub(crate) fn poll_read(
