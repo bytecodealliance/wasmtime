@@ -34,7 +34,7 @@ fn parse_preloads(s: &str) -> Result<(String, PathBuf)> {
 }
 
 /// Runs a WebAssembly module
-#[derive(Parser)]
+#[derive(Parser, Default)]
 pub struct RunCommand {
     #[command(flatten)]
     #[expect(missing_docs, reason = "don't want to mess with clap doc-strings")]
@@ -82,6 +82,48 @@ pub struct RunCommand {
     /// arguments will be interpreted as arguments to the function specified.
     #[arg(value_name = "WASM", trailing_var_arg = true, required = true)]
     pub module_and_args: Vec<OsString>,
+}
+
+/// How `wasmtime run` exits.
+enum Exit {
+    /// The program exited with this status through WASI.
+    Status(i32),
+    /// The program trapped: the error is printed, and the process exits as
+    /// with `abort`.
+    Trap,
+    /// Any other error, which `main` returns.
+    Error,
+}
+
+impl Exit {
+    fn of(store: &Store<Host>, e: &Error) -> Self {
+        if store.data().wasip1_ctx.is_some()
+            && let Some(exit) = e.downcast_ref::<wasmtime_wasi::I32Exit>()
+        {
+            Exit::Status(exit.0)
+        } else if e.is::<wasmtime::Trap>() {
+            Exit::Trap
+        } else {
+            Exit::Error
+        }
+    }
+
+    /// The process's exit code.
+    fn code(&self) -> i32 {
+        match self {
+            Exit::Status(code) => *code,
+            Exit::Trap => cfg_select! {
+                unix => {
+                    rustix::process::EXIT_SIGNALED_SIGABRT
+                }
+                windows => {
+                    // https://docs.microsoft.com/en-us/cpp/c-runtime-library/reference/abort?view=vs-2019
+                    3
+                }
+            },
+            Exit::Error => 1,
+        }
+    }
 }
 
 impl RunCommand {
@@ -242,6 +284,7 @@ impl RunCommand {
 
             #[cfg(feature = "debug")]
             let debug_run = self.debugger_run()?;
+            self.run.check_recording()?;
 
             let engine = self.new_engine()?;
             let main = self.run.load_module(
@@ -385,7 +428,7 @@ impl RunCommand {
 
         let host = Host::default();
 
-        let mut store = Store::new(&engine, host);
+        let mut store = self.run.new_store(engine, host)?;
 
         // The `run` subcommand of Wasmtime runs just a single component in its
         // own process, so we're not worried about resource exhaustion here
@@ -415,7 +458,7 @@ impl RunCommand {
     /// profiling, and performs the execution. The resulting instance is
     /// returned.
     pub async fn instantiate_and_run(
-        &self,
+        &mut self,
         engine: &Engine,
         linker: &mut CliLinker,
         main: &RunTarget,
@@ -484,35 +527,38 @@ impl RunCommand {
         })
         .await;
 
-        // Load the main wasm module.
-        let instance = match result.unwrap_or_else(|elapsed| {
+        let result = result.unwrap_or_else(|elapsed| {
             Err(wasmtime::Error::from(wasmtime::Trap::Interrupt))
                 .with_context(|| format!("timed out after {elapsed}"))
-        }) {
+        });
+        if let Some(target) = self.run.record_target() {
+            // Compute the exit code to record, if any. We only record
+            // actions of the guest itself, not the CLI's mapping of
+            // guest actions to exit codes. So: WASI exits get
+            // recorded, but a trap or other error, which becomes an
+            // exit code from the original run process, is not
+            // recorded as a guest exit code.
+            let code = match &result {
+                Err(e) => match Exit::of(store, e) {
+                    Exit::Status(code) => Some(code),
+                    Exit::Trap | Exit::Error => None,
+                },
+                Ok(_) => None,
+            };
+            crate::rr::finish_recording(store, &target, code)?;
+        }
+
+        // Load the main wasm module.
+        let instance = match result {
             Ok(instance) => instance,
-            Err(e) => {
-                // Exit the process if Wasmtime understands the error;
-                // otherwise, fall back on Rust's default error printing/return
-                // code.
-                if store.data().wasip1_ctx.is_some() {
-                    if let Some(exit) = e.downcast_ref::<wasmtime_wasi::I32Exit>() {
-                        std::process::exit(exit.0);
-                    }
-                }
-                if e.is::<wasmtime::Trap>() {
+            Err(e) => match Exit::of(store, &e) {
+                Exit::Status(code) => std::process::exit(code),
+                exit @ Exit::Trap => {
                     eprintln!("Error: {e:?}");
-                    cfg_select! {
-                        unix => {
-                            std::process::exit(rustix::process::EXIT_SIGNALED_SIGABRT);
-                        }
-                        windows => {
-                            // https://docs.microsoft.com/en-us/cpp/c-runtime-library/reference/abort?view=vs-2019
-                            std::process::exit(3);
-                        }
-                    }
+                    std::process::exit(exit.code());
                 }
-                return Err(e);
-            }
+                Exit::Error => return Err(e),
+            },
         };
 
         Ok(instance)
@@ -1356,6 +1402,12 @@ https://github.com/bytecodealliance/wasmtime/issues/14937\
         self.run
             .configure_wasip2(&mut builder, self.run.common.wasm.timeout.is_none())?;
         store.data_mut().wasip1_ctx = Some(builder.build_p1());
+        self.run.record_wasi_output(
+            store,
+            |host| host.wasip1_ctx().ctx().ctx,
+            self.run.common.wasi.inherit_stdout.unwrap_or(true),
+            self.run.common.wasi.inherit_stderr.unwrap_or(true),
+        )?;
         Ok(())
     }
 }

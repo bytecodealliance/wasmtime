@@ -1121,15 +1121,7 @@ mod test {
         }];
 
         let cmd = HotBlocksCommand {
-            run: RunCommon {
-                common: wasmtime_cli_flags::CommonOptions::default(),
-                allow_precompiled: false,
-                profile: None,
-                dirs: Vec::new(),
-                vars: Vec::new(),
-                #[cfg(feature = "gdbstub")]
-                gdbstub: None,
-            },
+            run: RunCommon::default(),
             percent: 100.0,
             event: Event::CpuCycles,
             frequency: None,

@@ -32,39 +32,47 @@ const NOT_RECORDED: u32 = u32::MAX;
 /// identify the modules they instantiate.
 pub type Checksum = [u8; 32];
 
-/// Returns the core modules that `engine` compiles from `wasm`, with their
-/// checksums. `wasm` is a core module or a component, in the binary or (with
-/// the `wat` feature) text format.
-///
-/// A core module is returned as is. A component's modules are those nested in
-/// it, at any depth. The adapter modules that Wasmtime generates for it are
-/// not included, as traces embed them.
+/// Returns the core modules that `code` compiles, with their checksums: a core
+/// module as is, or a component's modules, those nested in it at any depth.
+/// The adapter modules that Wasmtime generates for a component are not
+/// included, as traces embed them.
 ///
 /// A trace refers to the modules it instantiates by these checksums, so this
 /// can be used to find or package the bytecode that replaying it requires.
-pub fn core_modules(engine: &crate::Engine, wasm: &[u8]) -> Result<Vec<(Checksum, Vec<u8>)>> {
-    let checksum = |wasm: &[u8]| *wasmtime_environ::WasmChecksum::from_binary(wasm, true);
+#[cfg(any(feature = "cranelift", feature = "winch"))]
+pub fn core_modules(code: &crate::CodeBuilder<'_>) -> Result<Vec<(Checksum, Vec<u8>)>> {
+    Ok(with_checksums(code.core_modules()?))
+}
+
+/// Returns the core modules that `engine` compiles from `wasm`, a core module
+/// or a component in the binary or (with the `wat` feature) text format; see
+/// [`core_modules`].
+fn core_modules_of(engine: &crate::Engine, wasm: &[u8]) -> Result<Vec<(Checksum, Vec<u8>)>> {
     // Find the modules as compilation does, which handles the text format and
     // generates a component's adapter modules.
     #[cfg(any(feature = "cranelift", feature = "winch"))]
-    let modules = {
-        let mut builder = crate::CodeBuilder::new(engine);
-        builder.wasm_binary_or_text(wasm, None)?;
-        builder.core_modules()?
-    };
+    {
+        let mut code = crate::CodeBuilder::new(engine);
+        code.wasm_binary_or_text(wasm, None)?;
+        core_modules(&code)
+    }
     #[cfg(not(any(feature = "cranelift", feature = "winch")))]
-    let modules = {
+    {
         let _ = engine;
         ensure!(
             wasmparser::Parser::is_core_wasm(wasm),
             "finding the core modules of anything but a binary core module requires a compiler"
         );
-        vec![wasm.to_vec()]
-    };
-    Ok(modules
+        Ok(with_checksums(vec![wasm.to_vec()]))
+    }
+}
+
+fn with_checksums(modules: Vec<Vec<u8>>) -> Vec<(Checksum, Vec<u8>)> {
+    let checksum = |wasm: &[u8]| *wasmtime_environ::WasmChecksum::from_binary(wasm, true);
+    modules
         .into_iter()
         .map(|wasm| (checksum(&wasm), wasm))
-        .collect())
+        .collect()
 }
 
 /// Formats a checksum as hexadecimal, as in file names and messages.

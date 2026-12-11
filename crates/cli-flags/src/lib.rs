@@ -664,14 +664,24 @@ wasmtime_option_group! {
 wasmtime_option_group! {
     #[env = "RECORD"]
     pub struct RecordOptions {
-        /// Filename for the recorded execution trace (or empty string to skip writing a file).
+        /// Filename for the recorded execution trace (or empty string
+        /// to activate the recording infrastructure but skip writing
+        /// a file).
+        ///
+        /// `wasmtime serve` records each request instance to its own
+        /// trace, `PATH.N`.
         pub path: Option<String>,
-        /// Include (optional) signatures to facilitate validation checks during replay
-        /// (see `wasmtime replay` for details).
-        pub validation_metadata: Option<bool>,
-        /// Window size of internal buffering for record events (large windows offer more opportunities
-        /// for coalescing events at the cost of memory usage).
-        pub event_window_size: Option<usize>,
+        /// Write a trace bundle. Ordinarily, recording writes a trace
+        /// file that contains events but not the original Wasm
+        /// bytecode, so replaying also requires the original Wasm
+        /// file(s) that were executed. (They are referred to by hash
+        /// in the trace file, so it will be ensured that replay uses
+        /// the correct ones). Wasmtime can optionally produce a
+        /// "bundle", which is a directory containing the actual trace
+        /// plus all Wasm modules necessary to replay. `wasmtime
+        /// replay` natively understands how to replay this bundle as
+        /// well.
+        pub bundle: Option<bool>,
     }
 
     enum Record {
@@ -1463,7 +1473,7 @@ impl CommonOptions {
         match_feature! {
             ["rr" : &record.path]
             _path => {
-                bail!("recording configuration for `rr` feature is not supported yet");
+                config.rr(Some(wasmtime::RrConfig::Recording));
             },
             _ => err,
         }
