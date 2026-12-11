@@ -127,6 +127,9 @@ byte_enum! {
         GuestGrowth = 13,
         /// The host's write to a component instance flag: `[global ID, value]`.
         GlobalWrite = 14,
+        /// Output that the embedder recorded: `[channel, bytes]`. The
+        /// embedder chooses the channels and what their bytes mean.
+        Output = 15,
     }
 }
 

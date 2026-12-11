@@ -14,12 +14,15 @@ mod component;
 mod growth;
 mod init;
 mod objects;
+mod output;
 mod replay;
 
 pub(crate) use codec::Failure;
 use codec::{Codec, Kind, Reader, Tag, Writer};
 pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
+use output::OutputReceiver;
+pub use output::{OutputSink, record_output};
 pub use replay::{ReplayStop, Replayer};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
@@ -165,6 +168,8 @@ struct Recording {
     next_call: u32,
     /// Memory ranges that the host may have written since the last flush.
     dirty_ranges: TryVec<DirtyRange>,
+    /// Where the store's [`OutputSink`]s buffer output, once one is created.
+    output: Option<OutputReceiver>,
 }
 
 /// The state of a store that is replaying that the rest of the runtime needs;
@@ -441,12 +446,19 @@ impl StoreOpaque {
         Ok(())
     }
 
-    /// Records the contents of the memory ranges that the host may have
-    /// written since the last flush (including through forgotten guards).
+    /// Records what the host has done since the last flush that the trace
+    /// cannot capture as it happens: the output recorded through
+    /// [`OutputSink`]s, and then the contents of the memory ranges that the
+    /// host may have written (including through forgotten guards).
     ///
     /// This runs while the store is exclusively borrowed and before the guest
     /// can observe memory again: at every call or return between the host and
-    /// Wasm, and when the recording finishes.
+    /// Wasm, and when the recording finishes. Output that a sink records while
+    /// Wasm runs, for example from a host task writing asynchronously, thus
+    /// appears in the trace at the next such boundary, not where in the guest's
+    /// execution it was written. Guest writes to standard output and error
+    /// are synchronous in practice (the guest waits for each to complete), so
+    /// the boundary is the return of the host call that performed it.
     pub(crate) fn rr_flush(&mut self) -> Result<()> {
         self.rr_check()?;
         if !self.rr.recording() {
@@ -475,6 +487,9 @@ impl StoreOpaque {
             overlaps
         });
         let result = (|| {
+            if let Some(receiver) = &self.rr.session.as_mut().unwrap().mode.recording().output {
+                receiver.drain(&mut bytes)?;
+            }
             for DirtyRange {
                 memory: id,
                 bytes: range,

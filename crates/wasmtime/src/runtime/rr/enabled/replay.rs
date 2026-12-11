@@ -41,6 +41,8 @@ pub struct Replayer {
     /// The startup function of a newly created instance, which must run before
     /// anything else.
     pending_startup: Option<FuncId>,
+    /// Why `run` should return, once the current step completes.
+    stop: Option<ReplayStop>,
     /// Storage for encoding values to compare with the trace.
     scratch: TryVec<u8>,
     finished: bool,
@@ -48,12 +50,34 @@ pub struct Replayer {
     failed: bool,
 }
 
+/// The context of an error in replaying a trace record: its offset. Formatted
+/// only when displayed, so that it does not allocate when replay runs out of
+/// memory.
+struct AtRecord(usize);
+
+impl core::fmt::Display for AtRecord {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "replaying the trace record at byte {}", self.0)
+    }
+}
+
 /// Why [`Replayer::run`] returned.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ReplayStop {
     /// The entire trace was replayed.
     Finished,
+    /// Replay reached output that was recorded (see
+    /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
+    /// `channel`. The output cannot affect the replay; it is up to the
+    /// embedder what to do with it, such as printing a program's standard
+    /// output again.
+    Output {
+        /// The channel that the output was recorded on.
+        channel: u32,
+        /// The bytes of the output.
+        bytes: Vec<u8>,
+    },
 }
 
 enum Observed {
@@ -132,6 +156,7 @@ impl Replayer {
             observed: None,
             instances: TryVec::new(),
             pending_startup: None,
+            stop: None,
             scratch: TryVec::new(),
             finished: false,
             failed: false,
@@ -177,8 +202,11 @@ impl Replayer {
                 }
                 let offset = self.replaying().offset;
                 if let Err(e) = self.step() {
-                    let e = e.context(format!("replaying the trace record at byte {offset}"));
+                    let e = e.context(AtRecord(offset));
                     return Poll::Ready(Err(e));
+                }
+                if let Some(stop) = self.stop.take() {
+                    return Poll::Ready(Ok(stop));
                 }
                 if core::mem::take(&mut self.yield_now) {
                     cx.waker().wake_by_ref();
@@ -299,6 +327,7 @@ impl Replayer {
             Tag::MemoryWrite => self.memory_write(body),
             Tag::MemoryResize => self.memory_resize(body),
             Tag::GlobalWrite => self.global_write(body),
+            Tag::Output => self.output(body),
             // The guest code that grows reads these records itself (see
             // `StoreOpaque::rr_growth_begin`), so this growth did not happen.
             Tag::GuestGrowth => {
@@ -484,6 +513,18 @@ impl Replayer {
             .filter(|delta| delta % page_size == 0)
             .ok_or_else(|| format_err!("invalid memory size in trace"))?;
         memory.grow(&mut self.store, delta / page_size)?;
+        Ok(())
+    }
+
+    /// Replays output, which stops the replay to report it.
+    fn output(&mut self, body: &mut Reader<'_>) -> Result<()> {
+        let channel = body.u32()?;
+        let mut bytes = TryVec::new();
+        bytes.extend_from_slice(body.rest())?;
+        self.stop = Some(ReplayStop::Output {
+            channel,
+            bytes: bytes.into(),
+        });
         Ok(())
     }
 
