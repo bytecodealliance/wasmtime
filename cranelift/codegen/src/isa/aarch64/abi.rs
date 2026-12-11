@@ -597,20 +597,30 @@ impl ABIMachineSpec for AArch64MachineDeps {
         spilltmp_reg()
     }
 
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, ty: Type) -> Inst {
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        ty: Type,
+    ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset {
             rn: base,
             off: offset as i64,
         };
-        Inst::gen_load(into_reg, mem, ty, MemFlagsData::trusted())
+        smallvec![Inst::gen_load(into_reg, mem, ty, MemFlagsData::trusted())]
     }
 
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, ty: Type) -> Inst {
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        ty: Type,
+    ) -> SmallInstVec<Inst> {
         let mem = AMode::RegOffset {
             rn: base,
             off: offset as i64,
         };
-        Inst::gen_store(mem, from_reg, ty, MemFlagsData::trusted())
+        smallvec![Inst::gen_store(mem, from_reg, ty, MemFlagsData::trusted())]
     }
 
     fn gen_sp_reg_adjust(amount: i32) -> SmallInstVec<Inst> {

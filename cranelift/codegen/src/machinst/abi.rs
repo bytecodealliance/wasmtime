@@ -513,10 +513,20 @@ pub trait ABIMachineSpec {
     fn get_stacklimit_reg(call_conv: isa::CallConv) -> Reg;
 
     /// Generate a load to the given [base+offset] address.
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, ty: Type) -> Self::I;
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        ty: Type,
+    ) -> SmallInstVec<Self::I>;
 
     /// Generate a store from the given [base+offset] address.
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, ty: Type) -> Self::I;
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        ty: Type,
+    ) -> SmallInstVec<Self::I>;
 
     /// Adjust the stack pointer up or down.
     fn gen_sp_reg_adjust(amount: i32) -> SmallInstVec<Self::I>;
@@ -1542,7 +1552,7 @@ fn generate_gv<M: ABIMachineSpec>(
         } => {
             let base = generate_gv::<M>(f, sigs, sig, base, insts);
             let into_reg = Writable::from_reg(M::get_stacklimit_reg(f.stencil.signature.call_conv));
-            insts.push(M::gen_load_base_offset(
+            insts.extend(M::gen_load_base_offset(
                 into_reg,
                 base,
                 offset.into(),
@@ -1740,7 +1750,7 @@ impl<M: ABIMachineSpec> Callee<M> {
                         addr_reg.to_reg()
                     }
                 };
-                insts.push(M::gen_load_base_offset(into_reg, base, 0, ty));
+                insts.extend(M::gen_load_base_offset(into_reg, base, 0, ty));
             }
         }
         insts
@@ -1838,7 +1848,7 @@ impl<M: ABIMachineSpec> Callee<M> {
                                 }
                                 _ => {}
                             };
-                            ret.push(M::gen_store_base_offset(
+                            ret.extend(M::gen_store_base_offset(
                                 self.ret_area_ptr.unwrap(),
                                 off,
                                 from_reg,
@@ -2051,7 +2061,7 @@ impl<M: ABIMachineSpec> Callee<M> {
                         stack_arg(offset),
                         Writable::from_reg(tmp),
                     ));
-                    insts.push(M::gen_store_base_offset(tmp, 0, vreg, ty));
+                    insts.extend(M::gen_store_base_offset(tmp, 0, vreg, ty));
                     process_arg_slot(&mut insts, pointer, tmp, word_ty);
                 }
                 ABIArg::StructArg { .. } => {}

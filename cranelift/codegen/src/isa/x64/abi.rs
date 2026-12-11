@@ -555,22 +555,32 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         regs::r10()
     }
 
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, ty: Type) -> Self::I {
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        ty: Type,
+    ) -> SmallInstVec<Self::I> {
         // Only ever used for I64s, F128s and vectors; if that changes, see if
         // the ExtKind below needs to be changed.
         assert!(ty == I64 || ty.is_vector() || ty == F128);
         let mem = Amode::imm_reg(offset, base);
-        Inst::load(ty, mem, into_reg, ExtKind::None)
+        smallvec![Inst::load(ty, mem, into_reg, ExtKind::None)]
     }
 
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, ty: Type) -> Self::I {
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        ty: Type,
+    ) -> SmallInstVec<Self::I> {
         let ty = match ty {
             // See `gen_load_stack`.
             types::F16 | types::I8X2 => types::F32,
             _ => ty,
         };
         let mem = Amode::imm_reg(offset, base);
-        Inst::store(ty, from_reg, mem)
+        smallvec![Inst::store(ty, from_reg, mem)]
     }
 
     fn gen_sp_reg_adjust(amount: i32) -> SmallInstVec<Self::I> {

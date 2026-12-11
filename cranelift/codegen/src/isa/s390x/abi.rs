@@ -611,14 +611,45 @@ impl ABIMachineSpec for S390xMachineDeps {
         spilltmp_reg()
     }
 
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, ty: Type) -> Inst {
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        ty: Type,
+    ) -> SmallInstVec<Inst> {
+        let mut insts = SmallVec::new();
+        // We have to handle the case where the base register is the stacklimit register,
+        // which is the spilltmp on our platform.  However, if the offset is too large,
+        // emit would require the spilltmp as temporary as well, triggering an assertion.
+        // Handle this case here by precomputing the address into the destination register.
+        let (base, offset) =
+            if base == spilltmp_reg() && SImm20::maybe_from_i64(offset as i64).is_none() {
+                if base != into_reg.to_reg() {
+                    insts.push(Inst::mov64(into_reg, base));
+                }
+                insts.push(Inst::AluRSImm32 {
+                    alu_op: ALUOp::Add64,
+                    rd: into_reg,
+                    ri: into_reg.to_reg(),
+                    imm: offset,
+                });
+                (into_reg.to_reg(), 0)
+            } else {
+                (base, offset)
+            };
         let mem = MemArg::reg_plus_off(base, offset.into(), MemFlagsData::trusted());
-        Inst::gen_load(into_reg, mem, ty)
+        insts.push(Inst::gen_load(into_reg, mem, ty));
+        insts
     }
 
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, ty: Type) -> Inst {
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        ty: Type,
+    ) -> SmallInstVec<Inst> {
         let mem = MemArg::reg_plus_off(base, offset.into(), MemFlagsData::trusted());
-        Inst::gen_store(mem, from_reg, ty)
+        smallvec![Inst::gen_store(mem, from_reg, ty)]
     }
 
     fn gen_sp_reg_adjust(imm: i32) -> SmallInstVec<Inst> {

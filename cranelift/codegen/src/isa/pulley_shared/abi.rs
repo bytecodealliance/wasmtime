@@ -296,16 +296,26 @@ where
         Inst::LoadAddr { dst, mem }.into()
     }
 
-    fn gen_load_base_offset(into_reg: Writable<Reg>, base: Reg, offset: i32, ty: Type) -> Self::I {
+    fn gen_load_base_offset(
+        into_reg: Writable<Reg>,
+        base: Reg,
+        offset: i32,
+        ty: Type,
+    ) -> SmallInstVec<Self::I> {
         let base = XReg::try_from(base).unwrap();
         let mem = Amode::RegOffset { base, offset };
-        Inst::gen_load(into_reg, mem, ty, MemFlagsData::trusted()).into()
+        smallvec![Inst::gen_load(into_reg, mem, ty, MemFlagsData::trusted()).into()]
     }
 
-    fn gen_store_base_offset(base: Reg, offset: i32, from_reg: Reg, ty: Type) -> Self::I {
+    fn gen_store_base_offset(
+        base: Reg,
+        offset: i32,
+        from_reg: Reg,
+        ty: Type,
+    ) -> SmallInstVec<Self::I> {
         let base = XReg::try_from(base).unwrap();
         let mem = Amode::RegOffset { base, offset };
-        Inst::gen_store(mem, from_reg, ty, MemFlagsData::trusted()).into()
+        smallvec![Inst::gen_store(mem, from_reg, ty, MemFlagsData::trusted()).into()]
     }
 
     fn gen_sp_reg_adjust(amount: i32) -> SmallInstVec<Self::I> {
