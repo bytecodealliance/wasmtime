@@ -420,7 +420,7 @@ impl Replayer {
         let store = self.store.as_context_mut().0;
         let results = match &result {
             Ok(()) => Ok(activation.results(store)?),
-            Err(e) => Err(Failure::new(e).returned_to_host()),
+            Err(e) => Err(Failure::new(e)?.returned_to_host()),
         };
         self.scratch.clear();
         let mut writer = Writer::new(&mut self.scratch);

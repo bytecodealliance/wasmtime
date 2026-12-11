@@ -662,14 +662,14 @@ pub(crate) fn pending_unwind_failure() -> Option<Result<crate::runtime::rr::Fail
         let failure = match &unwind {
             None => None,
             Some(UnwindReason::Trap(Ok(trap))) => Some(match &trap.reason {
-                TrapReason::User(error) => Ok(Failure::new(error)),
+                TrapReason::User(error) => Failure::new(error),
                 TrapReason::Jit {
                     trap: CompiledTrap::Normal(trap),
                     ..
                 } => Ok(Failure::Trap(*trap)),
                 TrapReason::Jit { trap, .. } => Err(format_err!("{trap:?} in compiled code")),
             }),
-            Some(UnwindReason::Trap(Err(oom))) => Some(Ok(Failure::Error(oom.to_string()))),
+            Some(UnwindReason::Trap(Err(oom))) => Some(Failure::error(oom)),
             #[cfg(all(feature = "std", panic = "unwind"))]
             Some(UnwindReason::Panic(_)) => None,
         };

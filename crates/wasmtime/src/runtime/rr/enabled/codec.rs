@@ -30,7 +30,8 @@
 use super::{Checksum, Objects};
 use crate::prelude::*;
 use crate::store::StoreOpaque;
-use crate::{Func, HeapType, RefType, Trap, Val, ValType};
+use crate::{Func, HeapType, OutOfMemory, RefType, Trap, Val, ValType};
+use core::fmt;
 
 /// The first bytes of a trace.
 const MAGIC: &[u8; 4] = b"WTRR";
@@ -382,13 +383,41 @@ pub(crate) enum Failure {
 }
 
 impl Failure {
-    pub fn new(e: &Error) -> Self {
-        if e.is::<crate::ThrownException>() {
+    pub fn new(e: &Error) -> Result<Self> {
+        Ok(if e.is::<crate::ThrownException>() {
             Self::Exception
         } else if let Some(trap) = e.downcast_ref::<Trap>() {
             Self::Trap(*trap)
         } else {
-            Self::Error(e.root_cause().to_string())
+            Self::error(e.root_cause())?
+        })
+    }
+
+    pub fn error(message: &dyn fmt::Display) -> Result<Self> {
+        struct Message {
+            text: String,
+            oom: Option<OutOfMemory>,
+        }
+        impl fmt::Write for Message {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                if self.text.try_reserve(s.len()).is_err() {
+                    self.oom = Some(OutOfMemory::new(self.text.len() + s.len()));
+                    return Err(fmt::Error);
+                }
+                self.text.push_str(s);
+                Ok(())
+            }
+        }
+        let mut m = Message {
+            text: String::new(),
+            oom: None,
+        };
+        match fmt::write(&mut m, format_args!("{message}")) {
+            Ok(()) => Ok(Self::Error(m.text)),
+            Err(e) => Err(match m.oom {
+                Some(oom) => Error::new(oom),
+                None => Error::new(e),
+            }),
         }
     }
 
