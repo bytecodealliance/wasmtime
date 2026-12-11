@@ -18,13 +18,13 @@ mod bindings {
             package my:bindings;
 
             world my-world {
-                import wasi:http/handler@0.3.2;
+                import wasi:http/handler@0.3.3;
             }
         "#,
         with: {
-            "wasi:http/handler@0.3.2": generate,
-            "wasi:http/types@0.3.2": wasip3::http::types,
-            "wasi:clocks/types@0.3.2": wasip3::clocks::types,
+            "wasi:http/handler@0.3.3": generate,
+            "wasi:http/types@0.3.3": wasip3::http::types,
+            "wasi:clocks/types@0.3.3": wasip3::clocks::types,
         },
     });
 }
