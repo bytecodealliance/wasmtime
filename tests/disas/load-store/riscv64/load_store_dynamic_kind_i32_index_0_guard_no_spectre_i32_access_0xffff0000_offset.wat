@@ -23,21 +23,19 @@
 ;;       sd      ra, 8(sp)
 ;;       sd      s0, 0(sp)
 ;;       mv      s0, sp
+;;       ld      a5, 0x40(a0)
 ;;       slli    a4, a2, 0x20
 ;;       srli    a1, a4, 0x20
 ;;       lui     a4, 0x3fffc
-;;       addi    a5, a4, 1
-;;       slli    a2, a5, 2
-;;       add     a5, a1, a2
-;;       bgeu    a5, a1, 8
-;;       .byte   0x00, 0x00, 0x00, 0x00
-;;       ld      a2, 0x40(a0)
-;;       bgeu    a2, a5, 8
+;;       addi    a2, a4, 1
+;;       slli    a2, a2, 2
+;;       add     a2, a1, a2
+;;       bgeu    a5, a2, 8
 ;;       .byte   0x00, 0x00, 0x00, 0x00
 ;;       ld      a0, 0x38(a0)
 ;;       add     a0, a0, a1
-;;       lui     a1, 0xffff
-;;       slli    a1, a1, 4
+;;       lui     a5, 0xffff
+;;       slli    a1, a5, 4
 ;;       add     a0, a0, a1
 ;;       sw      a3, 0(a0)
 ;;       ld      ra, 8(sp)
@@ -50,21 +48,19 @@
 ;;       sd      ra, 8(sp)
 ;;       sd      s0, 0(sp)
 ;;       mv      s0, sp
+;;       ld      a5, 0x40(a0)
 ;;       slli    a4, a2, 0x20
 ;;       srli    a1, a4, 0x20
 ;;       lui     a3, 0x3fffc
-;;       addi    a5, a3, 1
-;;       slli    a2, a5, 2
-;;       add     a5, a1, a2
-;;       bgeu    a5, a1, 8
-;;       .byte   0x00, 0x00, 0x00, 0x00
-;;       ld      a2, 0x40(a0)
-;;       bgeu    a2, a5, 8
+;;       addi    a2, a3, 1
+;;       slli    a2, a2, 2
+;;       add     a2, a1, a2
+;;       bgeu    a5, a2, 8
 ;;       .byte   0x00, 0x00, 0x00, 0x00
 ;;       ld      a0, 0x38(a0)
 ;;       add     a0, a0, a1
-;;       lui     a1, 0xffff
-;;       slli    a1, a1, 4
+;;       lui     a5, 0xffff
+;;       slli    a1, a5, 4
 ;;       add     a0, a0, a1
 ;;       lw      a0, 0(a0)
 ;;       ld      ra, 8(sp)

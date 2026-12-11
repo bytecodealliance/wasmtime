@@ -22,39 +22,30 @@
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movl    %edx, %esi
-;;       movq    %rsi, %r8
-;;       addq    0x28(%rip), %r8
-;;       jb      0x33
-;;   16: cmpq    0x40(%rdi), %r8
-;;       ja      0x35
-;;   20: addq    0x38(%rdi), %rsi
+;;       movl    $0xffff0001, %r8d
+;;       addq    %rsi, %r8
+;;       cmpq    0x40(%rdi), %r8
+;;       ja      0x2c
+;;   19: addq    0x38(%rdi), %rsi
 ;;       movl    $0xffff0000, %r10d
 ;;       movb    %cl, (%rsi, %r10)
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   33: ud2
-;;   35: ud2
-;;   37: addb    %al, (%rcx)
-;;   39: addb    %bh, %bh
-;;   3b: incl    (%rax)
-;;   3d: addb    %al, (%rax)
+;;   2c: ud2
 ;;
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movl    %edx, %esi
-;;       movq    %rsi, %r8
-;;       addq    0x28(%rip), %r8
-;;       jb      0x74
-;;   56: cmpq    0x40(%rdi), %r8
-;;       ja      0x76
-;;   60: addq    0x38(%rdi), %rsi
+;;       movl    $0xffff0001, %r8d
+;;       addq    %rsi, %r8
+;;       cmpq    0x40(%rdi), %r8
+;;       ja      0x6d
+;;   59: addq    0x38(%rdi), %rsi
 ;;       movl    $0xffff0000, %r10d
 ;;       movzbq  (%rsi, %r10), %rax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   74: ud2
-;;   76: ud2
-;;   78: addl    %eax, (%rax)
+;;   6d: ud2

@@ -58,6 +58,110 @@ block0(v0: i32, v1: i32):
 ;     return v5
 ; }
 
+;; `0xffff_ffff + 48` fits in an `i64`, so the overflow check can be removed.
+function %uadd_overflow_trap_of_uextend_and_iconst(i32) -> i64 {
+block0(v0: i32):
+    v1 = uextend.i64 v0
+    v2 = iconst.i64 48
+    v3 = uadd_overflow_trap v1, v2, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_uextend_and_iconst(i32) -> i64 fast {
+; block0(v0: i32):
+;     v1 = uextend.i64 v0
+;     v2 = iconst.i64 48
+;     v4 = iadd v1, v2  ; v2 = 48
+;     v3 -> v4
+;     return v4
+; }
+
+function %uadd_overflow_trap_of_iconst_and_uextend(i32) -> i64 {
+block0(v0: i32):
+    v1 = uextend.i64 v0
+    v2 = iconst.i64 48
+    v3 = uadd_overflow_trap v2, v1, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_iconst_and_uextend(i32) -> i64 fast {
+; block0(v0: i32):
+;     v1 = uextend.i64 v0
+;     v2 = iconst.i64 48
+;     v5 = iadd v1, v2  ; v2 = 48
+;     return v5
+; }
+
+;; Largest constant that cannot overflow: `0xffff_ffff + 0xffff_ffff_0000_0000
+;; == u64::MAX`.
+function %uadd_overflow_trap_of_uextend_and_max_iconst(i32) -> i64 {
+block0(v0: i32):
+    v1 = uextend.i64 v0
+    v2 = iconst.i64 0xffff_ffff_0000_0000
+    v3 = uadd_overflow_trap v1, v2, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_uextend_and_max_iconst(i32) -> i64 fast {
+; block0(v0: i32):
+;     v1 = uextend.i64 v0
+;     v2 = iconst.i64 -4294967296
+;     v4 = iadd v1, v2  ; v2 = -4294967296
+;     v3 -> v4
+;     return v4
+; }
+
+;; One more and `0xffff_ffff` overflows, so the check must stay.
+function %uadd_overflow_trap_of_uextend_and_too_large_iconst(i32) -> i64 {
+block0(v0: i32):
+    v1 = uextend.i64 v0
+    v2 = iconst.i64 0xffff_ffff_0000_0001
+    v3 = uadd_overflow_trap v1, v2, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_uextend_and_too_large_iconst(i32) -> i64 fast {
+; block0(v0: i32):
+;     v1 = uextend.i64 v0
+;     v2 = iconst.i64 -4294967295
+;     v3 = uadd_overflow_trap v1, v2, user42  ; v2 = -4294967295
+;     return v3
+; }
+
+;; The bound depends on the narrow type: `0xff + 0xffff_ff00 == u32::MAX`.
+function %uadd_overflow_trap_of_uextend_i8_and_max_iconst(i8) -> i32 {
+block0(v0: i8):
+    v1 = uextend.i32 v0
+    v2 = iconst.i32 0xffff_ff00
+    v3 = uadd_overflow_trap v1, v2, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_uextend_i8_and_max_iconst(i8) -> i32 fast {
+; block0(v0: i8):
+;     v1 = uextend.i32 v0
+;     v2 = iconst.i32 -256
+;     v4 = iadd v1, v2  ; v2 = -256
+;     v3 -> v4
+;     return v4
+; }
+
+function %uadd_overflow_trap_of_uextend_i8_and_too_large_iconst(i8) -> i32 {
+block0(v0: i8):
+    v1 = uextend.i32 v0
+    v2 = iconst.i32 0xffff_ff01
+    v3 = uadd_overflow_trap v1, v2, user42
+    return v3
+}
+
+; function %uadd_overflow_trap_of_uextend_i8_and_too_large_iconst(i8) -> i32 fast {
+; block0(v0: i8):
+;     v1 = uextend.i32 v0
+;     v2 = iconst.i32 -255
+;     v3 = uadd_overflow_trap v1, v2, user42  ; v2 = -255
+;     return v3
+; }
+
 ;; Test that if we replace a side effectful instruction with a pure one, we then
 ;; do further rewrites and GVN and all that on the pure instruction.
 function %gvn_after_uadd_overflow_trap_to_iadd(i32, i32) -> i64, i64 {
