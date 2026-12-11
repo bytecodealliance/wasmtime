@@ -79,6 +79,7 @@ fn finalize_definitions_reports_denied_exec_memory() {
         return;
     };
 
+    #[allow(trivial_numeric_casts, reason = "`c_ulong` width is platform specific")]
     let rc = unsafe {
         libc::prctl(
             libc::PR_SET_MDWE,
