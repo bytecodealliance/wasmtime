@@ -1,57 +1,80 @@
 use core::ops::Range;
-
-use crate::p3::wasi::random;
-use crate::p3::wasi::sockets::types::{
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+use wasip3::random;
+use wasip3::sockets::types::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, Ipv6SocketAddress,
-    UdpSocket,
 };
 
-impl IpAddress {
-    pub const IPV4_BROADCAST: IpAddress = IpAddress::Ipv4((255, 255, 255, 255));
+pub trait IpAddressExt: Sized {
+    const IPV4_BROADCAST: Self;
 
-    pub const IPV4_LOOPBACK: IpAddress = IpAddress::Ipv4((127, 0, 0, 1));
-    pub const IPV6_LOOPBACK: IpAddress = IpAddress::Ipv6((0, 0, 0, 0, 0, 0, 0, 1));
+    const IPV4_LOOPBACK: Self;
+    const IPV6_LOOPBACK: Self;
 
-    pub const IPV4_UNSPECIFIED: IpAddress = IpAddress::Ipv4((0, 0, 0, 0));
-    pub const IPV6_UNSPECIFIED: IpAddress = IpAddress::Ipv6((0, 0, 0, 0, 0, 0, 0, 0));
+    const IPV4_UNSPECIFIED: Self;
+    const IPV6_UNSPECIFIED: Self;
 
-    pub const IPV4_MAPPED_LOOPBACK: IpAddress =
+    const IPV4_MAPPED_LOOPBACK: Self;
+
+    fn new_loopback(family: IpAddressFamily) -> Self;
+    fn new_unspecified(family: IpAddressFamily) -> Self;
+    fn family(&self) -> IpAddressFamily;
+    fn to_std(&self) -> IpAddr;
+}
+
+impl IpAddressExt for IpAddress {
+    const IPV4_BROADCAST: IpAddress = IpAddress::Ipv4((255, 255, 255, 255));
+
+    const IPV4_LOOPBACK: IpAddress = IpAddress::Ipv4((127, 0, 0, 1));
+    const IPV6_LOOPBACK: IpAddress = IpAddress::Ipv6((0, 0, 0, 0, 0, 0, 0, 1));
+
+    const IPV4_UNSPECIFIED: IpAddress = IpAddress::Ipv4((0, 0, 0, 0));
+    const IPV6_UNSPECIFIED: IpAddress = IpAddress::Ipv6((0, 0, 0, 0, 0, 0, 0, 0));
+
+    const IPV4_MAPPED_LOOPBACK: IpAddress =
         IpAddress::Ipv6((0, 0, 0, 0, 0, 0xFFFF, 0x7F00, 0x0001));
 
-    pub const fn new_loopback(family: IpAddressFamily) -> IpAddress {
+    fn new_loopback(family: IpAddressFamily) -> IpAddress {
         match family {
             IpAddressFamily::Ipv4 => Self::IPV4_LOOPBACK,
             IpAddressFamily::Ipv6 => Self::IPV6_LOOPBACK,
         }
     }
 
-    pub const fn new_unspecified(family: IpAddressFamily) -> IpAddress {
+    fn new_unspecified(family: IpAddressFamily) -> IpAddress {
         match family {
             IpAddressFamily::Ipv4 => Self::IPV4_UNSPECIFIED,
             IpAddressFamily::Ipv6 => Self::IPV6_UNSPECIFIED,
         }
     }
 
-    pub const fn family(&self) -> IpAddressFamily {
+    fn family(&self) -> IpAddressFamily {
         match self {
             IpAddress::Ipv4(_) => IpAddressFamily::Ipv4,
             IpAddress::Ipv6(_) => IpAddressFamily::Ipv6,
         }
     }
-}
 
-impl PartialEq for IpAddress {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Ipv4(left), Self::Ipv4(right)) => left == right,
-            (Self::Ipv6(left), Self::Ipv6(right)) => left == right,
-            _ => false,
+    fn to_std(&self) -> IpAddr {
+        match *self {
+            IpAddress::Ipv4((a, b, c, d)) => IpAddr::V4(Ipv4Addr::new(a, b, c, d)),
+            IpAddress::Ipv6((a, b, c, d, e, f, g, h)) => {
+                IpAddr::V6(Ipv6Addr::new(a, b, c, d, e, f, g, h))
+            }
         }
     }
 }
 
-impl IpSocketAddress {
-    pub const fn new(ip: IpAddress, port: u16) -> IpSocketAddress {
+pub trait IpSocketAddressExt: Sized {
+    fn new(ip: IpAddress, port: u16) -> Self;
+    fn ip(&self) -> IpAddress;
+    fn port(&self) -> u16;
+    fn family(&self) -> IpAddressFamily;
+    fn to_std(&self) -> SocketAddr;
+}
+
+impl IpSocketAddressExt for IpSocketAddress {
+    fn new(ip: IpAddress, port: u16) -> IpSocketAddress {
         match ip {
             IpAddress::Ipv4(addr) => IpSocketAddress::Ipv4(Ipv4SocketAddress {
                 port,
@@ -66,49 +89,39 @@ impl IpSocketAddress {
         }
     }
 
-    pub const fn ip(&self) -> IpAddress {
+    fn ip(&self) -> IpAddress {
         match self {
             IpSocketAddress::Ipv4(addr) => IpAddress::Ipv4(addr.address),
             IpSocketAddress::Ipv6(addr) => IpAddress::Ipv6(addr.address),
         }
     }
 
-    pub const fn port(&self) -> u16 {
+    fn port(&self) -> u16 {
         match self {
             IpSocketAddress::Ipv4(addr) => addr.port,
             IpSocketAddress::Ipv6(addr) => addr.port,
         }
     }
 
-    pub const fn family(&self) -> IpAddressFamily {
+    fn family(&self) -> IpAddressFamily {
         match self {
             IpSocketAddress::Ipv4(_) => IpAddressFamily::Ipv4,
             IpSocketAddress::Ipv6(_) => IpAddressFamily::Ipv6,
         }
     }
-}
 
-impl PartialEq for Ipv4SocketAddress {
-    fn eq(&self, other: &Self) -> bool {
-        self.port == other.port && self.address == other.address
-    }
-}
-
-impl PartialEq for Ipv6SocketAddress {
-    fn eq(&self, other: &Self) -> bool {
-        self.port == other.port
-            && self.flow_info == other.flow_info
-            && self.address == other.address
-            && self.scope_id == other.scope_id
-    }
-}
-
-impl PartialEq for IpSocketAddress {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Ipv4(l0), Self::Ipv4(r0)) => l0 == r0,
-            (Self::Ipv6(l0), Self::Ipv6(r0)) => l0 == r0,
-            _ => false,
+    fn to_std(&self) -> SocketAddr {
+        match (self, self.ip().to_std()) {
+            (IpSocketAddress::Ipv4(addr), IpAddr::V4(ip)) => {
+                SocketAddr::V4(SocketAddrV4::new(ip, addr.port))
+            }
+            (IpSocketAddress::Ipv6(addr), IpAddr::V6(ip)) => SocketAddr::V6(SocketAddrV6::new(
+                ip,
+                addr.port,
+                addr.flow_info,
+                addr.scope_id,
+            )),
+            _ => unreachable!(),
         }
     }
 }
@@ -144,14 +157,5 @@ where
             Err(ErrorCode::AddressInUse | ErrorCode::AccessDenied) => {}
             Err(e) => return Err(e),
         }
-    }
-}
-
-impl UdpSocket {
-    pub fn bind_unspecified(&self) -> Result<(), ErrorCode> {
-        let ip = IpAddress::new_unspecified(self.get_address_family());
-        let port = 0;
-
-        self.bind(IpSocketAddress::new(ip, port))
     }
 }

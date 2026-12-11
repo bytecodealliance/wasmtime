@@ -2,13 +2,13 @@ use core::future::Future as _;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 
-use test_programs::p3::wasi::clocks::monotonic_clock;
+use wasip3::clocks::monotonic_clock;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         sleep_10ms().await;
         sleep_0ms();

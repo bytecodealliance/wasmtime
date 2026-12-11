@@ -1,13 +1,13 @@
 use futures::join;
-use test_programs::p3::wasi::http::types::{ErrorCode, Headers, Request, Response};
-use test_programs::p3::{wit_future, wit_stream};
+use wasip3::http::types::{ErrorCode, Headers, Request, Response};
+use wasip3::{wit_future, wit_stream};
 use wit_bindgen::spawn_local;
 
 struct T;
 
-test_programs::p3::service::export!(T);
+wasip3::http::service::export!(T);
 
-impl test_programs::p3::service::exports::wasi::http::handler::Guest for T {
+impl wasip3::exports::http::handler::Guest for T {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         assert!(request.get_scheme().is_some());
         assert!(request.get_authority().is_some());

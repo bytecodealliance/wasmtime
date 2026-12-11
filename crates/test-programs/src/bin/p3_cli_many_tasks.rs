@@ -1,5 +1,3 @@
-use test_programs::p3::wasi as wasip3;
-
 #[link(wasm_import_module = "wasi:clocks/monotonic-clock@0.3.2")]
 unsafe extern "C" {
     #[link_name = "[async-lower]wait-for"]
@@ -8,9 +6,9 @@ unsafe extern "C" {
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         // Execute it once to ensure we get type information pulled in.
         wasip3::clocks::monotonic_clock::wait_for(0).await;

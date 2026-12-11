@@ -28,13 +28,13 @@ mod b {
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let a = a::a::get_environment();
         let b = b::b::get_environment();
-        let c = test_programs::p3::wasi::cli::environment::get_environment();
+        let c = wasip3::cli::environment::get_environment();
         assert_ne!(a, b);
         assert_ne!(a, c);
         assert_ne!(b, c);

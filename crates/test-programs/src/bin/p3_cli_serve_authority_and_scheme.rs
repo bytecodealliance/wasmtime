@@ -1,12 +1,12 @@
 //! Checks that `serve` fills in the scheme and authority of an incoming request.
-use test_programs::p3::wasi::http::types::{ErrorCode, Fields, Request, Response, Scheme};
-use test_programs::p3::{service, wit_future};
+use wasip3::http::types::{ErrorCode, Fields, Request, Response, Scheme};
+use wasip3::wit_future;
 
 struct T;
 
-service::export!(T);
+wasip3::http::service::export!(T);
 
-impl service::exports::wasi::http::handler::Guest for T {
+impl wasip3::exports::http::handler::Guest for T {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         assert_eq!(
             request.get_authority().as_deref(),

@@ -1,12 +1,11 @@
 use futures::join;
-use test_programs::p3::wasi::sockets::types::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket,
-};
+use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
+use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 const SOME_PORT: u16 = 47; // If the tests pass, this will never actually be connected to.
 
@@ -160,8 +159,8 @@ async fn test_tcp_connect_local_address_change(family: IpAddressFamily) {
             // Note: these assertions are based on observed behavior on Linux,
             // MacOS and Windows, but there is nothing in their official
             // documentation to corroborate this.
-            assert_eq!(before.ip(), ip_unspec);
-            assert_eq!(after.ip(), ip_loopback);
+            assert_eq!(before.ip().to_std(), ip_unspec.to_std());
+            assert_eq!(after.ip().to_std(), ip_loopback.to_std());
             assert_eq!(before.port(), after.port());
         },
         async {
@@ -170,7 +169,7 @@ async fn test_tcp_connect_local_address_change(family: IpAddressFamily) {
     );
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_tcp_connect_unspec(IpAddressFamily::Ipv4).await;
         test_tcp_connect_port_0(IpAddressFamily::Ipv4).await;

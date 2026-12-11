@@ -1,18 +1,18 @@
 use {
-    test_programs::p3::{
-        service::exports::wasi::http::handler::Guest as Handler,
-        wasi::http::{
+    url::Url,
+    wasip3::{
+        exports::http::handler::Guest as Handler,
+        http::{
             client,
             types::{ErrorCode, Fields, Request, Response, Scheme},
         },
         wit_future,
     },
-    url::Url,
 };
 
 struct Component;
 
-test_programs::p3::service::export!(Component);
+wasip3::http::service::export!(Component);
 
 impl Handler for Component {
     // Forward the request body and trailers to a URL specified in a header.

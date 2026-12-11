@@ -42,6 +42,5 @@ skip = [
 ]
 skip-tree = [
     { name = "witx", depth = 20, reason = "dep will never update again" },
-    { name = "region", reason = "unmaintained dep not updating" },
     { name = "backtrace", reason = "waiting to update windows-sys dep" },
 ]

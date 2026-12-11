@@ -1,6 +1,6 @@
-use test_programs::p3::{
-    service::exports::wasi::http::handler::Guest as Handler,
-    wasi::http::{
+use wasip3::{
+    exports::http::handler::Guest as Handler,
+    http::{
         client,
         types::{ErrorCode, Request, Response, Scheme},
     },
@@ -8,7 +8,7 @@ use test_programs::p3::{
 
 struct Component;
 
-test_programs::p3::service::export!(Component);
+wasip3::http::service::export!(Component);
 
 impl Handler for Component {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {

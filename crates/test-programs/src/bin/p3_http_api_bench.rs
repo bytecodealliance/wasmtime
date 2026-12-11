@@ -7,10 +7,10 @@
 //! WASI api multiple times in a loop. The total time in nanoseconds is printed
 //! to stdout.
 
-use test_programs::p3::{
-    wasi::cli::environment,
-    wasi::clocks::monotonic_clock,
-    wasi::http::{
+use wasip3::{
+    cli::environment,
+    clocks::monotonic_clock,
+    http::{
         client,
         types::{ErrorCode, Fields, Request, Response, Scheme, Trailers},
     },
@@ -20,7 +20,7 @@ use wit_bindgen::{FutureWriter, StreamWriter};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 /// Arguments are created, and results dropped, in chunks of this many calls
 /// to bound usage of memory and other resources.
@@ -31,7 +31,7 @@ type BodyWriters = (
     FutureWriter<Result<Option<Trailers>, ErrorCode>>,
 );
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let args = environment::get_arguments();
         let [_, api, iters] = &args[..] else {

@@ -1,16 +1,15 @@
 use futures::join;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
-use test_programs::p3::wasi::sockets::types::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket,
-};
-use test_programs::p3::wit_stream;
+use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
+use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
+use wasip3::wit_stream;
 use wit_bindgen::{FutureReader, StreamReader, StreamResult, StreamWriter};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 /// Test basic functionality.
 async fn test_tcp_ping_pong(family: IpAddressFamily) {
@@ -269,7 +268,7 @@ async fn test_tcp_read_cancellation(family: IpAddressFamily) {
     .await;
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_tcp_ping_pong(IpAddressFamily::Ipv4).await;
         test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv4).await;

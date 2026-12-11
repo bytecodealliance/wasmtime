@@ -1,13 +1,12 @@
 use futures::future::{self, Either};
 use std::pin::pin;
-use test_programs::p3::wasi::clocks::monotonic_clock;
-use test_programs::p3::wasi::sockets::types::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, UdpSocket,
-};
+use test_programs::p3::sockets::*;
+use wasip3::clocks::monotonic_clock;
+use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, UdpSocket};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 // Send without prior `bind` or `connect` performs an implicit bind.
 async fn test_udp_send_without_bind_or_connect(family: IpAddressFamily) {
@@ -58,7 +57,7 @@ async fn test_send_to_closed_receiver(family: IpAddressFamily) {
     }
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv4).await;
         test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv6).await;

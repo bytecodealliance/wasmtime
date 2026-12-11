@@ -1177,6 +1177,13 @@ user-id = 1
 user-login = "alexcrichton"
 user-name = "Alex Crichton"
 
+[[publisher.wasip3]]
+version = "0.11.0+wasi-0.3.2"
+when = "2026-12-03"
+user-id = 1
+user-login = "alexcrichton"
+user-name = "Alex Crichton"
+
 [[publisher.wasm-compose]]
 version = "0.264.0"
 when = "2026-12-02"

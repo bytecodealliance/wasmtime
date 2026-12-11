@@ -1,12 +1,12 @@
 use anyhow::Context;
 use std::io::{self, Read};
-use test_programs::p3::wasi::http::types::{Method, Scheme};
+use wasip3::http::types::{Method, Scheme};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         // Make sure the final body is larger than 1024*1024, but we cannot allocate
         // so much memory directly in the wasm program, so we use the `repeat`
@@ -14,7 +14,7 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
         const LEN: usize = 1024;
         const REPEAT: usize = 1025;
         let mut buffer = [0; LEN];
-        let addr = test_programs::p3::wasi::cli::environment::get_environment()
+        let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
             .unwrap();

@@ -364,7 +364,6 @@ pulley-interpreter-fuzz = { path = 'pulley/fuzz' }
 # Bytecode Alliance maintained dependencies:
 # ---------------------------
 regalloc2 = "0.15.4"
-wasip1 = { version = "1.0.0", default-features = false }
 
 # cap-std family:
 target-lexicon = "0.13.5"
@@ -388,7 +387,9 @@ wasm-compose = { version = "0.264.0", default-features = false }
 json-from-wast = "0.264.0"
 
 wstd = "0.6.5"
-wasip2 = "1.0"
+wasip1 = { version = "1.0.0", default-features = false }
+wasip2 = "1.0.0"
+wasip3 = "0.11.0"
 
 # Non-Bytecode Alliance maintained dependencies:
 # --------------------------

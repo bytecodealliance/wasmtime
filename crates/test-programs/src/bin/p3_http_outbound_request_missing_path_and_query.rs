@@ -1,12 +1,12 @@
-use test_programs::p3::wasi::http::client::send;
-use test_programs::p3::wasi::http::types::{Fields, Method, Request, Scheme};
-use test_programs::p3::wit_future;
+use wasip3::http::client::send;
+use wasip3::http::types::{Fields, Method, Request, Scheme};
+use wasip3::wit_future;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let fields = Fields::new();
         let (_, rx) = wit_future::new(|| Ok(None));

@@ -1,18 +1,29 @@
-use test_programs::{
-    p3::wasi::sockets::types::{
-        ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4Address, Ipv6Address, UdpSocket,
-    },
-    sockets::supports_ipv6,
+use test_programs::{p3::sockets::*, sockets::supports_ipv6};
+use wasip3::sockets::types::{
+    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4Address, Ipv6Address, UdpSocket,
 };
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 // If the tests work as expected, these will never actually be connected to:
 const SOME_PORT: u16 = 47;
 const SOME_PUBLIC_IPV4: Ipv4Address = (123, 234, 12, 34);
 const SOME_PUBLIC_IPV6: Ipv6Address = (123, 234, 0, 0, 0, 0, 0, 34);
+
+pub trait UdpSocketExt {
+    fn bind_unspecified(&self) -> Result<(), ErrorCode>;
+}
+
+impl UdpSocketExt for UdpSocket {
+    fn bind_unspecified(&self) -> Result<(), ErrorCode> {
+        let ip = IpAddress::new_unspecified(self.get_address_family());
+        let port = 0;
+
+        self.bind(IpSocketAddress::new(ip, port))
+    }
+}
 
 fn test_udp_connect_disconnect_reconnect(family: IpAddressFamily) {
     let remote1 = IpSocketAddress::new(IpAddress::new_loopback(family), 4321);
@@ -33,13 +44,22 @@ fn test_udp_connect_disconnect_reconnect(family: IpAddressFamily) {
     ));
 
     client.connect(remote1).unwrap();
-    assert_eq!(client.get_remote_address().unwrap(), remote1);
+    assert_eq!(
+        client.get_remote_address().unwrap().to_std(),
+        remote1.to_std()
+    );
 
     client.connect(remote1).unwrap();
-    assert_eq!(client.get_remote_address().unwrap(), remote1);
+    assert_eq!(
+        client.get_remote_address().unwrap().to_std(),
+        remote1.to_std()
+    );
 
     client.connect(remote2).unwrap();
-    assert_eq!(client.get_remote_address().unwrap(), remote2);
+    assert_eq!(
+        client.get_remote_address().unwrap().to_std(),
+        remote2.to_std()
+    );
 
     client.disconnect().unwrap();
     assert!(matches!(
@@ -48,7 +68,10 @@ fn test_udp_connect_disconnect_reconnect(family: IpAddressFamily) {
     ));
 
     client.connect(remote1).unwrap();
-    assert_eq!(client.get_remote_address().unwrap(), remote1);
+    assert_eq!(
+        client.get_remote_address().unwrap().to_std(),
+        remote1.to_std()
+    );
 }
 
 // `disconnect` should keep the socket bound.
@@ -101,8 +124,8 @@ fn test_udp_connect_local_address_change(family: IpAddressFamily) {
     // Note: these assertions are based on observed behavior on Linux, MacOS and
     // Windows, but there is nothing in their official documentation to
     // corroborate this.
-    assert_eq!(loopback_if1, loopback_if2);
-    assert_ne!(loopback_if1, public_if);
+    assert_eq!(loopback_if1.to_std(), loopback_if2.to_std());
+    assert_ne!(loopback_if1.to_std(), public_if.to_std());
 }
 
 /// 0 is not a valid remote port.
@@ -194,12 +217,15 @@ async fn test_udp_connect_and_send(family: IpAddressFamily) {
     client.bind(unspecified_port).unwrap();
 
     client.connect(remote).unwrap();
-    assert_eq!(client.get_remote_address().unwrap(), remote);
+    assert_eq!(
+        client.get_remote_address().unwrap().to_std(),
+        remote.to_std()
+    );
 
     client.send(b"hello".into(), None).await.unwrap();
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let supports_ipv6 = supports_ipv6();
 

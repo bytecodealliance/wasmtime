@@ -1,8 +1,6 @@
-use test_programs::p3::wasi as wasip3;
-
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 fn test_wasip3() {
     use wasip3::sockets::types::{
@@ -53,7 +51,7 @@ fn test_wasip2() {
     ));
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_wasip2();
         test_wasip3();

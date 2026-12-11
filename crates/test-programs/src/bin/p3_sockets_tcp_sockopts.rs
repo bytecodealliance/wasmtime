@@ -1,12 +1,11 @@
 use futures::join;
-use test_programs::p3::wasi::sockets::types::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket,
-};
+use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
+use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 const SECOND: u64 = 1_000_000_000;
 
@@ -216,7 +215,7 @@ async fn test_tcp_sockopt_after_listen(family: IpAddressFamily) {
     }
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_tcp_sockopt_defaults(IpAddressFamily::Ipv4);
         test_tcp_sockopt_input_ranges(IpAddressFamily::Ipv4);
