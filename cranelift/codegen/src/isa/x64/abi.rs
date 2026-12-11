@@ -623,13 +623,9 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         _frame_layout: &FrameLayout,
     ) -> SmallInstVec<Self::I> {
         let rbp = Gpr::RBP;
-        let rsp = Gpr::RSP;
 
+        // RSP was already restored from RBP in `gen_clobber_restore`.
         let mut insts = SmallVec::new();
-        // `mov %rbp, %rsp`
-        insts.push(Inst::External {
-            inst: asm::inst::movq_mr::new(Writable::from_reg(rsp), rbp).into(),
-        });
         // `pop %rbp`
         insts.push(Inst::External {
             inst: asm::inst::popq_o::new(Writable::from_reg(rbp)).into(),
@@ -854,20 +850,13 @@ impl ABIMachineSpec for X64ABIMachineSpec {
             cur_offset += ty.bytes();
         }
 
-        // Adjust RSP back upward. With a frame pointer this is skipped: every
-        // caller follows this with `gen_epilogue_frame_restore`, whose
-        // `mov %rbp, %rsp` resets RSP anyway.
-        if frame_layout.setup_area_size == 0 {
-            let stack_size = frame_layout.fixed_frame_storage_size
-                + frame_layout.clobber_size
-                + frame_layout.outgoing_args_size;
-            if stack_size > 0 {
-                let rsp = Writable::from_reg(regs::rsp());
-                let stack_size = i32::try_from(stack_size)
-                    .expect("`stack_size` is too large to fit in a 32-bit immediate");
-                insts.push(Inst::addq_mi(rsp, stack_size));
-            }
-        }
+        // Pop the clobber area and the fixed frame by restoring RSP from RBP.
+        // x64 always sets up a frame pointer (see `compute_frame_layout`), so
+        // this is cheaper than adding the frame size back to RSP.
+        // `mov %rbp, %rsp`
+        insts.push(Inst::External {
+            inst: asm::inst::movq_mr::new(Writable::from_reg(Gpr::RSP), Gpr::RBP).into(),
+        });
 
         insts
     }
