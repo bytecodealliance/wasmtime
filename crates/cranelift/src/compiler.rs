@@ -2392,8 +2392,10 @@ fn clif_to_env_frame_tables<'a>(
                 .bits();
             let func_key = FuncKey::from_raw_u64(func_key);
             let frame_descriptor = *frame_descriptor_indices.entry(slot).or_insert_with(|| {
-                let slot_to_fp_offset =
-                    frame_layout.frame_to_fp_offset - frame_layout.stackslots[slot].offset;
+                // The Wasm state slot is created with default alignment.
+                let state_slot = &frame_layout.stackslots[slot];
+                assert_eq!(state_slot.align_down_shift, 0);
+                let slot_to_fp_offset = frame_layout.frame_to_fp_offset - state_slot.offset;
                 let descriptor = frame_descriptors
                     .get(&func_key)
                     .expect("frame descriptor not present for FuncKey");

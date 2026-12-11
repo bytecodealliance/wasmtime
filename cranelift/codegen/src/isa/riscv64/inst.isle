@@ -2458,7 +2458,7 @@
 (extern constructor gen_fp_offset_amode gen_fp_offset_amode)
 
 ;; Generates an AMode that points to a stack slot + offset.
-(decl gen_stack_slot_amode (StackSlot i64) AMode)
+(decl pure partial gen_stack_slot_amode (StackSlot i64) AMode)
 (extern constructor gen_stack_slot_amode gen_stack_slot_amode)
 
 ;; Generates a AMode that points to a constant in the constant pool.
@@ -2502,7 +2502,8 @@
 ;; Similarly if the value is a `stack_addr` we can also turn that into an sp offset.
 (rule 1 (amode_inner (stack_addr _ ss ss_offset) amode_offset)
   (if-let combined_offset (i32_checked_add ss_offset amode_offset))
-  (gen_stack_slot_amode ss combined_offset))
+  (if-let amode (gen_stack_slot_amode ss combined_offset))
+  amode)
 
 
 ;; Helpers for sinkable loads ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

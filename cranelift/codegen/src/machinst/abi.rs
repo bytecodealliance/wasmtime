@@ -102,8 +102,8 @@ use crate::CodegenError;
 use crate::FxHashMap;
 use crate::HashMap;
 use crate::entity::SecondaryMap;
+use crate::ir::types::*;
 use crate::ir::{ArgumentExtension, ArgumentPurpose, ExceptionTag, Signature};
-use crate::ir::{StackSlotKey, types::*};
 use crate::isa::TargetIsa;
 use crate::settings::ProbestackStrategy;
 use crate::{ir, isa};
@@ -397,6 +397,9 @@ pub trait ABIMachineSpec {
 
     /// Returns required stack alignment in bytes.
     fn stack_align(call_conv: isa::CallConv) -> u32;
+
+    /// Whether stack_addr can align an explicit slot within padded backing storage.
+    const CAN_REALIGN_STACK_SLOTS: bool = false;
 
     /// Process a list of parameters or return values and allocate them to registers
     /// and stack slots.
@@ -1198,8 +1201,8 @@ pub struct Callee<M: ABIMachineSpec> {
     dynamic_stackslots: PrimaryMap<DynamicStackSlot, u32>,
     /// Offsets to each sized stackslot.
     sized_stackslots: PrimaryMap<StackSlot, u32>,
-    /// Descriptors for sized stackslots.
-    sized_stackslot_keys: SecondaryMap<StackSlot, Option<StackSlotKey>>,
+    /// Whether an explicit slot needs address alignment at run time.
+    has_overaligned_slots: bool,
     /// Total stack size of all stackslots
     stackslots_size: u32,
     /// Stack size to be reserved for outgoing arguments.
@@ -1302,7 +1305,8 @@ impl<M: ABIMachineSpec> Callee<M> {
         // Compute sized stackslot locations and total stackslot size.
         let mut end_offset: u32 = 0;
         let mut sized_stackslots = PrimaryMap::new();
-        let mut sized_stackslot_keys = SecondaryMap::new();
+        let abi_align = M::stack_align(call_conv);
+        let mut has_overaligned_slots = false;
 
         for (stackslot, data) in f.sized_stack_slots.iter() {
             // We start our computation possibly unaligned where the previous
@@ -1313,30 +1317,50 @@ impl<M: ABIMachineSpec> Callee<M> {
             //
             // We always at least machine-word-align slots, but also
             // satisfy the user's requested alignment.
-            debug_assert!(data.align_shift < 32);
-            // The frame is only as aligned as the ABI's stack alignment, so a
-            // slot can't be more aligned than that.
-            let requested_align = 1u32 << data.align_shift;
-            if requested_align > M::stack_align(call_conv) {
-                return Err(CodegenError::Unsupported(format!(
-                    "stack slot alignment of {requested_align} bytes is larger than the \
-                     stack alignment of {} bytes",
-                    M::stack_align(call_conv)
-                )));
-            }
-            let align = core::cmp::max(M::word_bytes(), requested_align);
+            let requested_align = 1u32
+                .checked_shl(data.align_shift.into())
+                .ok_or(CodegenError::ImplLimitExceeded)?;
+            let (align, padding) = if requested_align > abi_align {
+                has_overaligned_slots = true;
+                if !M::CAN_REALIGN_STACK_SLOTS {
+                    return Err(CodegenError::Unsupported(format!(
+                        "stack slot alignment of {requested_align} bytes is larger than the \
+                         stack alignment of {abi_align} bytes"
+                    )));
+                }
+                // Both the frame and the reservation start are ABI-aligned. The
+                // next requested boundary is at most this many bytes away.
+                (abi_align, requested_align - abi_align)
+            } else {
+                (core::cmp::max(M::word_bytes(), requested_align), 0)
+            };
             let mask = align - 1;
             let start_offset = checked_round_up(unaligned_start_offset, mask)
                 .ok_or(CodegenError::ImplLimitExceeded)?;
 
-            // The end offset is the start offset increased by the size
+            // Round this biased address down at run time, before adding any
+            // stack_addr displacement. The entire slot stays in its reservation.
+            let start_offset = start_offset
+                .checked_add(padding)
+                .ok_or(CodegenError::ImplLimitExceeded)?;
             end_offset = start_offset
                 .checked_add(data.size)
                 .ok_or(CodegenError::ImplLimitExceeded)?;
 
             debug_assert_eq!(stackslot.as_u32() as usize, sized_stackslots.len());
             sized_stackslots.push(start_offset);
-            sized_stackslot_keys[stackslot] = data.key;
+        }
+
+        // Stack maps encode fixed SP-relative offsets. Other slots in the
+        // same frame may still use dynamic alignment.
+        if has_overaligned_slots
+            && f.dfg
+                .user_stack_map_slots()
+                .any(|slot| f.sized_stack_slots[slot].align_down_shift(abi_align) != 0)
+        {
+            return Err(CodegenError::Unsupported(
+                "stack map refers to a dynamically aligned stack slot".into(),
+            ));
         }
 
         // Compute dynamic stackslot locations and total stackslot size.
@@ -1403,7 +1427,7 @@ impl<M: ABIMachineSpec> Callee<M> {
             dynamic_stackslots,
             dynamic_type_sizes,
             sized_stackslots,
-            sized_stackslot_keys,
+            has_overaligned_slots,
             stackslots_size,
             outgoing_args_size: 0,
             tail_args_size,
@@ -2289,6 +2313,17 @@ impl<M: ABIMachineSpec> Callee<M> {
         }
     }
 
+    /// Ordinary functions can skip looking up the slot declaration at each use.
+    #[inline]
+    pub fn has_overaligned_slots(&self) -> bool {
+        self.has_overaligned_slots
+    }
+
+    /// Number of low address bits to clear to obtain the slot base.
+    pub fn stackslot_align_down_shift(&self, slot: &ir::StackSlotData) -> u8 {
+        slot.align_down_shift(M::stack_align(self.call_conv))
+    }
+
     /// Get the raw offset of a sized stackslot in the slot region.
     pub fn sized_stackslot_offset(&self, slot: StackSlot) -> u32 {
         self.sized_stackslots[slot]
@@ -2631,14 +2666,15 @@ impl<M: ABIMachineSpec> Callee<M> {
     /// stack slots, so that runtimes and unwinders can observe state
     /// set up by compiled code in stackslots allocated for that
     /// purpose.
-    pub fn frame_slot_metadata(&self) -> MachBufferFrameLayout {
+    pub fn frame_slot_metadata(&self, slots: &ir::StackSlots) -> MachBufferFrameLayout {
         let frame_to_fp_offset = self.sp_to_fp_offset();
         let mut stackslots = SecondaryMap::with_capacity(self.sized_stackslots.len());
         let storage_area_base = self.frame_layout().outgoing_args_size;
         for (slot, storage_area_offset) in &self.sized_stackslots {
             stackslots[slot] = MachBufferStackSlot {
                 offset: storage_area_base.checked_add(*storage_area_offset).unwrap(),
-                key: self.sized_stackslot_keys[slot],
+                key: slots[slot].key,
+                align_down_shift: self.stackslot_align_down_shift(&slots[slot]),
             };
         }
         MachBufferFrameLayout {

@@ -282,6 +282,8 @@ pub struct S390xMachineDeps;
 impl IsaFlags for s390x_settings::Flags {}
 
 impl ABIMachineSpec for S390xMachineDeps {
+    const CAN_REALIGN_STACK_SLOTS: bool = true;
+
     type I = Inst;
 
     type F = s390x_settings::Flags;

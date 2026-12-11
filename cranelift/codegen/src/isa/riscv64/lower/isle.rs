@@ -529,11 +529,14 @@ impl generated_code::Context for RV64IsleContext<'_, '_, MInst, Riscv64Backend> 
         AMode::FPOffset(offset)
     }
 
-    fn gen_stack_slot_amode(&mut self, ss: StackSlot, offset: i64) -> AMode {
+    fn gen_stack_slot_amode(&mut self, ss: StackSlot, offset: i64) -> Option<AMode> {
+        if self.stackslot_align_mask(ss).is_some() {
+            return None;
+        }
         // Offset from beginning of stackslot area.
         let stack_off = self.lower_ctx.abi().sized_stackslot_offsets()[ss] as i64;
         let sp_off: i64 = stack_off + offset;
-        AMode::SlotOffset(sp_off)
+        Some(AMode::SlotOffset(sp_off))
     }
 
     fn gen_const_amode(&mut self, c: VCodeConstant) -> AMode {
