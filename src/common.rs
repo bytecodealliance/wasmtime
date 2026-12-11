@@ -13,6 +13,9 @@ use wasmtime_wasi::WasiCtxBuilder;
 #[cfg(feature = "component-model")]
 use wasmtime::component::Component;
 
+#[cfg(any(feature = "cranelift", feature = "winch"))]
+mod file_backed;
+
 /// Whether or not WASIp3 is enabled by default.
 pub const P3_DEFAULT: bool = cfg!(feature = "component-model-async");
 
@@ -284,7 +287,14 @@ impl RunCommon {
                         }
                     }
                     Some(wasmtime::CodeHint::Module) | None => {
-                        RunTarget::Core(code.compile_module()?)
+                        let module = if self.common.debug.file_backed == Some(true)
+                            && engine.get_guest_debug()
+                        {
+                            file_backed::compile(engine, &code)?
+                        } else {
+                            code.compile_module()?
+                        };
+                        RunTarget::Core(module)
                     }
                 }
             }

@@ -104,7 +104,10 @@ futures = { workspace = true, optional = true }
 pin-project-lite = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, optional = true, features = ["mm", "process"] }
+rustix = { workspace = true, optional = true, features = ["fs", "mm", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, optional = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 backtrace = { workspace = true }
@@ -650,6 +653,8 @@ run = [
   "wasmtime/wave",
   "dep:tokio",
   "dep:rustix",
+  "dep:tempfile",
+  "dep:windows-sys",
   "dep:wasmtime-cli-flags",
   "wasmtime-cli-flags?/runtime",
   "wasmtime-cli-flags?/async",
@@ -678,6 +683,8 @@ wizer = [
   "dep:tokio",
   "wasmtime/wave",
   "dep:rustix",
+  "dep:tempfile",
+  "dep:windows-sys",
   "dep:wasmtime-cli-flags",
   "wasmtime-cli-flags?/runtime",
 ]
