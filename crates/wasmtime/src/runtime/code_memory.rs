@@ -405,7 +405,7 @@ impl CodeMemory {
             self.wasm_bytecode_end_for_module(StaticModuleIndex::from_u32(index.as_u32() - 1))?
         };
         let end = self.wasm_bytecode_end_for_module(index)?;
-        Some(&self.wasm_bytecode()[start..end])
+        Some(&self.wasm_bytecode()[start..end]).filter(|wasm| !wasm.is_empty())
     }
 
     /// Publishes the internal ELF image to be ready for execution.

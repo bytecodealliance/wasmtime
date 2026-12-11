@@ -110,8 +110,8 @@ impl Replayer {
             objects: Objects::default(),
             mode: Mode::Replaying(Replaying {
                 trace: trace.into(),
-                // `Trace` checks the magic.
-                offset: codec::MAGIC.len(),
+                // `Trace` checks the header.
+                offset: codec::HEADER_LEN,
                 parked: TryVec::new(),
             }),
             failure: None,
@@ -251,7 +251,7 @@ impl Replayer {
         let (tag, mut body) = reader.record()?;
         self.replaying().offset = reader.position();
         self.replay_record(tag, &mut body)?;
-        if tag == codec::END {
+        if tag == Tag::End {
             reader.end()?;
         }
         self.failed = false;
@@ -267,31 +267,28 @@ impl Replayer {
         }
     }
 
-    fn replay_record(&mut self, tag: u8, body: &mut Reader<'_>) -> Result<()> {
+    fn replay_record(&mut self, tag: Tag, body: &mut Reader<'_>) -> Result<()> {
         ensure!(
             self.pending_startup.is_none()
-                || matches!(
-                    tag,
-                    codec::ENTER_WASM | codec::MEMORY_WRITE | codec::GLOBAL_WRITE
-                ),
+                || matches!(tag, Tag::EnterWasm | Tag::MemoryWrite | Tag::GlobalWrite),
             "instance startup missing from trace"
         );
         // Guest code that ran last must be checked against the trace, by one of
         // these records, before anything else happens.
-        if !matches!(tag, codec::ENTER_HOST | codec::LEAVE_WASM) {
+        if !matches!(tag, Tag::EnterHost | Tag::LeaveWasm) {
             self.require_idle()?;
         }
         match tag {
-            codec::ENTER_WASM => self.enter_wasm(body),
-            codec::ENTER_HOST => self.enter_host(body),
-            codec::LEAVE_HOST => self.leave_host(body),
-            codec::LEAVE_WASM => self.leave_wasm(body),
-            codec::HOST => self.init().host(body),
-            codec::MODULE => self.init().module(body),
-            codec::GLOBAL => self.init().global(body),
-            codec::MEMORY => self.init().memory(body),
-            codec::TABLE => self.init().table(body),
-            codec::INSTANCE => {
+            Tag::EnterWasm => self.enter_wasm(body),
+            Tag::EnterHost => self.enter_host(body),
+            Tag::LeaveHost => self.leave_host(body),
+            Tag::LeaveWasm => self.leave_wasm(body),
+            Tag::Host => self.init().host(body),
+            Tag::Module => self.init().module(body),
+            Tag::Global => self.init().global(body),
+            Tag::Memory => self.init().memory(body),
+            Tag::Table => self.init().table(body),
+            Tag::Instance => {
                 // Allocating the instance may collect garbage.
                 self.publish_parked(None)?;
                 let (instance, startup) = self.init().instance(body)?;
@@ -299,22 +296,21 @@ impl Replayer {
                 self.pending_startup = startup;
                 Ok(())
             }
-            codec::MEMORY_WRITE => self.memory_write(body),
-            codec::MEMORY_RESIZE => self.memory_resize(body),
-            codec::GLOBAL_WRITE => self.global_write(body),
+            Tag::MemoryWrite => self.memory_write(body),
+            Tag::MemoryResize => self.memory_resize(body),
+            Tag::GlobalWrite => self.global_write(body),
             // The guest code that grows reads these records itself (see
             // `StoreOpaque::rr_growth_begin`), so this growth did not happen.
-            codec::GUEST_GROWTH => {
+            Tag::GuestGrowth => {
                 bail!("the guest diverged from the trace: it should have grown a memory or table")
             }
-            codec::END => {
+            Tag::End => {
                 // Activations may remain parked at host calls if the
                 // recording ended while they were unfinished.
                 body.end()?;
                 self.finished = true;
                 Ok(())
             }
-            _ => bail!("unknown trace record {tag}"),
         }
     }
 
@@ -424,17 +420,12 @@ impl Replayer {
         let store = self.store.as_context_mut().0;
         let results = match &result {
             Ok(()) => Ok(activation.results(store)?),
-            Err(e) => Err(e),
+            Err(e) => Err(Failure::new(e)?.returned_to_host()),
         };
         self.scratch.clear();
         let mut writer = Writer::new(&mut self.scratch);
         writer.encode(&activation.call)?;
-        writer.outcome(
-            results.as_deref().map_err(|e| *e),
-            true,
-            store,
-            store.rr_objects(),
-        )?;
+        writer.outcome(results.as_deref().map_err(|f| f), store, store.rr_objects())?;
         ensure!(
             body.bytes() == &self.scratch[..],
             "the guest diverged from the trace: it returned different results{}",

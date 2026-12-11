@@ -17,9 +17,10 @@ impl Session {
         }
         let n = self.objects.add_host_func(store, func)?;
         let id = FuncId::Host(n);
-        self.record(codec::HOST, |w, objects| {
+        self.record(Tag::Host, |w, objects| {
             let f = &objects.funcs[id];
             w.u32(n)?;
+            w.encode(&codec::FuncTypeKind::Inline)?;
             w.kinds(&f.params)?;
             w.kinds(&f.results)
         })?;
@@ -41,7 +42,7 @@ impl Session {
         let value = global._get(store);
         self.import_refs(store, core::slice::from_ref(&value))?;
         let n = self.objects.add_host_global(store, global)?;
-        self.record(codec::GLOBAL, |w, objects| {
+        self.record(Tag::Global, |w, objects| {
             w.u32(n)?;
             w.encode(&kind)?;
             w.bool(ty.mutability() == crate::Mutability::Var)?;
@@ -68,9 +69,21 @@ impl Session {
             Some((id, _)) => id,
             None => {
                 let id = self.objects.modules.push(module.clone())?;
-                self.record(codec::MODULE, |w, _| {
+                self.record(Tag::Module, |w, _| {
                     w.encode(&id)?;
-                    w.encode(&**module.checksum())
+                    w.encode(&**module.checksum())?;
+                    let compiled = module.compiled_module();
+                    if compiled.generated() {
+                        // Recording engines keep the bytecode of the modules
+                        // that Wasmtime generated.
+                        let Some(wasm) = compiled.bytecode() else {
+                            crate::bail_bug!("generated module without its bytecode");
+                        };
+                        w.encode(&codec::ModuleSource::Embedded)?;
+                        w.blob(|w| w.bytes(wasm))
+                    } else {
+                        w.encode(&codec::ModuleSource::Provided)
+                    }
                 })?;
                 id
             }
@@ -115,7 +128,7 @@ impl Session {
         }
         // The instance's ID, which `Objects::register_instance` assigns next.
         let id = self.objects.instances.next_key();
-        self.record(codec::INSTANCE, |w, _| {
+        self.record(Tag::Instance, |w, _| {
             w.encode(&id)?;
             w.encode(&module_id)?;
             imports.iter().try_for_each(|import| match import {
@@ -164,7 +177,7 @@ impl StoreOpaque {
         self.rr_register(|store, session| {
             let ty = memory.wasmtime_ty(store);
             let n = session.objects.add_host_memory(store, memory)?;
-            session.record(codec::MEMORY, |w, _| {
+            session.record(Tag::Memory, |w, _| {
                 w.u32(n)?;
                 w.bool(ty.idx_type == wasmtime_environ::IndexType::I64)?;
                 w.u8(ty.page_size_log2)?;
@@ -188,7 +201,7 @@ impl StoreOpaque {
                 .map(|func| session.import_func(store, func))
                 .transpose()?;
             let n = session.objects.add_host_table(store, table)?;
-            session.record(codec::TABLE, |w, _| {
+            session.record(Tag::Table, |w, _| {
                 w.u32(n)?;
                 w.encode(&kind)?;
                 w.bool(ty.is_64())?;

@@ -17,7 +17,7 @@ impl StoreOpaque {
         };
         // SAFETY: the flags belong to a live component instance in this store.
         let value = unsafe { flags.as_ref().get_i32() };
-        let result = self.rr_session().record(codec::GLOBAL_WRITE, |w, _| {
+        let result = self.rr_session().record(Tag::GlobalWrite, |w, _| {
             w.encode(&id)?;
             w.u32(value.cast_unsigned())
         });

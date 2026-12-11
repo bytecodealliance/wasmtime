@@ -120,6 +120,7 @@ impl<'a> ObjectBuilder<'a> {
             data_align,
             runtime_data,
             wasm,
+            generated,
             ..
         } = translation;
 
@@ -192,6 +193,7 @@ impl<'a> ObjectBuilder<'a> {
                 code_section_offset: debuginfo.wasm_file.code_section_offset,
                 has_wasm_debuginfo: self.tunables.parse_wasm_debuginfo,
                 dwarf: dwarf.into(),
+                generated,
             },
             checksum: WasmChecksum::from_binary(wasm, self.tunables.rr.is_some()),
         })
@@ -220,7 +222,8 @@ impl<'a> ObjectBuilder<'a> {
     /// pair of new ELF sections.
     ///
     /// `modules` is an iterator of raw Wasm binary slices, one per core
-    /// module, in `StaticModuleIndex` order.
+    /// module, in `StaticModuleIndex` order. An empty slice records that a
+    /// module's bytecode is not kept.
     pub fn append_wasm_bytecode<'b>(&mut self, modules: impl IntoIterator<Item = &'b [u8]>) {
         let bytecode_id = self.obj.add_section(
             self.obj.segment_name(StandardSegment::Data).to_vec(),

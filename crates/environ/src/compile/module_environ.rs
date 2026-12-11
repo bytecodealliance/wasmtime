@@ -116,6 +116,10 @@ pub struct ModuleTranslation<'data> {
     /// themselves.
     pub wasm: &'data [u8],
 
+    /// Whether Wasmtime generated this module itself (e.g., a
+    /// component's adapter module).
+    pub generated: bool,
+
     /// The byte offset of this module's Wasm binary within the outer
     /// binary (e.g. a component). For standalone modules this is 0.
     /// This is used to convert component-relative source locations to
@@ -336,6 +340,7 @@ impl<'data> ModuleTranslation<'data> {
         Self {
             module: Module::new(module_index),
             wasm: &[],
+            generated: false,
             wasm_module_offset: 0,
             function_body_inputs: PrimaryMap::default(),
             known_imported_functions: SecondaryMap::default(),

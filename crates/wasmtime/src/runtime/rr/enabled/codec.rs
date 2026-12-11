@@ -1,58 +1,156 @@
-//! Versioned wire format. All lengths and numbers are little endian.
+//! Wire format. All lengths and numbers are little endian.
 //!
-//! Each record has a one-byte tag and a four-byte payload length. The format is
-//! versioned independently of Wasmtime: changing it requires changing MAGIC.
+//! A trace begins with a header, `WTRR` and the format's [`VERSION`] as a
+//! `u32`, and then is a sequence of records, each with a one-byte [`Tag`] and
+//! a four-byte payload length.
 //!
 //! Traces are written with a [`Writer`] and read with a [`Reader`], whose
 //! methods correspond to each other. Types with an encoding implement
-//! [`Codec`], which pairs their encoding and decoding.
+//! [`Codec`], which pairs their encoding and decoding. The kinds of things in
+//! traces, such as records, are enums whose variants are encoded as one byte
+//! each (see `byte_enum!`).
+//!
+//! # Compatibility
+//!
+//! A trace that an older version of Wasmtime recorded must always replay
+//! correctly in a newer one. So once released, the encodings of records, and
+//! of everything in them, must not change. The format evolves as the core Wasm
+//! binary format does, by giving meaning to what was previously invalid:
+//!
+//! * A new kind of record, or a new variant of anything that a byte encodes,
+//!   gets a new tag value.
+//! * An encoding that must change gets a new tag value; the old one is then still
+//!   read in a compatible way.
+//! * Tag values are never reused for something else.
+//!
+//! Readers reject everything that they do not know, such as a record with a
+//! tag from a newer version of Wasmtime, so that newer traces fail cleanly
+//! rather than replaying incorrectly. None of this changes [`VERSION`].
 
 use super::{Checksum, Objects};
 use crate::prelude::*;
 use crate::store::StoreOpaque;
-use crate::{Func, HeapType, RefType, Trap, Val, ValType};
+use crate::{Func, HeapType, OutOfMemory, RefType, Trap, Val, ValType};
+use core::fmt;
 
-pub(super) const MAGIC: &[u8; 8] = b"WTRR\0\0\0\x0d";
-/// The end of the trace.
-pub(super) const END: u8 = 0;
-/// A call from the host into Wasm: `[function ID, call ID, arguments]`.
-pub(super) const ENTER_WASM: u8 = 1;
-/// The return of a call into Wasm: `[call ID, outcome]`.
-pub(super) const LEAVE_WASM: u8 = 2;
-/// A call from Wasm to the host: `[function ID, call ID, arguments]`.
-pub(super) const ENTER_HOST: u8 = 3;
-/// The return of a call to the host: `[call ID, outcome]`.
-pub(super) const LEAVE_HOST: u8 = 4;
-/// A write to a memory by the host: `[memory ID, offset, bytes]`.
-pub(super) const MEMORY_WRITE: u8 = 5;
-/// A memory's growth by the host: `[memory ID, new size in bytes]`.
-pub(super) const MEMORY_RESIZE: u8 = 6;
+/// The first bytes of a trace.
+const MAGIC: &[u8; 4] = b"WTRR";
 
-/// A host function's definition: `[n, parameter types, result types]`. This
-/// defines `FuncId::Host(n)`, where `n` is the number of host functions that
-/// the trace defined before it.
-pub(super) const HOST: u8 = 7;
-/// A module's first instantiation: `[id, SHA-256 of its bytecode]`.
-pub(super) const MODULE: u8 = 8;
-/// An instance's creation: `[id, module id, imports]`, where `id` is the
-/// number of instances created before it, and each import is the `FuncId` or
-/// `EntityId` of its object.
-pub(super) const INSTANCE: u8 = 9;
-/// A global that the host created: `[n, type, mutability, value]`. Like
-/// `HOST`, this defines `EntityId::Host(n)` among globals.
-pub(super) const GLOBAL: u8 = 10;
-/// A memory that the host created: `[n, type]`. Like `HOST`, this defines
-/// `EntityId::Host(n)` among memories.
-pub(super) const MEMORY: u8 = 11;
-/// A table that the host created: `[n, type, initial element]`. Like `HOST`,
-/// this defines `EntityId::Host(n)` among tables.
-pub(super) const TABLE: u8 = 12;
-/// A guest's `memory.grow` or `table.grow`: `[growth, succeeded]`; see
-/// `growth::Growth`. These come between the records of the guest's calls to
-/// and returns from the host, where the guest grew.
-pub(super) const GUEST_GROWTH: u8 = 13;
-/// The host's write to a component instance flag: `[global ID, value]`.
-pub(super) const GLOBAL_WRITE: u8 = 14;
+/// The version of the format.
+///
+/// This changes only if the format must be redesigned in a way that the rules
+/// above can't accommodate, so that older versions of Wasmtime reject newer
+/// traces up front. Newer versions must then still replay traces of every
+/// older version.
+pub(super) const VERSION: u32 = 14;
+
+/// The length of a trace's header.
+pub(super) const HEADER_LEN: usize = MAGIC.len() + 4;
+
+/// Defines a field-less enum, each of whose variants is encoded as its
+/// discriminant, one byte. Decoding rejects any other byte, as from a newer
+/// version of the format. These bytes must not change once released.
+macro_rules! byte_enum {
+    (
+        $(#[$attr:meta])*
+        pub(super) enum $name:ident ($what:literal) {
+            $($(#[$vattr:meta])* $variant:ident = $byte:literal,)*
+        }
+    ) => {
+        $(#[$attr])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        pub(super) enum $name {
+            $($(#[$vattr])* $variant = $byte,)*
+        }
+
+        impl Codec for $name {
+            fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
+                writer.u8(*self as u8)
+            }
+
+            fn decode(reader: &mut Reader<'_>) -> Result<Self> {
+                match reader.u8()? {
+                    $($byte => Ok(Self::$variant),)*
+                    byte => bail!(
+                        "unknown {} {byte} in record/replay trace, which may be from a newer \
+                         version of Wasmtime",
+                        $what,
+                    ),
+                }
+            }
+        }
+    };
+}
+pub(super) use byte_enum;
+
+byte_enum! {
+    /// The kind of a record.
+    pub(super) enum Tag("record") {
+        /// The end of the trace.
+        End = 0,
+        /// A call from the host into Wasm: `[function ID, call ID, arguments]`.
+        EnterWasm = 1,
+        /// The return of a call into Wasm: `[call ID, outcome]`.
+        LeaveWasm = 2,
+        /// A call from Wasm to the host: `[function ID, call ID, arguments]`.
+        EnterHost = 3,
+        /// The return of a call to the host: `[call ID, outcome]`.
+        LeaveHost = 4,
+        /// A write to a memory by the host: `[memory ID, offset, bytes]`.
+        MemoryWrite = 5,
+        /// A memory's growth by the host: `[memory ID, new size in bytes]`.
+        MemoryResize = 6,
+        /// A host function's definition: `[n, kind]`, and then its type as
+        /// [`FuncTypeKind`] describes. This defines `FuncId::Host(n)`, where `n`
+        /// is the number of host functions that the trace defined before it.
+        Host = 7,
+        /// A module's first instantiation: `[id, SHA-256 of its bytecode, source]`,
+        /// and then as [`ModuleSource`] describes.
+        Module = 8,
+        /// An instance's creation: `[id, module id, imports]`, where `id` is the
+        /// number of instances created before it, and each import is the
+        /// `FuncId` or `EntityId` of its object.
+        Instance = 9,
+        /// A global that the host created: `[n, type, mutability, value]`. Like
+        /// `Host`, this defines `EntityId::Host(n)` among globals.
+        Global = 10,
+        /// A memory that the host created: `[n, type]`. Like `Host`, this
+        /// defines `EntityId::Host(n)` among memories.
+        Memory = 11,
+        /// A table that the host created: `[n, type, initial element]`. Like
+        /// `Host`, this defines `EntityId::Host(n)` among tables.
+        Table = 12,
+        /// A guest's `memory.grow` or `table.grow`: `[growth, succeeded]`; see
+        /// `growth::Growth`. These come between the records of the guest's
+        /// calls to and returns from the host, where the guest grew.
+        GuestGrowth = 13,
+        /// The host's write to a component instance flag: `[global ID, value]`.
+        GlobalWrite = 14,
+    }
+}
+
+byte_enum! {
+    /// How a [`Tag::Host`] record gives the function's type.
+    pub(super) enum FuncTypeKind("kind of function type") {
+        /// As `[parameter types, result types]`.
+        Inline = 0,
+    }
+}
+
+byte_enum! {
+    /// Where the bytecode of a module in a [`Tag::Module`] record comes from.
+    pub(super) enum ModuleSource("module source") {
+        /// The embedder provides it, by its checksum; see
+        /// `Trace::module_checksums`.
+        Provided = 0,
+        /// The trace embeds it, as `[length, bytecode]`. Traces embed the
+        /// modules that Wasmtime generates, such as a component's adapter
+        /// modules, which another version of Wasmtime may generate
+        /// differently.
+        Embedded = 1,
+    }
+}
 
 pub(super) const UNSUPPORTED: &str =
     "record/replay does not support GC or typed reference boundaries";
@@ -204,14 +302,20 @@ impl<'a> Writer<'a> {
 
     /// Writes a record, whose payload `body` writes. On error, nothing is
     /// written.
-    pub fn record(&mut self, tag: u8, body: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
+    pub fn record(&mut self, tag: Tag, body: impl FnOnce(&mut Self) -> Result<()>) -> Result<()> {
         let start = self.bytes.len();
-        self.u8(tag)?;
+        self.encode(&tag)?;
         let result = self.blob(body);
         if result.is_err() {
             self.bytes.truncate(start);
         }
         result
+    }
+
+    /// Writes a trace's header.
+    pub fn header(&mut self) -> Result<()> {
+        self.bytes(MAGIC)?;
+        self.u32(VERSION)
     }
 
     /// Writes a memory's or table's limits.
@@ -254,79 +358,128 @@ impl<'a> Writer<'a> {
     /// or its [`Failure`].
     pub fn outcome(
         &mut self,
-        outcome: Result<&[Val], &Error>,
-        returns_to_host: bool,
+        outcome: Result<&[Val], &Failure>,
         store: &StoreOpaque,
         objects: &Objects,
     ) -> Result<()> {
         self.bool(outcome.is_ok())?;
         match outcome {
             Ok(results) => self.values(results, store, objects),
-            Err(e) => self.encode(&Failure::new(e, returns_to_host)),
+            Err(failure) => self.encode(failure),
         }
     }
 }
 
 /// How a call failed, as far as traces reproduce it.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     Trap(Trap),
     /// Any other error, of which only the root cause's message is reproduced:
     /// context, such as a Wasm backtrace, depends on the activation's callers
     /// and runtime configuration.
     Error(String),
-    /// An exception that the guest threw and that nothing caught,
-    /// from a call into Wasm. It surfaces as `ThrownException` from a
-    /// core entry but as `Trap::UncaughtException` from a component
-    /// entry. We need to "canonicalize" to this so that we can
-    /// compare and avoid flagging a divergence (because components
-    /// during recording are re-executed using their constituent core
-    /// modules during replay).
+    /// An exception that is being thrown (a `ThrownException`).
     Exception,
 }
 
 impl Failure {
-    pub fn new(e: &Error, returns_to_host: bool) -> Self {
-        if returns_to_host
-            && (e.is::<crate::ThrownException>()
-                || e.downcast_ref() == Some(&Trap::UncaughtException))
-        {
+    pub fn new(e: &Error) -> Result<Self> {
+        Ok(if e.is::<crate::ThrownException>() {
             Self::Exception
         } else if let Some(trap) = e.downcast_ref::<Trap>() {
             Self::Trap(*trap)
         } else {
-            Self::Error(e.root_cause().to_string())
+            Self::error(e.root_cause())?
+        })
+    }
+
+    pub fn error(message: &dyn fmt::Display) -> Result<Self> {
+        struct Message {
+            text: String,
+            oom: Option<OutOfMemory>,
+        }
+        impl fmt::Write for Message {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                if self.text.try_reserve(s.len()).is_err() {
+                    self.oom = Some(OutOfMemory::new(self.text.len() + s.len()));
+                    return Err(fmt::Error);
+                }
+                self.text.push_str(s);
+                Ok(())
+            }
+        }
+        let mut m = Message {
+            text: String::new(),
+            oom: None,
+        };
+        match fmt::write(&mut m, format_args!("{message}")) {
+            Ok(()) => Ok(Self::Error(m.text)),
+            Err(e) => Err(match m.oom {
+                Some(oom) => Error::new(oom),
+                None => Error::new(e),
+            }),
+        }
+    }
+
+    /// This failure as a trace records it for a call into Wasm that returns to
+    /// the host.
+    ///
+    /// Traces record execution at the level of core Wasm. In calls
+    /// into core Wasm, an uncaught exception is simply returned as
+    /// such into the host.
+    ///
+    /// When making a call into the component, Wasmtime's runtime
+    /// translates an uncaught exception at the boundary into a trap.
+    ///
+    /// Since we record the "lowered" execution into core Wasm, we
+    /// record the exception here, undoing the
+    /// translation-to-trap. That lets replay (which happens at the
+    /// core Wasm level) match the execution without divergence.
+    pub fn returned_to_host(self) -> Self {
+        match self {
+            Self::Trap(Trap::UncaughtException) => Self::Exception,
+            failure => failure,
         }
     }
 }
 
-/// A failure is encoded as `[kind, details]`, where `kind` is 0 for a trap,
-/// whose details are its code; 1 for an error, whose details are its message;
-/// and 2 for an exception, which has no details.
+byte_enum! {
+    /// The kind of a [`Failure`].
+    pub(super) enum FailureKind("kind of failure") {
+        /// Details: the trap's code, as in the C API's `wasmtime_trap_code_t`,
+        /// which is stable.
+        Trap = 0,
+        /// Details: the error's message.
+        Error = 1,
+        /// No details.
+        Exception = 2,
+    }
+}
+
+/// A failure is encoded as its [`FailureKind`], then its details.
 impl Codec for Failure {
     fn encode(&self, writer: &mut Writer<'_>) -> Result<()> {
         match self {
             Self::Trap(trap) => {
-                writer.u8(0)?;
+                writer.encode(&FailureKind::Trap)?;
                 writer.u8(*trap as u8)
             }
             Self::Error(message) => {
-                writer.u8(1)?;
+                writer.encode(&FailureKind::Error)?;
                 writer.blob(|w| w.bytes(message.as_bytes()))
             }
-            Self::Exception => writer.u8(2),
+            Self::Exception => writer.encode(&FailureKind::Exception),
         }
     }
 
     fn decode(reader: &mut Reader<'_>) -> Result<Self> {
-        Ok(match reader.u8()? {
-            0 => Self::Trap(
+        Ok(match reader.decode()? {
+            FailureKind::Trap => Self::Trap(
                 Trap::from_u8(reader.u8()?)
                     .ok_or_else(|| format_err!("invalid trap code in trace"))?,
             ),
-            1 => Self::Error(core::str::from_utf8(reader.blob()?.rest())?.into()),
-            2 => Self::Exception,
-            _ => bail!("invalid failure in trace"),
+            FailureKind::Error => Self::Error(core::str::from_utf8(reader.blob()?.rest())?.into()),
+            FailureKind::Exception => Self::Exception,
         })
     }
 }
@@ -404,9 +557,24 @@ impl<'a> Reader<'a> {
         Ok(Reader::new(self.take(len)?))
     }
 
+    /// Reads a [`Writer::header`], checking that this reads its version.
+    pub fn header(&mut self) -> Result<()> {
+        ensure!(
+            self.take(MAGIC.len()).ok() == Some(MAGIC),
+            "not a record/replay trace"
+        );
+        let version = self.u32()?;
+        ensure!(
+            version == VERSION,
+            "unsupported record/replay trace format version {version}: this version of \
+             Wasmtime replays version {VERSION}"
+        );
+        Ok(())
+    }
+
     /// Reads a [`Writer::record`]: its tag and a reader of its payload.
-    pub fn record(&mut self) -> Result<(u8, Reader<'a>)> {
-        let tag = self.u8()?;
+    pub fn record(&mut self) -> Result<(Tag, Reader<'a>)> {
+        let tag = self.decode()?;
         let body = self.blob()?;
         Ok((tag, body))
     }

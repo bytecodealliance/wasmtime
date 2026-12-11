@@ -5,7 +5,9 @@
 //! numeric identities automatically; all construction is part of the trace.
 //! Traces identify core modules only by the checksums of their bytecode, so
 //! that they stay small. Components are recorded as the core instances that they
-//! instantiate.
+//! instantiate, and traces embed the bytecode of the adapter modules that
+//! Wasmtime generates for them, which other versions of Wasmtime may generate
+//! differently.
 //!
 //! A `Replayer` replays a trace: it compiles each module from bytecode that the
 //! embedder provides, and executes guest code without invoking the original

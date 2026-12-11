@@ -175,8 +175,16 @@ where
 
 /// Records the unwind that a host call that Wasm called is about to return
 /// with, which the Wasm-to-host trampoline then raises.
-pub(crate) fn record_host_unwind(unwind: UnwindReason) {
+fn record_host_unwind(unwind: UnwindReason) {
     tls::with(|info| info.unwrap().record_unwind(unwind));
+}
+
+/// Records `error` as what a host call that Wasm called is about to fail with,
+/// as a host function's error is, which the Wasm-to-host trampoline then
+/// raises.
+#[cfg(feature = "rr")]
+pub(crate) fn record_host_error(error: Error) {
+    record_host_unwind(UnwindReason::from(error));
 }
 
 /// A trait used in conjunction with `catch_unwind_and_record_trap` to convert a
@@ -635,46 +643,38 @@ where
     }
 }
 
-/// Calls `f` with the error with which this thread's innermost activation is
-/// about to unwind, as the host will see it. Returns `None`, without calling
-/// `f`, if no error is pending or the host panicked.
+/// The failure that a trace records for the error with which this thread's
+/// innermost activation is about to unwind, as the host will see it.
 ///
-/// The error is lent to `f` rather than copied, since errors can't be cloned:
-/// it is taken out of the activation's unwind state while `f` runs, and put
-/// back afterwards, so that the unwind then proceeds as usual.
+/// Returns `None` if no error is pending or the host panicked, neither of
+/// which traces record, and an error, with which the recording should be
+/// poisoned, if compiled code failed an internal assertion.
 #[cfg(feature = "rr")]
-pub(crate) fn with_pending_unwind_error<R>(f: impl FnOnce(&Error) -> R) -> Option<R> {
-    /// Puts an activation's unwind reason back, however `f` exits.
-    struct Restore<'a> {
-        state: &'a CallThreadState,
-        unwind: Option<UnwindReason>,
-    }
-
-    impl Drop for Restore<'_> {
-        fn drop(&mut self) {
-            self.state.unwind.set(self.unwind.take());
-        }
-    }
+pub(crate) fn pending_unwind_failure() -> Option<Result<crate::runtime::rr::Failure>> {
+    use crate::runtime::rr::Failure;
+    use wasmtime_environ::CompiledTrap;
 
     tls::with(|state| {
         let state = state?;
-        let restore = Restore {
-            state,
-            unwind: state.unwind.take(),
-        };
-        match restore.unwind.as_ref()? {
-            UnwindReason::Trap(Ok(trap)) => match &trap.reason {
-                TrapReason::User(error) => Some(f(error)),
+        // The unwind is taken out of the cell only to inspect it, and put
+        // straight back so that the unwind then proceeds as usual.
+        let unwind = state.unwind.take();
+        let failure = match &unwind {
+            None => None,
+            Some(UnwindReason::Trap(Ok(trap))) => Some(match &trap.reason {
+                TrapReason::User(error) => Failure::new(error),
                 TrapReason::Jit {
-                    trap: wasmtime_environ::CompiledTrap::Normal(trap),
+                    trap: CompiledTrap::Normal(trap),
                     ..
-                } => Some(f(&Error::from(*trap))),
-                TrapReason::Jit { trap, .. } => Some(f(&format_err!("{trap:?} in compiled code"))),
-            },
-            UnwindReason::Trap(Err(oom)) => Some(f(&Error::from(*oom))),
+                } => Ok(Failure::Trap(*trap)),
+                TrapReason::Jit { trap, .. } => Err(format_err!("{trap:?} in compiled code")),
+            }),
+            Some(UnwindReason::Trap(Err(oom))) => Some(Failure::error(oom)),
             #[cfg(all(feature = "std", panic = "unwind"))]
-            UnwindReason::Panic(_) => None,
-        }
+            Some(UnwindReason::Panic(_)) => None,
+        };
+        state.unwind.set(unwind);
+        failure
     })
 }
 
