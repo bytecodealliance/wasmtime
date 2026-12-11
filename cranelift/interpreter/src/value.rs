@@ -498,12 +498,11 @@ impl DataValueExt for DataValue {
     }
 
     fn concat(self, other: Self) -> ValueResult<Self> {
-        match (self, other) {
-            (DataValue::I64(lhs), DataValue::I64(rhs)) => Ok(DataValue::I128(
-                (((lhs as u64) as u128) | (((rhs as u64) as u128) << 64)) as i128,
-            )),
-            (lhs, rhs) => unimplemented!("concat: {} -> {}", lhs.ty(), rhs.ty()),
-        }
+        let half = self.ty();
+        let wide = half.double_width().unwrap();
+        let lo = self.into_int_unsigned()?;
+        let hi = other.into_int_unsigned()?;
+        Self::int((lo | (hi << half.bits())) as i128, wide)
     }
 
     fn is_negative(&self) -> ValueResult<bool> {
