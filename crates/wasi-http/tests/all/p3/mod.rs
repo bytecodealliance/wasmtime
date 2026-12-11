@@ -814,7 +814,7 @@ async fn test_http_middleware_with_chain(host_to_host: bool) -> Result<()> {
             import_components: false,
             disallow_imports: false,
             dependencies: [(
-                "wasi:http/handler@0.3.2".to_owned(),
+                "wasi:http/handler@0.3.3".to_owned(),
                 Dependency {
                     path: P3_HTTP_ECHO_COMPONENT.into(),
                 },
@@ -824,12 +824,12 @@ async fn test_http_middleware_with_chain(host_to_host: bool) -> Result<()> {
             instantiations: [(
                 "root".to_owned(),
                 Instantiation {
-                    dependency: Some("wasi:http/handler@0.3.2".to_owned()),
+                    dependency: Some("wasi:http/handler@0.3.3".to_owned()),
                     arguments: [(
-                        "wasi:http/handler@0.3.2".to_owned(),
+                        "wasi:http/handler@0.3.3".to_owned(),
                         InstantiationArg {
-                            instance: "wasi:http/handler@0.3.2".into(),
-                            export: Some("wasi:http/handler@0.3.2".into()),
+                            instance: "wasi:http/handler@0.3.3".into(),
+                            export: Some("wasi:http/handler@0.3.3".into()),
                         },
                     )]
                     .into_iter()

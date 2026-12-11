@@ -4,38 +4,28 @@ use {
         write::{DeflateDecoder, DeflateEncoder},
     },
     std::{io::Write, mem},
-    wasip3::{
-        http::types::{ErrorCode, Headers, Request, Response},
-        wit_future, wit_stream,
-    },
     wit_bindgen::StreamResult,
 };
 
 mod bindings {
     wit_bindgen::generate!({
         path: "../wasi-http/src/p3/wit",
-        inline: r#"
-            package my:bindings;
-
-            world my-world {
-                import wasi:http/handler@0.3.2;
-            }
-        "#,
-        with: {
-            "wasi:http/handler@0.3.2": generate,
-            "wasi:http/types@0.3.2": wasip3::http::types,
-            "wasi:clocks/types@0.3.2": wasip3::clocks::types,
-        },
+        world: "wasi:http/middleware",
+        generate_all,
     });
 }
 
-use bindings::wasi::http::handler;
+use bindings::{
+    wasi::http::handler,
+    wasi::http::types::{ErrorCode, Headers, Request, Response},
+    wit_future, wit_stream,
+};
 
 struct Component;
 
-wasip3::http::service::export!(Component);
+bindings::export!(Component with_types_in bindings);
 
-impl wasip3::exports::http::handler::Guest for Component {
+impl bindings::exports::wasi::http::handler::Guest for Component {
     /// Forward the specified request to the imported `wasi:http/handler`, transparently decoding the request body
     /// if it is `deflate`d and then encoding the response body if the client has provided an `accept-encoding:
     /// deflate` header.

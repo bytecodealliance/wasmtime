@@ -114,7 +114,7 @@ where
     T: WasiHttpView + 'static,
 {
     client::add_to_linker::<_, WasiHttp>(linker, T::http)?;
-    types::add_to_linker::<_, WasiHttp>(linker, T::http)?;
+    types::add_to_linker::<_, WasiHttp>(linker, &Default::default(), T::http)?;
     Ok(())
 }
 
@@ -228,6 +228,7 @@ where
         linker,
         component,
         |name| lookup(Interface::HttpTypes, name),
+        &Default::default(),
         |x| WasiCtxNamedView(x),
     )?;
     Ok(())
