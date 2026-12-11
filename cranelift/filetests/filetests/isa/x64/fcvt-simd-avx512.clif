@@ -90,3 +90,32 @@ block0(v0: i32x4):
 ;   popq %rbp
 ;   retq
 
+function %fcvt_from_uint_low_f64x2_with_load(i64) -> f64x2 {
+block0(v0: i64):
+  v1 = load.i32x4 notrap aligned v0
+  v2 = uwiden_low v1
+  v3 = fcvt_from_uint.f64x2 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   vmovdqu (%rdi), %xmm3
+;   vcvtudq2pd %xmm3, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vmovdqu (%rdi), %xmm3
+;   vcvtudq2pd %xmm3, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
