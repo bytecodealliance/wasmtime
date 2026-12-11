@@ -79,7 +79,12 @@ runs:
 
     - name: Install the WASI target
       shell: bash
-      run: rustup target add wasm32-wasip2 wasm32-wasip1 wasm32-unknown-unknown
+      run: |
+        rustup target add wasm32-wasip2 wasm32-wasip1 wasm32-unknown-unknown
+        # Needed to build test-programs, but absent from older toolchains.
+        if rustup target list | grep -q '^wasm32-wasip3'; then
+          rustup target add wasm32-wasip3
+        fi
 
     - name: Fetch all Cargo dependencies
       shell: bash

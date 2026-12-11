@@ -86,6 +86,7 @@ pub async fn run_named_imports_test<T>(
     );
     let mut linker = Linker::new(&engine);
     wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     add_only_http_to_linker(&mut linker)?;
     add_named_to_linker(&mut linker, &component, |_, name| {
         Ok(match name {

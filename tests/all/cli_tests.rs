@@ -1772,6 +1772,24 @@ mod test_programs {
         Ok(())
     }
 
+    #[test]
+    fn p2adapted_cli_sleep_forever() -> Result<()> {
+        for timeout in [
+            // Tests still pass when we race with going to sleep.
+            "-Wtimeout=1ns",
+            // Tests pass when we wait till the Wasm has (likely) gone to sleep.
+            "-Wtimeout=250ms",
+        ] {
+            let e =
+                run_wasmtime(&["run", timeout, P2ADAPTED_CLI_SLEEP_FOREVER_COMPONENT]).unwrap_err();
+            let e = e.to_string();
+            println!("Got error: {e}");
+            assert!(e.contains("interrupt"));
+        }
+
+        Ok(())
+    }
+
     /// Helper structure to manage an invocation of `wasmtime serve`
     struct WasmtimeServe {
         child: Option<Child>,
@@ -2335,6 +2353,19 @@ mod test_programs {
     #[test]
     fn p1_cli_large_env() -> Result<()> {
         let mut cmd = super::wasmtime(&["run", "-Sinherit-env", P1_CLI_LARGE_ENV])?;
+        for i in 0..512 {
+            let var = format!("KEY{i}");
+            let val = (0..1024).map(|_| 'x').collect::<String>();
+            cmd.env(&var, &val);
+        }
+        super::run_cmd(&mut cmd)?;
+        Ok(())
+    }
+
+    #[test]
+    fn p2adapted_cli_large_env() -> Result<()> {
+        let mut cmd =
+            super::wasmtime(&["run", "-Sinherit-env", P2ADAPTED_CLI_LARGE_ENV_COMPONENT])?;
         for i in 0..512 {
             let var = format!("KEY{i}");
             let val = (0..1024).map(|_| 'x').collect::<String>();
@@ -3083,7 +3114,8 @@ start a print 1234
             "-Wcomponent-model-async",
             "-Sp3",
             "--invoke",
-            "run()",
+            // std also exports `wasi:cli/run@0.3.0`, so `run()` is ambiguous.
+            "wasi:cli/run.run@0.3.2()",
             P3_CLI_HELLO_STDOUT_POST_RETURN_COMPONENT,
         ]);
         if cfg!(feature = "component-model-async") {
@@ -4134,6 +4166,26 @@ start a print 1234
             "-Shostcall-fuel=1000",
             P1_CLI_HOSTCALL_FUEL,
         ])?;
+        Ok(())
+    }
+
+    #[test]
+    fn p2adapted_cli_hostcall_fuel() -> Result<()> {
+        // Unlike the p1 host, which returns ENOMEM, p2 traps when the
+        // adapter's large poll exhausts hostcall fuel.
+        let dir = tempfile::tempdir()?;
+        let err = run_wasmtime(&[
+            "run",
+            &format!("--dir={}::.", dir.path().to_str().unwrap()),
+            "-Shostcall-fuel=1000",
+            P2ADAPTED_CLI_HOSTCALL_FUEL_COMPONENT,
+        ])
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("fuel allocated for hostcalls has been exhausted"),
+            "bad error: {err:?}"
+        );
         Ok(())
     }
 

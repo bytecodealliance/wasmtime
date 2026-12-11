@@ -3406,6 +3406,7 @@ dependencies = [
  "wasmtime-test-util",
  "wat",
  "wit-component 0.264.0",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]

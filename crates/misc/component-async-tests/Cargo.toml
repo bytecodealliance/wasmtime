@@ -26,7 +26,7 @@ wasmtime = { workspace = true, features = [
   "cranelift",
   "component-model-async",
 ] }
-wasmtime-wasi = { workspace = true }
+wasmtime-wasi = { workspace = true, features = ["p3"] }
 
 [dev-dependencies]
 env_logger = { workspace = true }

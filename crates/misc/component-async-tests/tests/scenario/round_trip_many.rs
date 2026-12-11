@@ -230,7 +230,7 @@ async fn test_round_trip_many(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         component_async_tests::round_trip_many::bindings::local::local::many::add_to_linker::<
             _,
             Ctx,
@@ -345,7 +345,7 @@ async fn test_round_trip_many(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         linker
             .root()
             .instance("local:local/many")?

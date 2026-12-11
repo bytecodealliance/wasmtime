@@ -92,10 +92,11 @@ pub unsafe fn subtask_cancel_async(_: u32) -> u32 {
     unreachable!()
 }
 
+// Slot 0 holds the stack pointer on wasm32-wasip3.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "$root")]
 unsafe extern "C" {
-    #[link_name = "[context-get-0]"]
+    #[link_name = "[context-get-1]"]
     pub fn context_get() -> u32;
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,7 +107,7 @@ pub unsafe fn context_get() -> u32 {
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "$root")]
 unsafe extern "C" {
-    #[link_name = "[context-set-0]"]
+    #[link_name = "[context-set-1]"]
     pub fn context_set(value: u32);
 }
 #[cfg(not(target_arch = "wasm32"))]

@@ -182,7 +182,7 @@ pub async fn test_run_with_count(components: &[&str], count: usize) -> Result<()
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     component_async_tests::yield_runner::bindings::local::local::continue_::add_to_linker::<_, Ctx>(
         &mut linker,
         |ctx| ctx,

@@ -35,20 +35,21 @@ async fn run_with_workspace_setup(
         .map_err(|()| wasmtime::format_err!("run returned a failure"))
 }
 
-foreach_p1!(assert_test_exists);
 foreach_p2!(assert_test_exists);
 foreach_p2adapted!(assert_test_exists);
 
 // Below here is mechanical: there should be one test for every binary in
 // wasi-tests.
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_fd_filestat_get() {
-    run(P1_FD_FILESTAT_GET_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_fd_filestat_get() {
+    run(P2ADAPTED_FD_FILESTAT_GET_COMPONENT, |_| {})
+        .await
+        .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_stat_extreme_host_mtime() {
+async fn p2adapted_stat_extreme_host_mtime() {
     run_with_workspace_setup(
-        P1_STAT_EXTREME_HOST_MTIME_COMPONENT,
+        P2ADAPTED_STAT_EXTREME_HOST_MTIME_COMPONENT,
         crate::store::prepare_extreme_mtime_fixture,
         |_| {},
     )
@@ -56,49 +57,59 @@ async fn p1_stat_extreme_host_mtime() {
     .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_fd_flags_set() {
-    run(P1_FD_FLAGS_SET_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_fd_flags_set() {
+    run(P2ADAPTED_FD_FLAGS_SET_COMPONENT, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_fd_readdir() {
-    run(P1_FD_READDIR_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_fd_readdir() {
+    run(P2ADAPTED_FD_READDIR_COMPONENT, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_pread_pwrite() {
-    run(P1_FILE_PREAD_PWRITE_COMPONENT, |_| {}).await.unwrap()
-}
-#[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_read_write() {
-    run(P1_FILE_READ_WRITE_COMPONENT, |_| {}).await.unwrap()
-}
-#[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_seek_tell() {
-    run(P1_FILE_SEEK_TELL_COMPONENT, |_| {}).await.unwrap()
-}
-#[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_truncation() {
-    run(P1_FILE_TRUNCATION_COMPONENT, |_| {}).await.unwrap()
-}
-#[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_unbuffered_write() {
-    run(P1_FILE_UNBUFFERED_WRITE_COMPONENT, |_| {})
+async fn p2adapted_file_pread_pwrite() {
+    run(P2ADAPTED_FILE_PREAD_PWRITE_COMPONENT, |_| {})
         .await
         .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_poll_oneoff_files() {
-    run(P1_POLL_ONEOFF_FILES_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_file_read_write() {
+    run(P2ADAPTED_FILE_READ_WRITE_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2adapted_file_seek_tell() {
+    run(P2ADAPTED_FILE_SEEK_TELL_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2adapted_file_truncation() {
+    run(P2ADAPTED_FILE_TRUNCATION_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2adapted_file_unbuffered_write() {
+    run(P2ADAPTED_FILE_UNBUFFERED_WRITE_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2adapted_poll_oneoff_files() {
+    run(P2ADAPTED_POLL_ONEOFF_FILES_COMPONENT, |_| {})
+        .await
+        .unwrap()
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_readlink() {
-    run(P1_READLINK_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_readlink() {
+    run(P2ADAPTED_READLINK_COMPONENT, |_| {}).await.unwrap()
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_path_rename_trailing_slashes() {
+async fn p2adapted_path_rename_trailing_slashes() {
     let fixture = crate::store::SandboxFixture::new().unwrap();
-    run(P1_PATH_RENAME_TRAILING_SLASHES_COMPONENT, |b| {
+    run(P2ADAPTED_PATH_RENAME_TRAILING_SLASHES_COMPONENT, |b| {
         fixture.configure_wasi(b)
     })
     .await
@@ -107,15 +118,15 @@ async fn p1_path_rename_trailing_slashes() {
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_renumber() {
-    run(P1_RENUMBER_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_renumber() {
+    run(P2ADAPTED_RENUMBER_COMPONENT, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_stdio_isatty() {
+async fn p2adapted_stdio_isatty() {
     // If the test process is setup such that stdio is a terminal:
     if test_programs_artifacts::stdio_is_terminal() {
         // Inherit stdio, test asserts each is not tty:
-        run(P1_STDIO_ISATTY_COMPONENT, |b| {
+        run(P2ADAPTED_STDIO_ISATTY_COMPONENT, |b| {
             b.inherit_stdio();
         })
         .await
@@ -123,29 +134,33 @@ async fn p1_stdio_isatty() {
     }
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_stdio_not_isatty() {
+async fn p2adapted_stdio_not_isatty() {
     // Don't inherit stdio, test asserts each is not tty:
-    run(P1_STDIO_NOT_ISATTY_COMPONENT, |_| {}).await.unwrap()
+    run(P2ADAPTED_STDIO_NOT_ISATTY_COMPONENT, |_| {})
+        .await
+        .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_unicode_output() {
-    run(P1_UNICODE_OUTPUT_COMPONENT, |b| {
+async fn p2adapted_unicode_output() {
+    run(P2ADAPTED_UNICODE_OUTPUT_COMPONENT, |b| {
         b.inherit_stdio();
     })
     .await
     .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_write() {
-    run(P1_FILE_WRITE_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_file_write() {
+    run(P2ADAPTED_FILE_WRITE_COMPONENT, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_path_open_lots() {
-    run(P1_PATH_OPEN_LOTS_COMPONENT, |_| {}).await.unwrap()
+async fn p2adapted_path_open_lots() {
+    run(P2ADAPTED_PATH_OPEN_LOTS_COMPONENT, |_| {})
+        .await
+        .unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_sleep_quickly_but_lots() {
-    run(P1_SLEEP_QUICKLY_BUT_LOTS_COMPONENT, |_| {})
+async fn p2adapted_sleep_quickly_but_lots() {
+    run(P2ADAPTED_SLEEP_QUICKLY_BUT_LOTS_COMPONENT, |_| {})
         .await
         .unwrap()
 }
@@ -435,8 +450,8 @@ async fn p2_file_settime_overflow() {
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_truncation_readonly() {
-    run_with_readonly_testfile(P1_FILE_TRUNCATION_READONLY_COMPONENT).await
+async fn p2adapted_file_truncation_readonly() {
+    run_with_readonly_testfile(P2ADAPTED_FILE_TRUNCATION_READONLY_COMPONENT).await
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p2_file_truncation_readonly() {
@@ -470,16 +485,16 @@ async fn run_with_readonly_testfile(component_path: &str) {
 }
 
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_hardlink_across_perms() {
-    run_with_readonly_testfile(P1_FILE_HARDLINK_ACROSS_PERMS_COMPONENT).await
+async fn p2adapted_file_hardlink_across_perms() {
+    run_with_readonly_testfile(P2ADAPTED_FILE_HARDLINK_ACROSS_PERMS_COMPONENT).await
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p2_file_hardlink_across_perms() {
     run_with_readonly_testfile(P2_FILE_HARDLINK_ACROSS_PERMS_COMPONENT).await
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
-async fn p1_file_rename_across_perms() {
-    run_with_readonly_testfile(P1_FILE_RENAME_ACROSS_PERMS_COMPONENT).await
+async fn p2adapted_file_rename_across_perms() {
+    run_with_readonly_testfile(P2ADAPTED_FILE_RENAME_ACROSS_PERMS_COMPONENT).await
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p2_file_rename_across_perms() {

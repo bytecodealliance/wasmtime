@@ -10,7 +10,7 @@ wasip3::cli::command::export!(Component);
 
 impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
-        assert_eq!(environment::get_arguments(), ["p3_cli.component", "."]);
+        assert_eq!(environment::get_arguments(), ["p3_cli", "."]);
         assert_ne!(environment::get_environment(), []);
         assert_eq!(environment::get_initial_cwd(), None);
 

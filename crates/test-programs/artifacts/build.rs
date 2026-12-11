@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
-use wit_component::ComponentEncoder;
+use wit_component::{ComponentEncoder, StringEncoding};
 
 fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -34,24 +34,31 @@ struct Test {
     /// only when running debuginfo tests does the error show up, for example.
     core_wasm: Option<PathBuf>,
 
-    /// Set for tests built directly as a component (`wasm32-wasip2`), which
-    /// have no `core_wasm`.
     component: Option<PathBuf>,
 
     name: String,
 }
 
-/// `p2_*` tests are built with `wasm32-wasip2`; everything else with
-/// `wasm32-wasip1` plus an adapter.
-fn is_wasip2_test(name: &str) -> bool {
-    name.starts_with("p2_")
+const WASIP1: &str = "wasm32-wasip1";
+const WASIP2: &str = "wasm32-wasip2";
+const WASIP3: &str = "wasm32-wasip3";
+
+/// Rust targets a test program is built for: `wasm32-wasip1` yields a core
+/// module, the others yield a component.
+fn rust_targets(name: &str) -> &'static [&'static str] {
+    match name {
+        s if s.starts_with("p3_") || s.starts_with("async_") => &[WASIP3],
+        s if s.starts_with("p1_") || s.starts_with("p2adapted_") => &[WASIP1],
+        "dwarf_imported_memory" | "dwarf_shared_memory" => &[WASIP1],
+        "dwarf_simple" | "dwarf_multiple_codegen_units" | "wizer_regex" => &[WASIP1, WASIP2],
+        _ => &[WASIP2],
+    }
 }
 
 impl Artifacts {
     fn build(&mut self) {
         let mut generated_code = String::new();
-        // Build adapters used below for componentization.
-        let reactor_adapter = self.build_adapter(&mut generated_code, "reactor", &[]);
+        // Only used for `p2adapted_*` components here, and by `tests/wasi.rs`.
         let command_adapter = self.build_adapter(
             &mut generated_code,
             "command",
@@ -63,24 +70,66 @@ impl Artifacts {
         self.build_rust_tests(&mut tests);
         self.build_non_rust_tests(&mut tests);
 
+        // The only use of the adapter: `p2adapted_*` modules become components,
+        // and each `p1_*` module is also exposed as a `p2adapted_*` component.
+        let mut adapted = Vec::new();
+        let mut adapt = |wasm: PathBuf, name: String| {
+            let component = wasm.with_file_name(format!("{name}.component.wasm"));
+            adapted.push((wasm, component.clone()));
+            Test {
+                core_wasm: None,
+                component: Some(component),
+                name,
+            }
+        };
+        let mut new_tests = Vec::new();
+        for test in tests.iter_mut() {
+            if let Some(rest) = test.name.strip_prefix("p1_") {
+                let wasm = test.core_wasm.clone().unwrap();
+                new_tests.push(adapt(wasm, format!("p2adapted_{rest}")));
+            } else if test.name.starts_with("p2adapted_") {
+                let wasm = test.core_wasm.take().unwrap();
+                *test = adapt(wasm, test.name.clone());
+            }
+        }
+        adapted.par_iter().for_each(|(wasm, component)| {
+            self.compile_adapted_component(wasm, &command_adapter, component);
+        });
+        for test in new_tests {
+            assert!(
+                !tests.iter().any(|t| t.name == test.name),
+                "`{}` collides with an adapted `p1_*` test",
+                test.name
+            );
+            tests.push(test);
+        }
+        tests.sort_by(|a, b| a.name.cmp(&b.name));
+
         // With all our `tests` now compiled generate various macos for each
-        // test along with constants pointing to various paths. Note that
-        // components are created here as well from core modules.
+        // test along with constants pointing to various paths.
         let mut kinds = BTreeMap::new();
         let missing_sdk_path =
             PathBuf::from("Asset not compiled, WASI_SDK_PATH missing at compile time");
-        let mut components = Vec::new();
         for test in tests.iter() {
             let shouty_snake = test.name.to_shouty_snake_case();
             let snake = test.name.to_snake_case();
 
-            if test.component.is_none() {
+            if test.core_wasm.is_some() || test.component.is_none() {
                 let core_wasm = test.core_wasm.as_deref().unwrap_or(&missing_sdk_path);
                 generated_code +=
                     &format!("pub const {shouty_snake}: &'static str = {core_wasm:?};\n",);
                 generated_code += &format!(
                     "#[macro_export] macro_rules! {snake}_bytes {{
                     () => {{ include_bytes!({core_wasm:?}) }}
+                }}",
+                );
+            }
+            if let Some(component) = &test.component {
+                generated_code +=
+                    &format!("pub const {shouty_snake}_COMPONENT: &'static str = {component:?};\n");
+                generated_code += &format!(
+                    "#[macro_export] macro_rules! {snake}_component_bytes {{
+                    () => {{ include_bytes!({component:?}) }}
                 }}",
                 );
             }
@@ -96,7 +145,6 @@ impl Artifacts {
                     "cli"
                 }
                 s if s.starts_with("p1_") => "p1",
-                // p2 tests that depend on the wasip1 adapter itself.
                 s if s.starts_with("p2adapted_") => "p2adapted",
                 s if s.starts_with("p2_http_") => "p2_http",
                 s if s.starts_with("p2_api_") => "p2_api",
@@ -124,44 +172,8 @@ impl Artifacts {
                     panic!("don't know how to classify test name `{other}` to a kind")
                 }
             };
-            if !kind.is_empty() {
-                kinds.entry(kind).or_insert(Vec::new()).push(&test.name);
-            }
-
-            // Generate a component from each test.
-            if test.name == "dwarf_imported_memory" || test.name == "dwarf_shared_memory" {
-                continue;
-            }
-            let (adapter, mtime) = match test.name.as_str() {
-                "reactor" => &reactor_adapter,
-                s if s.starts_with("p3_") => &reactor_adapter,
-                _ => &command_adapter,
-            };
-            let path = match (&test.component, &test.core_wasm) {
-                (Some(component), _) => component.clone(),
-                (None, Some(path)) => {
-                    let out_dir = path.parent().unwrap();
-                    let stem = path.file_stem().unwrap().to_str().unwrap();
-                    let component_path = out_dir.join(format!("{stem}.component.wasm"));
-                    components.push((path, adapter, mtime.as_ref(), component_path.clone()));
-                    component_path
-                }
-                (None, None) => missing_sdk_path.clone(),
-            };
-            generated_code +=
-                &format!("pub const {shouty_snake}_COMPONENT: &'static str = {path:?};\n");
-            generated_code += &format!(
-                "#[macro_export] macro_rules! {snake}_component_bytes {{
-                    () => {{ include_bytes!({path:?}) }}
-                }}",
-            );
+            kinds.entry(kind).or_insert(Vec::new()).push(&test.name);
         }
-
-        components
-            .par_iter()
-            .for_each(|(wasm, adapter, mtime, component_path)| {
-                self.compile_component(wasm, adapter, *mtime, component_path);
-            });
 
         for (kind, targets) in kinds {
             generated_code += &format!("#[macro_export]");
@@ -183,7 +195,7 @@ impl Artifacts {
             || env::var_os("MIRI_TEST_CWASM_DIR").is_some();
 
         let meta = cargo_metadata::MetadataCommand::new().exec().unwrap();
-        let targets = meta
+        let names = meta
             .packages
             .iter()
             .find(|p| p.name == "test-programs")
@@ -193,33 +205,36 @@ impl Artifacts {
             .filter(move |t| t.kind == &[cargo_metadata::TargetKind::Bin])
             .map(|t| t.name.as_str())
             .collect::<Vec<_>>();
-        let (wasip2, wasip1): (Vec<&str>, Vec<&str>) =
-            targets.into_iter().partition(|t| is_wasip2_test(t));
-
-        self.cargo_build_tests("wasm32-wasip1", &wasip1, release_mode);
-        self.cargo_build_tests("wasm32-wasip2", &wasip2, release_mode);
 
         let profile = if release_mode { "release" } else { "debug" };
-        for (target_triple, names) in [("wasm32-wasip1", &wasip1), ("wasm32-wasip2", &wasip2)] {
-            for name in names {
+        let mut built = BTreeMap::new();
+        for target in [WASIP1, WASIP2, WASIP3] {
+            let bins = names
+                .iter()
+                .copied()
+                .filter(|n| rust_targets(n).contains(&target))
+                .collect::<Vec<_>>();
+            self.cargo_build_tests(target, &bins, release_mode);
+            for name in bins {
                 let wasm = self
                     .out_dir
-                    .join(target_triple)
+                    .join(target)
                     .join(profile)
                     .join(format!("{name}.wasm"));
                 self.read_deps_of(&wasm);
-                let (core_wasm, component) = if target_triple == "wasm32-wasip2" {
-                    (None, Some(wasm))
-                } else {
-                    (Some(wasm), None)
-                };
-                tests.push(Test {
-                    core_wasm,
-                    component,
+                let test = built.entry(name).or_insert_with(|| Test {
+                    core_wasm: None,
+                    component: None,
                     name: name.to_string(),
-                })
+                });
+                if target == WASIP1 {
+                    test.core_wasm = Some(wasm);
+                } else {
+                    test.component = Some(wasm);
+                }
             }
         }
+        tests.extend(built.into_values());
     }
 
     fn cargo_build_tests(&self, target: &str, bins: &[&str], release_mode: bool) {
@@ -301,12 +316,10 @@ impl Artifacts {
         (fs::read(&adapter).unwrap(), mtime(&adapter))
     }
 
-    // Compile a component, return the path of the binary:
-    fn compile_component(
+    fn compile_adapted_component(
         &self,
         wasm: &Path,
-        adapter: &[u8],
-        adapter_mtime: Option<&SystemTime>,
+        (adapter, adapter_mtime): &(Vec<u8>, Option<SystemTime>),
         component_path: &Path,
     ) {
         // If the component exists and was last updated after the inputs that
@@ -333,6 +346,32 @@ impl Artifacts {
         fs::write(&component_path, component).expect("write component to disk");
     }
 
+    /// Componentizes a `.wat` module exporting `wasi:cli/run`, without an
+    /// adapter.
+    fn wat_to_component(&self, mut module: Vec<u8>) -> Vec<u8> {
+        const WIT: &str = "../../wasi/src/p2/wit";
+        println!("cargo:rerun-if-changed={WIT}");
+        let mut resolve = wit_parser::Resolve::default();
+        let (pkg, _) = resolve.push_dir(WIT).unwrap();
+        let world = resolve
+            .select_world(&[pkg], Some("wasi:cli/command@0.2.12"))
+            .unwrap();
+        wit_component::embed_component_metadata(
+            &mut module,
+            &resolve,
+            world,
+            StringEncoding::UTF8,
+            false,
+        )
+        .unwrap();
+        ComponentEncoder::default()
+            .module(&module)
+            .unwrap()
+            .validate(true)
+            .encode()
+            .expect("module can be translated to a component")
+    }
+
     fn build_non_rust_tests(&mut self, tests: &mut Vec<Test>) {
         const ASSETS_REL_SRC_DIR: &'static str = "../src/bin";
         println!("cargo:rerun-if-changed={ASSETS_REL_SRC_DIR}");
@@ -356,6 +395,15 @@ impl Artifacts {
                     // Convert the text format to binary and use it as a test.
                     Some("wat") => {
                         let wasm = wat::parse_file(&path).unwrap();
+                        if name.starts_with("debugger_debuggee_") {
+                            let component = self.out_dir.join(&name).with_extension("wasm");
+                            fs::write(&component, self.wat_to_component(wasm)).unwrap();
+                            return Some(Test {
+                                name,
+                                core_wasm: None,
+                                component: Some(component),
+                            });
+                        }
                         let core_wasm = self.out_dir.join(&name).with_extension("wasm");
                         fs::write(&core_wasm, &wasm).unwrap();
                         Some(Test {

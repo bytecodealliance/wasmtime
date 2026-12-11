@@ -76,7 +76,7 @@ pub async fn test_run_bool(components: &[&str], v: bool) -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     component_async_tests::borrowing_host::bindings::local::local::borrowing_types::add_to_linker::<
         _,
         component_async_tests::Ctx,
