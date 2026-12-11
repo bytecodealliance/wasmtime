@@ -2552,14 +2552,9 @@
 (rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmpq_rm src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating floating-point comparison instructions (`UCOMIS[S|D]`).
-;;
-;; `src2` takes a CLIF `Value`, not a sized operand, so the dispatch on
-;; `Type` pins the width via the `Value -> XmmMem{N}` auto-conversion
-;; (which release-asserts the value's CLIF width matches N). No trust
-;; cast is needed.
-(decl x64_ucomis (Type Xmm Value) ProducesFlags)
-(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss_a_or_avx src1 src2))
-(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd_a_or_avx src1 src2))
+(decl x64_ucomis (Type Xmm XmmMem) ProducesFlags)
+(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss_a_or_avx src1 (xmm_mem_32_for_ty $F32 src2)))
+(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd_a_or_avx src1 (xmm_mem_64_for_ty $F64 src2)))
 
 ;; Helper for creating `test` instructions.
 (decl x64_test (Type Gpr GprMemImm) ProducesFlags)
@@ -3433,6 +3428,11 @@
 (decl x64_maxpd (Xmm XmmMem128) Xmm)
 (rule (x64_maxpd src1 src2) (x64_maxpd_a_or_avx src1 src2))
 
+;; Helper for creating `maxss` or `maxsd` instructions depending on the type.
+(decl x64_max_scalar (Type Xmm Xmm) Xmm)
+(rule (x64_max_scalar $F32 src1 src2) (x64_maxss src1 src2))
+(rule (x64_max_scalar $F64 src1 src2) (x64_maxsd src1 src2))
+
 ;; FMA helpers.
 
 ;; --- vfmadd213 ---
@@ -3697,6 +3697,14 @@
 (decl x64_vcvttsd2usi (Type XmmMem64) Gpr)
 (rule (x64_vcvttsd2usi $I32 x) (x64_vcvttsd2usi_a x))
 (rule (x64_vcvttsd2usi $I64 x) (x64_vcvttsd2usi_aq x))
+
+;; Helper for creating truncating `cvttss2si` or `cvttsd2si` instructions,
+;; converting the float `x` of type `float_ty` to the integer type `int_ty`.
+(decl x64_cvtts2si (Type Type Xmm) Gpr)
+(rule (x64_cvtts2si $I32 $F32 x) (x64_cvttss2si_a x))
+(rule (x64_cvtts2si $I64 $F32 x) (x64_cvttss2si_aq x))
+(rule (x64_cvtts2si $I32 $F64 x) (x64_cvttsd2si_a x))
+(rule (x64_cvtts2si $I64 $F64 x) (x64_cvttsd2si_aq x))
 
 ;; Helper for creating `cvttps2dq` instructions.
 (decl x64_cvttps2dq (XmmMem128) Xmm)

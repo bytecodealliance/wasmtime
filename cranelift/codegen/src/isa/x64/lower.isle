@@ -4313,11 +4313,59 @@
 
 ;; Rules for `fcvt_to_uint` and `fcvt_to_sint` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (fcvt_to_uint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_uint_seq out_ty val false))
+(rule (lower (fcvt_to_uint $I8 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I32 val (RegMemImm.Imm 0xff)))
+(rule (lower (fcvt_to_uint $I16 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I32 val (RegMemImm.Imm 0xffff)))
+(rule (lower (fcvt_to_uint $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I64 val (imm $I32 0xffffffff)))
+(rule (lower (fcvt_to_uint $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_seq $I64 val false))
 
-(rule (lower (fcvt_to_uint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_uint_seq out_ty val true))
+(rule (lower (fcvt_to_uint_sat $I8 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I32 val 0xff))
+(rule (lower (fcvt_to_uint_sat $I16 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I32 val 0xffff))
+(rule (lower (fcvt_to_uint_sat $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I64 val 0xffffffff))
+(rule (lower (fcvt_to_uint_sat $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_seq $I64 val true))
+
+;; First traps if anything in `val` is NaN, next converts `val` to a signed
+;; integer of bit-width `wide`. Finally compares the resulting integer with the
+;; maximum allowable unsigned value `max`.
+;;
+;; * If the result `x` is negative, then the unsigned comparison means that the
+;;   value will be higher than `max`, so the trap happens.
+;; * If the result `x` is too big, then the trap also happens.
+;; * If the float-to-int conversion failed then `x` is `INT_MAX`, or -1, so
+;;   it'll also trip the trap.
+;;
+;; Overall this enables a single conversion instruction plus a few comparisons
+;; to capture the entire state space of this conversion in CLIF semantics.
+(decl cvt_float_to_uint_via_sint (Type Value GprMemImm) Gpr)
+(rule (cvt_float_to_uint_via_sint wide val @ (value_type ty) max)
+      (let ((val Xmm val)
+            (_ InstOutput (side_effect (with_flags_side_effect
+              (x64_ucomis ty val val)
+              (trap_if (CC.P) (TrapCode.BAD_CONVERSION_TO_INTEGER)))))
+            (x Gpr (x64_cvtts2si wide ty val))
+            (_ InstOutput (side_effect (with_flags_side_effect
+              (x64_cmp wide x max)
+              (trap_if (CC.NBE) (TrapCode.INTEGER_OVERFLOW))))))
+        x))
+
+;; Similar to above, except the input is first clamped as a float to throw out
+;; negatives and NaNs and replace with zeros. After the conversion anything
+;; out-of-range (including a failed INT_MAX) is then clamped to the `max`
+;; provided.
+(decl cvt_float_to_uint_sat_via_sint (Type Value u64) Gpr)
+(rule (cvt_float_to_uint_sat_via_sint wide val @ (value_type ty) max)
+      (let ((non_negative Xmm (x64_max_scalar ty val (xmm_zero ty)))
+            (x Gpr (x64_cvtts2si wide ty non_negative))
+            (max Gpr (imm $I32 max)))
+        (with_flags_reg (x64_cmp wide x max)
+                        (cmove wide (CC.NBE) max x))))
 
 ;; With AVX-512 out-of-range values convert to the maximum unsigned integer so
 ;; only negative values and NaN need to be clamped to zero beforehand.
@@ -4329,46 +4377,25 @@
       (if-let true (has_avx512f))
       (x64_vcvttsd2usi out_ty (x64_maxsd val (xmm_zero $F64X2))))
 
-(rule (lower (fcvt_to_sint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_sint_seq out_ty val false))
+;; Signed `i8` and `i16` results reuse the `i32` conversion and then range
+;; check (trapping) or clamp (saturating) its result.
+(rule (lower (fcvt_to_sint $I8 val @ (value_type (ty_scalar_float _))))
+      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false) 0xffffff80 0x7f))
+(rule (lower (fcvt_to_sint $I16 val @ (value_type (ty_scalar_float _))))
+      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false) 0xffff8000 0x7fff))
+(rule (lower (fcvt_to_sint $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I32 val false))
+(rule (lower (fcvt_to_sint $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I64 val false))
 
-(rule (lower (fcvt_to_sint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_sint_seq out_ty val true))
-
-;; `i8` and `i16` results reuse the `i32` conversion and then clamp
-;; (saturating) or range check (trapping) its result.
-(rule 2 (lower (fcvt_to_uint (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false)
-                           (narrow_int_min out_ty false)
-                           (narrow_int_max out_ty false)))
-
-(rule 2 (lower (fcvt_to_uint_sat (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (clamp_i32 (cvt_float_to_sint_seq $I32 val true)
-                 (narrow_int_min out_ty false)
-                 (narrow_int_max out_ty false)))
-
-(rule 2 (lower (fcvt_to_sint (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false)
-                           (narrow_int_min out_ty true)
-                           (narrow_int_max out_ty true)))
-
-(rule 2 (lower (fcvt_to_sint_sat (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (clamp_i32 (cvt_float_to_sint_seq $I32 val true)
-                 (narrow_int_min out_ty true)
-                 (narrow_int_max out_ty true)))
-
-;; Range of an `i8` or `i16` result as `i32` immediates. The `bool` is whether
-;; the result is signed.
-(decl narrow_int_min (Type bool) u32)
-(rule (narrow_int_min $I8 true) 0xffffff80)
-(rule (narrow_int_min $I16 true) 0xffff8000)
-(rule (narrow_int_min _ false) 0)
-
-(decl narrow_int_max (Type bool) u32)
-(rule (narrow_int_max $I8 true) 0x7f)
-(rule (narrow_int_max $I16 true) 0x7fff)
-(rule (narrow_int_max $I8 false) 0xff)
-(rule (narrow_int_max $I16 false) 0xffff)
+(rule (lower (fcvt_to_sint_sat $I8 val @ (value_type (ty_scalar_float _))))
+      (clamp_i32 (cvt_float_to_sint_seq $I32 val true) 0xffffff80 0x7f))
+(rule (lower (fcvt_to_sint_sat $I16 val @ (value_type (ty_scalar_float _))))
+      (clamp_i32 (cvt_float_to_sint_seq $I32 val true) 0xffff8000 0x7fff))
+(rule (lower (fcvt_to_sint_sat $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I32 val true))
+(rule (lower (fcvt_to_sint_sat $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I64 val true))
 
 ;; Clamps the signed `i32` in `x` to `[min, max]`.
 (decl clamp_i32 (Gpr u32 u32) Gpr)
