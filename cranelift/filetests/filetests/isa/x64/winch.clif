@@ -42,7 +42,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   load_ext_name %g+0, %r10
 ;   call    *%r10
 ;   movq <offset:1>+(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -57,7 +56,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   movabsq $0, %r10 ; reloc_external Abs8 %g 0
 ;   callq *%r10
 ;   movq (%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -90,7 +88,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -115,7 +112,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -185,7 +181,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   movq 0x10(%rsp), %r13
 ;   movq 0x18(%rsp), %r14
 ;   movq 0x20(%rsp), %r15
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -211,7 +206,6 @@ block0(v0:i64, v1:i64, v2:i64, v3:i64, v4:i64, v5:i64):
 ;   movq 0x10(%rsp), %r13
 ;   movq 0x18(%rsp), %r14
 ;   movq 0x20(%rsp), %r15
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -247,7 +241,6 @@ block0:
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -273,7 +266,6 @@ block0:
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -386,7 +378,6 @@ block0(v0:i64):
 ;   movq 0x30(%rsp), %r13
 ;   movq 0x38(%rsp), %r14
 ;   movq 0x40(%rsp), %r15
-;   addq $0x50, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -417,7 +408,6 @@ block0(v0:i64):
 ;   movq 0x30(%rsp), %r13
 ;   movq 0x38(%rsp), %r14
 ;   movq 0x40(%rsp), %r15
-;   addq $0x50, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

@@ -70,7 +70,6 @@ block0:
 ;   movq 0x10(%rsp), %rbx
 ;   movq 0x18(%rsp), %r12
 ;   movq 0x20(%rsp), %r13
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -104,7 +103,6 @@ block0:
 ;   movq 0x10(%rsp), %rbx
 ;   movq 0x18(%rsp), %r12
 ;   movq 0x20(%rsp), %r13
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -174,7 +172,6 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ;   movq 0x90(%rsp), %r13
 ;   movq 0x98(%rsp), %r14
 ;   movq 0xa0(%rsp), %r15
-;   addq $0xb0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -218,7 +215,6 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ;   movq 0x90(%rsp), %r13
 ;   movq 0x98(%rsp), %r14
 ;   movq 0xa0(%rsp), %r15
-;   addq $0xb0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

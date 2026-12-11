@@ -34,7 +34,6 @@ block0(v0: i64):
 ; block0:
 ;   movq %rdi, <offset:1>+(%rsp)
 ;   movq 0x5000(%rsp), %rdi
-;   addq $0x5010, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -59,7 +58,6 @@ block0(v0: i64):
 ; block1: ; offset 0x60
 ;   movq %rdi, (%rsp)
 ;   movq 0x5000(%rsp), %rdi
-;   addq $0x5010, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -79,7 +77,6 @@ block0(v0: i64):
 ;   subq $0x5000, %rsp
 ; block0:
 ;   movq %rdi, <offset:1>+(%rsp)
-;   addq $0x5000, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -98,7 +95,6 @@ block0(v0: i64):
 ;   subq $0x5000, %rsp
 ; block1: ; offset 0x33
 ;   movq %rdi, (%rsp)
-;   addq $0x5000, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

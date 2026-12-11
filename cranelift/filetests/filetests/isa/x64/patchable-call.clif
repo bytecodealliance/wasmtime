@@ -65,7 +65,6 @@ block0(v0: i64):
 ;   movq %r9, 0x10(%rsp)
 ;   movq %r9, 0x18(%rsp)
 ;   call    TestCase(%f)
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -91,11 +90,9 @@ block0(v0: i64):
 ;   movq %r9, 0x10(%rsp)
 ;   movq %r9, 0x18(%rsp)
 ;   callq 0x47 ; reloc_external CallPCRel4 %f -4 ; patchable call: NOP out last 5 bytes
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-
 
 function %patchable_try_call(i64) -> i64 system_v {
     sig0 = (i64, i64, i64, i64) preserve_all
@@ -132,7 +129,6 @@ block2(v1: i64):
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -142,7 +138,6 @@ block2(v1: i64):
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -170,17 +165,15 @@ block2(v1: i64):
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-; block3: ; offset 0x5c
+; block3: ; offset 0x58
 ;   movq 0x10(%rsp), %rbx
 ;   movq 0x18(%rsp), %r12
 ;   movq 0x20(%rsp), %r13
 ;   movq 0x28(%rsp), %r14
 ;   movq 0x30(%rsp), %r15
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

@@ -50,7 +50,6 @@ block0(v1: i64, v2: f32):
 ;   uninit  %xmm4
 ;   vxorpd %xmm4, %xmm4, %xmm6
 ;   vcvtss2sd (%rsi), %xmm6, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -65,7 +64,6 @@ block0(v1: i64, v2: f32):
 ;   vmovss %xmm0, (%rsp)
 ;   vxorpd %xmm4, %xmm4, %xmm6
 ;   vcvtss2sd (%rsi), %xmm6, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -119,7 +117,6 @@ block0(v1: i64, v2: f64):
 ;   uninit  %xmm4
 ;   vxorps %xmm4, %xmm4, %xmm6
 ;   vcvtsd2ss (%rsi), %xmm6, %xmm0
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -134,7 +131,6 @@ block0(v1: i64, v2: f64):
 ;   vmovsd %xmm0, (%rsp)
 ;   vxorps %xmm4, %xmm4, %xmm6
 ;   vcvtsd2ss (%rsi), %xmm6, %xmm0 ; trap: heap_oob
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

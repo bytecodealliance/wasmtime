@@ -32,7 +32,6 @@ block2:
 ;   movq 0x50(%rsp), %r13
 ;   movq 0x58(%rsp), %r14
 ;   movq 0x60(%rsp), %r15
-;   addq $0x70, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -44,7 +43,6 @@ block2:
 ;   movq 0x50(%rsp), %r13
 ;   movq 0x58(%rsp), %r14
 ;   movq 0x60(%rsp), %r15
-;   addq $0x70, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -67,18 +65,16 @@ block2:
 ;   movq 0x50(%rsp), %r13
 ;   movq 0x58(%rsp), %r14
 ;   movq 0x60(%rsp), %r15
-;   addq $0x70, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-; block3: ; offset 0x48
+; block3: ; offset 0x44
 ;   xorl %eax, %eax
 ;   movq 0x40(%rsp), %rbx
 ;   movq 0x48(%rsp), %r12
 ;   movq 0x50(%rsp), %r13
 ;   movq 0x58(%rsp), %r14
 ;   movq 0x60(%rsp), %r15
-;   addq $0x70, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

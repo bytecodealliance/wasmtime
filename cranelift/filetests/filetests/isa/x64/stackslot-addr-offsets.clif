@@ -18,7 +18,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block0:
 ;   leaq <offset:1>+(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -30,7 +29,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block1: ; offset 0x8
 ;   leaq (%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -49,7 +47,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block0:
 ;   leaq <offset:1>+0x10(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -61,7 +58,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block1: ; offset 0x8
 ;   leaq 0x10(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -82,7 +78,6 @@ block0:
 ;   leaq <offset:1>+8(%rsp), %rax
 ;   movl $0x7fffffff, %edx
 ;   addq %rdx, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -96,7 +91,6 @@ block0:
 ;   leaq 8(%rsp), %rax
 ;   movl $0x7fffffff, %edx
 ;   addq %rdx, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -117,7 +111,6 @@ block0:
 ;   leaq <offset:1>+8(%rsp), %rax
 ;   movq $0xffffffff80000000, %rdx
 ;   addq %rdx, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -131,7 +124,6 @@ block0:
 ;   leaq 8(%rsp), %rax
 ;   movq $18446744071562067968, %rdx
 ;   addq %rdx, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -151,7 +143,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block0:
 ;   movq <offset:1>+7(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -163,7 +154,6 @@ block0:
 ;   subq $0x10, %rsp
 ; block1: ; offset 0x8
 ;   movq 7(%rsp), %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

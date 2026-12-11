@@ -28,7 +28,7 @@
 ;;       movl    $0, %esi
 ;;       movq    8(%rsp), %rdx
 ;;       movl    4(%rsp), %ecx
-;;       callq   0x192
+;;       callq   0x186
 ;;       addq    $0x10, %rsp
 ;;       movq    8(%rsp), %r14
 ;;       addq    $0x10, %rsp

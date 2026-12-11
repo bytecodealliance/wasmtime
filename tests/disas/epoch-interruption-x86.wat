@@ -27,7 +27,7 @@
 ;;       jae     0x67
 ;;       jmp     0x45
 ;;   57: movq    %rdi, %r14
-;;       callq   0xec
+;;       callq   0xe8
 ;;       movq    %r14, %rdi
 ;;       jmp     0x45
 ;;   67: movq    %rdi, %r14
@@ -37,7 +37,7 @@
 ;;   78: movq    %r14, %rdi
 ;;       jmp     0x45
 ;;   80: movq    %r14, %rdi
-;;       callq   0xec
+;;       callq   0xe8
 ;;       movq    %r14, %rdi
 ;;       jmp     0x45
 ;;   90: ud2

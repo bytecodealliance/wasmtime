@@ -25,7 +25,7 @@
 ;;       movl    %r11d, (%rsp)
 ;;       subq    $0xc, %rsp
 ;;       movq    %r14, %rdi
-;;       callq   0x225
+;;       callq   0x221
 ;;       addq    $0xc, %rsp
 ;;       ╰─╼ stack_map: frame_size=48, frame_offsets=[12, 28]
 ;;       movq    0x1c(%rsp), %r14
@@ -55,7 +55,7 @@
 ;;       subq    $0xc, %rsp
 ;;       movq    %r14, %rdi
 ;;       movq    0xc(%rsp), %rsi
-;;       callq   0x1de
+;;       callq   0x1da
 ;;       addq    $0x14, %rsp
 ;;       ╰─╼ stack_map: frame_size=64, frame_offsets=[28, 44]
 ;;       movq    0x24(%rsp), %r14
@@ -86,7 +86,7 @@
 ;;       subq    $0xc, %rsp
 ;;       movq    %r14, %rdi
 ;;       movl    0xc(%rsp), %esi
-;;       callq   0x252
+;;       callq   0x24e
 ;;       addq    $0x10, %rsp
 ;;       ╰─╼ stack_map: frame_size=48, frame_offsets=[28]
 ;;       movq    0x18(%rsp), %r14

@@ -20,7 +20,6 @@ block0:
 ; block0:
 ;   leaq <offset:1>+0x10(%rsp), %rcx
 ;   movq 0x7ffffffc(%rcx), %rax
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -33,7 +32,6 @@ block0:
 ; block1: ; offset 0x8
 ;   leaq 0x10(%rsp), %rcx
 ;   movq 0x7ffffffc(%rcx), %rax
-;   addq $0x20, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

@@ -249,7 +249,6 @@ block0(v0: i64):
 ;   movq %rcx, %rdx
 ;   movdqa %xmm3, %xmm2
 ;   call    *%r8
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -268,7 +267,6 @@ block0(v0: i64):
 ;   movq %rcx, %rdx
 ;   movdqa %xmm3, %xmm2
 ;   callq *%r8
-;   addq $0x30, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -408,7 +406,6 @@ block0(v0: i64):
 ;   movdqu 0xb0(%rsp), %xmm13
 ;   movdqu 0xc0(%rsp), %xmm14
 ;   movdqu 0xd0(%rsp), %xmm15
-;   addq $0xe0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -487,7 +484,6 @@ block0(v0: i64):
 ;   movdqu 0xb0(%rsp), %xmm13
 ;   movdqu 0xc0(%rsp), %xmm14
 ;   movdqu 0xd0(%rsp), %xmm15
-;   addq $0xe0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

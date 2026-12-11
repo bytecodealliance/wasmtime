@@ -16,7 +16,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x20, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x97
+;;       ja      0x93
 ;;   19: subq    $0x10, %rsp
 ;;       movq    %rbx, (%rsp)
 ;;       movq    %r12, 8(%rsp)
@@ -32,26 +32,25 @@
 ;;       movq    %rcx, %rax
 ;;       andq    $0xfffffffffffffffe, %rax
 ;;       testq   %rcx, %rcx
-;;       je      0x85
+;;       je      0x81
 ;;   53: movl    0x10(%rax), %ecx
 ;;       movq    0x28(%rdi), %rdx
 ;;       movq    %rdi, %rsi
 ;;       cmpl    4(%rdx), %ecx
-;;       jne     0x99
+;;       jne     0x95
 ;;   66: movq    8(%rax), %rcx
 ;;       movq    0x18(%rax), %rdi
 ;;       movq    %rbx, %rdx
 ;;       callq   *%rcx
 ;;       movq    (%rsp), %rbx
 ;;       movq    8(%rsp), %r12
-;;       addq    $0x10, %rsp
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   85: movq    %rdi, %r12
-;;   88: xorl    %esi, %esi
-;;   8a: callq   0x240
-;;   8f: movq    %r12, %rdi
-;;   92: jmp     0x53
-;;   97: ud2
-;;   99: ud2
+;;   81: movq    %rdi, %r12
+;;   84: xorl    %esi, %esi
+;;   86: callq   0x22c
+;;   8b: movq    %r12, %rdi
+;;   8e: jmp     0x53
+;;   93: ud2
+;;   95: ud2

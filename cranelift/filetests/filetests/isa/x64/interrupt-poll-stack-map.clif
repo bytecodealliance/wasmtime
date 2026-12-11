@@ -24,7 +24,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   %r11 = interrupt_poll load_ptr=%r11, context=%rdi, scratch=%r10 #trap=user3
 ;   ; UserStackMap { by_type: [(types::I64, CompoundBitSet {0})], sp_to_sized_stack_slots: None }
 ;   movq %r11, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -40,7 +39,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   movq %rsi, %r11
 ;   movq (%r11), %r10 ; trap: user3
 ;   movq %r11, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -76,7 +74,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   %r11 = interrupt_poll load_ptr=%r11, context=%rdi, scratch=%r10 #trap=user3
 ;   ; UserStackMap { by_type: [(types::I64, CompoundBitSet {0})], sp_to_sized_stack_slots: None }
 ;   movq %r11, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -95,7 +92,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   nop
 ;   movq (%r11), %r10 ; trap: user3
 ;   movq %r11, %rax
-;   addq $0x10, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

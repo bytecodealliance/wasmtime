@@ -80,7 +80,6 @@ block0(v0: i64):
 ;   load_ext_name %Memcpy+0, %r8
 ;   call    *%r8
 ;   call    User(userextname0)
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -97,7 +96,6 @@ block0(v0: i64):
 ;   movabsq $0, %r8 ; reloc_external Abs8 %Memcpy 0
 ;   callq *%r8
 ;   callq 0x26 ; reloc_external CallPCRel4 u0:0 -4
-;   addq $0x40, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -124,7 +122,6 @@ block0(v0: i64, v1: i64):
 ;   movq %r12, %rdi
 ;   call    User(userextname0)
 ;   movq 0x40(%rsp), %r12
-;   addq $0x50, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -144,7 +141,6 @@ block0(v0: i64, v1: i64):
 ;   movq %r12, %rdi
 ;   callq 0x2e ; reloc_external CallPCRel4 u0:0 -4
 ;   movq 0x40(%rsp), %r12
-;   addq $0x50, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -214,7 +210,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   call    User(userextname0)
 ;   movq 0xc0(%rsp), %r12
 ;   movq 0xc8(%rsp), %r15
-;   addq $0xd0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -242,7 +237,6 @@ block0(v0: i64, v1: i64, v2: i64):
 ;   callq 0x5b ; reloc_external CallPCRel4 u0:0 -4
 ;   movq 0xc0(%rsp), %r12
 ;   movq 0xc8(%rsp), %r15
-;   addq $0xd0, %rsp
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
