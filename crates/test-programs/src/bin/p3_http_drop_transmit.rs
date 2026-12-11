@@ -1,21 +1,19 @@
 use anyhow::Context as _;
 use futures::join;
-use test_programs::p3::wasi::http::client;
-use test_programs::p3::wasi::http::types::{
-    Headers, Method, Request, RequestOptions, Response, Scheme,
-};
-use test_programs::p3::{wit_future, wit_stream};
+use wasip3::http::client;
+use wasip3::http::types::{Headers, Method, Request, RequestOptions, Response, Scheme};
+use wasip3::{wit_future, wit_stream};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         const LEN: usize = 1 << 20;
         let body = vec![1; LEN];
 
-        let addr = test_programs::p3::wasi::cli::environment::get_environment()
+        let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
             .unwrap();

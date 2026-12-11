@@ -1,5 +1,3 @@
-use test_programs::p3::wasi as wasip3;
-
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("p2-append") => {

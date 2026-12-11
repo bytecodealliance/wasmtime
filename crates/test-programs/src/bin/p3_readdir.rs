@@ -1,15 +1,14 @@
-use test_programs::p3::wasi;
-use test_programs::p3::wasi::filesystem::types::{
+use wasip3::filesystem::types::{
     Descriptor, DescriptorFlags, DescriptorType, DirectoryEntry, OpenFlags, PathFlags,
 };
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
-        let preopens = wasi::filesystem::preopens::get_directories();
+        let preopens = wasip3::filesystem::preopens::get_directories();
         let (dir, _) = &preopens[0];
 
         test_readdir(dir).await;

@@ -1,11 +1,8 @@
-use test_programs::p3::wasi::filesystem::types::{
-    Descriptor, DescriptorFlags, ErrorCode, OpenFlags, PathFlags,
-};
-use test_programs::p3::{self, wasi};
+use wasip3::filesystem::types::{Descriptor, DescriptorFlags, ErrorCode, OpenFlags, PathFlags};
 
 struct Component;
 
-p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 const RW_ALIAS_FILENAME: &str = "alias.txt";
 const RO_TEST_FILENAME: &str = "test.txt";
@@ -63,13 +60,13 @@ async fn test_file_hardlink_across_perms(rw_dir: &Descriptor, ro_dir: &Descripto
     test_ro_file_has_expected_contents(ro_dir).await;
 }
 
-impl p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
-        let args = wasi::cli::environment::get_arguments();
+        let args = wasip3::cli::environment::get_arguments();
         if args.len() != 2 {
             panic!("usage: scratch directory argument required");
         }
-        let preopens = wasi::filesystem::preopens::get_directories();
+        let preopens = wasip3::filesystem::preopens::get_directories();
         let rw_path = &args[1];
         let (rw_dir, _) = preopens
             .iter()

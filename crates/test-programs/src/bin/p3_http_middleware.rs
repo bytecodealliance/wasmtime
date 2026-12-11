@@ -4,41 +4,38 @@ use {
         write::{DeflateDecoder, DeflateEncoder},
     },
     std::{io::Write, mem},
-    test_programs::p3::{
-        wasi::http::{
-            handler,
-            types::{ErrorCode, Headers, Request, Response},
-        },
+    wasip3::{
+        http::types::{ErrorCode, Headers, Request, Response},
         wit_future, wit_stream,
     },
     wit_bindgen::StreamResult,
 };
 
-wit_bindgen::generate!({
-    path: "../wasi-http/src/p3/wit",
-    world: "wasi:http/middleware",
-    with: {
-        "wasi:http/handler@0.3.2": test_programs::p3::wasi::http::handler,
-        "wasi:http/types@0.3.2": test_programs::p3::wasi::http::types,
-        "wasi:http/client@0.3.2": test_programs::p3::wasi::http::client,
-        "wasi:random/random@0.3.2": test_programs::p3::wasi::random::random,
-        "wasi:random/insecure@0.3.2": test_programs::p3::wasi::random::insecure,
-        "wasi:random/insecure-seed@0.3.2": test_programs::p3::wasi::random::insecure_seed,
-        "wasi:cli/stdout@0.3.2": test_programs::p3::wasi::cli::stdout,
-        "wasi:cli/stderr@0.3.2": test_programs::p3::wasi::cli::stderr,
-        "wasi:cli/stdin@0.3.2": test_programs::p3::wasi::cli::stdin,
-        "wasi:cli/types@0.3.2": test_programs::p3::wasi::cli::types,
-        "wasi:clocks/monotonic-clock@0.3.2": test_programs::p3::wasi::clocks::monotonic_clock,
-        "wasi:clocks/system-clock@0.3.2": test_programs::p3::wasi::clocks::system_clock,
-        "wasi:clocks/types@0.3.2": test_programs::p3::wasi::clocks::types,
-    },
-});
+mod bindings {
+    wit_bindgen::generate!({
+        path: "../wasi-http/src/p3/wit",
+        inline: r#"
+            package my:bindings;
+
+            world my-world {
+                import wasi:http/handler@0.3.2;
+            }
+        "#,
+        with: {
+            "wasi:http/handler@0.3.2": generate,
+            "wasi:http/types@0.3.2": wasip3::http::types,
+            "wasi:clocks/types@0.3.2": wasip3::clocks::types,
+        },
+    });
+}
+
+use bindings::wasi::http::handler;
 
 struct Component;
 
-export!(Component);
+wasip3::http::service::export!(Component);
 
-impl exports::wasi::http::handler::Guest for Component {
+impl wasip3::exports::http::handler::Guest for Component {
     /// Forward the specified request to the imported `wasi:http/handler`, transparently decoding the request body
     /// if it is `deflate`d and then encoding the response body if the client has provided an `accept-encoding:
     /// deflate` header.

@@ -1,12 +1,12 @@
-use test_programs::p3::wasi::filesystem::types::{DescriptorFlags, OpenFlags, PathFlags};
-use test_programs::p3::wasi::http::types::{ErrorCode, Fields, Request, Response};
-use test_programs::p3::{service, wasi, wit_future, wit_stream};
+use wasip3::filesystem::types::{DescriptorFlags, OpenFlags, PathFlags};
+use wasip3::http::types::{ErrorCode, Fields, Request, Response};
+use wasip3::{wit_future, wit_stream};
 
 struct T;
 
-service::export!(T);
+wasip3::http::service::export!(T);
 
-impl service::exports::wasi::http::handler::Guest for T {
+impl wasip3::exports::http::handler::Guest for T {
     async fn handle(_request: Request) -> Result<Response, ErrorCode> {
         let (mut body_tx, body_rx) = wit_stream::new();
         let (body_result_tx, body_result_rx) = wit_future::new(|| Ok(None));
@@ -17,7 +17,7 @@ impl service::exports::wasi::http::handler::Guest for T {
         // After responding, open a FIFO for reading, which blocks until the
         // host test opens the other end for writing.
         wit_bindgen::spawn_local(async move {
-            let preopens = wasi::filesystem::preopens::get_directories();
+            let preopens = wasip3::filesystem::preopens::get_directories();
             let (dir, _) = &preopens[0];
             dir.open_at(
                 PathFlags::empty(),

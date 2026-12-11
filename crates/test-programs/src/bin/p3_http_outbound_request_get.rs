@@ -1,13 +1,13 @@
 use anyhow::Context;
-use test_programs::p3::wasi::http::types::{Method, Scheme};
+use wasip3::http::types::{Method, Scheme};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
-        let addr = test_programs::p3::wasi::cli::environment::get_environment()
+        let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
             .unwrap();

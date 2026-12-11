@@ -1,13 +1,13 @@
 //! Forwards the headers of a response with two `content-length` values to a
 //! new request, which must be rejected rather than sent.
 
-use test_programs::p3::wasi::http::client;
-use test_programs::p3::wasi::http::types::{ErrorCode, Fields, Method, Request, Scheme};
-use test_programs::p3::wit_future;
+use wasip3::http::client;
+use wasip3::http::types::{ErrorCode, Fields, Method, Request, Scheme};
+use wasip3::wit_future;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 fn request(addr: &str, path: &str, headers: Fields) -> Request {
     let (_, trailers_rx) = wit_future::new(|| Ok(None));
@@ -45,9 +45,9 @@ async fn assert_rejected(addr: &str, headers: Fields) {
     );
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
-        let addr = test_programs::p3::wasi::cli::environment::get_environment()
+        let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
             .unwrap();

@@ -1,10 +1,10 @@
-use test_programs::p3::{wasi, wit_stream};
+use wasip3::wit_stream;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let size = std::env::args().nth(2).unwrap().parse::<usize>().unwrap();
 
@@ -12,12 +12,12 @@ impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
         let (mut stderr_tx, stderr_rx) = wit_stream::new();
         futures::join!(
             async {
-                wasi::cli::stdout::write_via_stream(stdout_rx)
+                wasip3::cli::stdout::write_via_stream(stdout_rx)
                     .await
                     .unwrap()
             },
             async {
-                wasi::cli::stderr::write_via_stream(stderr_rx)
+                wasip3::cli::stderr::write_via_stream(stderr_rx)
                     .await
                     .unwrap()
             },

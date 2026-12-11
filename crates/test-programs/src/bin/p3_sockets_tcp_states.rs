@@ -1,12 +1,11 @@
 use futures::join;
-use test_programs::p3::wasi::sockets::types::{
-    ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket,
-};
+use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
+use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 fn test_tcp_unbound_state_invariants(family: IpAddressFamily) {
     let sock = TcpSocket::create(family).unwrap();
@@ -218,7 +217,7 @@ async fn test_tcp_connected_state_invariants(family: IpAddressFamily) {
     sock.set_send_buffer_size(16000).unwrap();
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_tcp_unbound_state_invariants(IpAddressFamily::Ipv4);
         test_tcp_bound_state_invariants(IpAddressFamily::Ipv4);

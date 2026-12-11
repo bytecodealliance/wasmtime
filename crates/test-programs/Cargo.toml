@@ -18,7 +18,8 @@ futures = { workspace = true, default-features = false, features = ['std', 'asyn
 url = { workspace = true }
 sha2 = { workspace = true }
 base64 = { workspace = true }
-wasip1 = { version = "1.0.0", default-features = true }
-wasip2 = "1.0.0"
-flate2 = "1.0.28"
+wasip1 = { workspace = true, default-features = true }
+wasip2 = { workspace = true }
+wasip3 = { workspace = true }
+flate2 = { workspace = true }
 regex = { workspace = true }

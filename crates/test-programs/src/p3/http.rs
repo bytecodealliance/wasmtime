@@ -2,8 +2,8 @@ use anyhow::{Context as _, Result, anyhow};
 use core::fmt;
 use futures::join;
 
-use crate::p3::wasi::http::{client, types};
-use crate::p3::{wit_future, wit_stream};
+use wasip3::http::{client, types};
+use wasip3::{wit_future, wit_stream};
 
 pub struct Response {
     pub status: types::StatusCode,

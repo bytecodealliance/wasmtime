@@ -1,10 +1,10 @@
-use test_programs::p3::wasi::http::types::{Method, Scheme};
+use wasip3::http::types::{Method, Scheme};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         let res = test_programs::p3::http::request(
             Method::Get,

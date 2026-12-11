@@ -1,10 +1,10 @@
-use test_programs::p3::wasi::random;
+use wasip3::random;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         // Acquired random bytes should be of the expected length.
         let array = random::random::get_random_bytes(100);

@@ -1,10 +1,10 @@
-use test_programs::p3::{wasi as wasip3, wit_stream};
+use wasip3::wit_stream;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         for _ in 0..200 {
             let (tx, rx) = wit_stream::new();

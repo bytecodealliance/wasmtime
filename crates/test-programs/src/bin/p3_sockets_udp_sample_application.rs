@@ -1,12 +1,13 @@
 use futures::join;
-use test_programs::p3::wasi::sockets::types::{
+use test_programs::p3::sockets::*;
+use test_programs::sockets::supports_ipv6;
+use wasip3::sockets::types::{
     IpAddress, IpAddressFamily, IpSocketAddress, Ipv4SocketAddress, Ipv6SocketAddress, UdpSocket,
 };
-use test_programs::sockets::supports_ipv6;
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 async fn test_udp_sample_application(family: IpAddressFamily, bind_address: IpSocketAddress) {
     let unspecified_addr = IpSocketAddress::new(IpAddress::new_unspecified(family), 0);
@@ -36,11 +37,11 @@ async fn test_udp_sample_application(family: IpAddressFamily, bind_address: IpSo
             // Check that we've received our sent messages.
             let (buf, addr) = server.receive().await.unwrap();
             assert_eq!(buf, first_message);
-            assert_eq!(addr, client_addr);
+            assert_eq!(addr.to_std(), client_addr.to_std());
 
             let (buf, addr) = server.receive().await.unwrap();
             assert_eq!(buf, second_message);
-            assert_eq!(addr, client_addr);
+            assert_eq!(addr.to_std(), client_addr.to_std());
         }
     );
     join!(
@@ -61,7 +62,7 @@ async fn test_udp_sample_application(family: IpAddressFamily, bind_address: IpSo
     );
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         test_udp_sample_application(
             IpAddressFamily::Ipv4,

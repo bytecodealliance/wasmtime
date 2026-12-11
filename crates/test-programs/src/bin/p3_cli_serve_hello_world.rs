@@ -1,11 +1,11 @@
-use test_programs::p3::wasi::http::types::{ErrorCode, Fields, Request, Response};
-use test_programs::p3::{service, wit_future, wit_stream};
+use wasip3::http::types::{ErrorCode, Fields, Request, Response};
+use wasip3::{wit_future, wit_stream};
 
 struct T;
 
-service::export!(T);
+wasip3::http::service::export!(T);
 
-impl service::exports::wasi::http::handler::Guest for T {
+impl wasip3::exports::http::handler::Guest for T {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         let (mut body_tx, body_rx) = wit_stream::new();
         let (body_result_tx, body_result_rx) = wit_future::new(|| Ok(None));

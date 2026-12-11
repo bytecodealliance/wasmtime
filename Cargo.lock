@@ -1590,7 +1590,7 @@ dependencies = [
  "r-efi",
  "rand_core 0.10.0",
  "wasip2",
- "wasip3",
+ "wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06",
 ]
 
 [[package]]
@@ -3389,6 +3389,7 @@ dependencies = [
  "url",
  "wasip1",
  "wasip2",
+ "wasip3 0.11.0+wasi-0.3.2",
  "wit-bindgen 0.64.0",
 ]
 
@@ -3900,6 +3901,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5428f8bf88ea5ddc08faddef2ac4a67e390b88186c703ce6dbd955e1c145aca5"
 dependencies = [
  "wit-bindgen 0.51.0",
+]
+
+[[package]]
+name = "wasip3"
+version = "0.11.0+wasi-0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "455578f33a9a4b9c2e05914e2fc09032dd628b23b574f0d0eab63fb617eb04ad"
+dependencies = [
+ "wit-bindgen 0.64.0",
 ]
 
 [[package]]

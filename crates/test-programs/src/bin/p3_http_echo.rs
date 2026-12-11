@@ -1,7 +1,7 @@
 use {
-    test_programs::p3::{
-        service::exports::wasi::http::handler::Guest as Handler,
-        wasi::http::types::{ErrorCode, Request, Response},
+    wasip3::{
+        exports::http::handler::Guest as Handler,
+        http::types::{ErrorCode, Request, Response},
         wit_future, wit_stream,
     },
     wit_bindgen::StreamResult,
@@ -9,7 +9,7 @@ use {
 
 struct Component;
 
-test_programs::p3::service::export!(Component);
+wasip3::http::service::export!(Component);
 
 impl Handler for Component {
     /// Return a response which echoes the request headers, body, and trailers.

@@ -1,52 +1,31 @@
 mod bindings {
     wit_bindgen::generate!({
         path: "../wasi-http/src/p3/wit",
-        world: "local:local/middleware-with-chain",
-        inline: "
-package local:local;
+        inline: r#"
+            package my:bindings;
 
-world middleware-with-chain {
-  include wasi:http/service@0.3.2;
-
-  import chain-http;
-}
-
-interface chain-http {
-  use wasi:http/types@0.3.2.{request, response, error-code};
-
-  handle: async func(request: request) -> result<response, error-code>;
-}
-        ",
-        // workaround https://github.com/bytecodealliance/wit-bindgen/issues/1544
-        // generate_all
+            world my-world {
+                import wasi:http/handler@0.3.2;
+            }
+        "#,
         with: {
-            "wasi:http/types@0.3.2": test_programs::p3::wasi::http::types,
-            "wasi:http/client@0.3.2": test_programs::p3::wasi::http::client,
-            "wasi:random/random@0.3.2": test_programs::p3::wasi::random::random,
-            "wasi:random/insecure@0.3.2": test_programs::p3::wasi::random::insecure,
-            "wasi:random/insecure-seed@0.3.2": test_programs::p3::wasi::random::insecure_seed,
-            "wasi:cli/stdout@0.3.2": test_programs::p3::wasi::cli::stdout,
-            "wasi:cli/stderr@0.3.2": test_programs::p3::wasi::cli::stderr,
-            "wasi:cli/stdin@0.3.2": test_programs::p3::wasi::cli::stdin,
-            "wasi:cli/types@0.3.2": test_programs::p3::wasi::cli::types,
-            "wasi:clocks/monotonic-clock@0.3.2": test_programs::p3::wasi::clocks::monotonic_clock,
-            "wasi:clocks/system-clock@0.3.2": test_programs::p3::wasi::clocks::system_clock,
-            "wasi:clocks/types@0.3.2": test_programs::p3::wasi::clocks::types,
+            "wasi:http/handler@0.3.2": generate,
+            "wasi:http/types@0.3.2": wasip3::http::types,
+            "wasi:clocks/types@0.3.2": wasip3::clocks::types,
         },
     });
-
-    use super::Component;
-    export!(Component);
 }
 
-use bindings::{exports::wasi::http::handler::Guest as Handler, local::local::chain_http};
+use bindings::wasi::http::handler;
 use std::time::Duration;
-use test_programs::p3::wasi::clocks::monotonic_clock;
-use test_programs::p3::wasi::http::types::{ErrorCode, Request, Response};
+use wasip3::clocks::monotonic_clock;
+use wasip3::http::types::{ErrorCode, Request, Response};
 
 struct Component;
 
-impl Handler for Component {
+wasip3::http::service::export!(Component);
+
+impl wasip3::exports::http::handler::Guest for Component {
     async fn handle(request: Request) -> Result<Response, ErrorCode> {
         // First, sleep briefly.  This will ensure the next call happens via a
         // host->guest call to the `wit_bindgen_rt::async_support::callback`
@@ -55,7 +34,7 @@ impl Handler for Component {
         let duration = Duration::from_millis(10);
         monotonic_clock::wait_for(duration.as_nanos().try_into().unwrap()).await;
 
-        chain_http::handle(request).await
+        handler::handle(request).await
     }
 }
 

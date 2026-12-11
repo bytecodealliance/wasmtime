@@ -1,12 +1,12 @@
 use futures::join;
-use test_programs::p3::wasi::http::client;
-use test_programs::p3::wasi::http::types::{ErrorCode, Headers, Method, Request, Scheme, Trailers};
-use test_programs::p3::{wit_future, wit_stream};
+use wasip3::http::client;
+use wasip3::http::types::{ErrorCode, Headers, Method, Request, Scheme, Trailers};
+use wasip3::{wit_future, wit_stream};
 use wit_bindgen::{FutureReader, FutureWriter, StreamReader, StreamWriter};
 
 struct Component;
 
-test_programs::p3::export!(Component);
+wasip3::cli::command::export!(Component);
 
 fn make_request() -> (
     Request,
@@ -38,7 +38,7 @@ fn make_request_with_contents(
     request
         .set_scheme(Some(&Scheme::Http))
         .expect("setting scheme");
-    let addr = test_programs::p3::wasi::cli::environment::get_environment()
+    let addr = wasip3::cli::environment::get_environment()
         .into_iter()
         .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
         .unwrap();
@@ -52,7 +52,7 @@ fn make_request_with_contents(
     (request, trailers_tx, transmit)
 }
 
-impl test_programs::p3::exports::wasi::cli::run::Guest for Component {
+impl wasip3::exports::cli::run::Guest for Component {
     async fn run() -> Result<(), ()> {
         println!("writing enough");
         {
