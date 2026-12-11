@@ -586,3 +586,85 @@ async fn p2_environment_named_imports() -> Result<()> {
         .await?
         .map_err(|()| wasmtime::format_err!("run returned a failure"))
 }
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_read_directory() {
+    run(P2_READ_DIRECTORY_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_read_write_interleaved() {
+    run(P2_FILE_READ_WRITE_INTERLEAVED_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_pread_pwrite() {
+    run(P2_FILE_PREAD_PWRITE_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_stream_offsets() {
+    run(P2_FILE_STREAM_OFFSETS_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_get_flags() {
+    run(P2_FILE_GET_FLAGS_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_unbuffered_write() {
+    run(P2_FILE_UNBUFFERED_WRITE_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_path_open_lots() {
+    run(P2_PATH_OPEN_LOTS_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_poll_files() {
+    run(P2_POLL_FILES_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_sleep_quickly_but_lots() {
+    run(P2_SLEEP_QUICKLY_BUT_LOTS_COMPONENT, |_| {})
+        .await
+        .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_readlink() {
+    run(P2_READLINK_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_stdio_not_isatty() {
+    run(P2_STDIO_NOT_ISATTY_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_file_truncation() {
+    run(P2_FILE_TRUNCATION_COMPONENT, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_stdio_isatty() {
+    if test_programs_artifacts::stdio_is_terminal() {
+        run(P2_STDIO_ISATTY_COMPONENT, |b| {
+            b.inherit_stdio();
+        })
+        .await
+        .unwrap()
+    }
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_unicode_output() {
+    run(P2_UNICODE_OUTPUT_COMPONENT, |b| {
+        b.inherit_stdio();
+    })
+    .await
+    .unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p2_stat_extreme_host_mtime() {
+    run_with_workspace_setup(
+        P2_STAT_EXTREME_HOST_MTIME_COMPONENT,
+        crate::store::prepare_extreme_mtime_fixture,
+        |_| {},
+    )
+    .await
+    .unwrap()
+}
