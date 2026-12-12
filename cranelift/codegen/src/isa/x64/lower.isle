@@ -3622,7 +3622,7 @@
 ;; Rules for `load*` + ALU op + `store*` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; This section of lowering rules handles operations where a value is loaded
-;; from memory, transformed, and then stored back tot he same location in
+;; from memory, transformed, and then stored back to the same location in
 ;; memory. For example `store (iadd (load p) x) p`.
 ;;
 ;; x64 has a number of instructions that work like this, for both binops and
