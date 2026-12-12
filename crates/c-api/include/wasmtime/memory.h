@@ -139,9 +139,15 @@ wasmtime_memory_grow(wasmtime_context_t *store, const wasmtime_memory_t *memory,
  * The range is rounded out to whole pages: `offset` is rounded down and
  * `offset + len` up to a multiple of the memory's page size. A `len` of zero
  * discards nothing. The size of the memory does not change, and the pages read
- * as zeros afterwards. If the range is out of bounds, or the memory uses a
- * custom page size, an error is returned and the memory is unchanged.
- * Otherwise `NULL` is returned.
+ * as zeros afterwards. On success `NULL` is returned.
+ *
+ * If the range is out of bounds, or the memory uses a custom page size, an
+ * error is returned and the memory is unchanged. If the operating system fails
+ * to discard the pages, an error is returned too, but then the contents and
+ * accessibility of the pages in the range are unspecified: reading them may
+ * return zeros or their previous contents, or may fault. After such an error
+ * the memory must not be accessed again, from the host or from WebAssembly,
+ * and the store should be deleted.
  *
  * For more information see the Rust documentation at
  * https://docs.wasmtime.dev/api/wasmtime/struct.Memory.html#method.discard.

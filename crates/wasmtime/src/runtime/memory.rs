@@ -929,8 +929,21 @@ impl Memory {
     ///
     /// * `offset + len` is beyond the current size of this memory, in bytes,
     ///   either as given or once rounded up to a whole page,
-    /// * this memory uses a [custom page size](crate::MemoryTypeBuilder::page_size_log2),
-    /// * or the operating system fails to discard the pages.
+    /// * or this memory uses a [custom page size](crate::MemoryTypeBuilder::page_size_log2).
+    ///
+    /// These are checked before any page is touched. An error from the
+    /// operating system while discarding the pages is returned too, but it
+    /// leaves the memory as described below.
+    ///
+    /// # Safety
+    ///
+    /// Discarding pages can take several operating system calls, and if one of
+    /// them fails part way through there is no way to put the pages back. So
+    /// if this method returns an error from the operating system, the contents
+    /// and accessibility of the pages in the range are unspecified: reading
+    /// them may return zeros or their previous contents, or may fault. The
+    /// caller must not access this memory again after such an error, from the
+    /// host or from WebAssembly, and should drop the store.
     ///
     /// # Panics
     ///
@@ -949,22 +962,36 @@ impl Memory {
     ///
     /// memory.data_mut(&mut store).fill(0xff);
     /// // Discard the second page.
-    /// memory.discard(&mut store, 0x10000, 0x10000)?;
+    /// //
+    /// // SAFETY: if this fails the error is returned from `main` and the
+    /// // store is dropped without touching the memory again. The same
+    /// // applies to the calls below.
+    /// unsafe {
+    ///     memory.discard(&mut store, 0x10000, 0x10000)?;
+    /// }
     /// assert!(memory.data(&store)[..0x10000].iter().all(|b| *b == 0xff));
     /// assert!(memory.data(&store)[0x10000..].iter().all(|b| *b == 0));
     /// assert_eq!(memory.size(&store), 2);
     ///
     /// // A range that isn't page-aligned discards every page it touches.
     /// memory.data_mut(&mut store).fill(0xff);
-    /// memory.discard(&mut store, 0xff00, 0x200)?;
+    /// unsafe {
+    ///     memory.discard(&mut store, 0xff00, 0x200)?;
+    /// }
     /// assert!(memory.data(&store).iter().all(|b| *b == 0));
     ///
-    /// // The range must be within the memory.
-    /// assert!(memory.discard(&mut store, 0x10000, 0x10001).is_err());
+    /// // The range must be within the memory. This error leaves the memory
+    /// // unchanged.
+    /// assert!(unsafe { memory.discard(&mut store, 0x10000, 0x10001) }.is_err());
     /// # Ok(())
     /// # }
     /// ```
-    pub fn discard(&self, mut store: impl AsContextMut, offset: usize, len: usize) -> Result<()> {
+    pub unsafe fn discard(
+        &self,
+        mut store: impl AsContextMut,
+        offset: usize,
+        len: usize,
+    ) -> Result<()> {
         let store = store.as_context_mut().0;
         self.instance
             .get_mut(store)
@@ -1181,6 +1208,12 @@ pub unsafe trait LinearMemory: Any + Send + Sync {
     /// memory may instead replace the range with fresh zero pages. Either way
     /// the bytes in the range must read as zero afterwards, and the memory's
     /// size and base pointer must not change.
+    ///
+    /// An implementation that fails part way through may return an error
+    /// with the range in any state, readable or not. [`Memory::discard`]
+    /// returns that error to its caller, who must not access the memory again
+    /// (see its safety section). Bytes outside the range must not change in
+    /// either case.
     fn discard(&mut self, offset: usize, len: usize) -> Result<()> {
         assert!(
             offset

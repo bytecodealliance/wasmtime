@@ -284,6 +284,12 @@ unsafe impl LinearMemory for MmapMemory {
     ///
     /// Panics if the range is out of bounds of this memory. Callers check
     /// bounds first, as `Memory::discard` does.
+    ///
+    /// # Errors
+    ///
+    /// If the operating system fails to discard the pages then the range is
+    /// left in an unspecified state. Nothing else maps this memory, and it is
+    /// unmapped rather than reused when it is dropped.
     fn discard(&mut self, offset: usize, len: usize) -> Result<()> {
         // The Wasm page size is a multiple of the host page size, so a range
         // aligned to the former is aligned to the latter.

@@ -498,7 +498,8 @@ impl Memory {
         let end = match offset.checked_add(len) {
             Some(end) if end <= size => end,
             _ => bail!(
-                "discarding {len} bytes at offset {offset} is out of bounds of memory of                  {size} bytes"
+                "discarding {len} bytes at offset {offset} is out of bounds \
+                 of memory of {size} bytes"
             ),
         };
         if len == 0 {
@@ -511,9 +512,14 @@ impl Memory {
         let end = match end.checked_next_multiple_of(page_size) {
             Some(end) if end <= size => end,
             _ => bail!(
-                "discarding {len} bytes at offset {offset}, rounded to whole pages, is out of                  bounds of memory of {size} bytes"
+                "discarding {len} bytes at offset {offset}, rounded to whole pages, \
+                 is out of bounds of memory of {size} bytes"
             ),
         };
+
+        // Everything above is checked before any page is touched, so those
+        // errors leave the memory unchanged. An error from here on may leave
+        // the range in any state, as `wasmtime::Memory::discard` documents.
         mem.discard(start, end - start)
     }
 }

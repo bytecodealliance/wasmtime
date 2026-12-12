@@ -249,8 +249,8 @@ impl MemoryImage {
     }
 }
 
-/// Decommits each of `ranges` of the memory at `base` with one call to
-/// `vm::decommit_pages`.
+/// Decommits each of `ranges` of the memory at `base` that isn't empty, with
+/// one call to `vm::decommit_pages`.
 ///
 /// # Safety
 ///
@@ -259,12 +259,19 @@ unsafe fn decommit_ranges<const N: usize>(
     base: *mut u8,
     ranges: [Range<HostAlignedByteCount>; N],
 ) -> Result<()> {
-    let iov = ranges.map(|range| vm::iovec {
+    let mut iov = ranges.map(|range| vm::iovec {
         iov_base: unsafe { base.add(range.start.byte_count()).cast() },
         iov_len: range.end.byte_count() - range.start.byte_count(),
     });
+    // Leave out empty ranges, such as the part before an image that starts
+    // where the range does, so that nothing is asked to decommit nothing.
+    iov.sort_unstable_by_key(|iov| iov.iov_len == 0);
+    let len = iov.iter().take_while(|iov| iov.iov_len != 0).count();
+    if len == 0 {
+        return Ok(());
+    }
     unsafe {
-        vm::decommit_pages(&iov)?;
+        vm::decommit_pages(&iov[..len])?;
     }
     Ok(())
 }
@@ -446,7 +453,8 @@ pub struct MemoryImageSlot {
 
     /// Set when a failed `set_heap_limit` may have left pages beyond
     /// `self.accessible` read/write, breaking the invariant documented on
-    /// `dirty`. Such a slot can't be reset, only replaced.
+    /// `dirty`, or a failed `discard` may have left pages in a state that a
+    /// reset doesn't restore. Such a slot can't be reset, only replaced.
     reuse_disallowed: bool,
 
     /// Whether `discard` mapped anonymous zero memory over part of `image`.
@@ -681,6 +689,9 @@ impl MemoryImageSlot {
     /// Returns an error if `offset` or `len` is not a multiple of the host page
     /// size. Panics if the range is not within the accessible part of this
     /// slot; callers check bounds first.
+    ///
+    /// If the operating system fails to discard the pages then the range is
+    /// left in an unspecified state, and this slot is never reset for reuse.
     pub(crate) fn discard(&mut self, offset: usize, len: usize) -> Result<()> {
         let start = HostAlignedByteCount::new(offset)?;
         let len = HostAlignedByteCount::new(len)?;
@@ -690,6 +701,21 @@ impl MemoryImageSlot {
             return Ok(());
         }
 
+        // If any step below fails then the range may be left partly
+        // decommitted, mapped over or inaccessible, and `image_discarded` may
+        // not say whether the image is still intact. A reset can't be trusted
+        // to restore such a slot, so disallow its reuse as after a failed
+        // `set_heap_limit`: the slot is then replaced rather than reset.
+        if let Err(e) = self.discard_range(start..end) {
+            self.reuse_disallowed = true;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn discard_range(&mut self, range: Range<HostAlignedByteCount>) -> Result<()> {
+        let Range { start, end } = range;
+        let len = end.checked_sub(start)?;
         match (vm::decommit_behavior(), &self.image) {
             // Decommitting restores the original mapping, which for the part
             // of the range backed by the image would bring back the image's
@@ -760,7 +786,7 @@ impl MemoryImageSlot {
         assert!(self.dirty);
 
         if self.reuse_disallowed {
-            bail!("memory slot is in an unknown state after a failed grow");
+            bail!("memory slot is in an unknown state after a failed grow or discard");
         }
 
         let bytes_resident =

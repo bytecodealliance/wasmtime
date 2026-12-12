@@ -908,6 +908,10 @@ fn data_ranges_and_store_data_mut_wrong_store() {
     let _ = memory.data_ranges_and_store_data_mut(&mut other);
 }
 
+// `Memory::discard` is unsafe because of the state an error from the operating
+// system leaves memory in. The tests below return any such error, dropping the
+// store without touching the memory again.
+
 const DEFAULT_WASM_PAGE: usize = 0x10000;
 
 /// A memory of four Wasm pages whose initialization image covers pages 1 and
@@ -974,7 +978,7 @@ fn check_discard_with_image(
     let range = pages.start * DEFAULT_WASM_PAGE..pages.end * DEFAULT_WASM_PAGE;
     let mut expected = memory.data(&store).to_vec();
     expected[range.clone()].fill(0);
-    memory.discard(&mut *store, range.start, range.len())?;
+    unsafe { memory.discard(&mut *store, range.start, range.len()) }?;
     assert!(memory.data(&store) == &expected[..]);
     for addr in [range.start, range.end - 1, 0x10000, 0x2fffb] {
         let addr32 = u32::try_from(addr).unwrap();
@@ -1021,29 +1025,26 @@ fn discard_errors() -> Result<()> {
 
     // Out of bounds, aligned or not, including overflow. A failed discard
     // leaves memory unchanged.
-    assert!(memory.discard(&mut store, size, 1).is_err());
-    assert!(memory.discard(&mut store, size + 1, 0).is_err());
-    assert!(memory.discard(&mut store, 0, size + 1).is_err());
+    assert!(unsafe { memory.discard(&mut store, size, 1) }.is_err());
+    assert!(unsafe { memory.discard(&mut store, size + 1, 0) }.is_err());
+    assert!(unsafe { memory.discard(&mut store, 0, size + 1) }.is_err());
     assert!(
-        memory
-            .discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE + 1)
-            .is_err()
+        unsafe { memory.discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE + 1) }.is_err()
     );
     assert!(
-        memory
-            .discard(&mut store, DEFAULT_WASM_PAGE + 0x100, DEFAULT_WASM_PAGE)
+        unsafe { memory.discard(&mut store, DEFAULT_WASM_PAGE + 0x100, DEFAULT_WASM_PAGE) }
             .is_err()
     );
-    assert!(memory.discard(&mut store, 1, usize::MAX).is_err());
-    assert!(memory.discard(&mut store, usize::MAX, usize::MAX).is_err());
+    assert!(unsafe { memory.discard(&mut store, 1, usize::MAX) }.is_err());
+    assert!(unsafe { memory.discard(&mut store, usize::MAX, usize::MAX) }.is_err());
     assert!(memory.data(&store).iter().all(|b| *b == 1));
 
     // Empty ranges discard nothing, anywhere within bounds, including at an
     // unaligned offset and at the end.
-    memory.discard(&mut store, 0, 0)?;
-    memory.discard(&mut store, 0x123, 0)?;
-    memory.discard(&mut store, DEFAULT_WASM_PAGE, 0)?;
-    memory.discard(&mut store, size, 0)?;
+    unsafe { memory.discard(&mut store, 0, 0) }?;
+    unsafe { memory.discard(&mut store, 0x123, 0) }?;
+    unsafe { memory.discard(&mut store, DEFAULT_WASM_PAGE, 0) }?;
+    unsafe { memory.discard(&mut store, size, 0) }?;
     assert!(memory.data(&store).iter().all(|b| *b == 1));
     Ok(())
 }
@@ -1073,7 +1074,7 @@ fn discard_rounds_to_pages() -> Result<()> {
     ];
     for (offset, len, pages) in cases {
         memory.data_mut(&mut store).fill(0xa5);
-        memory.discard(&mut store, offset, len)?;
+        unsafe { memory.discard(&mut store, offset, len) }?;
         for (page, bytes) in memory.data(&store).chunks(DEFAULT_WASM_PAGE).enumerate() {
             let expected = if pages.contains(&page) { 0 } else { 0xa5 };
             assert!(
@@ -1098,7 +1099,7 @@ fn discard_custom_page_size() -> Result<()> {
         .min(2 * DEFAULT_WASM_PAGE as u64)
         .build()?;
     let memory = Memory::new(&mut store, ty)?;
-    let err = memory.discard(&mut store, 0, 1).unwrap_err();
+    let err = unsafe { memory.discard(&mut store, 0, 1) }.unwrap_err();
     assert!(format!("{err:?}").contains("custom page size"), "{err:?}");
 
     // Also through a module declaring its page size.
@@ -1108,7 +1109,7 @@ fn discard_custom_page_size() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let memory = instance.get_memory(&mut store, "m").unwrap();
-    assert!(memory.discard(&mut store, 0, 1).is_err());
+    assert!(unsafe { memory.discard(&mut store, 0, 1) }.is_err());
     Ok(())
 }
 
@@ -1120,7 +1121,7 @@ fn discard_zeroes(config: &mut Config) -> Result<()> {
     let memory = Memory::new(&mut store, MemoryType::new(4, None)?)?;
     memory.data_mut(&mut store).fill(0xa5);
 
-    memory.discard(&mut store, DEFAULT_WASM_PAGE, 2 * DEFAULT_WASM_PAGE)?;
+    unsafe { memory.discard(&mut store, DEFAULT_WASM_PAGE, 2 * DEFAULT_WASM_PAGE) }?;
     let data = memory.data(&store);
     assert!(data[..DEFAULT_WASM_PAGE].iter().all(|b| *b == 0xa5));
     assert!(
@@ -1138,7 +1139,7 @@ fn discard_zeroes(config: &mut Config) -> Result<()> {
             .iter()
             .all(|b| *b == 0x5a)
     );
-    memory.discard(&mut store, 0, 4 * DEFAULT_WASM_PAGE)?;
+    unsafe { memory.discard(&mut store, 0, 4 * DEFAULT_WASM_PAGE) }?;
     assert!(memory.data(&store).iter().all(|b| *b == 0));
     Ok(())
 }
@@ -1158,7 +1159,7 @@ fn discard_then_grow(config: &mut Config) -> Result<()> {
         let memory = Memory::new(&mut store, MemoryType::new(2, None)?)?;
         memory.data_mut(&mut store).fill(0xa5);
 
-        memory.discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE)?;
+        unsafe { memory.discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE) }?;
         memory.grow(&mut store, 30)?;
         let data = memory.data(&store);
         assert_eq!(data.len(), 32 * DEFAULT_WASM_PAGE);
@@ -1166,7 +1167,7 @@ fn discard_then_grow(config: &mut Config) -> Result<()> {
         assert!(data[DEFAULT_WASM_PAGE..].iter().all(|b| *b == 0));
 
         memory.data_mut(&mut store)[16 * DEFAULT_WASM_PAGE..].fill(0x5a);
-        memory.discard(&mut store, 16 * DEFAULT_WASM_PAGE, 16 * DEFAULT_WASM_PAGE)?;
+        unsafe { memory.discard(&mut store, 16 * DEFAULT_WASM_PAGE, 16 * DEFAULT_WASM_PAGE) }?;
         assert!(
             memory.data(&store)[DEFAULT_WASM_PAGE..]
                 .iter()
@@ -1232,7 +1233,7 @@ fn discard_with_image_then_grow() -> Result<()> {
         let instance = Instance::new(&mut store, &module, &[])?;
         let memory = instance.get_memory(&mut store, "m").unwrap();
 
-        memory.discard(&mut store, 2 * DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE)?;
+        unsafe { memory.discard(&mut store, 2 * DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE) }?;
         memory.grow(&mut store, 4)?;
         let data = memory.data(&store);
         assert_eq!(&data[0x10000..0x10005], b"first");

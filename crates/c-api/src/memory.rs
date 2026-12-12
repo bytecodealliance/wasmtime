@@ -135,13 +135,15 @@ pub extern "C" fn wasmtime_memory_grow(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn wasmtime_memory_discard(
+pub unsafe extern "C" fn wasmtime_memory_discard(
     store: WasmtimeStoreContextMut<'_>,
     mem: &Memory,
     offset: usize,
     len: usize,
 ) -> Option<Box<wasmtime_error_t>> {
-    handle_result(mem.discard(store, offset, len), |()| {})
+    // SAFETY: what the caller must do after an error is documented on this
+    // function in `memory.h`, as for `Memory::discard`.
+    handle_result(unsafe { mem.discard(store, offset, len) }, |()| {})
 }
 
 #[unsafe(no_mangle)]
