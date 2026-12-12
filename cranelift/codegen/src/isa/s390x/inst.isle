@@ -3897,7 +3897,7 @@
 (decl uint_sat_reg (Type Type Reg) Reg)
 (rule 1 (uint_sat_reg ty ty reg) reg)
 (rule (uint_sat_reg $I8 (ty_32_or_64 ty) reg)
-      (with_flags_reg (icmpu_uimm32 ty reg 256)
+      (with_flags_reg (icmpu_uimm32 ty reg 255)
         (cmov_imm ty (intcc_as_cond (IntCC.UnsignedGreaterThan)) 255 reg)))
 (rule (uint_sat_reg $I16 (ty_32_or_64 ty) reg)
       (with_flags_reg (icmpu_uimm32 ty reg 65535)

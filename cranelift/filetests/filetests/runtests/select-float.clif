@@ -3,6 +3,8 @@ test run
 target aarch64
 target s390x
 target x86_64
+target x86_64 has_sse41
+target x86_64 has_sse41 has_avx
 target riscv64
 target riscv64 has_c has_zcb
 target pulley32
@@ -144,3 +146,423 @@ block0(v0: i64, v1: f64, v2: f64):
 ; run: %select_icmp_i64_f64(10, +NaN, -NaN) == -NaN
 ; run: %select_icmp_i64_f64(42, 0x0.8000000000000p-1022, -0x0.8000000000002p-1022) == 0x0.8000000000000p-1022
 ; run: %select_icmp_i64_f64(10, 0x0.8000000000000p-1022, -0x0.8000000000002p-1022) == -0x0.8000000000002p-1022
+
+function %select_eq_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp eq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_eq_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_eq_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_eq_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_eq_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_eq_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_eq_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ne_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ne v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ne_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ne_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ne_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ne_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ne_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ne_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_lt_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp lt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_lt_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_lt_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_lt_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_le_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp le v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_le_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_le_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_le_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_le_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_le_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_le_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_gt_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp gt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_gt_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_gt_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_gt_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_gt_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_gt_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_gt_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ge_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ge_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ge_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ge_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ge_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ge_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_ge_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ord_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ord v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ord_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ord_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ord_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ord_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ord_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_ord_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_uno_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp uno v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_uno_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_uno_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_uno_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_uno_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uno_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_uno_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ugt_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ugt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ugt_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ugt_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ugt_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ugt_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ugt_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ugt_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_uge_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp uge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_uge_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_uge_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_uge_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ult_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ult v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ult_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ult_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ult_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ult_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ult_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ult_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ule_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ule v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ule_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ule_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ule_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ule_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ule_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ule_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_one_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp one v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_one_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_one_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_one_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_one_f32(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_one_f32(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_one_f32(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ueq_f32(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = f32const 0x1.8p3
+    v3 = f32const -0x1.4p2
+    v4 = fcmp ueq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ueq_f32(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ueq_f32(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ueq_f32(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ueq_f32(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ueq_f32(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ueq_f32(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_eq_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp eq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_eq_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_eq_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_eq_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_eq_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_eq_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_eq_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ne_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ne v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ne_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ne_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ne_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ne_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ne_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ne_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_lt_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp lt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_lt_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_lt_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_lt_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_lt_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_le_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp le v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_le_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_le_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_le_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_le_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_le_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_le_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_gt_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp gt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_gt_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_gt_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_gt_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_gt_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_gt_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_gt_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ge_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ge_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ge_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ge_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ge_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ge_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_ge_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ord_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ord v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ord_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ord_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ord_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ord_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ord_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_ord_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_uno_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp uno v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_uno_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_uno_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_uno_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_uno_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uno_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_uno_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ugt_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ugt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ugt_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ugt_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ugt_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ugt_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ugt_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ugt_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_uge_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp uge v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_uge_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_uge_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_uge_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_uge_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_ult_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ult v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ult_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ult_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ult_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ult_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ult_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ult_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ule_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ule v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ule_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_ule_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ule_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ule_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ule_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ule_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3
+
+function %select_one_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp one v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_one_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == 0x1.8p3
+; run: %select_one_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_one_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_one_f64(NaN, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_one_f64(0x1.0000000000000p0, NaN) == -0x1.4p2
+; run: %select_one_f64(-0x0.0p0, 0x0.0p0) == -0x1.4p2
+
+function %select_ueq_f64(f64, f64) -> f64 {
+block0(v0: f64, v1: f64):
+    v2 = f64const 0x1.8p3
+    v3 = f64const -0x1.4p2
+    v4 = fcmp ueq v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+; run: %select_ueq_f64(0x1.0000000000000p0, 0x1.0000000000000p1) == -0x1.4p2
+; run: %select_ueq_f64(0x1.0000000000000p1, 0x1.0000000000000p0) == -0x1.4p2
+; run: %select_ueq_f64(0x1.0000000000000p0, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ueq_f64(NaN, 0x1.0000000000000p0) == 0x1.8p3
+; run: %select_ueq_f64(0x1.0000000000000p0, NaN) == 0x1.8p3
+; run: %select_ueq_f64(-0x0.0p0, 0x0.0p0) == 0x1.8p3

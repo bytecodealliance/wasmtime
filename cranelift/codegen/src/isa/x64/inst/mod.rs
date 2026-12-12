@@ -248,6 +248,18 @@ impl Inst {
         Inst::External { inst }
     }
 
+    /// Tests `src` against itself, which sets flags the same as comparing it
+    /// against zero.
+    pub(crate) fn test_self(size: OperandSize, src: Gpr) -> Inst {
+        let inst = match size {
+            OperandSize::Size8 => asm::inst::testb_mr::new(src, src).into(),
+            OperandSize::Size16 => asm::inst::testw_mr::new(src, src).into(),
+            OperandSize::Size32 => asm::inst::testl_mr::new(src, src).into(),
+            OperandSize::Size64 => asm::inst::testq_mr::new(src, src).into(),
+        };
+        Inst::External { inst }
+    }
+
     pub(crate) fn trap_if(cc: CC, trap_code: TrapCode) -> Inst {
         Inst::TrapIf { cc, trap_code }
     }

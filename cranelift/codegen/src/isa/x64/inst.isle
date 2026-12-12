@@ -1393,7 +1393,7 @@
 (extern constructor shift_mask shift_mask)
 
 ;; Mask a constant with the type's shift mask
-(decl shift_amount_masked (Type Imm64) u8)
+(decl pure shift_amount_masked (Type Imm64) u8)
 (extern constructor shift_amount_masked shift_amount_masked)
 
 ;; Extract a constant `GprMemImm.Imm` from a value operand.
@@ -2371,9 +2371,12 @@
   (x64_movl_oi imm32))
 
 ;; Special case the 0 immediate:
-(rule 4 (imm (fits_in_64 (ty_int ty)) 0)
+;;
+;; Note that a 32-bit `xor` zeroes the whole register, and can have a shorter
+;; encoding than a 64-bit one for the low 8 registers, so prefer that.
+(rule 4 (imm (fits_in_64 (ty_int _)) 0)
       (let ((tmp Gpr (gpr_uninit_value)))
-        (x64_xor ty tmp tmp)))
+        (x64_xor $I32 tmp tmp)))
 (rule 5 (imm ty @ (multi_lane _bits _lanes) 0) (xmm_to_reg (xmm_zero ty)))
 (rule 6 (imm ty @ $F16 0) (xmm_zero ty))
 (rule 6 (imm ty @ $F32 0) (xmm_zero ty))
@@ -2549,14 +2552,17 @@
 (rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmpq_rm src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating floating-point comparison instructions (`UCOMIS[S|D]`).
-;;
-;; `src2` takes a CLIF `Value`, not a sized operand, so the dispatch on
-;; `Type` pins the width via the `Value -> XmmMem{N}` auto-conversion
-;; (which release-asserts the value's CLIF width matches N). No trust
-;; cast is needed.
 (decl x64_ucomis (Type Xmm Value) ProducesFlags)
-(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss_a_or_avx src1 src2))
-(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd_a_or_avx src1 src2))
+(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss src1 src2))
+(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd src1 src2))
+
+;; Helper for creating `ucomiss` instructions
+(decl x64_ucomiss (Xmm XmmMem32) ProducesFlags)
+(rule (x64_ucomiss src1 src2) (x64_ucomiss_a_or_avx src1 src2))
+
+;; Helper for creating `ucomisd` instructions
+(decl x64_ucomisd (Xmm XmmMem64) ProducesFlags)
+(rule (x64_ucomisd src1 src2) (x64_ucomisd_a_or_avx src1 src2))
 
 ;; Helper for creating `test` instructions.
 (decl x64_test (Type Gpr GprMemImm) ProducesFlags)
@@ -2984,6 +2990,20 @@
 (decl x64_psrldq (Xmm u8) Xmm)
 (rule (x64_psrldq src imm) (x64_psrldq_a_or_avx src imm))
 
+;; Helper for creating `cmpss` instructions.
+(decl x64_cmpss (Xmm XmmMem32 FcmpImm) Xmm)
+(rule 1 (x64_cmpss src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpss_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpss src1 src2 imm) (x64_cmpss_a src1 src2 (encode_fcmp_imm imm)))
+
+;; Helper for creating `cmpsd` instructions.
+(decl x64_cmpsd (Xmm XmmMem64 FcmpImm) Xmm)
+(rule 1 (x64_cmpsd src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpsd_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpsd src1 src2 imm) (x64_cmpsd_a src1 src2 (encode_fcmp_imm imm)))
+
 ;; Helpers for creating `cmpp*` instructions.
 (decl x64_cmpp (Type Xmm XmmMem128 FcmpImm) Xmm)
 (rule (x64_cmpp $F32X4 x y imm) (x64_cmpps x y imm))
@@ -3323,7 +3343,7 @@
 
 ;; Helper for creating `bsr + cmov` instruction pairs that produce the
 ;; result of the `bsr`, or `alt` if the input was zero.
-(decl bsr_or_else (Type Gpr Gpr) Gpr)
+(decl bsr_or_else (Type GprMem Gpr) Gpr)
 (rule (bsr_or_else ty src alt)
       (let ((bsr ProducesFlags (x64_bsr ty src))
             ;; Manually extract the result from the bsr, then ignore
@@ -3341,7 +3361,7 @@
 
 ;; Helper for creating `bsf + cmov` instruction pairs that produce the
 ;; result of the `bsf`, or `alt` if the input was zero.
-(decl bsf_or_else (Type Gpr Gpr) Gpr)
+(decl bsf_or_else (Type GprMem Gpr) Gpr)
 (rule (bsf_or_else ty src alt)
       (let ((bsf ProducesFlags (x64_bsf ty src))
             ;; Manually extract the result from the bsf, then ignore
@@ -3429,6 +3449,11 @@
 
 (decl x64_maxpd (Xmm XmmMem128) Xmm)
 (rule (x64_maxpd src1 src2) (x64_maxpd_a_or_avx src1 src2))
+
+;; Helper for creating `maxss` or `maxsd` instructions depending on the type.
+(decl x64_max_scalar (Type Xmm Xmm) Xmm)
+(rule (x64_max_scalar $F32 src1 src2) (x64_maxss src1 src2))
+(rule (x64_max_scalar $F64 src1 src2) (x64_maxsd src1 src2))
 
 ;; FMA helpers.
 
@@ -3694,6 +3719,14 @@
 (decl x64_vcvttsd2usi (Type XmmMem64) Gpr)
 (rule (x64_vcvttsd2usi $I32 x) (x64_vcvttsd2usi_a x))
 (rule (x64_vcvttsd2usi $I64 x) (x64_vcvttsd2usi_aq x))
+
+;; Helper for creating truncating `cvttss2si` or `cvttsd2si` instructions,
+;; converting the float `x` of type `float_ty` to the integer type `int_ty`.
+(decl x64_cvtts2si (Type Type Xmm) Gpr)
+(rule (x64_cvtts2si $I32 $F32 x) (x64_cvttss2si_a x))
+(rule (x64_cvtts2si $I64 $F32 x) (x64_cvttss2si_aq x))
+(rule (x64_cvtts2si $I32 $F64 x) (x64_cvttsd2si_a x))
+(rule (x64_cvtts2si $I64 $F64 x) (x64_cvttsd2si_aq x))
 
 ;; Helper for creating `cvttps2dq` instructions.
 (decl x64_cvttps2dq (XmmMem128) Xmm)

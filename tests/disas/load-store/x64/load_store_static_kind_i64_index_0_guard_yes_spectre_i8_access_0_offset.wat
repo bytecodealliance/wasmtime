@@ -22,29 +22,31 @@
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movq    %rdi, %r8
-;;       xorq    %rdi, %rdi
+;;       xorl    %edi, %edi
 ;;       movq    %r8, %r10
 ;;       movq    %rdx, %rsi
 ;;       addq    0x38(%r10), %rsi
-;;       cmpq    0xd(%rip), %rdx
+;;       cmpq    0xe(%rip), %rdx
 ;;       cmovaq  %rdi, %rsi
 ;;       movb    %cl, (%rsi)
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   26: addb    %al, (%rax)
+;;   25: addb    %al, (%rax)
+;;   27: addb    %bh, %bh
 ;;
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movq    %rdi, %r8
-;;       xorq    %rdi, %rdi
+;;       xorl    %edi, %edi
 ;;       movq    %r8, %r10
 ;;       movq    %rdx, %rsi
 ;;       addq    0x38(%r10), %rsi
-;;       cmpq    0xd(%rip), %rdx
+;;       cmpq    0xe(%rip), %rdx
 ;;       cmovaq  %rdi, %rsi
 ;;       movzbq  (%rsi), %rax
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
+;;   67: addb    %bh, %bh

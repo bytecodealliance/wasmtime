@@ -8,6 +8,7 @@
     unreachable_patterns,
     unused_imports,
     unused_variables,
+    irrefutable_let_patterns,
     missing_docs,
     clippy::clone_on_copy,
     reason = "generated code"

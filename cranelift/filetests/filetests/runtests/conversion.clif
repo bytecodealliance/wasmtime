@@ -93,6 +93,10 @@ block0(v0:f32):
 ; run: %f32_to_u32(0x4.c) == 4
 ; run: %f32_to_u32(-0x0.c) == 0
 ; run: %f32_to_u32(0x7fffff.8) == 8388607
+; run: %f32_to_u32(-0x0.0) == 0
+; run: %f32_to_u32(-0x0.f) == 0
+; run: %f32_to_u32(0x1.0p31) == 0x80000000
+; run: %f32_to_u32(0x1.fffffep31) == 0xffffff00
 
 function %f64_to_u32(f64) -> i32 {
 block0(v0:f64):
@@ -109,6 +113,10 @@ block0(v0:f64):
 ; run: %f64_to_u32(0x4.c) == 4
 ; run: %f64_to_u32(-0x0.c) == 0
 ; run: %f64_to_u32(0xffffffff.c) == 4294967295
+; run: %f64_to_u32(-0x0.0) == 0
+; run: %f64_to_u32(-0x0.f) == 0
+; run: %f64_to_u32(0x1.0p31) == 0x80000000
+; run: %f64_to_u32(0x1.fffffffep31) == 0xffffffff
 
 function %f32_to_u64(f32) -> i64 {
 block0(v0:f32):
@@ -245,6 +253,12 @@ block0(v0:f32):
 ; run: %f32_to_u32_sat(-Inf) == 0
 ; run: %f32_to_u32_sat(0x4.c) == 4
 ; run: %f32_to_u32_sat(0x7fffff.8) == 8388607
+; run: %f32_to_u32_sat(-0x0.f) == 0
+; run: %f32_to_u32_sat(0x1.0p31) == 0x80000000
+; run: %f32_to_u32_sat(0x1.0p32) == 0xffffffff
+; run: %f32_to_u32_sat(0x1.0p63) == 0xffffffff
+; run: %f32_to_u32_sat(0x1.0p64) == 0xffffffff
+; run: %f32_to_u32_sat(0x1.fffffep31) == 0xffffff00
 
 function %f64_to_u32_sat(f64) -> i32 {
 block0(v0:f64):
@@ -268,6 +282,11 @@ block0(v0:f64):
 ; run: %f64_to_u32_sat(-0x0.8) == 0
 ; run: %f64_to_u32_sat(0x1.fffffffep31) == 0xffffffff
 ; run: %f64_to_u32_sat(0x1.0p32) == 0xffffffff
+; run: %f64_to_u32_sat(-0x0.f) == 0
+; run: %f64_to_u32_sat(0x1.0p31) == 0x80000000
+; run: %f64_to_u32_sat(0x1.0p32) == 0xffffffff
+; run: %f64_to_u32_sat(0x1.0p63) == 0xffffffff
+; run: %f64_to_u32_sat(0x1.0p64) == 0xffffffff
 
 function %f32_to_u64_sat(f32) -> i64 {
 block0(v0:f32):

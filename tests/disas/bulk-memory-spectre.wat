@@ -41,19 +41,19 @@
 ;;       movq    %rsp, %rbp
 ;;       movq    0x58(%rdi), %rax
 ;;       cmpq    $8, %rax
-;;       jb      0x5a
+;;       jb      0x59
 ;;   12: movq    0x50(%rdi), %rsi
 ;;       movq    %rdx, %rdi
 ;;       addq    $8, %rdi
-;;       jb      0x5c
+;;       jb      0x5b
 ;;   23: cmpq    %rax, %rdi
 ;;       seta    %cl
 ;;       cmpq    %rax, %rdi
-;;       ja      0x5e
+;;       ja      0x5d
 ;;   32: cmpq    %rdx, %rdi
 ;;       setb    %dil
 ;;       orl     %edi, %ecx
-;;       xorq    %rdi, %rdi
+;;       xorl    %edi, %edi
 ;;       addq    %rsi, %rdx
 ;;       testb   %cl, %cl
 ;;       cmovneq %rdi, %rdx
@@ -64,9 +64,9 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   5a: ud2
-;;   5c: ud2
-;;   5e: ud2
+;;   59: ud2
+;;   5b: ud2
+;;   5d: ud2
 ;;
 ;; wasm[0]::function[1]::copy64_dynamic:
 ;;       pushq   %rbp
@@ -97,7 +97,7 @@
 ;;   c0: cmpq    %rdx, %r10
 ;;       setb    %r10b
 ;;       orl     %r10d, %eax
-;;       xorq    %r10, %r10
+;;       xorl    %r10d, %r10d
 ;;       addq    %r9, %rdx
 ;;       movq    %rdx, %rbx
 ;;       testb   %al, %al
@@ -133,20 +133,20 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x10, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x18a
+;;       ja      0x189
 ;;  139: movq    %rcx, %r10
 ;;       movq    0x58(%rdi), %r9
 ;;       movq    %rdx, %rsi
 ;;       addq    %r8, %rsi
-;;       jb      0x18c
+;;       jb      0x18b
 ;;  14c: cmpq    %r9, %rsi
 ;;       seta    %al
 ;;       cmpq    %r9, %rsi
-;;       ja      0x18e
+;;       ja      0x18d
 ;;  15b: cmpq    %rdx, %rsi
 ;;       setb    %sil
 ;;       orl     %esi, %eax
-;;       xorq    %rsi, %rsi
+;;       xorl    %esi, %esi
 ;;       addq    0x50(%rdi), %rdx
 ;;       testb   %al, %al
 ;;       cmovneq %rsi, %rdx
@@ -159,23 +159,23 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  18a: ud2
-;;  18c: ud2
-;;  18e: ud2
+;;  189: ud2
+;;  18b: ud2
+;;  18d: ud2
 ;;
 ;; wasm[0]::function[3]::init32:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movq    0x48(%rdi), %rax
 ;;       cmpq    $8, %rax
-;;       jb      0x1ec
+;;       jb      0x1eb
 ;;  1b2: movl    0x68(%rdi), %ecx
 ;;       movl    %edx, %r10d
 ;;       leaq    8(%r10), %rdx
 ;;       movl    %ecx, %esi
 ;;       cmpq    %rsi, %rdx
-;;       ja      0x1ee
-;;  1c7: xorq    %rcx, %rcx
+;;       ja      0x1ed
+;;  1c7: xorl    %ecx, %ecx
 ;;       addq    0x60(%rdi), %r10
 ;;       cmpq    %rsi, %rdx
 ;;       cmovaq  %rcx, %r10
@@ -187,8 +187,8 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  1ec: ud2
-;;  1ee: ud2
+;;  1eb: ud2
+;;  1ed: ud2
 ;;
 ;; wasm[0]::function[4]::array_copy:
 ;;       pushq   %rbp
@@ -228,7 +228,7 @@
 ;;       cmpq    %r11, %r9
 ;;       ja      0x319
 ;;  28f: movq    0x20(%rsi), %r14
-;;       xorq    %r13, %r13
+;;       xorl    %r13d, %r13d
 ;;       leaq    0x18(%rdi, %rbx, 8), %rsi
 ;;       cmpq    %r12, %r10
 ;;       cmovaq  %r13, %rsi

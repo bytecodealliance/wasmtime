@@ -512,6 +512,25 @@
       (if (ty_int_ref_scalar_64 ty))
       (x64_and ty y x))
 
+;; Masks which keep the low 8, 16, or 32 bits are a zero-extending move. When
+;; extending to 32-bits the upper registers are automatically cleared, so
+;; extensions here are either to 32 or 64-bits depending on width.
+;;
+;; Note that `put_in_gpr` is forced here because the `movzx` instruction, when
+;; working with memory, may operate on a different byte width than the type
+;; of `x` so that's handled by just avoiding load sinking.
+(rule 17 (lower (band ty x (u64_from_iconst c)))
+      (if-let mode (zext_mask_mode ty c))
+      (x64_movzx mode (put_in_gpr x)))
+(rule 18 (lower (band ty (u64_from_iconst c) x))
+      (if-let mode (zext_mask_mode ty c))
+      (x64_movzx mode (put_in_gpr x)))
+
+(decl pure partial zext_mask_mode (Type u64) ExtMode)
+(rule (zext_mask_mode (ty_int_ref_16_to_64 _) 0xff) (ExtMode.BL))
+(rule (zext_mask_mode (ty_32_or_64 _) 0xffff) (ExtMode.WL))
+(rule (zext_mask_mode $I64 0xffffffff) (ExtMode.LQ))
+
 ;; f32 and f64
 
 ;; Note that `x` and `y` are both constrained to being in registers here because
@@ -2405,39 +2424,47 @@
 ;; For vector lowerings, we use `CMPP*` instructions with a 3-bit operand that
 ;; determines the comparison to make. Note that comparisons that succeed will
 ;; fill the lane with 1s; comparisons that do not will fill the lane with 0s.
+(rule (lower (fcmp _ cc a @ (value_type (ty_vec128 ty)) b))
+      (if-let mask (fcmp_mask cc a b))
+      (x64_cmp_mask ty mask))
 
-(rule (lower (fcmp _ (FloatCC.Equal) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Equal)))
-(rule (lower (fcmp _ (FloatCC.NotEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.NotEqual)))
-(rule (lower (fcmp _ (FloatCC.LessThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.LessThan)))
-(rule (lower (fcmp _ (FloatCC.LessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.LessThanOrEqual)))
-(rule (lower (fcmp _ (FloatCC.Ordered) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Ordered)))
-(rule (lower (fcmp _ (FloatCC.Unordered) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.Unordered)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrGreaterThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.UnorderedOrGreaterThan)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrGreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty a b (FcmpImm.UnorderedOrGreaterThanOrEqual)))
+;; Return value of `fcmp_mask` where `a` and `b` are the order in which a
+;; comparison should be performed with `imm`.
+;;
+;; Note that the order of `a` and `b` may not match the argument order passed
+;; to `fcmp_mask`.
+(type FcmpMask (enum (Cmp (a Value) (b Value) (imm FcmpImm))))
 
-;; Some vector lowerings rely on flipping the operands and using a reversed
-;; comparison code.
+;; How to compute a mask of all ones or all zeros in each lane for the
+;; comparison `cc` of `a` and `b`.
+;;
+;; Note that `FloatCC.OrderedNotEqual` and `FloatCC.UnorderedOrEqual` aren't
+;; supported.
+(decl pure partial fcmp_mask (FloatCC Value Value) FcmpMask)
+(rule 1 (fcmp_mask cc a b)
+      (if-let imm (fcmp_imm cc))
+      (FcmpMask.Cmp a b imm))
+(rule 0 (fcmp_mask cc a b)
+      (if-let imm (fcmp_imm (floatcc_swap_args cc)))
+      (FcmpMask.Cmp b a imm))
 
-(rule (lower (fcmp _ (FloatCC.GreaterThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.LessThan)))
-(rule (lower (fcmp _ (FloatCC.GreaterThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.LessThanOrEqual)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrLessThan) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.UnorderedOrGreaterThan)))
-(rule (lower (fcmp _ (FloatCC.UnorderedOrLessThanOrEqual) a @ (value_type (ty_vec128 ty)) b))
-      (x64_cmpp ty b a (FcmpImm.UnorderedOrGreaterThanOrEqual)))
+;; The `cmp*` predicate for `cc`, if there is one.
+(decl pure partial fcmp_imm (FloatCC) FcmpImm)
+(rule (fcmp_imm (FloatCC.Equal)) (FcmpImm.Equal))
+(rule (fcmp_imm (FloatCC.NotEqual)) (FcmpImm.NotEqual))
+(rule (fcmp_imm (FloatCC.LessThan)) (FcmpImm.LessThan))
+(rule (fcmp_imm (FloatCC.LessThanOrEqual)) (FcmpImm.LessThanOrEqual))
+(rule (fcmp_imm (FloatCC.Ordered)) (FcmpImm.Ordered))
+(rule (fcmp_imm (FloatCC.Unordered)) (FcmpImm.Unordered))
+(rule (fcmp_imm (FloatCC.UnorderedOrGreaterThan)) (FcmpImm.UnorderedOrGreaterThan))
+(rule (fcmp_imm (FloatCC.UnorderedOrGreaterThanOrEqual)) (FcmpImm.UnorderedOrGreaterThanOrEqual))
 
-;; Some vector lowerings are simply not supported for certain codes:
-;; - FloatCC::OrderedNotEqual
-;; - FloatCC::UnorderedOrEqual
+;; Emits the comparison `mask` for lanes of type `ty`.
+(decl x64_cmp_mask (Type FcmpMask) Xmm)
+(rule (x64_cmp_mask $F32 (FcmpMask.Cmp a b imm)) (x64_cmpss a b imm))
+(rule (x64_cmp_mask $F64 (FcmpMask.Cmp a b imm)) (x64_cmpsd a b imm))
+(rule (x64_cmp_mask $F32X4 (FcmpMask.Cmp a b imm)) (x64_cmpps a b imm))
+(rule (x64_cmp_mask $F64X2 (FcmpMask.Cmp a b imm)) (x64_cmppd a b imm))
 
 ;;;; Rules for `select` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2518,6 +2545,30 @@
 (rule 4 (lower (select $F64 (maybe_uextend (fcmp _ (FloatCC.LessThan) y x)) x y))
         (x64_maxsd x y))
 
+;; Selects of floats based on a comparison of floats of the same type can take a
+;; slightly different path which avoids the branchiness of `cmove_xmm` above.
+;; Notably with `cmps*` that'll produce a mask which can be used to select the
+;; correct output via either `blendvps` if supported or some bit ops.
+;;
+;; Note that this specifically requires the type of the floats being compared
+;; to be equal to the type of the floats being selected because the mask from
+;; the compare needs to be of the correct width. In theory it would be possible
+;; to select f32's with a f64 compare or even extend the mask of a f32 compare
+;; to select f64's, but even LLVM doesn't seem to do that right now so that's
+;; left for the future if necessary.
+(rule 2 (lower (select ty @ (ty_scalar_float _) (maybe_uextend (fcmp _ cc a @ (value_type ty) b)) x y))
+      (if-let mask (fcmp_mask cc a b))
+      (select_by_mask (x64_cmp_mask ty mask) x y))
+
+;; Selects `x` where the bits of `mask` are set and `y` elsewhere, where each
+;; 32-bit lane of `mask` is all ones or all zeros.
+(decl select_by_mask (Xmm Xmm Xmm) Xmm)
+(rule 1 (select_by_mask mask x y)
+      (if-let true (has_sse41))
+      (x64_blendvps y x mask))
+(rule 0 (select_by_mask mask x y)
+      (x64_orps (x64_andps mask x) (x64_andnps mask y)))
+
 ;; Rules for `clz` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 2 (lower (clz (ty_32_or_64 ty) src))
@@ -2541,7 +2592,7 @@
         (value_regs result_lo (imm $I64 0))))
 
 ;; Implementation helper for clz; operates on 32 or 64-bit units.
-(decl do_clz (Type Type Gpr) Gpr)
+(decl do_clz (Type Type GprMem) Gpr)
 
 ;; If available, we can use a plain lzcnt instruction here. Note no
 ;; special handling is required for zero inputs, because the machine
@@ -2578,7 +2629,7 @@
                (cmove $I64 (CC.Z) upper lower))))
         (value_regs result_lo (imm $I64 0))))
 
-(decl do_ctz (Type Type Gpr) Gpr)
+(decl do_ctz (Type Type GprMem) Gpr)
 
 ;; Analogous to `clz` cases above, but using mirror instructions
 ;; (tzcnt vs lzcnt, bsf vs bsr).
@@ -3411,6 +3462,33 @@
       (side_effect
        (x64_movimm_m ty (to_amode flags address offset) imm)))
 
+;; Narrow stores of constants store the truncated constant as an immediate.
+(rule 1 (lower (istore8 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movb_mi_mem (to_amode flags address offset) (u64_truncate_into_u8 c))))
+(rule 1 (lower (istore16 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movw_mi_mem (to_amode flags address offset) (u64_truncate_into_u16 c))))
+(rule 1 (lower (istore32 (little_or_native_endian flags) (u64_from_iconst c) address offset))
+      (side_effect
+       (x64_movl_mi_mem (to_amode flags address offset) (u64_truncate_into_u32 c))))
+
+;; Stores of float constants don't need to deal with XMM.
+(rule 5 (lower (store (little_or_native_endian flags) (f32const _ (u32_from_ieee32 bits)) address offset))
+      (side_effect
+       (x64_movl_mi_mem (to_amode flags address offset) bits)))
+(rule 5 (lower (store (little_or_native_endian flags) (f64const _ (u64_from_ieee64 bits)) address offset))
+      (side_effect
+       (store_imm64 (to_amode flags address offset) bits)))
+
+;; Stores a 64-bit constant, as a sign-extended 32-bit immediate if possible.
+(decl store_imm64 (SyntheticAmode u64) SideEffectNoResult)
+(rule 1 (store_imm64 addr bits)
+        (if-let imm (i64_try_into_i32 (u64_cast_signed bits)))
+        (x64_movq_mi_sxl_mem addr imm))
+(rule 0 (store_imm64 addr bits)
+        (x64_movrm $I64 addr (imm $I64 bits)))
+
 ;; F16 stores of values in XMM registers.
 (rule -2 (lower (store (little_or_native_endian flags)
                     value @ (value_type (is_xmm_type (ty_16 _)))
@@ -3543,122 +3621,278 @@
 
 ;; Rules for `load*` + ALU op + `store*` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; `add mem, {reg,imm}`
-(rule store_x64_add_mem 3 (lower
-       (store (little_or_native_endian flags)
-              (iadd (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_add_mem ty (to_amode flags addr offset) src2))))
+;; This section of lowering rules handles operations where a value is loaded
+;; from memory, transformed, and then stored back to the same location in
+;; memory. For example `store (iadd (load p) x) p`.
+;;
+;; x64 has a number of instructions that work like this, for both binops and
+;; unary ops. In true x64 fashion some binops only work under some shapes, for
+;; example shifts require constant amounts when operating on memory. This is all
+;; handled here internally.
+;;
+;; Finally, this additionally tries to handle other load/store instructions like
+;; `sload8` and `istore16` where possible. These are emitted for wasm
+;; instructions for example and are often applicable on this optimization.
 
-;; `add mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (iadd (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_add_mem ty (to_amode flags addr offset) src2))))
+(rule 6 (lower (store (little_or_native_endian flags)
+                      val @ (value_type ty)
+                      addr
+                      offset))
+      (if (mem_op_store_ty ty))
+      (if-let op (mem_op_match ty val flags addr offset))
+      (lower_mem_op ty (to_amode flags addr offset) op))
+(rule 2 (lower (istore8 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I8 val flags addr offset))
+      (lower_mem_op $I8 (to_amode flags addr offset) op))
+(rule 2 (lower (istore16 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I16 val flags addr offset))
+      (lower_mem_op $I16 (to_amode flags addr offset) op))
+(rule 2 (lower (istore32 (little_or_native_endian flags) val addr offset))
+      (if-let op (mem_op_match $I32 val flags addr offset))
+      (lower_mem_op $I32 (to_amode flags addr offset) op))
 
-;; `sub mem, {reg,imm}`
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (isub (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_sub_mem ty (to_amode flags addr offset) src2))))
+;; Types of `store` which can use an operation on a memory operand.
+(decl pure partial mem_op_store_ty (Type) Unit)
+(rule (mem_op_store_ty $I8) (unit))
+(rule (mem_op_store_ty $I16) (unit))
+(rule (mem_op_store_ty $I32) (unit))
+(rule (mem_op_store_ty $I64) (unit))
+(rule (mem_op_store_ty $F32) (unit))
+(rule (mem_op_store_ty $F64) (unit))
 
-;; `and mem, {reg,imm}`
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (band (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_and_mem ty (to_amode flags addr offset) src2))))
+(type MemAluOp (enum Add Sub And Or Xor))
+(type MemUnaryOp (enum Not Neg))
+(type MemShiftOp (enum Shl Shr Sar Rol Ror))
 
-;; `and mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (band (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_and_mem ty (to_amode flags addr offset) src2))))
+(type MemOp (enum
+  (Alu (op MemAluOp) (load Inst) (rhs Value))
+  (Unary (op MemUnaryOp) (load Inst))
+  (Shift (op MemShiftOp) (load Inst) (amt u8))
+))
 
-;; `or mem, {reg,imm}`
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (bor (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_or_mem ty (to_amode flags addr offset) src2))))
+;; Tests whether the `Value` provided is a supported operation on a load of
+;; `Type` bits at the address specified by `MemFlagsData Value Offset32`. If
+;; applicable, this returns the operation performed, the sinkable load, and the
+;; other operand of the operation.
+;;
+;; Note that the `Type` specified here is how many low bits will be stored, and
+;; then must also be how many bits are loaded. The `Value` provided may not
+;; have the type `Type`, for example `(istore8 (bnot (uload8.i64 p)) p)` will
+;; be passed here. In this situation most of the cases still match this because
+;; the operation's low-bits of the result only depend on the low bits of the
+;; input.
+(decl pure partial mem_op_match (Type Value MemFlagsData Value Offset32) MemOp)
+(rule 1 (mem_op_match ty (iadd _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Add) load y))
+(rule 0 (mem_op_match ty (iadd _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Add) load y))
+(rule 1 (mem_op_match ty (isub _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Sub) load y))
+(rule 1 (mem_op_match ty (band _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.And) load y))
+(rule 0 (mem_op_match ty (band _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.And) load y))
+(rule 1 (mem_op_match ty (bor _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Or) load y))
+(rule 0 (mem_op_match ty (bor _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Or) load y))
+(rule 1 (mem_op_match ty (bxor _ x y) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Xor) load y))
+(rule 0 (mem_op_match ty (bxor _ y x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Alu (MemAluOp.Xor) load y))
+(rule 0 (mem_op_match ty (bnot _ x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Unary (MemUnaryOp.Not) load))
+(rule 0 (mem_op_match ty (ineg _ x) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (MemOp.Unary (MemUnaryOp.Neg) load))
 
-;; `or mem, {reg,imm}` with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (bor (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_or_mem ty (to_amode flags addr offset) src2))))
+;; Shifts and rotates are special in that they're only supported when the
+;; amount of the shift/rotate is a constant. Additionally unlike the above
+;; these rules are a bit more careful about the types in play. For example CLIF
+;; semantics of `ishl.i64` takes the amount modulo 64, but if the load/store are
+;; 32-bit then the x64 instruction takes the amount modulo 32. Additionally
+;; operations like right-shift and rotates depend on more than just the lower
+;; bits, so the load, store, and operation must all operate on the same type
+;; width.
+(rule 0 (mem_op_match ty (ishl op_ty x (iconst _ amt)) flags addr offset)
+        (if-let load (mem_op_load ty x flags addr offset))
+        (if-let masked (shift_amount_masked op_ty amt))
+        ;; the CLIF-semantic shift amount (`masked`) must be less than the x64
+        ;; defined shift amount using `ty` for this to match.
+        (if-let true (u64_lt (u8_into_u64 masked) (ty_bits_u64 ty)))
+        (MemOp.Shift (MemShiftOp.Shl) load masked))
+(rule 0 (mem_op_match ty
+                      (ushr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Shr) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (sshr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Sar) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (rotl _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Rol) load (shift_amount_masked ty amt)))
+(rule 0 (mem_op_match ty
+                      (rotr _ x @ (load ty (mem_flags_data flags) addr offset)
+                            (iconst _ amt))
+                      flags addr offset)
+        (if-let load (is_sinkable_inst x))
+        (MemOp.Shift (MemShiftOp.Ror) load (shift_amount_masked ty amt)))
 
-;; Xor mem, reg
-(rule 3 (lower
-       (store (little_or_native_endian flags)
-              (bxor (ty_32_or_64 ty) (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset))
-                              src2)
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_xor_mem ty (to_amode flags addr offset) src2))))
+;; Matches the provided `Value` as a sinkable load of `ty` bits from
+;; `addr+offset` with `flags`.
+(decl pure partial mem_op_load (Type Value MemFlagsData Value Offset32) Inst)
+(rule (mem_op_load ty x @ (load ty (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I8 x @ (uload8 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I8 x @ (sload8 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I16 x @ (uload16 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I16 x @ (sload16 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I32 x @ (uload32 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
+(rule (mem_op_load $I32 x @ (sload32 _ (mem_flags_data flags) addr offset) flags addr offset)
+      (is_sinkable_inst x))
 
-;; Xor mem, reg with args swapped
-(rule 2 (lower
-       (store (little_or_native_endian flags)
-              (bxor (ty_32_or_64 ty) src2
-                              (and
-                               (sinkable_load sink)
-                               (load _ (mem_flags_data flags) addr offset)))
-              addr
-              offset))
-      (let ((_ RegMemImm sink))
-        (side_effect
-         (x64_xor_mem ty (to_amode flags addr offset) src2))))
+(decl lower_mem_op (Type SyntheticAmode MemOp) InstOutput)
+(rule (lower_mem_op ty addr (MemOp.Alu op load rhs))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_alu op ty addr rhs))))
+(rule (lower_mem_op ty addr (MemOp.Unary op load))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_unary op ty addr))))
+(rule (lower_mem_op ty addr (MemOp.Shift op load amt))
+      (let ((_ Unit (sink_inst load)))
+        (side_effect (x64_mem_shift op ty addr amt))))
+
+(decl x64_mem_alu (MemAluOp Type SyntheticAmode Value) SideEffectNoResult)
+
+;; Base case: use MR forms which apply a register to a memory location.
+(rule (x64_mem_alu (MemAluOp.Add) ty addr rhs) (x64_add_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Sub) ty addr rhs) (x64_sub_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.And) ty addr rhs) (x64_and_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Or) ty addr rhs) (x64_or_mem ty addr rhs))
+(rule (x64_mem_alu (MemAluOp.Xor) ty addr rhs) (x64_xor_mem ty addr rhs))
+
+;; Special case for constants to embed them directly in the instruction.
+;; Note that the constant is truncated here since an operation like `istore8`
+;; may have a full 64-bit constant but we're only interested in the low 8 bits
+;; for such an operation.
+(rule 1 (x64_mem_alu op $I8 addr (u64_from_iconst c))
+        (x64_mem_alu_imm8 op addr (u64_truncate_into_u8 c)))
+(rule 1 (x64_mem_alu op $I16 addr (u64_from_iconst c))
+        (x64_mem_alu_imm16 op addr (u64_truncate_into_u16 c)))
+(rule 1 (x64_mem_alu op $I32 addr (u64_from_iconst c))
+        (x64_mem_alu_imm32 op addr (u64_truncate_into_u32 c)))
+
+(decl x64_mem_alu_imm8 (MemAluOp SyntheticAmode u8) SideEffectNoResult)
+(rule (x64_mem_alu_imm8 (MemAluOp.Add) addr c) (x64_addb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Sub) addr c) (x64_subb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.And) addr c) (x64_andb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Or) addr c) (x64_orb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Xor) addr c) (x64_xorb_mi_mem addr c))
+
+(decl x64_mem_alu_imm16 (MemAluOp SyntheticAmode u16) SideEffectNoResult)
+(rule (x64_mem_alu_imm16 (MemAluOp.Add) addr c) (x64_addw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Sub) addr c) (x64_subw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.And) addr c) (x64_andw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Or) addr c) (x64_orw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Xor) addr c) (x64_xorw_mi_mem addr c))
+
+(decl x64_mem_alu_imm32 (MemAluOp SyntheticAmode u32) SideEffectNoResult)
+
+;; Base case: use a full 32-bit constant.
+(rule (x64_mem_alu_imm32 (MemAluOp.Add) addr c) (x64_addl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Sub) addr c) (x64_subl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.And) addr c) (x64_andl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Or) addr c) (x64_orl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Xor) addr c) (x64_xorl_mi_mem addr c))
+
+;; Special case for when the full 32-bit constant can be represented as an
+;; 8-bit constant that's sign-extended.
+(rule 1 (x64_mem_alu_imm32 op addr c)
+        (if-let (i8_from_i32 c8) (u32_cast_signed c))
+        (x64_mem_alu_imm32_sxb op addr c8))
+(decl x64_mem_alu_imm32_sxb (MemAluOp SyntheticAmode i8) SideEffectNoResult)
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Add) addr c) (x64_addl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Sub) addr c) (x64_subl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.And) addr c) (x64_andl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Or) addr c) (x64_orl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Xor) addr c) (x64_xorl_mi_sxb_mem addr c))
+
+(decl x64_mem_unary (MemUnaryOp Type SyntheticAmode) SideEffectNoResult)
+(rule (x64_mem_unary (MemUnaryOp.Not) $I8 addr) (x64_notb_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I16 addr) (x64_notw_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I32 addr) (x64_notl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F32 addr) (x64_notl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I64 addr) (x64_notq_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F64 addr) (x64_notq_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I8 addr) (x64_negb_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I16 addr) (x64_negw_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I32 addr) (x64_negl_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I64 addr) (x64_negq_m_mem addr))
+
+(decl x64_mem_shift (MemShiftOp Type SyntheticAmode u8) SideEffectNoResult)
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I8 addr 1) (x64_shlb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I8 addr amt) (x64_shlb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I16 addr 1) (x64_shlw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I16 addr amt) (x64_shlw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I32 addr 1) (x64_shll_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I32 addr amt) (x64_shll_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I64 addr 1) (x64_shlq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I64 addr amt) (x64_shlq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I8 addr 1) (x64_shrb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I8 addr amt) (x64_shrb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I16 addr 1) (x64_shrw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I16 addr amt) (x64_shrw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I32 addr 1) (x64_shrl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I32 addr amt) (x64_shrl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I64 addr 1) (x64_shrq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I64 addr amt) (x64_shrq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I8 addr 1) (x64_sarb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I8 addr amt) (x64_sarb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I16 addr 1) (x64_sarw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I16 addr amt) (x64_sarw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I32 addr 1) (x64_sarl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I32 addr amt) (x64_sarl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I64 addr 1) (x64_sarq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I64 addr amt) (x64_sarq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I8 addr 1) (x64_rolb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I8 addr amt) (x64_rolb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I16 addr 1) (x64_rolw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I16 addr amt) (x64_rolw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I32 addr 1) (x64_roll_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I32 addr amt) (x64_roll_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I64 addr 1) (x64_rolq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I64 addr amt) (x64_rolq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I8 addr 1) (x64_rorb_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I8 addr amt) (x64_rorb_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I16 addr 1) (x64_rorw_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I16 addr amt) (x64_rorw_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I32 addr 1) (x64_rorl_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I32 addr amt) (x64_rorl_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I64 addr 1) (x64_rorq_m1_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I64 addr amt) (x64_rorq_mi_mem addr amt))
 
 ;; Rules for `fence` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -4111,11 +4345,63 @@
 
 ;; Rules for `fcvt_to_uint` and `fcvt_to_sint` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (fcvt_to_uint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_uint_seq out_ty val false))
+(rule (lower (fcvt_to_uint $I8 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I32 val (RegMemImm.Imm 0xff)))
+(rule (lower (fcvt_to_uint $I16 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I32 val (RegMemImm.Imm 0xffff)))
+(rule (lower (fcvt_to_uint $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_via_sint $I64 val (imm $I32 0xffffffff)))
+(rule (lower (fcvt_to_uint $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_seq $I64 val false))
 
-(rule (lower (fcvt_to_uint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_uint_seq out_ty val true))
+(rule (lower (fcvt_to_uint_sat $I8 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I32 val 0xff))
+(rule (lower (fcvt_to_uint_sat $I16 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I32 val 0xffff))
+(rule (lower (fcvt_to_uint_sat $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_sat_via_sint $I64 val 0xffffffff))
+(rule (lower (fcvt_to_uint_sat $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_uint_seq $I64 val true))
+
+;; First traps if anything in `val` is NaN, next converts `val` to a signed
+;; integer of bit-width `wide`. Finally compares the resulting integer with the
+;; maximum allowable unsigned value `max`.
+;;
+;; * If the result `x` is negative, then the unsigned comparison means that the
+;;   value will be higher than `max`, so the trap happens.
+;; * If the result `x` is too big, then the trap also happens.
+;; * If the float-to-int conversion failed then `x` is `INT_MAX`, or -1, so
+;;   it'll also trip the trap.
+;;
+;; Overall this enables a single conversion instruction plus a few comparisons
+;; to capture the entire state space of this conversion in CLIF semantics.
+(decl cvt_float_to_uint_via_sint (Type Value GprMemImm) Gpr)
+(rule (cvt_float_to_uint_via_sint wide val @ (value_type ty) max)
+      (let ((val Xmm val)
+            (_ InstOutput (side_effect (trap_if_nan ty val (TrapCode.BAD_CONVERSION_TO_INTEGER))))
+            (x Gpr (x64_cvtts2si wide ty val))
+            (_ InstOutput (side_effect (with_flags_side_effect
+              (x64_cmp wide x max)
+              (trap_if (CC.NBE) (TrapCode.INTEGER_OVERFLOW))))))
+        x))
+
+(decl trap_if_nan (Type Xmm TrapCode) SideEffectNoResult)
+(rule (trap_if_nan $F32 val code)
+  (with_flags_side_effect (x64_ucomiss val val) (trap_if (CC.P) code)))
+(rule (trap_if_nan $F64 val code)
+  (with_flags_side_effect (x64_ucomisd val val) (trap_if (CC.P) code)))
+
+;; Similar to above, except the input is first clamped as a float to throw out
+;; negatives and NaNs and replace with zeros. After the conversion anything
+;; out-of-range (including a failed INT_MAX) is then clamped to the `max`
+;; provided.
+(decl cvt_float_to_uint_sat_via_sint (Type Value u64) Gpr)
+(rule (cvt_float_to_uint_sat_via_sint wide val @ (value_type ty) max)
+      (let ((non_negative Xmm (x64_max_scalar ty val (xmm_zero ty)))
+            (x Gpr (x64_cvtts2si wide ty non_negative))
+            (max Gpr (imm $I32 max)))
+        (with_flags_reg (x64_cmp wide x max)
+                        (cmove wide (CC.NBE) max x))))
 
 ;; With AVX-512 out-of-range values convert to the maximum unsigned integer so
 ;; only negative values and NaN need to be clamped to zero beforehand.
@@ -4127,46 +4413,25 @@
       (if-let true (has_avx512f))
       (x64_vcvttsd2usi out_ty (x64_maxsd val (xmm_zero $F64X2))))
 
-(rule (lower (fcvt_to_sint (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_sint_seq out_ty val false))
+;; Signed `i8` and `i16` results reuse the `i32` conversion and then range
+;; check (trapping) or clamp (saturating) its result.
+(rule (lower (fcvt_to_sint $I8 val @ (value_type (ty_scalar_float _))))
+      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false) 0xffffff80 0x7f))
+(rule (lower (fcvt_to_sint $I16 val @ (value_type (ty_scalar_float _))))
+      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false) 0xffff8000 0x7fff))
+(rule (lower (fcvt_to_sint $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I32 val false))
+(rule (lower (fcvt_to_sint $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I64 val false))
 
-(rule (lower (fcvt_to_sint_sat (fits_in_64 out_ty) val @ (value_type (ty_scalar_float _))))
-      (cvt_float_to_sint_seq out_ty val true))
-
-;; `i8` and `i16` results reuse the `i32` conversion and then clamp
-;; (saturating) or range check (trapping) its result.
-(rule 2 (lower (fcvt_to_uint (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false)
-                           (narrow_int_min out_ty false)
-                           (narrow_int_max out_ty false)))
-
-(rule 2 (lower (fcvt_to_uint_sat (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (clamp_i32 (cvt_float_to_sint_seq $I32 val true)
-                 (narrow_int_min out_ty false)
-                 (narrow_int_max out_ty false)))
-
-(rule 2 (lower (fcvt_to_sint (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (trap_if_outside_i32 (cvt_float_to_sint_seq $I32 val false)
-                           (narrow_int_min out_ty true)
-                           (narrow_int_max out_ty true)))
-
-(rule 2 (lower (fcvt_to_sint_sat (ty_8_or_16 out_ty) val @ (value_type (ty_scalar_float _))))
-      (clamp_i32 (cvt_float_to_sint_seq $I32 val true)
-                 (narrow_int_min out_ty true)
-                 (narrow_int_max out_ty true)))
-
-;; Range of an `i8` or `i16` result as `i32` immediates. The `bool` is whether
-;; the result is signed.
-(decl narrow_int_min (Type bool) u32)
-(rule (narrow_int_min $I8 true) 0xffffff80)
-(rule (narrow_int_min $I16 true) 0xffff8000)
-(rule (narrow_int_min _ false) 0)
-
-(decl narrow_int_max (Type bool) u32)
-(rule (narrow_int_max $I8 true) 0x7f)
-(rule (narrow_int_max $I16 true) 0x7fff)
-(rule (narrow_int_max $I8 false) 0xff)
-(rule (narrow_int_max $I16 false) 0xffff)
+(rule (lower (fcvt_to_sint_sat $I8 val @ (value_type (ty_scalar_float _))))
+      (clamp_i32 (cvt_float_to_sint_seq $I32 val true) 0xffffff80 0x7f))
+(rule (lower (fcvt_to_sint_sat $I16 val @ (value_type (ty_scalar_float _))))
+      (clamp_i32 (cvt_float_to_sint_seq $I32 val true) 0xffff8000 0x7fff))
+(rule (lower (fcvt_to_sint_sat $I32 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I32 val true))
+(rule (lower (fcvt_to_sint_sat $I64 val @ (value_type (ty_scalar_float _))))
+      (cvt_float_to_sint_seq $I64 val true))
 
 ;; Clamps the signed `i32` in `x` to `[min, max]`.
 (decl clamp_i32 (Gpr u32 u32) Gpr)

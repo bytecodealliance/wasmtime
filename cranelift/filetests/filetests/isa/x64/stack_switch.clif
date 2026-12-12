@@ -180,7 +180,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rdi, <offset:1>+(%rsp)
 ;   movq %rax, <offset:1>+8(%rsp)
 ;   uninit  %rdi
-;   xorq %rdi, %rdi
+;   xorl %edi, %edi
 ;   %rdi = stack_switch_basic %rsi, %rsi, %rdi
 ;   movq <offset:1>+0x78(%rsp), %rax
 ;   addq (%rax), %rdi
@@ -265,7 +265,7 @@ block0(v0: i64, v1: i64):
 ;   movq 0x70(%rdi), %rax ; trap: heap_oob
 ;   movq %rdi, (%rsp)
 ;   movq %rax, 8(%rsp)
-;   xorq %rdi, %rdi
+;   xorl %edi, %edi
 ;   movq (%rsi), %rax
 ;   movq %rsp, (%rsi)
 ;   movq %rax, %rsp
@@ -413,7 +413,7 @@ block0(v0: i64, v1: i64):
 ;   movsd 0x78(%rdi), %xmm0
 ;   movdqu %xmm0, <offset:1>+(%rsp)
 ;   uninit  %rdi
-;   xorq %rdi, %rdi
+;   xorl %edi, %edi
 ;   %rdi = stack_switch_basic %rsi, %rsi, %rdi
 ;   u64_to_f64_seq %rdi, %xmm0, %rcx, %rax
 ;   movdqu <offset:1>+0xf0(%rsp), %xmm1
@@ -500,7 +500,7 @@ block0(v0: i64, v1: i64):
 ;   movdqu %xmm0, 0x10(%rsp)
 ;   movsd 0x78(%rdi), %xmm0 ; trap: heap_oob
 ;   movdqu %xmm0, (%rsp)
-;   xorq %rdi, %rdi
+;   xorl %edi, %edi
 ;   movq (%rsi), %rax
 ;   movq %rsp, (%rsi)
 ;   movq %rax, %rsp
@@ -511,10 +511,10 @@ block0(v0: i64, v1: i64):
 ;   leaq 6(%rip), %rcx
 ;   movq %rcx, 0x10(%rsi)
 ;   jmpq *%rax
-;   cmpq $0, %rdi
-;   jl 0x135
+;   testq %rdi, %rdi
+;   jl 0x133
 ;   cvtsi2sdq %rdi, %xmm0
-;   jmp 0x14f
+;   jmp 0x14d
 ;   movq %rdi, %rcx
 ;   shrq $1, %rcx
 ;   movq %rdi, %rax

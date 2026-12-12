@@ -21,7 +21,7 @@
 ;; wasm[0]::function[0]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorq    %r9, %r9
+;;       xorl    %r9d, %r9d
 ;;       movq    %rdx, %r10
 ;;       addq    0x38(%rdi), %r10
 ;;       movl    $0xffff0000, %r11d
@@ -36,7 +36,7 @@
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorq    %r9, %r9
+;;       xorl    %r9d, %r9d
 ;;       movq    %rdx, %r10
 ;;       addq    0x38(%rdi), %r10
 ;;       movl    $0xffff0000, %r11d

@@ -29,7 +29,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x50, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x114
+;;       ja      0x111
 ;;   19: subq    $0x40, %rsp
 ;;       movq    %rbx, 0x10(%rsp)
 ;;       movq    %r12, 0x18(%rsp)
@@ -43,7 +43,7 @@
 ;;       leaq    0x20(%rcx), %rsi
 ;;       movl    4(%rdx), %r8d
 ;;       cmpq    %r8, %rsi
-;;       ja      0xe2
+;;       ja      0xdf
 ;;   54: leal    0x20(%rax), %esi
 ;;       movl    %esi, (%rdx)
 ;;       movq    8(%rsp), %rdi
@@ -56,8 +56,7 @@
 ;;       movl    (%r8), %r8d
 ;;       movl    %r8d, 4(%rsi, %rcx)
 ;;       ╰─╼ trap: GcHeapCorrupt
-;;       movl    $0x20, %r8d
-;;       movl    %r8d, 8(%rsi, %rcx)
+;;       movl    $0x20, 8(%rsi, %rcx)
 ;;       ╰─╼ trap: GcHeapCorrupt
 ;;       movl    %eax, (%rsp)
 ;;       movl    $0x2a, 0x10(%rdx)
@@ -68,12 +67,12 @@
 ;;       movq    8(%rsp), %rsi
 ;;       callq   *%rax
 ;;       ├─╼ exception frame offset: SP = FP - 0x40
-;;       ╰─╼ exception handler: default handler, context at [SP+0x8], handler=0xa6
+;;       ╰─╼ exception handler: default handler, context at [SP+0x8], handler=0xa3
 ;;       movl    (%rsp), %eax
 ;;       ╰─╼ stack_map: frame_size=64, frame_offsets=[0]
 ;;       testl   %eax, %eax
-;;       je      0x116
-;;   b1: movq    8(%rsp), %rdi
+;;       je      0x113
+;;   ae: movq    8(%rsp), %rdi
 ;;       movq    8(%rdi), %rcx
 ;;       movq    0x18(%rcx), %rcx
 ;;       movl    %eax, %eax
@@ -87,19 +86,19 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   e2: movq    8(%rsp), %rbx
-;;   e7: movl    $0xb0000002, %esi
-;;   ec: movq    0x28(%rbx), %rax
-;;   f0: movl    (%rax), %edx
-;;   f2: movl    $0x20, %ecx
-;;   f7: movl    $0x10, %r8d
-;;   fd: movq    %rbx, %rdi
-;;  100: callq   0x286
-;;  105: movq    8(%rbx), %rcx
-;;  109: movl    %eax, %edx
-;;  10b: addq    0x18(%rcx), %rdx
-;;  10f: jmp     0x88
-;;  114: ud2
+;;   df: movq    8(%rsp), %rbx
+;;   e4: movl    $0xb0000002, %esi
+;;   e9: movq    0x28(%rbx), %rax
+;;   ed: movl    (%rax), %edx
+;;   ef: movl    $0x20, %ecx
+;;   f4: movl    $0x10, %r8d
+;;   fa: movq    %rbx, %rdi
+;;   fd: callq   0x282
+;;  102: movq    8(%rbx), %rcx
+;;  106: movl    %eax, %edx
+;;  108: addq    0x18(%rcx), %rdx
+;;  10c: jmp     0x85
+;;  111: ud2
 ;;       ╰─╼ trap: Normal(StackOverflow)
-;;  116: ud2
+;;  113: ud2
 ;;       ╰─╼ trap: Normal(NullReference)
