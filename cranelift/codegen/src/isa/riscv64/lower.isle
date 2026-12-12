@@ -3056,34 +3056,42 @@
 
 ;;;; Rules for `swizzle` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule 0 (lower (swizzle (ty_supported_vec ty) x y))
-  (rv_vrgather_vv x y (unmasked) ty))
+;; `vrgather` only zeroes lanes whose index is `>= VLMAX`, whereas `swizzle`
+;; requires `0` for indices `>= 16` even when `VLEN >= 256` (`VLMAX >= 32`).
+(rule 0 (lower (swizzle (ty_supported_vec ty @ $I8X16) x y))
+  (if-let zero (i8_to_imm5 0))
+  (if-let max_lane (i8_to_imm5 15))
+  (let ((gathered VReg (rv_vrgather_vv x y (unmasked) ty))
+        (oob VReg (rv_vmsgtu_vi y max_lane (unmasked) ty)))
+    (rv_vmerge_vim gathered zero oob ty)))
 
-(rule 1 (lower (swizzle (ty_supported_vec ty) x (splat _ y)))
-  ;; The upper bits of an `i8`/`i16`/`i32` value are not guaranteed to be
-  ;; zero, and `vrgather.vx` uses the full scalar register as the index.
-  ;; Zero-extend the index first so out-of-range upper bits can't change the
-  ;; result.
-  (rv_vrgather_vx x (zext y) (unmasked) ty))
+(rule 1 (lower (swizzle (ty_supported_vec ty @ $I8X16) x (splat _ y)))
+  ;; Zero-extend `y` because `i8` upper bits are undefined, and zero the result
+  ;; when `y >= 16`.
+  (let ((idx XReg (zext y))
+        (in_bounds XReg (rv_sltiu idx (imm12_const 16)))
+        (mask XReg (rv_neg in_bounds))
+        (gathered VReg (rv_vrgather_vx x idx (unmasked) ty)))
+    (rv_vand_vx gathered mask (unmasked) ty)))
 
-(rule 2 (lower (swizzle (ty_supported_vec ty) x y))
+(rule 2 (lower (swizzle (ty_supported_vec ty @ $I8X16) x y))
   (if-let y_imm (replicated_uimm5 y))
+  (if-let true (u8_lt (uimm5_bits y_imm) 16))
   (rv_vrgather_vi x y_imm (unmasked) ty))
 
 ;;;; Rules for `shuffle` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Use a vrgather to load all 0-15 lanes from x. And then modify the mask to load all
-;; 16-31 lanes from y. Finally, use a vor to combine the two vectors.
-;;
-;; vrgather will insert a 0 for lanes that are out of bounds, so we can let it load
-;; negative and out of bounds indexes.
+;; Immediate shuffle indices are in `0..31`; `idx & 15` gives the source lane in
+;; `0..15` for both `x` and `y` (`idx - 16 == idx & 15` on `16..31`), and
+;; `vmsgtu.vi` selects `y` when `idx > 15`.
 (rule (lower (shuffle (ty_supported_vec ty @ $I8X16) x y (vconst_from_immediate mask)))
-  (if-let neg16 (i8_to_imm5 -16))
-  (let ((x_mask VReg (gen_constant ty mask))
-        (x_lanes VReg (rv_vrgather_vv x x_mask (unmasked) ty))
-        (y_mask VReg (rv_vadd_vi x_mask neg16 (unmasked) ty))
-        (y_lanes VReg (rv_vrgather_vv y y_mask (unmasked) ty)))
-    (rv_vor_vv x_lanes y_lanes (unmasked) ty)))
+  (if-let max_lane (i8_to_imm5 15))
+  (let ((raw_mask VReg (gen_constant ty mask))
+        (idx VReg (rv_vand_vi raw_mask max_lane (unmasked) ty))
+        (x_lanes VReg (rv_vrgather_vv x idx (unmasked) ty))
+        (y_lanes VReg (rv_vrgather_vv y idx (unmasked) ty))
+        (sel_y VReg (rv_vmsgtu_vi raw_mask max_lane (unmasked) ty)))
+    (rv_vmerge_vvm x_lanes y_lanes sel_y ty)))
 
 ;;;; Rules for `swiden_high` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

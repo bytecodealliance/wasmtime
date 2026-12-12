@@ -2149,6 +2149,9 @@
 (decl uimm5_bitcast_to_imm5 (UImm5) Imm5)
 (extern constructor uimm5_bitcast_to_imm5 uimm5_bitcast_to_imm5)
 
+(decl pure uimm5_bits (UImm5) u8)
+(extern constructor uimm5_bits uimm5_bits)
+
 ;; Float Helpers
 
 ;; Returns the bitpattern of the Canonical NaN for the given type.

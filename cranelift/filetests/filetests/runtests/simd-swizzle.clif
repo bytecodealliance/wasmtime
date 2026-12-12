@@ -20,6 +20,7 @@ block0(v0: i8x16, v1: i8x16):
     return v2
 }
 ; run: %swizzle_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], [0 9 15 1 6 13 7 11 10 8 100 12 4 2 3 5]) == [1 10 16 2 7 14 8 12 11 9 0 13 5 3 4 6]
+; run: %swizzle_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], [16 17 20 31 32 63 64 127 128 240 255 0 15 18 19 30]) == [0 0 0 0 0 0 0 0 0 0 0 1 16 0 0 0]
 
 function %swizzle_splat_i8x16(i8x16, i8) -> i8x16 {
 block0(v0: i8x16, v1: i8):
@@ -28,6 +29,8 @@ block0(v0: i8x16, v1: i8):
     return v3
 }
 ; run: %swizzle_splat_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], 5) == [6 6 6 6 6 6 6 6 6 6 6 6 6 6 6 6]
+; run: %swizzle_splat_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], 16) == [0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]
+; run: %swizzle_splat_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], 31) == [0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]
 ; run: %swizzle_splat_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16], 99) == [0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]
 
 function %swizzle_splat_junk_upper_bits(i8x16, i64) -> i8x16 {
@@ -48,4 +51,13 @@ block0(v0: i8x16):
     return v3
 }
 ; run: %swizzle_splat_const_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16]) == [3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3]
+
+function %swizzle_splat_const_oob_i8x16(i8x16) -> i8x16 {
+block0(v0: i8x16):
+    v1 = iconst.i8 16
+    v2 = splat.i8x16 v1
+    v3 = swizzle v0, v2
+    return v3
+}
+; run: %swizzle_splat_const_oob_i8x16([1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16]) == [0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0]
 
