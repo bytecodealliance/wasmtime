@@ -49,7 +49,7 @@
 ;;       retq
 ;;   81: movq    %rdi, %r12
 ;;   84: xorl    %esi, %esi
-;;   86: callq   0x22c
+;;   86: callq   0x229
 ;;   8b: movq    %r12, %rdi
 ;;   8e: jmp     0x53
 ;;   93: ud2

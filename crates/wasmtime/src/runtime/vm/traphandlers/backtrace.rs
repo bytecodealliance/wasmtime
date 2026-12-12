@@ -23,17 +23,22 @@
 
 use crate::prelude::*;
 use crate::runtime::store::StoreOpaque;
-use crate::runtime::vm::stack_switching::VMStackChain;
 use crate::runtime::vm::{
-    Unwind, VMStoreContext,
+    Unwind, VMCommonStackInformation, VMContRef, VMStoreContext, VmPtr,
     traphandlers::{CallThreadState, tls},
 };
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
-use crate::vm::{VMContRef, stack_switching::VMStackState};
+use crate::vm::VMStackState;
 use core::ops::ControlFlow;
 use wasmtime_unwinder::Frame;
 #[cfg(feature = "debug")]
 use wasmtime_unwinder::FrameCursor;
+
+enum StackChainKind {
+    Attached,
+    #[cfg(all(feature = "gc", feature = "stack-switching"))]
+    Detached,
+}
 
 /// A WebAssembly stack trace.
 #[derive(Debug)]
@@ -150,18 +155,23 @@ impl Backtrace {
 
         let unwind = store.unwinder();
 
-        let pc = continuation.stack.control_context_instruction_pointer();
-        let fp = continuation.stack.control_context_frame_pointer();
+        // Suspending a chain saves the head's control context in the
+        // terminal continuation. The head still supplies its own entry FP.
+        let last_ancestor = continuation
+            .last_ancestor
+            .expect("a suspended continuation must have a last ancestor");
+        let saved_stack = unsafe { last_ancestor.as_non_null().as_ref() }.fiber_stack();
+        let pc = saved_stack.control_context_instruction_pointer();
+        let fp = saved_stack.control_context_frame_pointer();
         let trampoline_fp = continuation
             .common_stack_information
             .limits
             .last_wasm_entry_fp;
 
         unsafe {
-            let stack_chain = VMStackChain::Continuation(continuation.into());
-
             if let ControlFlow::Break(()) = Self::trace_through_continuations(
-                stack_chain,
+                VmPtr::from(continuation).cast(),
+                StackChainKind::Detached,
                 pc,
                 fp,
                 trampoline_fp,
@@ -229,7 +239,7 @@ impl Backtrace {
             },
         };
 
-        let stack_chain = unsafe { (*(*vm_store_context).stack_chain.get()).clone() };
+        let stack_chain = unsafe { *(*vm_store_context).stack_chain.get() };
 
         // The first value in `activations` is for the most recently running
         // wasm. We thus provide the stack chain of `first_wasm_state` to
@@ -266,7 +276,7 @@ impl Backtrace {
                     debug_assert_eq!(*fp, 0);
                     debug_assert_eq!(*sp, 0);
                 } else {
-                    debug_assert_ne!(chain.clone(), VMStackChain::Absent)
+                    debug_assert!(chain.is_some())
                 }
                 *pc != 0
             });
@@ -274,7 +284,8 @@ impl Backtrace {
         for (chain, exit_pc, exit_fp, entry_trampoline_fp) in activations {
             let res = unsafe {
                 Self::trace_through_continuations(
-                    chain,
+                    chain.expect("Wasm activation must have a stack chain"),
+                    StackChainKind::Attached,
                     exit_pc,
                     exit_fp,
                     entry_trampoline_fp,
@@ -290,83 +301,53 @@ impl Backtrace {
         log::trace!("====== Done Capturing Backtrace (reached end of activations) ======");
     }
 
-    /// Traces through a sequence of stacks, creating a backtrace for each one,
-    /// beginning at the given `pc` and `fp`.
-    ///
-    /// If `chain` is `InitialStack`, we are tracing through the initial stack,
-    /// and this function behaves like `trace_through_wasm`.
-    /// Otherwise, we can interpret `chain` as a linked list of stacks, which
-    /// ends with the initial stack. We then trace through each of these stacks
-    /// individually, up to (and including) the initial stack.
+    /// Construct a backtrace by way of tracing through a sequence of
+    /// stacks.
     unsafe fn trace_through_continuations(
-        chain: VMStackChain,
+        mut current: VmPtr<VMCommonStackInformation>,
+        kind: StackChainKind,
         exit_pc: usize,
         exit_fp: usize,
         entry_trampoline_fp: usize,
         mut f: impl FnMut(Activation) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
-        use crate::runtime::vm::VMStackLimits;
-
-        // Handle the stack that is currently running (which may be a
-        // continuation or the initial stack).
         f(Activation {
             exit_pc,
             exit_fp,
             entry_trampoline_fp,
         })?;
 
-        // Note that the rest of this function has no effect if `chain` is
-        // `Some(VMStackChain::InitialStack(_))` (i.e., there is only one stack to
-        // trace through: the initial stack)
-
-        assert_ne!(chain, VMStackChain::Absent);
-
-        // Iterate through the continuation chain without collecting into Vecs,
-        // avoiding allocation. The stack_limits iterator starts one ahead of
-        // continuations (we skip the first entry, which belongs to the
-        // currently running stack already handled above). Each continuation's
-        // control context describes how to resume in its parent stack, so we
-        // pair continuations[i] with stack_limits[i + 1].
-        let mut stack_limits_iter = unsafe { chain.clone().into_stack_limits_iter() };
-        // Skip the first stack limits (current running stack, handled above).
-        let _current: Option<core::ptr::NonNull<VMStackLimits>> = stack_limits_iter.next();
-
-        let mut continuations_iter = unsafe { chain.into_continuation_iter() }.peekable();
-
-        while let Some(continuation_ptr) = continuations_iter.next() {
-            let continuation = unsafe { continuation_ptr.as_ref() };
-            let Some(parent_limits_ptr) = stack_limits_iter.next() else {
-                // A detached suspended continuation chain ends in `Absent`,
-                // unlike a running chain which ends in an initial stack. The
-                // currently suspended stack was already traced above, and the
-                // last continuation has no parent stack left to trace.
-                debug_assert_eq!(continuation.parent_chain, VMStackChain::Absent);
-                break;
-            };
-            let parent_limits = unsafe { parent_limits_ptr.as_ref() };
-
-            // The parent of `continuation` if present and not the last in the chain.
-            let parent_continuation = continuations_iter.peek().map(|c| unsafe { c.as_ref() });
+        // The current node has already been visited. A child continuation's
+        // saved control context tells us where to resume in its parent stack.
+        while let Some(parent) = unsafe { (*current.as_ptr()).parent } {
+            // Only continuations have a parent link.
+            let continuation = unsafe { current.cast::<VMContRef>().as_non_null().as_ref() };
+            let parent_info = unsafe { parent.as_non_null().as_ref() };
+            let parent_limits = &parent_info.limits;
 
             let fiber_stack = continuation.fiber_stack();
             let resume_pc = fiber_stack.control_context_instruction_pointer();
             let resume_fp = fiber_stack.control_context_frame_pointer();
 
-            // If the parent is indeed a continuation, we know the
-            // boundaries of its stack and can perform some extra debugging
-            // checks.
-            let parent_stack_range = parent_continuation.and_then(|p| p.fiber_stack().range());
-            parent_stack_range.inspect(|parent_stack_range| {
-                debug_assert!(parent_stack_range.contains(&resume_fp));
-                debug_assert!(parent_stack_range.contains(&parent_limits.last_wasm_entry_fp));
-                debug_assert!(parent_stack_range.contains(&parent_limits.stack_limit));
-            });
+            // A terminal parent is an entry stack in an attached chain and a
+            // continuation in a detached chain.
+            if cfg!(debug_assertions)
+                && (!matches!(kind, StackChainKind::Attached) || parent_info.parent.is_some())
+            {
+                let parent = unsafe { parent.cast::<VMContRef>().as_non_null().as_ref() };
+                if let Some(range) = parent.fiber_stack().range() {
+                    debug_assert!(range.contains(&resume_fp));
+                    debug_assert!(range.contains(&parent_limits.last_wasm_entry_fp));
+                    debug_assert!(range.contains(&parent_limits.stack_limit));
+                }
+            }
 
             f(Activation {
                 exit_pc: resume_pc,
                 exit_fp: resume_fp,
                 entry_trampoline_fp: parent_limits.last_wasm_entry_fp,
             })?;
+            current = parent;
         }
         ControlFlow::Continue(())
     }

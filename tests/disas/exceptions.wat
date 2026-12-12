@@ -32,7 +32,7 @@
 ;;       movq    %rdi, %rbx
 ;;       movq    %rcx, %r13
 ;;       movq    %rdx, %r14
-;;       callq   0x3dc
+;;       callq   0x3d9
 ;;       movq    %rax, %r12
 ;;       movq    0x20(%rbx), %rdx
 ;;       movl    (%rdx), %esi
@@ -60,7 +60,7 @@
 ;;       movl    $0x30, %ecx
 ;;       movl    $0x10, %r8d
 ;;       movq    %rbx, %rdi
-;;       callq   0x377
+;;       callq   0x374
 ;;       movq    8(%rbx), %rcx
 ;;       movl    %eax, %edx
 ;;       addq    0x18(%rcx), %rdx
@@ -73,7 +73,7 @@
 ;;       movl    %eax, 0x10(%rdx)
 ;;       movl    $0, 0x14(%rdx)
 ;;       movq    %rbx, %rdi
-;;       callq   0x409
+;;       callq   0x406
 ;;       ud2
 ;;       ud2
 ;;

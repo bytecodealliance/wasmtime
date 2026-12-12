@@ -36,11 +36,11 @@
 
 ;; function u0:0(i64 vmctx, i64) -> i64 tail {
 ;;     region0 = 123 ""
-;;     region1 = 211 ""
+;;     region1 = 106 ""
 ;;
 ;; block0(v0: i64, v1: i64):
 ;;     v2 = load.i64 notrap aligned readonly can_move region0 v1+8
-;;     v3 = load.i64 notrap aligned readonly can_move region1 v2+96
+;;     v3 = load.i64 notrap aligned readonly can_move region1 v2+88
 ;;     return v3
 ;; }
 ;;

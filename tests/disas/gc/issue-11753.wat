@@ -94,7 +94,7 @@
 ;;   f2: movl    $0x20, %ecx
 ;;   f7: movl    $0x10, %r8d
 ;;   fd: movq    %rbx, %rdi
-;;  100: callq   0x286
+;;  100: callq   0x283
 ;;  105: movq    8(%rbx), %rcx
 ;;  109: movl    %eax, %edx
 ;;  10b: addq    0x18(%rcx), %rdx

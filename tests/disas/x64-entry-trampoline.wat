@@ -34,14 +34,14 @@
 ;;       popq    %rbp
 ;;       retq
 ;;   73: movq    (%rsp), %r8
-;;   77: movq    $1, 0x80(%r8)
-;;   82: movq    $0, 0x90(%r8)
-;;   8d: xorl    %eax, %eax
-;;   8f: movq    0x10(%rsp), %rbx
-;;   94: movq    0x18(%rsp), %r12
-;;   99: movq    0x20(%rsp), %r13
-;;   9e: movq    0x28(%rsp), %r14
-;;   a3: movq    0x30(%rsp), %r15
-;;   a8: movq    %rbp, %rsp
-;;   ab: popq    %rbp
-;;   ac: retq
+;;   77: movq    $1, 0x78(%r8)
+;;   7f: movq    $0, 0x88(%r8)
+;;   8a: xorl    %eax, %eax
+;;   8c: movq    0x10(%rsp), %rbx
+;;   91: movq    0x18(%rsp), %r12
+;;   96: movq    0x20(%rsp), %r13
+;;   9b: movq    0x28(%rsp), %r14
+;;   a0: movq    0x30(%rsp), %r15
+;;   a5: movq    %rbp, %rsp
+;;   a8: popq    %rbp
+;;   a9: retq

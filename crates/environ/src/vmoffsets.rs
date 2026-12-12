@@ -55,6 +55,7 @@ macro_rules! define_vm_type_offsets {
     // `UnsafeCell<T>` is `repr(transparent)`, so it has exactly `T`'s layout;
     // delegate to the inner type.
     (@size ($p:expr) UnsafeCell < $inner:tt >) => { define_vm_type_offsets!(@size ($p) $inner) };
+    (@size ($p:expr) UnsafeCell < Option < VmPtr < $g:ty >>>) => { u32::from($p) };
 
     // Classify a field type to its size in bytes as a `u32`, given `$p` (the
     // target pointer size as a `u8`). All `VmPtr<_>` and `Option<VmPtr<_>>`
@@ -102,9 +103,6 @@ macro_rules! define_vm_type_offsets {
     (@size ($p:expr) VMTransmitLocalState) => {
         u32::from(($p).vm_transmit_local_state().size())
     };
-    // `VMStackChain` is a `repr(usize, C)` enum, and is not itself defined by
-    // `for_each_vm_type!`.
-    (@size ($p:expr) VMStackChain) => { u32::from(($p).size_of_vmstack_chain()) };
     (@size ($p:expr) VMStackState) => { 4u32 };
     // `VMContinuationStack` is a platform-specific `repr(C)` struct private to
     // the runtime, but every implementation of it is a pointer, a `usize`, and a
@@ -114,6 +112,7 @@ macro_rules! define_vm_type_offsets {
 
     // As with `@size` above, `UnsafeCell<T>` has exactly `T`'s alignment.
     (@align ($p:expr) UnsafeCell < $inner:tt >) => { define_vm_type_offsets!(@align ($p) $inner) };
+    (@align ($p:expr) UnsafeCell < Option < VmPtr < $g:ty >>>) => { u32::from($p) };
 
     // Classify a field type to its alignment in bytes as a `u32`, given `$p`
     // (the target pointer size as a `u8`).
@@ -158,7 +157,6 @@ macro_rules! define_vm_type_offsets {
     (@align ($p:expr) VMTransmitLocalState) => {
         u32::from(($p).vm_transmit_local_state().align())
     };
-    (@align ($p:expr) VMStackChain) => { u32::from($p) };
     (@align ($p:expr) VMStackState) => { 4u32 };
     (@align ($p:expr) VMContinuationStack) => { u32::from($p) };
     (@align ($p:expr) PhantomPinned) => { 1u32 };
@@ -822,11 +820,6 @@ pub trait PtrSize {
             u32::from(self.size()),
         ))
         .unwrap()
-    }
-
-    /// Return the size of `VMStackChain`.
-    fn size_of_vmstack_chain(&self) -> u8 {
-        2 * self.size()
     }
 
     // Offsets within `VMContObj`
