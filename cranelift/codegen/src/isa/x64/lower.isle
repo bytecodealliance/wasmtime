@@ -4378,14 +4378,18 @@
 (decl cvt_float_to_uint_via_sint (Type Value GprMemImm) Gpr)
 (rule (cvt_float_to_uint_via_sint wide val @ (value_type ty) max)
       (let ((val Xmm val)
-            (_ InstOutput (side_effect (with_flags_side_effect
-              (x64_ucomis ty val val)
-              (trap_if (CC.P) (TrapCode.BAD_CONVERSION_TO_INTEGER)))))
+            (_ InstOutput (side_effect (trap_if_nan ty val (TrapCode.BAD_CONVERSION_TO_INTEGER))))
             (x Gpr (x64_cvtts2si wide ty val))
             (_ InstOutput (side_effect (with_flags_side_effect
               (x64_cmp wide x max)
               (trap_if (CC.NBE) (TrapCode.INTEGER_OVERFLOW))))))
         x))
+
+(decl trap_if_nan (Type Xmm TrapCode) SideEffectNoResult)
+(rule (trap_if_nan $F32 val code)
+  (with_flags_side_effect (x64_ucomiss val val) (trap_if (CC.P) code)))
+(rule (trap_if_nan $F64 val code)
+  (with_flags_side_effect (x64_ucomisd val val) (trap_if (CC.P) code)))
 
 ;; Similar to above, except the input is first clamped as a float to throw out
 ;; negatives and NaNs and replace with zeros. After the conversion anything

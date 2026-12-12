@@ -2552,9 +2552,17 @@
 (rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmpq_rm src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating floating-point comparison instructions (`UCOMIS[S|D]`).
-(decl x64_ucomis (Type Xmm XmmMem) ProducesFlags)
-(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss_a_or_avx src1 (xmm_mem_32_for_ty $F32 src2)))
-(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd_a_or_avx src1 (xmm_mem_64_for_ty $F64 src2)))
+(decl x64_ucomis (Type Xmm Value) ProducesFlags)
+(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss src1 src2))
+(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd src1 src2))
+
+;; Helper for creating `ucomiss` instructions
+(decl x64_ucomiss (Xmm XmmMem32) ProducesFlags)
+(rule (x64_ucomiss src1 src2) (x64_ucomiss_a_or_avx src1 src2))
+
+;; Helper for creating `ucomisd` instructions
+(decl x64_ucomisd (Xmm XmmMem64) ProducesFlags)
+(rule (x64_ucomisd src1 src2) (x64_ucomisd_a_or_avx src1 src2))
 
 ;; Helper for creating `test` instructions.
 (decl x64_test (Type Gpr GprMemImm) ProducesFlags)
