@@ -513,3 +513,65 @@ block3:
 ;     v3 = iconst.i32 -1
 ;     return v3  ; v3 = -1
 ; }
+
+;; A nonzero mask makes the branch unconditional, but the OR itself
+;; must still be evaluated when the selected edge uses its result.
+function %brif_bor(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 1
+    v2 = bor v0, v1
+    brif v2, block1(v2), block1(v0)
+block1(v3: i32):
+    return v3
+}
+
+; function %brif_bor(i32) -> i32 fast {
+; block0(v0: i32):
+;     v1 = iconst.i32 1
+;     v2 = bor v0, v1  ; v1 = 1
+;     jump block1(v2)
+;
+; block1(v3: i32):
+;     return v3
+; }
+
+function %brif_bor_left(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = iconst.i64 0x8000_0000_0000_0000
+    v3 = bor v2, v0
+    brif v3, block1, block2
+block1:
+    return v0
+block2:
+    return v1
+}
+
+; function %brif_bor_left(i64, i64) -> i64 fast {
+; block0(v0: i64, v1: i64):
+;     jump block1
+;
+; block1:
+;     return v0
+; }
+
+function %brif_bor_zero(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = iconst.i32 0
+    v3 = bor v0, v2
+    brif v3, block1, block2
+block1:
+    return v0
+block2:
+    return v1
+}
+
+; function %brif_bor_zero(i32, i32) -> i32 fast {
+; block0(v0: i32, v1: i32):
+;     brif v0, block1, block2
+;
+; block1:
+;     return v0
+;
+; block2:
+;     return v1
+; }

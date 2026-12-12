@@ -22,6 +22,11 @@
 (rule (simplify_skeleton (brif (iconst_u _ (u64_when_non_zero)) then_dest _))
       (jump then_dest))
 
+;; A bit set by a constant OR operand guarantees a nonzero condition.
+;; Constant operands are canonicalized to the right.
+(rule (simplify_skeleton (brif (bor _ _ (iconst_u _ (u64_when_non_zero))) then_dest _))
+      (jump then_dest))
+
 ;; Conditional branches with known-false condition.
 (rule (simplify_skeleton (brif (iconst_u _ 0) _ else_dest))
       (jump else_dest))
