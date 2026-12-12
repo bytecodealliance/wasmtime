@@ -1,6 +1,8 @@
 test compile precise-output
 set opt_level=none
 set unwind_info=false
+; FIXME: work around for https://github.com/capstone-rust/capstone-rs/issues/211
+set separate_constant_pool=true
 target x86_64
 
 function %sabs_diff_i8x16(i8x16, i8x16) -> i8x16 {
@@ -172,7 +174,7 @@ block0(v0: i64x2, v1: i64x2):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqu 0x64(%rip), %xmm5
+;   movdqu (%rip), %xmm5 ; reloc_constant PCRel4 constant0 -4
 ;   movdqa %xmm5, %xmm3
 ;   pxor %xmm1, %xmm3
 ;   pxor %xmm0, %xmm5
@@ -196,16 +198,9 @@ block0(v0: i64x2, v1: i64x2):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
+; constant0: ; offset 0x0
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00
 
 function %uabs_diff_i8x16(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -241,7 +236,7 @@ block0(v0: i8x16, v1: i8x16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqu 0x44(%rip), %xmm3
+;   movdqu (%rip), %xmm3 ; reloc_constant PCRel4 constant0 -4
 ;   movdqa %xmm1, %xmm4
 ;   pxor %xmm3, %xmm4
 ;   movdqa %xmm0, %xmm7
@@ -259,12 +254,9 @@ block0(v0: i8x16, v1: i8x16):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, -0x7f7f7f80(%rax)
-;   addb $0x80, -0x7f7f7f80(%rax)
-;   .byte 0x80, 0x80, 0x80, 0x80
+; constant0: ; offset 0x0
+;   .byte 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80
+;   .byte 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80
 
 function %uabs_diff_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
@@ -300,7 +292,7 @@ block0(v0: i16x8, v1: i16x8):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqu 0x44(%rip), %xmm3
+;   movdqu (%rip), %xmm3 ; reloc_constant PCRel4 constant0 -4
 ;   movdqa %xmm1, %xmm4
 ;   pxor %xmm3, %xmm4
 ;   movdqa %xmm0, %xmm7
@@ -318,13 +310,9 @@ block0(v0: i16x8, v1: i16x8):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb $0x80, (%rax)
-;   addb %al, -0x7fff8000(%rax)
-;   addb %al, -0x7fff8000(%rax)
+; constant0: ; offset 0x0
+;   .byte 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80
+;   .byte 0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80
 
 function %uabs_diff_i32x4(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
@@ -360,7 +348,7 @@ block0(v0: i32x4, v1: i32x4):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqu 0x44(%rip), %xmm3
+;   movdqu (%rip), %xmm3 ; reloc_constant PCRel4 constant0 -4
 ;   movdqa %xmm1, %xmm4
 ;   pxor %xmm3, %xmm4
 ;   movdqa %xmm0, %xmm7
@@ -378,15 +366,9 @@ block0(v0: i32x4, v1: i32x4):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb $0, (%rax)
-;   addb %al, -0x80000000(%rax)
-;   addb %al, (%rax)
-;   .byte 0x00, 0x80
+; constant0: ; offset 0x0
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x80
 
 function %uabs_diff_i64x2(i64x2, i64x2) -> i64x2 {
 block0(v0: i64x2, v1: i64x2):
@@ -433,12 +415,12 @@ block0(v0: i64x2, v1: i64x2):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movdqu 0x74(%rip), %xmm3
+;   movdqu (%rip), %xmm3 ; reloc_constant PCRel4 constant0 -4
 ;   movdqa %xmm1, %xmm5
 ;   pxor %xmm3, %xmm5
 ;   movdqa %xmm0, %xmm7
 ;   pxor %xmm3, %xmm7
-;   movdqu 0x6c(%rip), %xmm3
+;   movdqu (%rip), %xmm3 ; reloc_constant PCRel4 constant1 -4
 ;   movdqa %xmm3, %xmm4
 ;   pxor %xmm5, %xmm4
 ;   pxor %xmm7, %xmm3
@@ -462,18 +444,12 @@ block0(v0: i64x2, v1: i64x2):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, -0x80000000(%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
+; constant0: ; offset 0x0
+;   .byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80
+;   .byte 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80
+; constant1: ; offset 0x10
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00
+;   .byte 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00
 
 function %savg_floor_i8x16(i8x16, i8x16) -> i8x16 {
 block0(v0: i8x16, v1: i8x16):
@@ -655,25 +631,15 @@ block0(v0: i8x16, v1: i8x16):
 ;   movdqa %xmm0, %xmm5
 ;   pxor %xmm1, %xmm5
 ;   psrlw $1, %xmm5
-;   pand 0x17(%rip), %xmm5
+;   pand (%rip), %xmm5 ; reloc_constant PCRel4 constant0 -4
 ;   pand %xmm1, %xmm0
 ;   paddb %xmm5, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   jg 0xb1
-;   jg 0xb3
-;   jg 0xb5
-;   jg 0xb7
-;   jg 0xb9
-;   jg 0xbb
-;   jg 0xbd
-;   jg 0xbf
+; constant0: ; offset 0x0
+;   .byte 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
+;   .byte 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
 
 function %uavg_floor_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
@@ -962,25 +928,15 @@ block0(v0: i8x16, v1: i8x16):
 ;   movdqa %xmm0, %xmm2
 ;   pxor %xmm1, %xmm0
 ;   psrlw $1, %xmm0
-;   pand 0x17(%rip), %xmm0
+;   pand (%rip), %xmm0 ; reloc_constant PCRel4 constant0 -4
 ;   pandn %xmm1, %xmm2
 ;   psubb %xmm2, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   addb %al, (%rax)
-;   jg 0xb1
-;   jg 0xb3
-;   jg 0xb5
-;   jg 0xb7
-;   jg 0xb9
-;   jg 0xbb
-;   jg 0xbd
-;   jg 0xbf
+; constant0: ; offset 0x0
+;   .byte 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
+;   .byte 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f
 
 function %uavg_diff_floor_i16x8(i16x8, i16x8) -> i16x8 {
 block0(v0: i16x8, v1: i16x8):
