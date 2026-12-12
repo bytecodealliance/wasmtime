@@ -600,13 +600,44 @@ where
                 assign(arg(0).umax(arg(1))?)
             }
         }
-        Opcode::AvgRound => {
-            let sum = DataValueExt::add(arg(0), arg(1))?;
-            let one = DataValueExt::int(1, arg(0).ty())?;
-            let inc = DataValueExt::add(sum, one)?;
-            let two = DataValueExt::int(2, arg(0).ty())?;
-            binary(DataValueExt::udiv, inc, two)?
-        }
+        Opcode::SabsDiff
+        | Opcode::UabsDiff
+        | Opcode::SavgFloor
+        | Opcode::UavgFloor
+        | Opcode::SavgDiffFloor
+        | Opcode::UavgDiffFloor
+        | Opcode::SavgRound
+        | Opcode::UavgRound => assign(binary_arith(arg(0), arg(1), ctrl_ty, |x, y| {
+            let ty = x.ty();
+            let result = match inst.opcode() {
+                Opcode::SabsDiff => x.into_int_signed()?.abs_diff(y.into_int_signed()?) as i128,
+                Opcode::UabsDiff => x.into_int_unsigned()?.abs_diff(y.into_int_unsigned()?) as i128,
+                Opcode::SavgFloor | Opcode::SavgRound | Opcode::SavgDiffFloor => {
+                    let x = x.into_int_signed()?;
+                    let y = y.into_int_signed()?;
+                    match inst.opcode() {
+                        Opcode::SavgFloor => (x >> 1) + (y >> 1) + (x & y & 1),
+                        Opcode::SavgRound => (x >> 1) + (y >> 1) + ((x | y) & 1),
+                        Opcode::SavgDiffFloor => (x >> 1) - (y >> 1) - (!x & y & 1),
+                        _ => unreachable!(),
+                    }
+                }
+                Opcode::UavgFloor | Opcode::UavgRound | Opcode::UavgDiffFloor => {
+                    let x = x.into_int_unsigned()?;
+                    let y = y.into_int_unsigned()?;
+                    match inst.opcode() {
+                        Opcode::UavgFloor => ((x >> 1) + (y >> 1) + (x & y & 1)) as i128,
+                        Opcode::UavgRound => ((x >> 1) + (y >> 1) + ((x | y) & 1)) as i128,
+                        Opcode::UavgDiffFloor => {
+                            (x >> 1) as i128 - (y >> 1) as i128 - (!x & y & 1) as i128
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                _ => unreachable!(),
+            };
+            DataValueExt::int(result, ty)
+        })?),
         Opcode::Iadd => binary(DataValueExt::add, arg(0), arg(1))?,
         Opcode::UaddSat => assign(binary_arith(
             arg(0),

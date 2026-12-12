@@ -397,10 +397,10 @@
       (vec_smin ty x y))
 
 
-;;;; Rules for `avg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Rules for `uavg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Unsigned average of two vector registers.
-(rule (lower (avg_round (ty_vec128 ty) x y))
+(rule (lower (uavg_round (ty_vec128 ty) x y))
       (vec_uavg ty x y))
 
 
@@ -4802,3 +4802,37 @@
 (rule (lower (sequence_point))
       (side_effect
        (s390x_sequence_point)))
+
+;;;; Integer averages and absolute differences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (avg_bin (AvgBinOp.And) (ty_vec128 ty) x y)
+      (vec_and ty x y))
+
+(rule (avg_bin (AvgBinOp.AndNot) (ty_vec128 ty) x y)
+      (vec_and_not ty x y))
+
+(rule (avg_bin (AvgBinOp.Or) (ty_vec128 ty) x y)
+      (vec_or ty x y))
+
+(rule (avg_bin (AvgBinOp.Xor) (ty_vec128 ty) x y)
+      (vec_xor ty x y))
+
+(rule (avg_bin (AvgBinOp.Add) (ty_vec128 ty) x y)
+      (vec_add ty x y))
+
+(rule (avg_bin (AvgBinOp.Sub) (ty_vec128 ty) x y)
+      (vec_sub ty x y))
+
+(rule (savg_half (ty_vec128 ty) x)
+      (vec_ashr_imm ty x 1))
+
+(rule (uavg_half (ty_vec128 ty) x)
+      (vec_lshr_imm ty x 1))
+
+(rule (sabs_diff_reg (ty_vec128 ty) x y)
+      (let ((x Reg x) (y Reg y))
+        (vec_sub ty (vec_smax ty x y) (vec_smin ty x y))))
+
+(rule (uabs_diff_reg (ty_vec128 ty) x y)
+      (let ((x Reg x) (y Reg y))
+        (vec_sub ty (vec_umax ty x y) (vec_umin ty x y))))

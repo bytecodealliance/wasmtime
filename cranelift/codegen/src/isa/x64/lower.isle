@@ -1233,12 +1233,12 @@
 (rule (lower (ineg $I64X2 x))
       (x64_psubq (imm $I64X2 0) x))
 
-;;;; Rules for `avg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Rules for `uavg_round` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(rule (lower (avg_round (multi_lane 8 16) x y))
+(rule (lower (uavg_round (multi_lane 8 16) x y))
       (x64_pavgb x y))
 
-(rule (lower (avg_round (multi_lane 16 8) x y))
+(rule (lower (uavg_round (multi_lane 16 8) x y))
       (x64_pavgw x y))
 
 ;;;; Rules for `imul` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2124,6 +2124,8 @@
         (x64_por x_is_max y_is_max)))
 
 (decl flip_high_bit_mask (Type) Xmm)
+(rule (flip_high_bit_mask $I8X16)
+      (x64_movdqu_load (emit_xmm_mem_128_le_const 0x80808080_80808080_80808080_80808080)))
 (rule (flip_high_bit_mask $I16X8)
       (x64_movdqu_load (emit_xmm_mem_128_le_const 0x8000_8000_8000_8000_8000_8000_8000_8000)))
 (rule (flip_high_bit_mask $I32X4)
@@ -5710,3 +5712,77 @@
 (rule (lower (sequence_point))
       (side_effect
        (x64_sequence_point)))
+
+;;;; Integer averages and absolute differences ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl avg_xmm_bin (AvgBinOp Type Xmm Xmm) Xmm)
+
+(rule (avg_bin op (ty_vec128 ty) x y)
+      (avg_xmm_bin op ty x y))
+
+(rule (avg_xmm_bin (AvgBinOp.And) _ x y) (x64_pand x y))
+
+(rule (avg_xmm_bin (AvgBinOp.AndNot) _ x y) (x64_pandn y x))
+
+(rule (avg_xmm_bin (AvgBinOp.Or) _ x y) (x64_por x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Xor) _ x y) (x64_pxor x y))
+
+(rule (savg_half $I8X16 x)
+      (let ((x Xmm x))
+        (x64_packsswb (x64_psraw (x64_punpcklbw x x) (xmi_imm 9))
+                      (x64_psraw (x64_punpckhbw x x) (xmi_imm 9)))))
+
+(rule (uavg_half $I8X16 x)
+      (x64_pand (x64_psrlw x (xmi_imm 1)) (ushr_i8x16_mask_for_const 1)))
+
+(rule 1 (savg_half $I64X2 x)
+      (if-let true (has_avx512vl))
+      (if-let true (has_avx512f))
+      (let ((x Xmm x)) (x64_vpsraq_imm x 1)))
+
+(rule (savg_half $I64X2 x) (lower_i64x2_sshr_imm x 1))
+
+(rule (avg_xmm_bin (AvgBinOp.Add) $I8X16 x y) (x64_paddb x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Sub) $I8X16 x y) (x64_psubb x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Add) $I16X8 x y) (x64_paddw x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Sub) $I16X8 x y) (x64_psubw x y))
+
+(rule (uavg_half $I16X8 x) (x64_psrlw x (xmi_imm 1)))
+
+(rule (savg_half $I16X8 x) (x64_psraw x (xmi_imm 1)))
+
+(rule (avg_xmm_bin (AvgBinOp.Add) $I32X4 x y) (x64_paddd x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Sub) $I32X4 x y) (x64_psubd x y))
+
+(rule (uavg_half $I32X4 x) (x64_psrld x (xmi_imm 1)))
+
+(rule (savg_half $I32X4 x) (x64_psrad x (xmi_imm 1)))
+
+(rule (avg_xmm_bin (AvgBinOp.Add) $I64X2 x y) (x64_paddq x y))
+
+(rule (avg_xmm_bin (AvgBinOp.Sub) $I64X2 x y) (x64_psubq x y))
+
+(rule (uavg_half $I64X2 x) (x64_psrlq x (xmi_imm 1)))
+
+(rule (sabs_diff_reg (ty_vec128 ty) x y)
+      (let ((x Xmm x)
+            (y Xmm y)
+            (lt Xmm (x64_pcmpgt ty y x)))
+        (x64_abs_diff ty x y lt)))
+
+(rule (uabs_diff_reg (ty_vec128 ty) x y)
+      (let ((x Xmm x)
+            (y Xmm y)
+            (sign Xmm (flip_high_bit_mask ty))
+            (lt Xmm (x64_pcmpgt ty (x64_pxor y sign) (x64_pxor x sign))))
+        (x64_abs_diff ty x y lt)))
+
+(decl x64_abs_diff (Type Xmm Xmm Xmm) Xmm)
+(rule (x64_abs_diff ty x y lt)
+      (x64_por (x64_pand lt (avg_xmm_bin (AvgBinOp.Sub) ty y x))
+               (x64_pandn lt (avg_xmm_bin (AvgBinOp.Sub) ty x y))))
