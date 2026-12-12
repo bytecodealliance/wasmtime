@@ -24,7 +24,7 @@ use crate::runtime::store::{Asyncness, AutoAssertNoGc};
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
     CallKind, SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative, VMCommonStackInformation,
-    VMOpaqueContext, VMReplayControl, VMStackChain, VmPtr,
+    VMOpaqueContext, VMReplayControl, VmPtr,
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
@@ -224,7 +224,7 @@ impl Activation {
             EntryStoreContext::new(
                 store.vm_store_context(),
                 Some(stack_limit),
-                VMStackChain::InitialStack(VmPtr::from(NonNull::from(&mut *stack_info))),
+                Some(VmPtr::from(NonNull::from(&mut *stack_info))),
             )
         };
         let context = SendEntryStoreContext(core::mem::ManuallyDrop::new(context));

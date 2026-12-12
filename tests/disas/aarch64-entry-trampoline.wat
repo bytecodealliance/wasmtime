@@ -47,9 +47,9 @@
 ;;       ret
 ;;   a8: mov     x1, #1
 ;;   ac: ldur    x2, [sp]
-;;   b0: str     x1, [x2, #0x80]
+;;   b0: str     x1, [x2, #0x78]
 ;;   b4: mov     x1, #0
-;;   b8: str     x1, [x2, #0x90]
+;;   b8: str     x1, [x2, #0x88]
 ;;   bc: mov     w0, #0
 ;;   c0: add     sp, sp, #0x10
 ;;   c4: ldp     d8, d9, [sp], #0x10

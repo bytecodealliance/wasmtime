@@ -34,8 +34,8 @@
 
 (assert_return (invoke "parent-frame") (i32.const 42))
 
-;; Stack-map tracing follows the full parent chain, and execution can
-;; subsequently re-enter every parent frame.
+;; Stack-map tracing follows the full parent chain both while active and
+;; after detachment. The middle stack holds the only reference to its box.
 (module
   (type $box (struct (field i32)))
   (type $f (func (result i32)))
@@ -70,6 +70,7 @@
           (cont.new $c (ref.func $middle)))
         (unreachable)))
 
+    (call $gc)
     (i32.add
       (resume $c (local.get $suspended))
       (struct.get $box 0 (local.get $box))))

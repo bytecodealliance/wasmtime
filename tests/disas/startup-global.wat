@@ -10,8 +10,8 @@
 ;;     region1 = 243 ""
 ;;     region2 = 72 ""
 ;;     region3 = 231 ""
-;;     region4 = 112 ""
-;;     region5 = 34 ""
+;;     region4 = 67 ""
+;;     region5 = 68 ""
 ;;     sig0 = (i64 vmctx, i64) tail
 ;;     fn0 = colocated u2415919104:0 sig0
 ;;
@@ -34,9 +34,9 @@
 ;;
 ;; block3:
 ;;     v11 = iconst.i64 1
-;;     store notrap aligned region4 v11, v6+128  ; v11 = 1
+;;     store notrap aligned region4 v11, v6+120  ; v11 = 1
 ;;     v4 = iconst.i64 0
-;;     store notrap aligned region5 v4, v6+144  ; v4 = 0
+;;     store notrap aligned region5 v4, v6+136  ; v4 = 0
 ;;     v13 = iconst.i8 0
 ;;     return v13  ; v13 = 0
 ;; }

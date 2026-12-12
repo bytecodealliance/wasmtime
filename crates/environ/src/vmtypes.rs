@@ -426,10 +426,11 @@ macro_rules! for_each_vm_type {
                 /// all traps (or uncaught exceptions).
                 pub last_wasm_entry_trap_handler: UnsafeCell<usize>,
 
-                /// Stack information used by stack switching instructions. See documentation
-                /// on `VMStackChain` for details.
-                #[aggregate]
-                pub stack_chain: UnsafeCell<VMStackChain>,
+                /// Head of this invocation's stack chain. Outside an invocation
+                /// this is empty. During a suspension it still identifies the
+                /// departing continuation until the receiving resume restores
+                /// its own link.
+                pub stack_chain: UnsafeCell<Option<VmPtr<VMCommonStackInformation>>>,
 
                 /// A pointer to the embedder's `T` inside a `Store<T>`, for use with the
                 /// `store-data-address` unsafe intrinsic.
@@ -850,7 +851,8 @@ macro_rules! for_each_vm_type {
             /// This type is used to save (and subsequently restore) a subset of
             /// the data in `VMStoreContext`.
             ///
-            /// See documentation of `VMStackChain` for the exact uses.
+            /// See the stack chain documentation in the runtime's stack
+            /// switching module for the meaning of these limits.
             #[derive(Debug, Default, Clone)]
             #[repr(C)]
             #[snake_name = vm_stack_limits]
@@ -951,6 +953,10 @@ macro_rules! for_each_vm_type {
                 /// AddressSanitizer bookkeeping for this stack.
                 #[aggregate]
                 pub asan: VMAsanStackSupport,
+
+                /// The parent stack. Empty at the entry stack of an active
+                /// chain or the terminal continuation of a detached chain.
+                pub parent: Option<VmPtr<VMCommonStackInformation>>,
             }
 
             /// A continuation.
@@ -958,20 +964,18 @@ macro_rules! for_each_vm_type {
             #[snake_name = vm_cont_ref]
             pub struct VMContRef {
                 /// The information saved for this continuation's stack.
+                /// Its offset must be zero so stack links can refer to both
+                /// this field and its enclosing continuation.
                 #[aggregate]
                 pub common_stack_information: VMCommonStackInformation,
-
-                /// This continuation's parent: another continuation, the
-                /// initial stack, or absent.
-                #[aggregate]
-                pub parent_chain: VMStackChain,
-
-                /// Revision counter.
-                pub revision: usize,
 
                 /// The end of this continuation's parent chain while it is
                 /// `Suspended` or `Fresh`, and `None` while it is running.
                 pub last_ancestor: Option<VmPtr<VMContRef>>,
+
+                /// Revision counter. This follows `last_ancestor` so its offset
+                /// is a multiple of eight on both pointer widths.
+                pub revision: usize,
 
                 /// The stack this continuation runs on.
                 #[aggregate]

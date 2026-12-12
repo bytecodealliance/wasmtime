@@ -39,7 +39,7 @@
 #[cfg(asan)]
 mod enabled {
 
-    use crate::vm::{VMCommonStackInformation, VMContRef, VMStackChain, VmPtr};
+    use crate::vm::{VMCommonStackInformation, VMContRef, VmPtr};
     use core::ptr::NonNull;
 
     unsafe fn continuation_from_args(args: *mut crate::vm::VMHostArray) -> *mut VMContRef {
@@ -47,17 +47,6 @@ mod enabled {
             args.cast::<u8>()
                 .byte_sub(core::mem::offset_of!(VMContRef, args))
                 .cast()
-        }
-    }
-
-    unsafe fn parent_csi(contref: *mut VMContRef) -> *mut VMCommonStackInformation {
-        let parent = unsafe { &mut (*contref).parent_chain };
-        match parent {
-            VMStackChain::InitialStack(csi) => csi.as_ptr(),
-            VMStackChain::Continuation(contref) => unsafe {
-                core::ptr::addr_of_mut!((*contref.as_ptr()).common_stack_information)
-            },
-            VMStackChain::Absent => panic!("a running continuation must have a parent stack"),
         }
     }
 
@@ -166,7 +155,11 @@ mod enabled {
     pub unsafe extern "C" fn fiber_exit(args: *mut crate::vm::VMHostArray) {
         unsafe {
             let contref = continuation_from_args(args);
-            let parent = parent_csi(contref);
+            let parent = (*contref)
+                .common_stack_information
+                .parent
+                .expect("a running continuation must have a parent stack")
+                .as_ptr();
             let (bottom, size) = stack_range(parent);
             let source = core::ptr::addr_of_mut!((*contref).common_stack_information);
             begin_switch(None, bottom, size, source, parent);
