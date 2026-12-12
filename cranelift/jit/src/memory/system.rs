@@ -110,7 +110,8 @@ impl Memory {
         }
 
         // Flush any in-flight instructions from the pipeline
-        wasmtime_jit_icache_coherence::pipeline_flush_mt().expect("Failed pipeline flush");
+        wasmtime_jit_icache_coherence::pipeline_flush_mt()
+            .map_err(|e| super::icache_error("Failed pipeline flush", e))?;
 
         self.already_protected = self.allocations.len();
         Ok(())
