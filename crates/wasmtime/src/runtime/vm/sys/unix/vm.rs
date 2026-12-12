@@ -35,7 +35,6 @@ pub unsafe fn erase_existing_mapping(ptr: *mut u8, len: usize) -> io::Result<()>
     Ok(())
 }
 
-#[cfg(feature = "pooling-allocator")]
 pub use libc::iovec;
 
 #[cfg(feature = "pooling-allocator")]
@@ -45,7 +44,6 @@ pub unsafe fn commit_pages(_addr: *mut u8, _len: usize) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "pooling-allocator")]
 pub unsafe fn decommit_pages(iov: &[iovec]) -> io::Result<()> {
     // Attempt to use `process_madvise` as it batches everything into a singl
     // syscall instead of requiring `madvise`-per-rgion like below. This is only
@@ -58,46 +56,32 @@ pub unsafe fn decommit_pages(iov: &[iovec]) -> io::Result<()> {
         }
     }
     for iov in iov {
-        unsafe {
-            discard_pages(iov.iov_base.cast(), iov.iov_len)?;
+        if iov.iov_len == 0 {
+            continue;
         }
-    }
-    Ok(())
-}
 
-/// Releases the physical memory backing `len` bytes at `ptr`, leaving them
-/// readable and writable.
-///
-/// The contents of the pages afterwards are described by
-/// [`decommit_behavior`]: on Linux the original mapping is restored (zeros for
-/// anonymous memory, the file's contents for a file mapping), elsewhere the
-/// pages are zero.
-pub unsafe fn discard_pages(ptr: *mut u8, len: usize) -> io::Result<()> {
-    if len == 0 {
-        return Ok(());
-    }
+        unsafe {
+            cfg_select! {
+                target_os = "linux" => {
+                    use rustix::mm::{madvise, Advice};
 
-    unsafe {
-        cfg_select! {
-            target_os = "linux" => {
-                use rustix::mm::{madvise, Advice};
-
-                // On Linux, this is enough to cause the kernel to initialize
-                // the pages to 0 on next access, or restore the original
-                // mapping (see `decommit_behavior` below).
-                madvise(ptr.cast(), len, Advice::LinuxDontNeed)?;
-            }
-            _ => {
-                // By creating a new mapping at the same location, this will
-                // discard the mapping for the pages in the given range.
-                // The new mapping will be to the CoW zero page, so this
-                // effectively zeroes the pages.
-                mmap_anonymous(
-                    ptr.cast(),
-                    len,
-                    ProtFlags::READ | ProtFlags::WRITE,
-                    MapFlags::PRIVATE | super::mmap::MMAP_NORESERVE_FLAG | MapFlags::FIXED,
-                )?;
+                    // On Linux, this is enough to cause the kernel to initialize
+                    // the pages to 0 on next access, or restore the original
+                    // mapping (see `decommit_behavior` below).
+                    madvise(iov.iov_base, iov.iov_len, Advice::LinuxDontNeed)?;
+                }
+                _ => {
+                    // By creating a new mapping at the same location, this will
+                    // discard the mapping for the pages in the given range.
+                    // The new mapping will be to the CoW zero page, so this
+                    // effectively zeroes the pages.
+                    mmap_anonymous(
+                        iov.iov_base,
+                        iov.iov_len,
+                        ProtFlags::READ | ProtFlags::WRITE,
+                        MapFlags::PRIVATE | super::mmap::MMAP_NORESERVE_FLAG | MapFlags::FIXED,
+                    )?;
+                }
             }
         }
     }
@@ -262,7 +246,7 @@ impl PartialEq for MemoryImageSource {
 /// this syscall. This is in contrast to a syscall-per-region to madvise which
 /// requires an IPI-per-region. For the pooling allocator it can be much more
 /// beneficial to issue a batched syscall with one IPI overhead.
-#[cfg(all(feature = "pooling-allocator", target_os = "linux"))]
+#[cfg(target_os = "linux")]
 mod process_madvise {
     use super::iovec;
     use std::io;

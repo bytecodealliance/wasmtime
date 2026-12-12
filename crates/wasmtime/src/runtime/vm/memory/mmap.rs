@@ -299,8 +299,16 @@ unsafe impl LinearMemory for MmapMemory {
                 (DecommitBehavior::RestoreOriginalMapping, Some(image)) => {
                     image.vm().discard_at(base, start..end)?;
                 }
-                _ => vm::discard_pages(base.add(start.byte_count()), len.byte_count())?,
+                _ => vm::decommit_pages(&[vm::iovec {
+                    iov_base: base.add(start.byte_count()).cast(),
+                    iov_len: len.byte_count(),
+                }])?,
             }
+
+            // Decommitting may leave the range inaccessible, as it does on
+            // Windows, while this memory is still in use, so make it
+            // read/write again.
+            vm::expose_existing_mapping(base.add(start.byte_count()), len.byte_count())?;
         }
         Ok(())
     }

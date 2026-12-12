@@ -201,15 +201,18 @@ impl MemoryImage {
         }
     }
 
-    /// Discards `range` of a linear memory at `base` into which this image is
-    /// mapped, where `vm::discard_pages` restores the original mapping
+    /// Decommits `range` of a linear memory at `base` into which this image is
+    /// mapped, where `vm::decommit_pages` restores the original mapping
     /// (`DecommitBehavior::RestoreOriginalMapping`).
     ///
     /// Restoring the part of `range` that is mapped from this image would
     /// bring back the image's contents rather than zeros, so that part is
     /// mapped over with anonymous zero memory instead, and the rest is
-    /// discarded with `vm::discard_pages`. Returns the part that was mapped
+    /// decommitted with `vm::decommit_pages`. Returns the part that was mapped
     /// over, which is empty if `range` doesn't overlap the image.
+    ///
+    /// The caller must make `range` read/write again afterwards, since
+    /// decommitting doesn't promise to leave it accessible.
     ///
     /// # Safety
     ///
@@ -224,14 +227,13 @@ impl MemoryImage {
         let overlap = range.start.max(self.linear_memory_offset)..range.end.min(image_end);
         unsafe {
             if overlap.start >= overlap.end {
-                discard_range(base, range.clone())?;
+                decommit_ranges(base, [range.clone()])?;
                 return Ok(range.start..range.start);
             }
-            discard_range(base, range.start..overlap.start)?;
+            decommit_ranges(base, [range.start..overlap.start, overlap.end..range.end])?;
             let len = overlap.end.checked_sub(overlap.start)?;
             self.source
                 .remap_as_zeros_at(base.add(overlap.start.byte_count()), len.byte_count())?;
-            discard_range(base, overlap.end..range.end)?;
         }
         Ok(overlap)
     }
@@ -247,15 +249,22 @@ impl MemoryImage {
     }
 }
 
-/// Discards `range` of the memory at `base` with `vm::discard_pages`.
+/// Decommits each of `ranges` of the memory at `base` with one call to
+/// `vm::decommit_pages`.
 ///
 /// # Safety
 ///
-/// As for `vm::discard_pages`.
-unsafe fn discard_range(base: *mut u8, range: Range<HostAlignedByteCount>) -> Result<()> {
-    let len = range.end.checked_sub(range.start)?;
+/// As for `vm::decommit_pages`.
+unsafe fn decommit_ranges<const N: usize>(
+    base: *mut u8,
+    ranges: [Range<HostAlignedByteCount>; N],
+) -> Result<()> {
+    let iov = ranges.map(|range| vm::iovec {
+        iov_base: unsafe { base.add(range.start.byte_count()).cast() },
+        iov_len: range.end.byte_count() - range.start.byte_count(),
+    });
     unsafe {
-        vm::discard_pages(base.add(range.start.byte_count()), len.byte_count())?;
+        vm::decommit_pages(&iov)?;
     }
     Ok(())
 }
@@ -699,7 +708,7 @@ impl MemoryImageSlot {
                 }
             }
             (DecommitBehavior::RestoreOriginalMapping, None) => unsafe {
-                discard_range(self.base.as_mut_ptr(), start..end)?;
+                decommit_ranges(self.base.as_mut_ptr(), [start..end])?;
             },
 
             // Decommitting replaces the range with anonymous zero memory,
@@ -708,12 +717,16 @@ impl MemoryImageSlot {
             // `mmap`, so restore this slot's protection key across it.
             (DecommitBehavior::Zero, _) => {
                 unsafe {
-                    discard_range(self.base.as_mut_ptr(), start..end)?;
+                    decommit_ranges(self.base.as_mut_ptr(), [start..end])?;
                 }
                 self.reapply_pkey(start, len, true)?;
             }
         }
-        Ok(())
+
+        // Decommitting may leave the range inaccessible, as it does on
+        // Windows, while this memory is still in use, so make it read/write
+        // again. This is an `mprotect`, which keeps the protection key.
+        self.set_protection(start..end, true)
     }
 
     /// Resets this linear memory slot back to a "pristine state".
