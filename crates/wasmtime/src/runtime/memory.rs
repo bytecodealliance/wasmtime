@@ -1174,7 +1174,7 @@ pub unsafe trait LinearMemory: Any + Send + Sync {
     ///
     /// This is called by [`Memory::discard`], which checks the range first:
     /// it is always within [`byte_size`](LinearMemory::byte_size), and its
-    /// offset and length are multiples of the Wasm page size.
+    /// offset and length are multiples of this memory's page size.
     ///
     /// The default implementation writes zeros over the range, which is always
     /// correct but releases no memory. An implementation backed by virtual

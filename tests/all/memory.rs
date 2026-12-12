@@ -908,7 +908,7 @@ fn data_ranges_and_store_data_mut_wrong_store() {
     let _ = memory.data_ranges_and_store_data_mut(&mut other);
 }
 
-const WASM_PAGE: usize = 0x10000;
+const DEFAULT_WASM_PAGE: usize = 0x10000;
 
 /// A memory of four Wasm pages whose initialization image covers pages 1 and
 /// 2, with `load` to read it from compiled code.
@@ -971,7 +971,7 @@ fn check_discard_with_image(
         memory.data_mut(&mut *store).fill(0xa5);
     }
 
-    let range = pages.start * WASM_PAGE..pages.end * WASM_PAGE;
+    let range = pages.start * DEFAULT_WASM_PAGE..pages.end * DEFAULT_WASM_PAGE;
     let mut expected = memory.data(&store).to_vec();
     expected[range.clone()].fill(0);
     memory.discard(&mut *store, range.start, range.len())?;
@@ -1016,7 +1016,7 @@ fn discard_errors() -> Result<()> {
     let engine = Engine::default();
     let mut store = Store::new(&engine, ());
     let memory = Memory::new(&mut store, MemoryType::new(2, None)?)?;
-    let size = 2 * WASM_PAGE;
+    let size = 2 * DEFAULT_WASM_PAGE;
     memory.data_mut(&mut store).fill(1);
 
     // Out of bounds, aligned or not, including overflow. A failed discard
@@ -1026,12 +1026,12 @@ fn discard_errors() -> Result<()> {
     assert!(memory.discard(&mut store, 0, size + 1).is_err());
     assert!(
         memory
-            .discard(&mut store, WASM_PAGE, WASM_PAGE + 1)
+            .discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE + 1)
             .is_err()
     );
     assert!(
         memory
-            .discard(&mut store, WASM_PAGE + 0x100, WASM_PAGE)
+            .discard(&mut store, DEFAULT_WASM_PAGE + 0x100, DEFAULT_WASM_PAGE)
             .is_err()
     );
     assert!(memory.discard(&mut store, 1, usize::MAX).is_err());
@@ -1042,7 +1042,7 @@ fn discard_errors() -> Result<()> {
     // unaligned offset and at the end.
     memory.discard(&mut store, 0, 0)?;
     memory.discard(&mut store, 0x123, 0)?;
-    memory.discard(&mut store, WASM_PAGE, 0)?;
+    memory.discard(&mut store, DEFAULT_WASM_PAGE, 0)?;
     memory.discard(&mut store, size, 0)?;
     assert!(memory.data(&store).iter().all(|b| *b == 1));
     Ok(())
@@ -1074,7 +1074,7 @@ fn discard_rounds_to_pages() -> Result<()> {
     for (offset, len, pages) in cases {
         memory.data_mut(&mut store).fill(0xa5);
         memory.discard(&mut store, offset, len)?;
-        for (page, bytes) in memory.data(&store).chunks(WASM_PAGE).enumerate() {
+        for (page, bytes) in memory.data(&store).chunks(DEFAULT_WASM_PAGE).enumerate() {
             let expected = if pages.contains(&page) { 0 } else { 0xa5 };
             assert!(
                 bytes.iter().all(|b| *b == expected),
@@ -1095,7 +1095,7 @@ fn discard_custom_page_size() -> Result<()> {
 
     let ty = MemoryTypeBuilder::new()
         .page_size_log2(0)
-        .min(2 * WASM_PAGE as u64)
+        .min(2 * DEFAULT_WASM_PAGE as u64)
         .build()?;
     let memory = Memory::new(&mut store, ty)?;
     let err = memory.discard(&mut store, 0, 1).unwrap_err();
@@ -1120,21 +1120,25 @@ fn discard_zeroes(config: &mut Config) -> Result<()> {
     let memory = Memory::new(&mut store, MemoryType::new(4, None)?)?;
     memory.data_mut(&mut store).fill(0xa5);
 
-    memory.discard(&mut store, WASM_PAGE, 2 * WASM_PAGE)?;
+    memory.discard(&mut store, DEFAULT_WASM_PAGE, 2 * DEFAULT_WASM_PAGE)?;
     let data = memory.data(&store);
-    assert!(data[..WASM_PAGE].iter().all(|b| *b == 0xa5));
-    assert!(data[WASM_PAGE..3 * WASM_PAGE].iter().all(|b| *b == 0));
-    assert!(data[3 * WASM_PAGE..].iter().all(|b| *b == 0xa5));
+    assert!(data[..DEFAULT_WASM_PAGE].iter().all(|b| *b == 0xa5));
+    assert!(
+        data[DEFAULT_WASM_PAGE..3 * DEFAULT_WASM_PAGE]
+            .iter()
+            .all(|b| *b == 0)
+    );
+    assert!(data[3 * DEFAULT_WASM_PAGE..].iter().all(|b| *b == 0xa5));
     assert_eq!(memory.size(&store), 4);
 
     // Discarded pages can be written again, and discarding them again works.
-    memory.data_mut(&mut store)[WASM_PAGE..2 * WASM_PAGE].fill(0x5a);
+    memory.data_mut(&mut store)[DEFAULT_WASM_PAGE..2 * DEFAULT_WASM_PAGE].fill(0x5a);
     assert!(
-        memory.data(&store)[WASM_PAGE..2 * WASM_PAGE]
+        memory.data(&store)[DEFAULT_WASM_PAGE..2 * DEFAULT_WASM_PAGE]
             .iter()
             .all(|b| *b == 0x5a)
     );
-    memory.discard(&mut store, 0, 4 * WASM_PAGE)?;
+    memory.discard(&mut store, 0, 4 * DEFAULT_WASM_PAGE)?;
     assert!(memory.data(&store).iter().all(|b| *b == 0));
     Ok(())
 }
@@ -1154,16 +1158,20 @@ fn discard_then_grow(config: &mut Config) -> Result<()> {
         let memory = Memory::new(&mut store, MemoryType::new(2, None)?)?;
         memory.data_mut(&mut store).fill(0xa5);
 
-        memory.discard(&mut store, WASM_PAGE, WASM_PAGE)?;
+        memory.discard(&mut store, DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE)?;
         memory.grow(&mut store, 30)?;
         let data = memory.data(&store);
-        assert_eq!(data.len(), 32 * WASM_PAGE);
-        assert!(data[..WASM_PAGE].iter().all(|b| *b == 0xa5));
-        assert!(data[WASM_PAGE..].iter().all(|b| *b == 0));
+        assert_eq!(data.len(), 32 * DEFAULT_WASM_PAGE);
+        assert!(data[..DEFAULT_WASM_PAGE].iter().all(|b| *b == 0xa5));
+        assert!(data[DEFAULT_WASM_PAGE..].iter().all(|b| *b == 0));
 
-        memory.data_mut(&mut store)[16 * WASM_PAGE..].fill(0x5a);
-        memory.discard(&mut store, 16 * WASM_PAGE, 16 * WASM_PAGE)?;
-        assert!(memory.data(&store)[WASM_PAGE..].iter().all(|b| *b == 0));
+        memory.data_mut(&mut store)[16 * DEFAULT_WASM_PAGE..].fill(0x5a);
+        memory.discard(&mut store, 16 * DEFAULT_WASM_PAGE, 16 * DEFAULT_WASM_PAGE)?;
+        assert!(
+            memory.data(&store)[DEFAULT_WASM_PAGE..]
+                .iter()
+                .all(|b| *b == 0)
+        );
     }
     Ok(())
 }
@@ -1192,10 +1200,10 @@ fn discard_with_image_pooling() -> Result<()> {
     }
     // With and without keeping memory resident, which resets a slot by
     // writing to it rather than by decommitting it.
-    for keep_resident in [0, 2 * WASM_PAGE, 4 * WASM_PAGE] {
+    for keep_resident in [0, 2 * DEFAULT_WASM_PAGE, 4 * DEFAULT_WASM_PAGE] {
         for from_file in [true, false] {
             let mut pool = crate::small_pool_config();
-            pool.max_memory_size(8 * WASM_PAGE)
+            pool.max_memory_size(8 * DEFAULT_WASM_PAGE)
                 .linear_memory_keep_resident(keep_resident);
             let mut config = Config::new();
             config.allocation_strategy(pool);
@@ -1216,7 +1224,7 @@ fn discard_with_image_then_grow() -> Result<()> {
         // A reservation smaller than the grown memory so that growth moves
         // the memory out of its image's mapping.
         let mut config = Config::new();
-        config.memory_reservation(4 * WASM_PAGE as u64);
+        config.memory_reservation(4 * DEFAULT_WASM_PAGE as u64);
         config.memory_reservation_for_growth(0);
         let engine = Engine::new(&config)?;
         let module = discard_image_module(&engine, from_file)?;
@@ -1224,7 +1232,7 @@ fn discard_with_image_then_grow() -> Result<()> {
         let instance = Instance::new(&mut store, &module, &[])?;
         let memory = instance.get_memory(&mut store, "m").unwrap();
 
-        memory.discard(&mut store, 2 * WASM_PAGE, WASM_PAGE)?;
+        memory.discard(&mut store, 2 * DEFAULT_WASM_PAGE, DEFAULT_WASM_PAGE)?;
         memory.grow(&mut store, 4)?;
         let data = memory.data(&store);
         assert_eq!(&data[0x10000..0x10005], b"first");
