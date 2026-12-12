@@ -30,10 +30,6 @@ mod bindings {
     impl std::error::Error for wasi::tls::types::Error {}
 }
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 const PORT: u16 = 443;
 
 async fn test_tls_sample_application(domain: &str, ip: IpAddress) -> Result<()> {
@@ -142,14 +138,13 @@ where
     panic!("all tests failed");
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         println!("sample app");
         try_live_endpoints(test_tls_sample_application).await;
         println!("invalid cert");
         try_live_endpoints(test_tls_invalid_certificate).await;
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

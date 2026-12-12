@@ -3096,31 +3096,13 @@ start a print 1234
             "run",
             "-Wcomponent-model-async",
             "-Sp3",
-            P3_CLI_HELLO_STDOUT_POST_RETURN_COMPONENT,
-        ]);
-        if cfg!(feature = "component-model-async") {
-            let output = output?;
-            assert_eq!(output, "hello, world\n");
-        } else {
-            assert!(output.is_err());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn p3_cli_hello_stdout_post_return_invoke() -> Result<()> {
-        let output = run_wasmtime(&[
-            "run",
-            "-Wcomponent-model-async",
-            "-Sp3",
             "--invoke",
-            // std also exports `wasi:cli/run@0.3.0`, so `run()` is ambiguous.
-            "wasi:cli/run.run@0.3.2()",
+            "local:local/run.run()",
             P3_CLI_HELLO_STDOUT_POST_RETURN_COMPONENT,
         ]);
         if cfg!(feature = "component-model-async") {
             let output = output?;
-            assert_eq!(output, "hello, world\nok\n");
+            assert_eq!(output, "hello, world\n()\n");
         } else {
             assert!(output.is_err());
         }

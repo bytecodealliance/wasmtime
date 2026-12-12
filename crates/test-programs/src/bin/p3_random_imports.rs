@@ -1,11 +1,7 @@
 use wasip3::random;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         // Acquired random bytes should be of the expected length.
         let array = random::random::get_random_bytes(100);
         assert_eq!(array.len(), 100);
@@ -37,8 +33,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             assert!(i < 100);
             break;
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

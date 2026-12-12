@@ -1,28 +1,7 @@
 use wasip3::filesystem::types::{Descriptor, DescriptorFlags, ErrorCode, OpenFlags, PathFlags};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 const FILENAME: &str = "test.txt";
 const EXPECTED_CONTENTS: &[u8] = b"read only test file\n";
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        let preopens = wasip3::filesystem::preopens::get_directories();
-        let (dir, _) = preopens
-            .iter()
-            .find(|(_, path)| path == "readonly")
-            .expect("find preopen named readonly");
-
-        test_file_truncation_readonly(dir).await;
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!()
-}
 
 async fn test_file_has_expected_contents(dir: &Descriptor) {
     let file = dir
@@ -61,4 +40,18 @@ async fn test_file_truncation_readonly(dir: &Descriptor) {
     );
 
     test_file_has_expected_contents(dir).await;
+}
+
+fn main() {
+    wit_bindgen::block_on(async {
+        let preopens = wasip3::filesystem::preopens::get_directories();
+        let (dir, _) = preopens
+            .iter()
+            .find(|(_, path)| path == "readonly")
+            .expect("find preopen named readonly");
+
+        test_file_truncation_readonly(dir).await;
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

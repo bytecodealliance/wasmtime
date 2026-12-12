@@ -4,19 +4,6 @@ use core::task::{Context, Poll, Waker};
 
 use wasip3::clocks::monotonic_clock;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        sleep_10ms().await;
-        sleep_0ms();
-        sleep_backwards_in_time();
-        Ok(())
-    }
-}
-
 async fn sleep_10ms() {
     let dur = 10_000_000;
     monotonic_clock::wait_until(monotonic_clock::now() + dur).await;
@@ -48,4 +35,12 @@ fn sleep_backwards_in_time() {
     );
 }
 
-fn main() {}
+fn main() {
+    wit_bindgen::block_on(async {
+        sleep_10ms().await;
+        sleep_0ms();
+        sleep_backwards_in_time();
+        Ok::<(), ()>(())
+    })
+    .unwrap()
+}

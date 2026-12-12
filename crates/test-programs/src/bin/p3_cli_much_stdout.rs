@@ -1,11 +1,7 @@
 use wasip3::wit_stream;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let mut args = std::env::args().skip(1);
         let string_to_write = args.next().unwrap();
         let times_to_write = args.next().unwrap().parse::<u32>().unwrap();
@@ -22,10 +18,7 @@ impl wasip3::exports::cli::run::Guest for Component {
                 drop(tx);
             }
         );
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!();
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

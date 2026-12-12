@@ -4,10 +4,6 @@ use wasip3::http::types::{ErrorCode, Headers, Method, Request, Scheme, Trailers}
 use wasip3::{wit_future, wit_stream};
 use wit_bindgen::{FutureReader, FutureWriter, StreamReader, StreamWriter};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 fn make_request() -> (
     Request,
     StreamWriter<u8>,
@@ -52,8 +48,8 @@ fn make_request_with_contents(
     (request, trailers_tx, transmit)
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         println!("writing enough");
         {
             let (request, mut contents_tx, trailers_tx, transmit) = make_request();
@@ -170,8 +166,7 @@ impl wasip3::exports::cli::run::Guest for Component {
                 "unexpected error: {err:#?}"
             );
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

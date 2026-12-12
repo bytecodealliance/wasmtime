@@ -4,10 +4,6 @@ use test_programs::p3::sockets::*;
 use wasip3::clocks::monotonic_clock;
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, UdpSocket};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 // Send without prior `bind` or `connect` performs an implicit bind.
 async fn test_udp_send_without_bind_or_connect(family: IpAddressFamily) {
     let message = b"Hello, world!";
@@ -57,23 +53,6 @@ async fn test_send_to_closed_receiver(family: IpAddressFamily) {
     }
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv4).await;
-        test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv6).await;
-
-        test_wrong_address_family(IpAddressFamily::Ipv4).await;
-        test_wrong_address_family(IpAddressFamily::Ipv6).await;
-
-        test_unspecified_remote_addr(IpAddressFamily::Ipv4).await;
-        test_unspecified_remote_addr(IpAddressFamily::Ipv6).await;
-
-        test_send_to_closed_receiver(IpAddressFamily::Ipv4).await;
-        test_send_to_closed_receiver(IpAddressFamily::Ipv6).await;
-
-        Ok(())
-    }
-}
 async fn test_wrong_address_family(family: IpAddressFamily) {
     let wrong_family = match family {
         IpAddressFamily::Ipv4 => IpAddressFamily::Ipv6,
@@ -89,4 +68,21 @@ async fn test_wrong_address_family(family: IpAddressFamily) {
     );
 }
 
-fn main() {}
+fn main() {
+    wit_bindgen::block_on(async {
+        test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv4).await;
+        test_udp_send_without_bind_or_connect(IpAddressFamily::Ipv6).await;
+
+        test_wrong_address_family(IpAddressFamily::Ipv4).await;
+        test_wrong_address_family(IpAddressFamily::Ipv6).await;
+
+        test_unspecified_remote_addr(IpAddressFamily::Ipv4).await;
+        test_unspecified_remote_addr(IpAddressFamily::Ipv6).await;
+
+        test_send_to_closed_receiver(IpAddressFamily::Ipv4).await;
+        test_send_to_closed_receiver(IpAddressFamily::Ipv6).await;
+
+        Ok::<(), ()>(())
+    })
+    .unwrap()
+}

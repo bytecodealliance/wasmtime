@@ -2,10 +2,6 @@ use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, UdpSocket};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 async fn test_udp_unbound_state_invariants(family: IpAddressFamily) {
     let sock = UdpSocket::create(family).unwrap();
 
@@ -84,8 +80,8 @@ fn test_udp_connected_state_invariants(family: IpAddressFamily) {
     assert!(matches!(sock.set_send_buffer_size(16000), Ok(_)));
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         test_udp_unbound_state_invariants(IpAddressFamily::Ipv4).await;
         test_udp_bound_state_invariants(IpAddressFamily::Ipv4);
         test_udp_connected_state_invariants(IpAddressFamily::Ipv4);
@@ -95,8 +91,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             test_udp_bound_state_invariants(IpAddressFamily::Ipv6);
             test_udp_connected_state_invariants(IpAddressFamily::Ipv6);
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

@@ -5,10 +5,6 @@ use wasip3::http::client;
 use wasip3::http::types::{ErrorCode, Fields, Method, Request, Scheme};
 use wasip3::wit_future;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 fn request(addr: &str, path: &str, headers: Fields) -> Request {
     let (_, trailers_rx) = wit_future::new(|| Ok(None));
     let (request, _transmit) = Request::new(headers, None, trailers_rx, None);
@@ -45,8 +41,8 @@ async fn assert_rejected(addr: &str, headers: Fields) {
     );
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
@@ -58,8 +54,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         println!("forwarding cloned response headers");
         assert_rejected(&addr, duplicate_headers(&addr).await.clone()).await;
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

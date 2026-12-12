@@ -2,24 +2,6 @@ use futures::join;
 use wasip3::filesystem::types::{Descriptor, DescriptorFlags, ErrorCode, OpenFlags, PathFlags};
 use wasip3::wit_stream;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        let preopens = wasip3::filesystem::preopens::get_directories();
-        let (dir, _) = &preopens[0];
-
-        test_file_long_write(dir, "long_write.txt").await;
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!()
-}
-
 async fn test_file_long_write(dir: &Descriptor, filename: &str) {
     let mut content = Vec::new();
     // 16 byte string, 4096 times, is 64k
@@ -118,4 +100,15 @@ async fn test_file_long_write(dir: &Descriptor, filename: &str) {
             assert_eq!(result.len(), 1);
         },
     };
+}
+
+fn main() {
+    wit_bindgen::block_on(async {
+        let preopens = wasip3::filesystem::preopens::get_directories();
+        let (dir, _) = &preopens[0];
+
+        test_file_long_write(dir, "long_write.txt").await;
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

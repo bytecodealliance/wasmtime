@@ -1,11 +1,7 @@
 use wasip3::random;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let args = std::env::args().collect::<Vec<_>>();
         let args = args.iter().map(|s| s.as_str()).collect::<Vec<_>>();
         match &args[1..] {
@@ -19,8 +15,7 @@ impl wasip3::exports::cli::run::Guest for Component {
                 panic!("unexpected args: {other:?}");
             }
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

@@ -4,12 +4,8 @@ unsafe extern "C" {
     fn wait_for(dur: u64) -> u32;
 }
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         // Execute it once to ensure we get type information pulled in.
         wasip3::clocks::monotonic_clock::wait_for(0).await;
 
@@ -22,9 +18,5 @@ impl wasip3::exports::cli::run::Guest for Component {
         }
 
         panic!("should have trapped before now");
-    }
-}
-
-fn main() {
-    unreachable!();
+    })
 }

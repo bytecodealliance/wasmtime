@@ -1,12 +1,8 @@
 use anyhow::Context;
 use wasip3::http::types::{Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         const BODY: &[u8] = b"{\"foo\": \"bar\"}";
         let addr = wasip3::cli::environment::get_environment()
             .into_iter()
@@ -34,8 +30,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         let uri = res.header("x-wasmtime-test-uri").unwrap();
         assert_eq!(std::str::from_utf8(uri).unwrap(), format!("/post"));
         assert_eq!(res.body, BODY, "invalid body returned");
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

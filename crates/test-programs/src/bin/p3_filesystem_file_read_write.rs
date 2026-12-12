@@ -2,12 +2,8 @@ use futures::join;
 use wasip3::filesystem::types::{DescriptorFlags, ErrorCode, OpenFlags, PathFlags};
 use wasip3::wit_stream;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let preopens = wasip3::filesystem::preopens::get_directories();
         let (dir, _) = &preopens[0];
 
@@ -58,8 +54,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         }
 
         dir.unlink_file_at(filename.to_string()).await.unwrap();
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

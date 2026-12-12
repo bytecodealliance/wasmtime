@@ -3,19 +3,6 @@ use wasip3::filesystem::types::{Descriptor, DescriptorFlags, OpenFlags, PathFlag
 use wasip3::wit_stream;
 use wit_bindgen::StreamResult;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        let preopens = wasip3::filesystem::preopens::get_directories();
-        let (dir, _) = &preopens[0];
-        test_chunked_write(dir, "chunked_write.txt").await;
-        Ok(())
-    }
-}
-
 fn bytes(offset: &mut usize, len: usize) -> Vec<u8> {
     let mut buf = Vec::with_capacity(len);
     for i in 0..len {
@@ -79,5 +66,11 @@ async fn test_chunked_write(dir: &Descriptor, filename: &str) {
 }
 
 fn main() {
-    unreachable!()
+    wit_bindgen::block_on(async {
+        let preopens = wasip3::filesystem::preopens::get_directories();
+        let (dir, _) = &preopens[0];
+        test_chunked_write(dir, "chunked_write.txt").await;
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

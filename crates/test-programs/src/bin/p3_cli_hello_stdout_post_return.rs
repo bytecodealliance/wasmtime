@@ -1,11 +1,27 @@
+mod bindings {
+    wit_bindgen::generate!({
+        inline: "
+            package local:post-return-cli;
+            world post-return-cli {
+                export local:local/run;
+            }
+        ",
+        path: "../misc/component-async-tests/wit",
+        world: "local:post-return-cli/post-return-cli",
+    });
+
+    use super::Component;
+    export!(Component);
+}
+
 use wasip3::wit_stream;
 
 struct Component;
 
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+// Exports an async `run` distinct from std's `wasi:cli/run`, so it's invoked
+// with `--invoke 'local:local/run.run()'`.
+impl bindings::exports::local::local::run::Guest for Component {
+    async fn run() {
         let (mut tx, rx) = wit_stream::new();
         wit_bindgen::spawn_local(async move {
             wasip3::cli::stdout::write_via_stream(rx).await.unwrap();
@@ -20,10 +36,8 @@ impl wasip3::exports::cli::run::Guest for Component {
             tx.write_all(b"hello again, after return\n".to_vec()).await;
             drop(tx);
         });
-        Ok(())
     }
 }
 
-fn main() {
-    panic!("should call p3 entrypoint");
-}
+// Unused function; required since this file is built as a `bin`:
+fn main() {}

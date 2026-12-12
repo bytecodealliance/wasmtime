@@ -1,11 +1,7 @@
 use wasip3::http::types::{ErrorCode, Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let (transmit, _response) = test_programs::p3::http::request_with_transmit_result(
             Method::Get,
             Scheme::Http,
@@ -29,8 +25,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             ),
             "Unexpected error: {e:#?}"
         );
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

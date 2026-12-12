@@ -5,12 +5,8 @@ use test_programs::p3::sockets::*;
 
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, UdpSocket};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let port = |name| std::env::var(name).unwrap().parse().unwrap();
         let loopback = IpAddress::new_loopback(IpAddressFamily::Ipv4);
         let allowed = IpSocketAddress::new(loopback, port("ALLOWED_PORT"));
@@ -35,8 +31,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         sock.disconnect().unwrap();
         assert!(matches!(send.await, Err(ErrorCode::InvalidState)));
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

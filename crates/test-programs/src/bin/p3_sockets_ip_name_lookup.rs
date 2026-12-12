@@ -5,10 +5,6 @@ use wasip3::clocks::monotonic_clock;
 use wasip3::sockets::ip_name_lookup::{ErrorCode, resolve_addresses};
 use wasip3::sockets::types::IpAddress;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 /// Resolves `name`, returning `None` if the resolution didn't complete within
 /// enough time.
 async fn resolve(name: &str) -> Option<Result<Vec<IpAddress>, ErrorCode>> {
@@ -69,8 +65,8 @@ async fn resolve_at_least_one_of(domains: &[&str]) {
     panic!("should have been able to resolve at least one domain");
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         // Valid domains
         assert_resolves("localhost").await;
 
@@ -142,8 +138,7 @@ impl wasip3::exports::cli::run::Guest for Component {
                 .unwrap_err(),
             ErrorCode::InvalidArgument
         ));
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}
