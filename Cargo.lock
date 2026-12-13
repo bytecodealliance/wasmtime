@@ -876,6 +876,7 @@ dependencies = [
  "libc",
  "log",
  "target-lexicon 0.13.5",
+ "wasmtime-internal-core",
  "wasmtime-internal-jit-icache-coherence",
  "wasmtime-internal-unwinder",
  "windows-sys 0.101.0",

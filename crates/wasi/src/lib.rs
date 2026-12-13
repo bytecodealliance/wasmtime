@@ -38,7 +38,6 @@ pub mod p2;
 #[cfg(feature = "p3")]
 pub mod p3;
 pub mod random;
-#[cfg(feature = "rr")]
 mod rr;
 pub mod runtime;
 pub mod sockets;

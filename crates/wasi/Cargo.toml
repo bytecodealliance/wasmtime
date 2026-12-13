@@ -75,8 +75,6 @@ p3 = [
     "wasmtime/component-model-async",
     "wasmtime/component-model-bytes",
 ]
-# Capture of guest output in record/replay traces; see `wasmtime_wasi::rr`.
-rr = ["wasmtime/rr"]
 
 [[test]]
 name = "process_stdin"

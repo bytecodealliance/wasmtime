@@ -1,16 +1,6 @@
 //! This module contains basic type definitions used by the implementation of
 //! the stack switching proposal.
 
-/// Discriminant of variant `Absent` in
-/// `wasmtime::runtime::vm::VMStackChain`.
-pub const STACK_CHAIN_ABSENT_DISCRIMINANT: usize = 0;
-/// Discriminant of variant `InitialStack` in
-/// `wasmtime::runtime::vm::VMStackChain`.
-pub const STACK_CHAIN_INITIAL_STACK_DISCRIMINANT: usize = 1;
-/// Discriminant of variant `Continiation` in
-/// `wasmtime::runtime::vm::VMStackChain`.
-pub const STACK_CHAIN_CONTINUATION_DISCRIMINANT: usize = 2;
-
 /// Discriminant of variant `Fresh` in
 /// `runtime::vm::VMStackState`.
 pub const STACK_STATE_FRESH_DISCRIMINANT: u32 = 0;

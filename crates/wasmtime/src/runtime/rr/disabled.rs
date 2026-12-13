@@ -1,5 +1,4 @@
-//! The crate-private record/replay API without the `rr` feature: no store ever
-//! records.
+//! The record/replay API without the `rr` feature: no store ever records.
 
 use crate::prelude::*;
 use crate::rr::Growable;
@@ -15,7 +14,11 @@ impl PendingGrowth {
 }
 use crate::runtime::vm::VMFuncRef;
 use crate::store::{InstanceId, StoreOpaque};
-use crate::{Global, Instance, Memory, Module, Ref, Table, ValRaw, bail_bug};
+use crate::{
+    AsContextMut, Global, Instance, Memory, Module, Ref, Store, StoreContextMut, Table, ValRaw,
+    bail_bug,
+};
+use core::convert::Infallible;
 use core::ops::Range;
 use core::ptr::NonNull;
 use wasmtime_environ::RrCallKind;
@@ -126,5 +129,34 @@ impl StoreOpaque {
         _succeeded: bool,
     ) -> Result<()> {
         bail_bug!("recording without record/replay support")
+    }
+}
+
+/// A handle through which code without access to the store records output on
+/// one channel of a store's recording. Without the `rr` feature, no store
+/// records, so there are none.
+#[derive(Clone)]
+pub struct OutputSink(Infallible);
+
+impl OutputSink {
+    /// Records `bytes` on this sink's channel.
+    pub fn record(&self, _bytes: &[u8]) {
+        match self.0 {}
+    }
+}
+
+impl<T: 'static> StoreContextMut<'_, T> {
+    /// Creates a sink for output on `channel` of this store's recording, which
+    /// fails without the `rr` feature, as no store records.
+    pub fn rr_output_sink(&mut self, _channel: u32) -> Result<OutputSink> {
+        bail!("support for record/replay was disabled at compile time")
+    }
+}
+
+impl<T: 'static> Store<T> {
+    /// Creates a sink for output on `channel` of this store's recording, which
+    /// fails without the `rr` feature, as no store records.
+    pub fn rr_output_sink(&mut self, channel: u32) -> Result<OutputSink> {
+        self.as_context_mut().rr_output_sink(channel)
     }
 }

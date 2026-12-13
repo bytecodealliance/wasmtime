@@ -54,10 +54,7 @@ pub(crate) mod memory;
 pub(crate) mod module;
 #[cfg(feature = "debug-builtins")]
 pub(crate) mod native_debug;
-#[cfg(feature = "rr")]
 pub mod rr;
-#[cfg(not(feature = "rr"))]
-pub(crate) mod rr;
 pub(crate) mod store;
 pub(crate) mod trampoline;
 pub(crate) mod trap;

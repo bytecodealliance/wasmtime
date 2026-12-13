@@ -1,4 +1,4 @@
-package wasi:random@0.3.2;
+package wasi:random@0.3.3;
 
 /// The insecure-seed interface for seeding hash-map DoS resistance.
 ///

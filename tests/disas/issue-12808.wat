@@ -15,30 +15,30 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x40, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x1a6
+;;       ja      0x1a3
 ;;   15: pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       subq    $0x20, %rsp
 ;;       movq    %rdi, (%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x1f, slot at FP-0x20, locals , stack 
-;;       ╰─╼ breakpoint patch: wasm PC 0x1f, patch bytes [232, 222, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x1f, patch bytes [232, 219, 1, 0, 0]
 ;;       movl    $0, 8(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x21, slot at FP-0x20, locals , stack I32 @ slot+0x8
-;;       ╰─╼ breakpoint patch: wasm PC 0x21, patch bytes [232, 209, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x21, patch bytes [232, 206, 1, 0, 0]
 ;;       movl    $0, 0xc(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x23, slot at FP-0x20, locals , stack I32 @ slot+0x8, I32 @ slot+0xc
-;;       ╰─╼ breakpoint patch: wasm PC 0x23, patch bytes [232, 196, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x23, patch bytes [232, 193, 1, 0, 0]
 ;;       movl    $0, 0x10(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x25, slot at FP-0x20, locals , stack I32 @ slot+0x8, I32 @ slot+0xc, I32 @ slot+0x10
-;;       ╰─╼ breakpoint patch: wasm PC 0x25, patch bytes [232, 183, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x25, patch bytes [232, 180, 1, 0, 0]
 ;;       movl    $0, 0x14(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x27, slot at FP-0x20, locals , stack I32 @ slot+0x8, I32 @ slot+0xc, I32 @ slot+0x10, I32 @ slot+0x14
-;;       ╰─╼ breakpoint patch: wasm PC 0x27, patch bytes [232, 170, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x27, patch bytes [232, 167, 1, 0, 0]
 ;;       movq    0x30(%rdi), %rax
 ;;       movq    (%rax), %rcx
 ;;       xorl    %eax, %eax
@@ -47,7 +47,7 @@
 ;;       movq    %rax, %rcx
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x2b, slot at FP-0x20, locals , stack I32 @ slot+0x8, I32 @ slot+0xc
-;;       ╰─╼ breakpoint patch: wasm PC 0x2b, patch bytes [232, 145, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x2b, patch bytes [232, 142, 1, 0, 0]
 ;;       xorl    %eax, %eax
 ;;       movl    $0, 8(%rsp)
 ;;       movl    %ecx, 0xc(%rsp)

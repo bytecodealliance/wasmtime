@@ -13,7 +13,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x40, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x184
+;;       ja      0x181
 ;;   15: pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       subq    $0x20, %rsp
@@ -22,20 +22,20 @@
 ;;       movq    %rdi, (%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x24, slot at FP-0x20, locals I32 @ slot+0x8, I32 @ slot+0xc, stack 
-;;       ╰─╼ breakpoint patch: wasm PC 0x24, patch bytes [232, 180, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x24, patch bytes [232, 177, 1, 0, 0]
 ;;       movl    %edx, 0x10(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x26, slot at FP-0x20, locals I32 @ slot+0x8, I32 @ slot+0xc, stack I32 @ slot+0x10
-;;       ╰─╼ breakpoint patch: wasm PC 0x26, patch bytes [232, 171, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x26, patch bytes [232, 168, 1, 0, 0]
 ;;       movl    %ecx, 0x14(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x28, slot at FP-0x20, locals I32 @ slot+0x8, I32 @ slot+0xc, stack I32 @ slot+0x10, I32 @ slot+0x14
-;;       ╰─╼ breakpoint patch: wasm PC 0x28, patch bytes [232, 162, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x28, patch bytes [232, 159, 1, 0, 0]
 ;;       leal    (%rdx, %rcx), %eax
 ;;       movl    %eax, 0x10(%rsp)
 ;;       nopl    (%rax, %rax)
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x29, slot at FP-0x20, locals I32 @ slot+0x8, I32 @ slot+0xc, stack I32 @ slot+0x10
-;;       ╰─╼ breakpoint patch: wasm PC 0x29, patch bytes [232, 150, 1, 0, 0]
+;;       ╰─╼ breakpoint patch: wasm PC 0x29, patch bytes [232, 147, 1, 0, 0]
 ;;       movl    %eax, 0x10(%rsp)
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
@@ -51,7 +51,7 @@
 ;;       movq    %r14, 0x28(%rsp)
 ;;       movq    %r15, 0x30(%rsp)
 ;;       cmpq    $2, %rcx
-;;       jb      0x118
+;;       jb      0x115
 ;;   80: movl    (%rdx), %r8d
 ;;       movl    0x10(%rdx), %ecx
 ;;       movq    %rdx, (%rsp)
@@ -79,18 +79,18 @@
 ;;       popq    %rbp
 ;;       retq
 ;;   dd: movq    8(%rsp), %r10
-;;   e2: movq    $1, 0x80(%r10)
-;;   ed: movq    $0, 0x90(%r10)
-;;   f8: xorl    %eax, %eax
-;;   fa: movq    0x10(%rsp), %rbx
-;;   ff: movq    0x18(%rsp), %r12
-;;  104: movq    0x20(%rsp), %r13
-;;  109: movq    0x28(%rsp), %r14
-;;  10e: movq    0x30(%rsp), %r15
-;;  113: movq    %rbp, %rsp
-;;  116: popq    %rbp
-;;  117: retq
-;;  118: ud2
+;;   e2: movq    $1, 0x78(%r10)
+;;   ea: movq    $0, 0x88(%r10)
+;;   f5: xorl    %eax, %eax
+;;   f7: movq    0x10(%rsp), %rbx
+;;   fc: movq    0x18(%rsp), %r12
+;;  101: movq    0x20(%rsp), %r13
+;;  106: movq    0x28(%rsp), %r14
+;;  10b: movq    0x30(%rsp), %r15
+;;  110: movq    %rbp, %rsp
+;;  113: popq    %rbp
+;;  114: retq
+;;  115: ud2
 ;;
 ;; signatures[0]::wasm_to_array_trampoline:
 ;;       pushq   %rbp
@@ -113,17 +113,17 @@
 ;;       movq    %rsi, %rbx
 ;;       callq   *%r8
 ;;       testb   %al, %al
-;;       je      0x172
-;;  165: movl    (%rsp), %eax
+;;       je      0x16f
+;;  162: movl    (%rsp), %eax
 ;;       movq    0x20(%rsp), %rbx
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  172: movq    0x10(%rbx), %rax
-;;  176: movq    0x140(%rax), %rax
-;;  17d: movq    %rbx, %rdi
-;;  180: callq   *%rax
-;;  182: ud2
+;;  16f: movq    0x10(%rbx), %rax
+;;  173: movq    0x140(%rax), %rax
+;;  17a: movq    %rbx, %rdi
+;;  17d: callq   *%rax
+;;  17f: ud2
 ;;
 ;; wasmtime_builtin_stack_overflow:
 ;;       pushq   %rbp
@@ -142,16 +142,16 @@
 ;;       movq    0x148(%r12), %r11
 ;;       callq   *%r11
 ;;       testb   %al, %al
-;;       je      0x1d3
-;;  1c5: movq    (%rsp), %r12
+;;       je      0x1d0
+;;  1c2: movq    (%rsp), %r12
 ;;       movq    8(%rsp), %r13
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  1d3: movq    0x140(%r12), %rax
-;;  1db: movq    %r13, %rdi
-;;  1de: callq   *%rax
-;;  1e0: ud2
+;;  1d0: movq    0x140(%r12), %rax
+;;  1d8: movq    %r13, %rdi
+;;  1db: callq   *%rax
+;;  1dd: ud2
 ;;
 ;; wasmtime_patchable_builtin_breakpoint:
 ;;       pushq   %rbp
@@ -195,8 +195,8 @@
 ;;       movq    0x170(%r12), %r11
 ;;       callq   *%r11
 ;;       testb   %al, %al
-;;       je      0x3b2
-;;  2e5: movq    (%rsp), %rax
+;;       je      0x3af
+;;  2e2: movq    (%rsp), %rax
 ;;       movq    8(%rsp), %rcx
 ;;       movq    0x10(%rsp), %rdx
 ;;       movq    0x18(%rsp), %rsi
@@ -226,7 +226,7 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  3b2: movq    0x140(%r12), %rax
-;;  3ba: movq    %r13, %rdi
-;;  3bd: callq   *%rax
-;;  3bf: ud2
+;;  3af: movq    0x140(%r12), %rax
+;;  3b7: movq    %r13, %rdi
+;;  3ba: callq   *%rax
+;;  3bc: ud2

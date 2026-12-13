@@ -12,7 +12,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x40, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x2ac
+;;       ja      0x2a9
 ;;   15: pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       subq    $0x20, %rsp
@@ -26,7 +26,7 @@
 ;;       jp      0xcf
 ;;       jne     0xcf
 ;;   47: movq    %r14, %rdi
-;;       callq   0x221
+;;       callq   0x21e
 ;;       movabsq $13830554455654793216, %rax
 ;;       movq    %rax, %xmm1
 ;;       ucomisd %xmm0, %xmm1
@@ -46,21 +46,21 @@
 ;;       retq
 ;;   a1: movl    $6, %esi
 ;;   a6: movq    %r14, %rdi
-;;   a9: callq   0x24e
+;;   a9: callq   0x24b
 ;;   ae: movq    %r14, %rdi
-;;   b1: callq   0x27f
+;;   b1: callq   0x27c
 ;;   b6: ud2
 ;;   b8: movl    $6, %esi
 ;;   bd: movq    %r14, %rdi
-;;   c0: callq   0x24e
+;;   c0: callq   0x24b
 ;;   c5: movq    %r14, %rdi
-;;   c8: callq   0x27f
+;;   c8: callq   0x27c
 ;;   cd: ud2
 ;;   cf: movl    $8, %esi
 ;;   d4: movq    %r14, %rdi
-;;   d7: callq   0x24e
+;;   d7: callq   0x24b
 ;;   dc: movq    %r14, %rdi
-;;   df: callq   0x27f
+;;   df: callq   0x27c
 ;;   e4: ud2
 ;;   e6: ud2
 ;;   e8: ud2

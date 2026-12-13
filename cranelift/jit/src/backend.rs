@@ -335,6 +335,8 @@ impl JITModule {
     /// artifacts.
     ///
     /// Returns ModuleError in case of allocation or syscall failure
+    ///
+    /// If this returns an error, do not call any function from this batch.
     pub fn finalize_definitions(&mut self) -> ModuleResult<()> {
         for func in std::mem::take(&mut self.functions_to_finalize) {
             let decl = self.declarations.get_function_decl(func);

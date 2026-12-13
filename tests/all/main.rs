@@ -54,10 +54,12 @@ mod pooling_allocator;
 mod profiling;
 mod pulley;
 // Replay requires a native compiler backend for use of raw fibers, and
-// also raw fibers don't support asan.
+// also raw fibers don't support asan. Miri runs Wasm with Pulley, which is not
+// native.
 #[cfg(all(
     feature = "rr",
     not(asan),
+    not(miri),
     any(
         target_arch = "x86_64",
         target_arch = "aarch64",

@@ -2853,6 +2853,10 @@ impl Config {
         if rr == Some(RrConfig::Replaying) && self.compiler_target().is_pulley() {
             bail!("replay requires a native compilation target");
         }
+        // Replay switches stacks in ways that these do not support.
+        if rr == Some(RrConfig::Replaying) && (cfg!(miri) || cfg!(asan)) {
+            bail!("replay is not supported under Miri or AddressSanitizer");
+        }
 
         let mut tunables = Tunables::default_for_target(&self.compiler_target())?;
 
@@ -3719,8 +3723,9 @@ impl Config {
     /// Unless explicitly configured otherwise,
     /// this enables NaN canonicalization and deterministic relaxed SIMD;
     /// explicitly disabling either makes engine creation fail.
-    /// [`RrConfig::Replaying`] requires a native (non-Pulley) target, and
-    /// requires and defaults to disabling [`Config::table_lazy_init`].
+    /// [`RrConfig::Replaying`] requires a native (non-Pulley) target, is not
+    /// supported under Miri or AddressSanitizer, and requires and defaults to
+    /// disabling [`Config::table_lazy_init`].
     #[inline]
     pub fn rr(&mut self, cfg: Option<RrConfig>) -> &mut Self {
         self.tunables.rr = Some(cfg);

@@ -1,10 +1,10 @@
-package wasi:http@0.3.2;
+package wasi:http@0.3.3;
 
 /// This interface defines all of the types and methods for implementing HTTP
 /// Requests and Responses, as well as their headers, trailers, and bodies.
 @since(version = 0.3.0)
 interface types {
-  use wasi:clocks/types@0.3.2.{duration};
+  use wasi:clocks/types@0.3.3.{duration};
 
   /// This type corresponds to HTTP standard Methods.
   @since(version = 0.3.0)
@@ -423,6 +423,39 @@ interface types {
     /// acquired from it previously will remain valid.
     consume-body: static func(this: response, res: future<result<_, error-code>>) -> tuple<stream<u8>, future<result<option<trailers>, error-code>>>;
   }
+
+  /// The action to take after inspecting the incoming request.
+  @unstable(feature = http-filter)
+  variant filter-action {
+    /// Forward the (possibly modified) request to origin.
+    forward(request),
+    /// Short-circuit with a response (skip origin).
+    respond(response),
+  }
+}
+
+/// Filtering handler interface for HTTP middleware.
+///
+/// Components export this to process requests and responses in a linear
+/// (non-blocking, two-phase) fashion.
+///
+/// For a given HTTP request, hosts may invoke `handle-request` and
+/// `handle-response` on different component instances. Filters must not rely
+/// on instance-local state being preserved between the two phases.
+@unstable(feature = http-filter)
+interface filter-handler {
+  @unstable(feature = http-filter)
+  use types.{request, response, error-code, filter-action};
+
+  /// Called during the request phase. Receives the client request and
+  /// decides whether to proceed to origin or respond immediately.
+  @unstable(feature = http-filter)
+  handle-request: async func(req: request) -> result<filter-action, error-code>;
+
+  /// Called during the response phase. Receives the origin response and
+  /// returns a (possibly modified) response to send to the client.
+  @unstable(feature = http-filter)
+  handle-response: async func(resp: response) -> result<response, error-code>;
 }
 
 /// This interface defines a handler of HTTP Requests.
@@ -465,20 +498,20 @@ interface client {
 /// in more specific worlds such as `wasi:http/middleware`.
 @since(version = 0.3.0)
 world service {
-  import wasi:cli/types@0.3.2;
-  import wasi:cli/stdout@0.3.2;
-  import wasi:cli/stderr@0.3.2;
-  import wasi:cli/stdin@0.3.2;
-  import wasi:clocks/types@0.3.2;
+  import wasi:cli/types@0.3.3;
+  import wasi:cli/stdout@0.3.3;
+  import wasi:cli/stderr@0.3.3;
+  import wasi:cli/stdin@0.3.3;
+  import wasi:clocks/types@0.3.3;
   import types;
   import client;
-  import wasi:clocks/monotonic-clock@0.3.2;
-  import wasi:clocks/system-clock@0.3.2;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:clocks/system-clock@0.3.3;
   @unstable(feature = clocks-timezone)
-  import wasi:clocks/timezone@0.3.2;
-  import wasi:random/random@0.3.2;
-  import wasi:random/insecure@0.3.2;
-  import wasi:random/insecure-seed@0.3.2;
+  import wasi:clocks/timezone@0.3.3;
+  import wasi:random/random@0.3.3;
+  import wasi:random/insecure@0.3.3;
+  import wasi:random/insecure-seed@0.3.3;
 
   export handler;
 }
@@ -490,21 +523,45 @@ world service {
 /// `service` and corresponding `response` flows in the opposite direction.
 @since(version = 0.3.0)
 world middleware {
-  import wasi:clocks/types@0.3.2;
+  import wasi:clocks/types@0.3.3;
   import types;
   import handler;
-  import wasi:cli/types@0.3.2;
-  import wasi:cli/stdout@0.3.2;
-  import wasi:cli/stderr@0.3.2;
-  import wasi:cli/stdin@0.3.2;
+  import wasi:cli/types@0.3.3;
+  import wasi:cli/stdout@0.3.3;
+  import wasi:cli/stderr@0.3.3;
+  import wasi:cli/stdin@0.3.3;
   import client;
-  import wasi:clocks/monotonic-clock@0.3.2;
-  import wasi:clocks/system-clock@0.3.2;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:clocks/system-clock@0.3.3;
   @unstable(feature = clocks-timezone)
-  import wasi:clocks/timezone@0.3.2;
-  import wasi:random/random@0.3.2;
-  import wasi:random/insecure@0.3.2;
-  import wasi:random/insecure-seed@0.3.2;
+  import wasi:clocks/timezone@0.3.3;
+  import wasi:random/random@0.3.3;
+  import wasi:random/insecure@0.3.3;
+  import wasi:random/insecure-seed@0.3.3;
 
   export handler;
+}
+/// Memory-efficient middleware intended for resource-constrained environments.
+///
+/// Separating the request and response phases can let hosts reclaim a filter's
+/// memory while the next stage processes a request, allowing more concurrent
+/// requests within the same memory budget.
+@unstable(feature = http-filter)
+world filter {
+  import wasi:cli/types@0.3.3;
+  import wasi:cli/stdout@0.3.3;
+  import wasi:cli/stderr@0.3.3;
+  import wasi:cli/stdin@0.3.3;
+  import wasi:clocks/types@0.3.3;
+  import types;
+  import client;
+  import wasi:clocks/monotonic-clock@0.3.3;
+  import wasi:clocks/system-clock@0.3.3;
+  @unstable(feature = clocks-timezone)
+  import wasi:clocks/timezone@0.3.3;
+  import wasi:random/random@0.3.3;
+  import wasi:random/insecure@0.3.3;
+  import wasi:random/insecure-seed@0.3.3;
+
+  export filter-handler;
 }

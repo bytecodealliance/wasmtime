@@ -46,6 +46,7 @@ use wasmtime_wasi::{NamedId, WasiCtxNamedView};
 ///
 ///     wasmtime_wasi_http::p3::bindings::http::types::add_to_linker::<MyStoreState, WasiHttp>(
 ///         &mut linker,
+///         &Default::default(),
 ///         |state| state.http(),
 ///     )?;
 ///     Ok(())

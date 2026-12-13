@@ -3,6 +3,13 @@ use wasmtime::{
     *,
 };
 
+/// The core modules of `wasm`, with their checksums.
+fn core_modules(engine: &Engine, wasm: &str) -> Result<Vec<(rr::Checksum, Vec<u8>)>> {
+    let mut code = CodeBuilder::new(engine);
+    code.wasm_binary_or_text(wasm.as_bytes(), None)?;
+    rr::core_modules(&code)
+}
+
 fn engine(mode: RrConfig) -> Result<Engine> {
     let mut config = Config::new();
     config.rr(Some(mode));
@@ -1241,7 +1248,7 @@ async fn initialization_tracks_module_identity() -> Result<()> {
     let trace = store.finish_recording()?;
     let checksums = [wasm, different_wasm]
         .iter()
-        .map(|wasm| Ok(rr::core_modules(&e, wasm.as_bytes())?[0].0))
+        .map(|wasm| Ok(core_modules(&e, wasm)?[0].0))
         .collect::<Result<Vec<_>>>()?;
     assert_eq!(trace.module_checksums()?, checksums);
     assert_eq!(modules.replay_all(&trace).await?.instances().len(), 4);
@@ -1260,7 +1267,7 @@ async fn replay_compiles_modules_from_provided_bytecode() -> Result<()> {
     let replaying = engine(RrConfig::Replaying)?;
 
     // Traces refer to modules by checksum only.
-    let [(checksum, binary)] = &rr::core_modules(&e, wasm.as_bytes())?[..] else {
+    let [(checksum, binary)] = &core_modules(&e, wasm)?[..] else {
         panic!("one core module")
     };
     assert_eq!(trace.module_checksums()?, [*checksum]);
@@ -2140,7 +2147,7 @@ async fn component_bytecode_provides_its_nested_modules() -> Result<()> {
         (core instance (instantiate $a))
         (instance (instantiate $inner)))"#;
     let e = engine(RrConfig::Recording)?;
-    let modules = rr::core_modules(&e, wasm.as_bytes())?;
+    let modules = core_modules(&e, wasm)?;
     assert_eq!(modules.len(), 2);
     let mut store = Store::new_recording(&e, ())?;
     Linker::new(&e).instantiate(&mut store, &component::Component::new(&e, wasm)?)?;

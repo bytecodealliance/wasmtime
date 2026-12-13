@@ -38,6 +38,10 @@ pub trait JITMemoryProvider {
     fn finalize(&mut self, branch_protection: BranchProtection) -> ModuleResult<()>;
 }
 
+fn icache_error(context: &'static str, err: wasmtime_core::error::Error) -> ModuleError {
+    ModuleError::Backend(anyhow::Error::from(err).context(context))
+}
+
 /// Marks the memory region as readable and executable.
 ///
 /// This function deals with applies branch protection and clears the icache,
@@ -55,7 +59,7 @@ pub(crate) fn set_readable_and_executable(
     // but there are some CPU's that have had errata about doing this with read only memory.
     unsafe {
         wasmtime_jit_icache_coherence::clear_cache(ptr as *const libc::c_void, len)
-            .expect("Failed cache clear")
+            .map_err(|e| icache_error("Failed cache clear", e))?;
     };
 
     unsafe {
