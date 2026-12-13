@@ -1233,6 +1233,32 @@
 (decl xmi_imm (u32) XmmMemImm)
 (extern constructor xmi_imm xmi_imm)
 
+;; Convenience for holding either a `Value` or a `Gpr` which can be converted
+;; to other types easily.
+(type ValueGpr (enum (Val (val Value)) (Gpr (reg Gpr))))
+
+;; `ValueGpr` => `Gpr`
+(decl value_gpr_to_gpr (ValueGpr) Gpr)
+(rule (value_gpr_to_gpr (ValueGpr.Val val)) val)
+(rule (value_gpr_to_gpr (ValueGpr.Gpr reg)) reg)
+(convert ValueGpr Gpr value_gpr_to_gpr)
+
+;; `ValueGpr` => `GprMem`
+(decl value_gpr_to_gpr_mem (ValueGpr) GprMem)
+(rule (value_gpr_to_gpr_mem (ValueGpr.Val val)) val)
+(rule (value_gpr_to_gpr_mem (ValueGpr.Gpr reg)) reg)
+(convert ValueGpr GprMem value_gpr_to_gpr_mem)
+
+;; `Value` => `ValueGpr`
+(decl value_to_value_gpr (Value) ValueGpr)
+(rule (value_to_value_gpr val) (ValueGpr.Val val))
+(convert Value ValueGpr value_to_value_gpr)
+
+;; `Value` => `Gpr`
+(decl gpr_to_value_gpr (Gpr) ValueGpr)
+(rule (gpr_to_value_gpr reg) (ValueGpr.Gpr reg))
+(convert Gpr ValueGpr gpr_to_value_gpr)
+
 ;;;; Helpers for determining the register class of a value type ;;;;;;;;;;;;;;;;
 
 (type RegisterClass
@@ -3343,7 +3369,7 @@
 
 ;; Helper for creating `bsr + cmov` instruction pairs that produce the
 ;; result of the `bsr`, or `alt` if the input was zero.
-(decl bsr_or_else (Type GprMem Gpr) Gpr)
+(decl bsr_or_else (Type ValueGpr Gpr) Gpr)
 (rule (bsr_or_else ty src alt)
       (let ((bsr ProducesFlags (x64_bsr ty src))
             ;; Manually extract the result from the bsr, then ignore
