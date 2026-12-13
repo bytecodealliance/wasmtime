@@ -1259,6 +1259,44 @@
 (rule (gpr_to_value_gpr reg) (ValueGpr.Gpr reg))
 (convert Gpr ValueGpr gpr_to_value_gpr)
 
+;; Convenience for holding either a `Value` or a `Xmm` which can be converted
+;; to other types easily.
+(type ValueXmm (enum (Val (val Value)) (Xmm (reg Xmm))))
+
+;; `ValueXmm` => `Xmm`
+(decl value_xmm_to_xmm (ValueXmm) Xmm)
+(rule (value_xmm_to_xmm (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm Xmm value_xmm_to_xmm)
+
+;; `ValueXmm` => `XmmMem32`
+(decl value_xmm_to_xmm_mem32 (ValueXmm) XmmMem32)
+(rule (value_xmm_to_xmm_mem32 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem32 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem32 value_xmm_to_xmm_mem32)
+
+;; `ValueXmm` => `XmmMem64`
+(decl value_xmm_to_xmm_mem64 (ValueXmm) XmmMem64)
+(rule (value_xmm_to_xmm_mem64 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem64 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem64 value_xmm_to_xmm_mem64)
+
+;; `ValueXmm` => `XmmMem128`
+(decl value_xmm_to_xmm_mem128 (ValueXmm) XmmMem128)
+(rule (value_xmm_to_xmm_mem128 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem128 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem128 value_xmm_to_xmm_mem128)
+
+;; `Value` => `ValueXmm`
+(decl value_to_value_xmm (Value) ValueXmm)
+(rule (value_to_value_xmm val) (ValueXmm.Val val))
+(convert Value ValueXmm value_to_value_xmm)
+
+;; `Value` => `Xmm`
+(decl xmm_to_value_xmm (Xmm) ValueXmm)
+(rule (xmm_to_value_xmm reg) (ValueXmm.Xmm reg))
+(convert Xmm ValueXmm xmm_to_value_xmm)
+
 ;;;; Helpers for determining the register class of a value type ;;;;;;;;;;;;;;;;
 
 (type RegisterClass
@@ -2578,7 +2616,7 @@
 (rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmpq_rm src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating floating-point comparison instructions (`UCOMIS[S|D]`).
-(decl x64_ucomis (Type Xmm Value) ProducesFlags)
+(decl x64_ucomis (Type Xmm ValueXmm) ProducesFlags)
 (rule (x64_ucomis $F32 src1 src2) (x64_ucomiss src1 src2))
 (rule (x64_ucomis $F64 src1 src2) (x64_ucomisd src1 src2))
 
@@ -3387,7 +3425,7 @@
 
 ;; Helper for creating `bsf + cmov` instruction pairs that produce the
 ;; result of the `bsf`, or `alt` if the input was zero.
-(decl bsf_or_else (Type GprMem Gpr) Gpr)
+(decl bsf_or_else (Type ValueGpr Gpr) Gpr)
 (rule (bsf_or_else ty src alt)
       (let ((bsf ProducesFlags (x64_bsf ty src))
             ;; Manually extract the result from the bsf, then ignore
@@ -3477,7 +3515,7 @@
 (rule (x64_maxpd src1 src2) (x64_maxpd_a_or_avx src1 src2))
 
 ;; Helper for creating `maxss` or `maxsd` instructions depending on the type.
-(decl x64_max_scalar (Type Xmm Xmm) Xmm)
+(decl x64_max_scalar (Type Xmm ValueXmm) Xmm)
 (rule (x64_max_scalar $F32 src1 src2) (x64_maxss src1 src2))
 (rule (x64_max_scalar $F64 src1 src2) (x64_maxsd src1 src2))
 
