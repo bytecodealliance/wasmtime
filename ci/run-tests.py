@@ -22,4 +22,4 @@ args.append('--exclude=cranelift-isle-veri')
 args.extend(sys.argv[1:])
 
 result = subprocess.run(args)
-sys.exit(result.returncode)
+sys.exit(128 - result.returncode if result.returncode < 0 else result.returncode)
