@@ -60,12 +60,7 @@
 ;; @0049                               store user6 aligned region6 v17, v27
 ;; @004d                               v43 = iconst.i64 -2
 ;;                                     v57 = band v3, v43  ; v43 = -2
-;; @004d                               brif v17, block3(v57), block2
-;;
-;;                                 block2 cold:
-;; @004d                               v46 = iconst.i32 0
-;; @004d                               v48 = call fn0(v0, v46, v8)  ; v46 = 0
-;; @004d                               jump block3(v48)
+;; @004d                               jump block3(v57)
 ;;
 ;;                                 block3(v45: i64):
 ;; @004d                               v51 = load.i32 user7 aligned readonly region9 v45+16
