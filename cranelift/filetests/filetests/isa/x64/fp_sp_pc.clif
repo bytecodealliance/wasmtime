@@ -9,13 +9,13 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq    %rbp, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movq    rbp, rax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -34,13 +34,13 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq    %rsp, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movq    rsp, rax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -59,14 +59,14 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq    %rbp, %rax
-;   movq 8(%rax), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movq    rbp, rax
+;   mov rax, qword ptr [rax+0x8]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

@@ -9,16 +9,16 @@ block0(v1: i32, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl (%rsi), %esi
-;   cmpl %edi, %esi
-;   movq %rdi, %rax
-;   cmovael %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov esi, dword ptr [rsi]
+;   cmp esi, edi
+;   mov rax, rdi
+;   cmovnb eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

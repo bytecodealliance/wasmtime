@@ -9,17 +9,17 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float32_to_sint32_seq %xmm0, %eax, %rsi, %xmm3
-;   cmpl $0xff, %eax
+;   cvt_float32_to_sint32_seq xmm0, eax, rsi, xmm3
+;   cmp eax, 0xff
 ;   jnle #trap=int_ovf
-;   cmpl $0x0, %eax
+;   cmp eax, 0x0
 ;   jl #trap=int_ovf
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -58,17 +58,17 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float32_to_sint32_seq %xmm0, %eax, %rsi, %xmm3
-;   cmpl $0x7f, %eax
+;   cvt_float32_to_sint32_seq xmm0, eax, rsi, xmm3
+;   cmp eax, 0x7f
 ;   jnle #trap=int_ovf
-;   cmpl $0xffffff80, %eax
+;   cmp eax, 0xffffff80
 ;   jl #trap=int_ovf
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -107,20 +107,20 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float32_to_sint32_sat_seq %xmm0, %eax, %rsi, %xmm3
-;   movl $0xff, %esi
-;   cmpl $0xff, %eax
-;   cmovgl %esi, %eax
-;   uninit  %rcx
-;   xorl %ecx, %ecx
-;   cmpl $0x0, %eax
-;   cmovll %ecx, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   cvt_float32_to_sint32_sat_seq xmm0, eax, rsi, xmm3
+;   mov esi, 0xff
+;   cmp eax, 0xff
+;   cmovnle eax, esi
+;   uninit  rcx
+;   xor ecx, ecx
+;   cmp eax, 0x0
+;   cmovl eax, ecx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -155,19 +155,19 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float32_to_sint32_sat_seq %xmm0, %eax, %rsi, %xmm3
-;   movl $0x7f, %esi
-;   cmpl $0x7f, %eax
-;   cmovgl %esi, %eax
-;   movl $0xffffff80, %r11d
-;   cmpl $0xffffff80, %eax
-;   cmovll %r11d, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   cvt_float32_to_sint32_sat_seq xmm0, eax, rsi, xmm3
+;   mov esi, 0x7f
+;   cmp eax, 0x7f
+;   cmovnle eax, esi
+;   mov r11d, 0xffffff80
+;   cmp eax, 0xffffff80
+;   cmovl eax, r11d
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -202,17 +202,17 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float64_to_sint32_seq %xmm0, %eax, %rsi, %xmm3
-;   cmpl $0xffff, %eax
+;   cvt_float64_to_sint32_seq xmm0, eax, rsi, xmm3
+;   cmp eax, 0xffff
 ;   jnle #trap=int_ovf
-;   cmpl $0x0, %eax
+;   cmp eax, 0x0
 ;   jl #trap=int_ovf
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -251,17 +251,17 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float64_to_sint32_seq %xmm0, %eax, %rsi, %xmm3
-;   cmpl $0x7fff, %eax
+;   cvt_float64_to_sint32_seq xmm0, eax, rsi, xmm3
+;   cmp eax, 0x7fff
 ;   jnle #trap=int_ovf
-;   cmpl $0xffff8000, %eax
+;   cmp eax, 0xffff8000
 ;   jl #trap=int_ovf
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -300,20 +300,20 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float64_to_sint32_sat_seq %xmm0, %eax, %rsi, %xmm3
-;   movl $0xffff, %esi
-;   cmpl $0xffff, %eax
-;   cmovgl %esi, %eax
-;   uninit  %rcx
-;   xorl %ecx, %ecx
-;   cmpl $0x0, %eax
-;   cmovll %ecx, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   cvt_float64_to_sint32_sat_seq xmm0, eax, rsi, xmm3
+;   mov esi, 0xffff
+;   cmp eax, 0xffff
+;   cmovnle eax, esi
+;   uninit  rcx
+;   xor ecx, ecx
+;   cmp eax, 0x0
+;   cmovl eax, ecx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -348,19 +348,19 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cvt_float64_to_sint32_sat_seq %xmm0, %eax, %rsi, %xmm3
-;   movl $0x7fff, %esi
-;   cmpl $0x7fff, %eax
-;   cmovgl %esi, %eax
-;   movl $0xffff8000, %r11d
-;   cmpl $0xffff8000, %eax
-;   cmovll %r11d, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   cvt_float64_to_sint32_sat_seq xmm0, eax, rsi, xmm3
+;   mov esi, 0x7fff
+;   cmp eax, 0x7fff
+;   cmovnle eax, esi
+;   mov r11d, 0xffff8000
+;   cmp eax, 0xffff8000
+;   cmovl eax, r11d
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

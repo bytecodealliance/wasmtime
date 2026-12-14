@@ -12,15 +12,15 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq    %r15, %rcx
-;   leaq 1(%rcx), %rcx
-;   movq    %rcx, %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movq    r15, rcx
+;   lea rcx, ptr [rcx+0x1]
+;   movq    rcx, r15
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -44,15 +44,15 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq    %r15, %rcx
-;   leaq 1(%rcx), %rcx
-;   movq    %rcx, %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movq    r15, rcx
+;   lea rcx, ptr [rcx+0x1]
+;   movq    rcx, r15
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

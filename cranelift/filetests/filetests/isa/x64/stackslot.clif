@@ -19,23 +19,23 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   movq %rsi, %r10
-;   addq $0x30, %r10
-;   cmpq %rsp, %r10
+;   push rbp
+;   mov rbp, rsp
+;   mov r10, rsi
+;   add r10, 0x30
+;   cmp r10, rsp
 ;   jnbe #trap=stk_ovf
-;   subq $0x30, %rsp
+;   sub rsp, 0x30
 ; block0:
-;   leaq <offset:1>+(%rsp), %rax
-;   leaq <offset:1>+0x10(%rsp), %rdx
-;   leaq <offset:1>+0x18(%rsp), %rsi
-;   leaq <offset:1>+0x20(%rsp), %r8
-;   movq %rsi, (%rdi)
-;   movq %r8, 8(%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rsp+<offset:1>]
+;   lea rdx, ptr [rsp+<offset:1>+0x10]
+;   lea rsi, ptr [rsp+<offset:1>+0x18]
+;   lea r8, ptr [rsp+<offset:1>+0x20]
+;   mov qword ptr [rdi], rsi
+;   mov qword ptr [rdi+0x8], r8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -86,24 +86,24 @@ block0(v0: i32, v1: i64, v2: f32, v3: f64, v4: i8x16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x30, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x30
 ; block0:
-;   movl %esi, <offset:1>+(%rsp)
-;   movq %rdx, <offset:1>+4(%rsp)
-;   movss %xmm0, <offset:1>+0xc(%rsp)
-;   movsd %xmm1, <offset:1>+0x10(%rsp)
-;   movdqu %xmm2, <offset:1>+0x18(%rsp)
-;   movl <offset:1>+(%rsp), %eax
-;   movq <offset:1>+4(%rsp), %rdx
-;   movss <offset:1>+0xc(%rsp), %xmm0
-;   movsd <offset:1>+0x10(%rsp), %xmm1
-;   movdqu <offset:1>+0x18(%rsp), %xmm2
-;   movdqu %xmm2, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov dword ptr [rsp+<offset:1>], esi
+;   mov qword ptr [rsp+<offset:1>+0x4], rdx
+;   movss dword ptr [rsp+<offset:1>+0xc], xmm0
+;   movsd qword ptr [rsp+<offset:1>+0x10], xmm1
+;   movdqu xmmword ptr [rsp+<offset:1>+0x18], xmm2
+;   mov eax, dword ptr [rsp+<offset:1>]
+;   mov rdx, qword ptr [rsp+<offset:1>+0x4]
+;   movss xmm0, dword ptr [rsp+<offset:1>+0xc]
+;   movsd xmm1, qword ptr [rsp+<offset:1>+0x10]
+;   movdqu xmm2, xmmword ptr [rsp+<offset:1>+0x18]
+;   movdqu xmmword ptr [rdi], xmm2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

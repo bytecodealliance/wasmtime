@@ -13,14 +13,14 @@ function u0:1302(i64) -> i64 system_v {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   lock addq %rdi, (%rdi)
-;   movq %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lock add qword ptr [rdi], rdi
+;   mov rax, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

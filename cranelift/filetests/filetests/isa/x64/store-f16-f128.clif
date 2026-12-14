@@ -8,14 +8,14 @@ block0(v0: f16, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrw $0x0, %xmm0, %esi
-;   movw %si, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrw esi, xmm0, 0x0
+;   mov word ptr [rdi], si
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -35,13 +35,13 @@ block0(v0: f128, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movdqu %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmmword ptr [rdi], xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

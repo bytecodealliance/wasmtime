@@ -8,13 +8,13 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrb $0x1, %xmm0, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrb eax, xmm0, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -33,13 +33,13 @@ block0(v0: i16x8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrw $0x1, %xmm0, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrw eax, xmm0, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -58,13 +58,13 @@ block0(v0: i32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrd $0x1, %xmm0, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrd eax, xmm0, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -83,13 +83,13 @@ block0(v0: i64x2):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrq $0x1, %xmm0, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrq rax, xmm0, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -108,13 +108,13 @@ block0(v0: f32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pshufd $0x1, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pshufd xmm0, xmm0, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -133,13 +133,13 @@ block0(v0: f64x2):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pshufd $0xee, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pshufd xmm0, xmm0, 0xee
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -159,13 +159,13 @@ block0(v0: i8x16, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrb $0x0, %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrb byte ptr [rdi], xmm0, 0x0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -185,13 +185,13 @@ block0(v0: i16x8, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrw $0x0, %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrw word ptr [rdi], xmm0, 0x0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -211,13 +211,13 @@ block0(v0: i32x4, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrd $0x0, %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrd dword ptr [rdi], xmm0, 0x0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -237,13 +237,13 @@ block0(v0: f32x4, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movss %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movss dword ptr [rdi], xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -263,13 +263,13 @@ block0(v0: i64x2, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   pextrq $0x0, %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   pextrq qword ptr [rdi], xmm0, 0x0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -289,13 +289,13 @@ block0(v0: f64x2, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movsd %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movsd qword ptr [rdi], xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -307,7 +307,6 @@ block0(v0: f64x2, v1: i64):
 ;   popq %rbp
 ;   retq
 
-
 function %extract_f32x4_lane2_to_memory(f32x4, i64) {
 block0(v0: f32x4, v1: i64):
   v2 = extractlane v0, 2
@@ -316,13 +315,13 @@ block0(v0: f32x4, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   extractps $0x2, %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   extractps dword ptr [rdi], xmm0, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -342,13 +341,13 @@ block0(v0: f64x2, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movhps %xmm0, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movhps qword ptr [rdi], xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

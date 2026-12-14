@@ -16,27 +16,27 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x1000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x1000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x1000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x1000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x1000, %rsp
-;   movl $0x0, (%rsp)
-;   addq $0x5000, %rsp
-;   subq $0x5010, %rsp
-;   movq %rdi, 0x5000(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x1000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x1000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x1000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x1000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x1000
+;   mov dword ptr [rsp], 0x0
+;   add rsp, 0x5000
+;   sub rsp, 0x5010
+;   mov qword ptr [rsp+0x5000], rdi
 ; block0:
-;   movq %rdi, <offset:1>+(%rsp)
-;   movq 0x5000(%rsp), %rdi
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov qword ptr [rsp+<offset:1>], rdi
+;   mov rdi, qword ptr [rsp+0x5000]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -71,15 +71,15 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   stack_probe_loop %r11, frame_size=20480, guard_size=4096
-;   subq $0x5000, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   stack_probe_loop r11, frame_size=20480, guard_size=4096
+;   sub rsp, 0x5000
 ; block0:
-;   movq %rdi, <offset:1>+(%rsp)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov qword ptr [rsp+<offset:1>], rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

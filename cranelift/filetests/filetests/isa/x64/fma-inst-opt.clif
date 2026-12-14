@@ -13,13 +13,13 @@ block0(v0: f64x2, v1: f64x2, v2: f64x2):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vfmadd213pd %xmm2, %xmm1, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vfmadd213pd xmm0, xmm1, xmm2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -30,3 +30,4 @@ block0(v0: f64x2, v1: f64x2, v2: f64x2):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+

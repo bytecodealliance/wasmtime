@@ -39,40 +39,40 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x30, %rsp
-;   movq %rbx, 0x10(%rsp)
-;   movq %r12, 0x18(%rsp)
-;   movq %r13, 0x20(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x30
+;   mov qword ptr [rsp+0x10], rbx
+;   mov qword ptr [rsp+0x18], r12
+;   mov qword ptr [rsp+0x20], r13
 ; block0:
-;   uninit  %rdi
-;   xorl %edi, %edi
-;   movq %rdi, %r13
-;   movl $0x1, %ebx
-;   movl $0x2, %r12d
-;   movl $0x0, <offset:1>+(%rsp)
-;   movl $0x1, <offset:1>+4(%rsp)
-;   movl $0x2, <offset:1>+8(%rsp)
+;   uninit  rdi
+;   xor edi, edi
+;   mov r13, rdi
+;   mov ebx, 0x1
+;   mov r12d, 0x2
+;   mov dword ptr [rsp+<offset:1>], 0x0
+;   mov dword ptr [rsp+<offset:1>+0x4], 0x1
+;   mov dword ptr [rsp+<offset:1>+0x8], 0x2
 ;   call    User(userextname0)
 ;   ; UserStackMap { by_type: [(types::I32, CompoundBitSet {0, 4, 8})], sp_to_sized_stack_slots: None }
-;   movl $0x1, <offset:1>+(%rsp)
-;   movl $0x2, <offset:1>+4(%rsp)
-;   movq %r13, %rdi
+;   mov dword ptr [rsp+<offset:1>], 0x1
+;   mov dword ptr [rsp+<offset:1>+0x4], 0x2
+;   mov rdi, r13
 ;   call    User(userextname0)
 ;   ; UserStackMap { by_type: [(types::I32, CompoundBitSet {0, 4})], sp_to_sized_stack_slots: None }
-;   movl $0x2, <offset:1>+(%rsp)
-;   movq %rbx, %rdi
+;   mov dword ptr [rsp+<offset:1>], 0x2
+;   mov rdi, rbx
 ;   call    User(userextname0)
 ;   ; UserStackMap { by_type: [(types::I32, CompoundBitSet {0})], sp_to_sized_stack_slots: None }
-;   movq %r12, %rdi
+;   mov rdi, r12
 ;   call    User(userextname0)
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -134,47 +134,47 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0xb0, %rsp
-;   movq %rbx, 0x80(%rsp)
-;   movq %r12, 0x88(%rsp)
-;   movq %r13, 0x90(%rsp)
-;   movq %r14, 0x98(%rsp)
-;   movq %r15, 0xa0(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0xb0
+;   mov qword ptr [rsp+0x80], rbx
+;   mov qword ptr [rsp+0x88], r12
+;   mov qword ptr [rsp+0x90], r13
+;   mov qword ptr [rsp+0x98], r14
+;   mov qword ptr [rsp+0xa0], r15
 ; block0:
-;   movq %rdi, %r12
-;   movb %sil, <offset:1>+(%rsp)
-;   movq %rsi, %rbx
-;   movw %dx, <offset:1>+8(%rsp)
-;   movq %rdx, %r15
-;   movl %ecx, <offset:1>+0x10(%rsp)
-;   movq %rcx, %r14
-;   movss %xmm0, <offset:1>+0x14(%rsp)
-;   movdqu %xmm0, <offset:1>+0x60(%rsp)
-;   movq %r8, <offset:1>+0x18(%rsp)
-;   movq %r8, %r13
-;   movsd %xmm1, <offset:1>+0x20(%rsp)
-;   movdqu %xmm1, <offset:1>+0x70(%rsp)
+;   mov r12, rdi
+;   mov byte ptr [rsp+<offset:1>], sil
+;   mov rbx, rsi
+;   mov word ptr [rsp+<offset:1>+0x8], dx
+;   mov r15, rdx
+;   mov dword ptr [rsp+<offset:1>+0x10], ecx
+;   mov r14, rcx
+;   movss dword ptr [rsp+<offset:1>+0x14], xmm0
+;   movdqu xmmword ptr [rsp+<offset:1>+0x60], xmm0
+;   mov qword ptr [rsp+<offset:1>+0x18], r8
+;   mov r13, r8
+;   movsd qword ptr [rsp+<offset:1>+0x20], xmm1
+;   movdqu xmmword ptr [rsp+<offset:1>+0x70], xmm1
 ;   call    User(userextname0)
 ;   ; UserStackMap { by_type: [(types::I8, CompoundBitSet {0}), (types::I16, CompoundBitSet {8}), (types::I32, CompoundBitSet {16}), (types::F32, CompoundBitSet {20}), (types::I64, CompoundBitSet {24}), (types::F64, CompoundBitSet {32})], sp_to_sized_stack_slots: None }
-;   movq %r14, %rcx
-;   movq %r12, %rdi
-;   movl %ecx, (%rdi)
-;   movq %r13, %r8
-;   movq %r8, 8(%rdi)
-;   movq %rbx, %rax
-;   movq %r15, %rdx
-;   movdqu <offset:1>+0x60(%rsp), %xmm0
-;   movdqu <offset:1>+0x70(%rsp), %xmm1
-;   movq 0x80(%rsp), %rbx
-;   movq 0x88(%rsp), %r12
-;   movq 0x90(%rsp), %r13
-;   movq 0x98(%rsp), %r14
-;   movq 0xa0(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rcx, r14
+;   mov rdi, r12
+;   mov dword ptr [rdi], ecx
+;   mov r8, r13
+;   mov qword ptr [rdi+0x8], r8
+;   mov rax, rbx
+;   mov rdx, r15
+;   movdqu xmm0, xmmword ptr [rsp+<offset:1>+0x60]
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>+0x70]
+;   mov rbx, qword ptr [rsp+0x80]
+;   mov r12, qword ptr [rsp+0x88]
+;   mov r13, qword ptr [rsp+0x90]
+;   mov r14, qword ptr [rsp+0x98]
+;   mov r15, qword ptr [rsp+0xa0]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
