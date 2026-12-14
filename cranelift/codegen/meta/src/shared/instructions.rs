@@ -2241,12 +2241,15 @@ pub(crate) fn define(
         Rotate left.
 
         Rotate the bits in ``x`` by ``y`` places.
+
+        For vectors, rotate each lane independently by the same scalar count.
+        The count is taken modulo the bit width of the scalar or lane.
         "#,
             &formats.binary,
         )
         .operands_in(&[
-            Operand::new("x", Int).with_doc("Scalar or vector value to shift"),
-            Operand::new("y", iB).with_doc("Number of bits to shift"),
+            Operand::new("x", Int).with_doc("Scalar or vector value to rotate"),
+            Operand::new("y", iB).with_doc("Number of bits to rotate"),
         ])
         .operands_out(&[Operand::new("a", Int)])
         .inst_builder_imm_method(true),
@@ -2259,12 +2262,15 @@ pub(crate) fn define(
         Rotate right.
 
         Rotate the bits in ``x`` by ``y`` places.
+
+        For vectors, rotate each lane independently by the same scalar count.
+        The count is taken modulo the bit width of the scalar or lane.
         "#,
             &formats.binary,
         )
         .operands_in(&[
-            Operand::new("x", Int).with_doc("Scalar or vector value to shift"),
-            Operand::new("y", iB).with_doc("Number of bits to shift"),
+            Operand::new("x", Int).with_doc("Scalar or vector value to rotate"),
+            Operand::new("y", iB).with_doc("Number of bits to rotate"),
         ])
         .operands_out(&[Operand::new("a", Int)])
         .inst_builder_imm_method(true),
