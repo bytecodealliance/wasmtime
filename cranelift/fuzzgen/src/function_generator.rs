@@ -832,7 +832,7 @@ static OPCODE_SIGNATURES: LazyLock<Vec<OpcodeSignature>> = LazyLock::new(|| {
                 (Opcode::CallIndirect, &[I32]),
                 (Opcode::FuncAddr),
                 (Opcode::X86Pshufb),
-                (Opcode::AvgRound),
+                (Opcode::UavgRound),
                 (Opcode::Uload8x8),
                 (Opcode::Sload8x8),
                 (Opcode::Uload16x4),

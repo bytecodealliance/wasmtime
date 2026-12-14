@@ -3201,6 +3201,34 @@ impl MachInstEmit for Inst {
 
                         (0b000_01110_00_1 | enc_size << 1, 0b011001)
                     }
+                    VecALUOp::Sabd => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b000_01110_00_1 | enc_size << 1, 0b011101)
+                    }
+                    VecALUOp::Uabd => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b001_01110_00_1 | enc_size << 1, 0b011101)
+                    }
+                    VecALUOp::Shadd => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b000_01110_00_1 | enc_size << 1, 0b000001)
+                    }
+                    VecALUOp::Uhadd => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b001_01110_00_1 | enc_size << 1, 0b000001)
+                    }
+                    VecALUOp::Shsub => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b000_01110_00_1 | enc_size << 1, 0b001001)
+                    }
+                    VecALUOp::Uhsub => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b001_01110_00_1 | enc_size << 1, 0b001001)
+                    }
+                    VecALUOp::Srhadd => {
+                        debug_assert_ne!(size, VectorSize::Size64x2);
+                        (0b000_01110_00_1 | enc_size << 1, 0b000101)
+                    }
                     VecALUOp::Urhadd => {
                         debug_assert_ne!(size, VectorSize::Size64x2);
 

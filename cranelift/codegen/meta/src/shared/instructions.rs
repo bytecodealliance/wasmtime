@@ -643,9 +643,118 @@ fn define_simd_arithmetic(
 
     ig.push(
         Inst::new(
-            "avg_round",
+            "sabs_diff",
             r#"
-        Unsigned average with rounding: `a := (x + y + 1) // 2`
+        Signed absolute difference: `a := abs(x - y)`.
+
+        The subtraction is performed at full precision. The result is an unsigned
+        magnitude stored in the original lane width. For example, with 8-bit lanes,
+        `abs(-128 - 0)` produces `0x80` (128) and `abs(-128 - 127)` produces
+        `0xff` (255).
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "uabs_diff",
+            r#"
+        Unsigned absolute difference: `a := abs(x - y)`.
+
+        The subtraction is performed in mathematical integers and can be negative
+        before taking the absolute value.
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "savg_floor",
+            r#"
+        Signed average rounded down: `a := (x + y) // 2`.
+
+        The sum is computed at full precision, even if it lies outside the signed
+        lane range. For example, with 8-bit lanes, `(-128 + -128) // 2` produces
+        `-128`. Division rounds toward negative infinity.
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "uavg_floor",
+            r#"
+        Unsigned average rounded down: `a := (x + y) // 2`.
+
+        The addition does not lose any information (such as from overflow).
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "savg_diff_floor",
+            r#"
+        Signed half difference rounded down: `a := (x - y) // 2`.
+
+        The subtraction does not lose any information (such as from overflow).
+        Division rounds toward negative infinity.
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "uavg_diff_floor",
+            r#"
+        Unsigned half difference rounded down: `a := (x - y) // 2`.
+
+        Unsigned operands are subtracted as `x - y` in mathematical integers, then
+        divided by two and rounded toward negative infinity. The result is
+        truncated to the original width.
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "savg_round",
+            r#"
+        Signed average with rounding: `a := (x + y + 1) // 2`.
+
+        The addition does not lose any information (such as from overflow).
+        Division rounds toward negative infinity, so the average rounds toward
+        positive infinity.
+        "#,
+            &formats.binary,
+        )
+        .operands_in(&[Operand::new("x", IxN), Operand::new("y", IxN)])
+        .operands_out(&[Operand::new("a", IxN)]),
+    );
+
+    ig.push(
+        Inst::new(
+            "uavg_round",
+            r#"
+        Unsigned average with rounding: `a := (x + y + 1) // 2`.
 
         The addition does not lose any information (such as from overflow).
         "#,
