@@ -1309,6 +1309,20 @@ mod test_programs {
     }
 
     #[test]
+    fn p1_cli_hello_stdout() -> Result<()> {
+        let output = run_wasmtime(&["run", P1_CLI_HELLO_STDOUT])?;
+        assert_eq!(output, "hello, world\n");
+        Ok(())
+    }
+
+    #[test]
+    fn p2adapted_cli_hello_stdout() -> Result<()> {
+        let output = run_wasmtime(&["run", P2ADAPTED_CLI_HELLO_STDOUT_COMPONENT])?;
+        assert_eq!(output, "hello, world\n");
+        Ok(())
+    }
+
+    #[test]
     fn p2_cli_args() -> Result<()> {
         run_wasmtime(&[
             "run",
@@ -3044,7 +3058,7 @@ start a print 1234
         }
         let output = record_and_replay(&["-Wcomponent-model", P2_CLI_HELLO_STDOUT_COMPONENT])?;
         assert_eq!(output.stdout, b"hello, world\n");
-        let output = record_and_replay(&[P1_CLI_MUCH_STDOUT_COMPONENT, "abc", "100"])?;
+        let output = record_and_replay(&[P2ADAPTED_CLI_MUCH_STDOUT_COMPONENT, "abc", "100"])?;
         assert_eq!(output.stdout, "abc".repeat(100).as_bytes());
         if cfg!(feature = "component-model-async") {
             let output = record_and_replay(&[
