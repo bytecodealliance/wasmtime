@@ -188,6 +188,8 @@ impl ModuleRegistry {
     ///
     /// Returns the [`LoadedCode`] whose engine copy contains `pc` and the
     /// relative pc from the start of the engine copy's text section.
+    #[cold]
+    #[inline(never)]
     fn loaded_code_by_engine_pc(&self, pc: usize) -> Option<(&LoadedCode, usize)> {
         let (engine_start, store_start) = self
             .store_code
@@ -225,6 +227,7 @@ impl ModuleRegistry {
     /// `CodeMemory`'s addresses are *not* necessarily those of the copy
     /// containing `pc`: to compute another absolute address in the same
     /// copy as `pc`, use `pc - offset + other_offset`.
+    #[inline]
     pub fn code_memory_by_pc(&self, pc: usize) -> Option<(&CodeMemory, usize)> {
         let (code, offset) = self
             .loaded_code_by_pc(pc)
