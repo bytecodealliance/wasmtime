@@ -46,7 +46,7 @@ enum ModRmReg {
 
 impl dsl::Operand {
     /// Whether this operand is left out of the disassembly: either it is
-    /// implicit in the instruction, or it is the fixed `%xmm0` mask of the
+    /// implicit in the instruction, or it is the fixed `xmm0` mask of the
     /// legacy-SSE blend instructions, which XED also leaves implicit.
     fn is_printed_implicitly(&self) -> bool {
         self.implicit || self.location == dsl::Location::xmm0
@@ -54,27 +54,26 @@ impl dsl::Operand {
 }
 
 impl dsl::Format {
-    /// Re-order the Intel-style operand order to accommodate AT&T-style
-    /// printing, matching XED's AT&T disassembly.
+    /// Order the operands for Intel-style printing, matching XED's Intel
+    /// disassembly.
     ///
-    /// Normally this is just the reverse of the DSL's Intel-style order. APX
-    /// "new data destination" (NDD) forms are the exception: their
+    /// Normally this is just the DSL's order, which follows the x64 reference
+    /// manual. APX "new data destination" (NDD) forms are the exception: their
     /// architectural destination is the `vvvv`-encoded register, which the DSL
     /// must list in the middle so that the positional slot assignment in
     /// `generate_vex_or_evex_prefix` maps operands to `reg`/`vvvv`/`rm`
-    /// correctly. Blindly reversing would therefore print the destination in
-    /// the middle. Instead, for `ND = 1` the sources keep their DSL order and
-    /// the destination is printed last, which matches both AT&T convention and
-    /// the XED disassembly used as a fuzzing oracle.
+    /// correctly. For `ND = 1` the destination is instead printed first,
+    /// followed by the sources in reverse DSL order (`rm` before `reg`), which
+    /// is what XED prints.
     #[must_use]
-    pub(crate) fn generate_att_style_operands(&self, nd: bool) -> String {
+    pub(crate) fn generate_intel_style_operands(&self, nd: bool) -> String {
         let ops = self.operands.iter().filter(|o| !o.is_printed_implicitly());
         let ordered: Vec<&dsl::Operand> = if nd {
             let (dst, srcs): (Vec<_>, Vec<_>) =
                 ops.partition(|o| matches!(o.mutability, dsl::Mutability::Write));
-            srcs.into_iter().chain(dst).collect()
+            dst.into_iter().chain(srcs.into_iter().rev()).collect()
         } else {
-            ops.rev().collect()
+            ops.collect()
         };
         ordered
             .into_iter()

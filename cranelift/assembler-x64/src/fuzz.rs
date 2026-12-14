@@ -114,10 +114,10 @@ impl CodeSink for TestCodeSink {
     }
 }
 
-/// Disassemble a single instruction with Intel XED, returning its AT&T-syntax
+/// Disassemble a single instruction with Intel XED, returning its Intel-syntax
 /// string.
 fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
-    match xed::Inst::decode_one(assembled).and_then(|i| i.format_att()) {
+    match xed::Inst::decode_one(assembled).and_then(|i| i.format_intel()) {
         Ok(s) => s,
         Err(e) => {
             println!("> {original}");
@@ -183,12 +183,12 @@ mod xed {
             }
         }
 
-        /// Format in AT&T syntax
-        pub fn format_att(&self) -> Result<String, String> {
+        /// Format in Intel syntax
+        pub fn format_intel(&self) -> Result<String, String> {
             let mut buf: [u8; 256] = [0; 256];
             let ok = unsafe {
                 xed_format_context(
-                    XED_SYNTAX_ATT,
+                    XED_SYNTAX_INTEL,
                     &self.raw,
                     buf.as_mut_ptr().cast(),
                     buf.len() as core::ffi::c_int,
@@ -234,8 +234,8 @@ fn remove_after_semicolon(dis: &str) -> &str {
 #[test]
 fn remove_after_semicolon_test() {
     assert_eq!(
-        remove_after_semicolon("imulb 0x7658eddd(%rcx) ;; implicit: %ax"),
-        "imulb 0x7658eddd(%rcx)"
+        remove_after_semicolon("imul byte ptr [rcx+0x7658eddd] ;; implicit: ax"),
+        "imul byte ptr [rcx+0x7658eddd]"
     );
 }
 
@@ -379,7 +379,7 @@ mod test {
     fn callq() {
         for i in -500..500 {
             println!("immediate: {i}");
-            let inst = crate::inst::callq_d::new(i);
+            let inst = crate::inst::call_d::new(i);
             roundtrip(&inst.into());
         }
     }
@@ -406,17 +406,17 @@ mod test {
     ///   └ EVEX identifier
     /// ```
     #[test]
-    fn apx_addq_rvm_ndd_encoding() {
-        use crate::inst::addq_rvm;
+    fn apx_add_rvm64_ndd_encoding() {
+        use crate::inst::add_rvm64;
         // Format is `RVM` = [ModRM.reg source, vvvv destination, ModRM.rm
         // source], so the constructor arguments are (reg source = %rcx,
         // destination = %rax, r/m source = %rdx).
-        let inst = addq_rvm::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
+        let inst = add_rvm64::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4FC1801CA");
     }
 
-    /// Companion to [`apx_addq_rvm_ndd_encoding`] covering a memory operand.
+    /// Companion to [`apx_add_rvm64_ndd_encoding`] covering a memory operand.
     ///
     /// APX map-4 instructions are legacy instructions promoted into EVEX, so
     /// their `disp8` keeps legacy semantics: a plain byte offset. The
@@ -425,8 +425,8 @@ mod test {
     /// `0x50(%rdi)` must therefore emit `0x50` and not `0x50 / 16 = 0x05`,
     /// which would silently address the wrong memory.
     #[test]
-    fn apx_addq_rvm_ndd_disp8_is_unscaled() {
-        use crate::inst::addq_rvm;
+    fn apx_add_rvm64_ndd_disp8_is_unscaled() {
+        use crate::inst::add_rvm64;
         use crate::mem::{Amode, AmodeOffset, AmodeOffsetPlusKnownOffset, GprMem};
 
         let mem: GprMem<FuzzReg, FuzzReg> = GprMem::Mem(Amode::ImmReg {
@@ -437,7 +437,7 @@ mod test {
             },
             trap: None,
         });
-        let inst = addq_rvm::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
+        let inst = add_rvm64::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4C418017F50");
     }
@@ -445,25 +445,25 @@ mod test {
     /// Byte-level encoding check for the APX NDD (new-data-destination) form of
     /// `SUB`, promoted into EVEX "map 4" via the extended-EVEX prefix.
     ///
-    /// Operand placement is the same as [`apx_addq_rvm_ndd_encoding`]: in `RVM`
+    /// Operand placement is the same as [`apx_add_rvm64_ndd_encoding`]: in `RVM`
     /// format the constructor arguments are `[ModRM.reg source,
     /// vvvv destination, ModRM.rm source]`. For `subq %rax, %rcx, %rdx`
     /// (destination `%rax` = 0 in `vvvv`, source `%rcx` = 1 in ModRM.reg,
     /// source `%rdx` = 2 in ModRM.rm), `W = 1`, `ND = 1`, `NF = 0`, and the
     /// legacy `SUB r/m, reg` opcode byte is `0x29`.
     #[test]
-    fn apx_subq_rvm_ndd_encoding() {
-        use crate::inst::subq_rvm;
+    fn apx_sub_rvm64_ndd_encoding() {
+        use crate::inst::sub_rvm64;
 
-        let inst = subq_rvm::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
+        let inst = sub_rvm64::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4FC1829CA");
     }
 
-    /// Companion to [`apx_subq_rvm_ndd_encoding`] covering a memory operand.
+    /// Companion to [`apx_sub_rvm64_ndd_encoding`] covering a memory operand.
     #[test]
-    fn apx_subq_rvm_ndd_disp8_is_unscaled() {
-        use crate::inst::subq_rvm;
+    fn apx_sub_rvm64_ndd_disp8_is_unscaled() {
+        use crate::inst::sub_rvm64;
         use crate::mem::{Amode, AmodeOffset, AmodeOffsetPlusKnownOffset, GprMem};
 
         let mem: GprMem<FuzzReg, FuzzReg> = GprMem::Mem(Amode::ImmReg {
@@ -474,23 +474,23 @@ mod test {
             },
             trap: None,
         });
-        let inst = subq_rvm::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
+        let inst = sub_rvm64::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4C418297F50");
     }
 
     #[test]
-    fn apx_andq_rvm_ndd_encoding() {
-        use crate::inst::andq_rvm;
+    fn apx_and_rvm64_ndd_encoding() {
+        use crate::inst::and_rvm64;
 
-        let inst = andq_rvm::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
+        let inst = and_rvm64::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4FC1821CA");
     }
 
     #[test]
-    fn apx_andq_rvm_ndd_disp8_is_unscaled() {
-        use crate::inst::andq_rvm;
+    fn apx_and_rvm64_ndd_disp8_is_unscaled() {
+        use crate::inst::and_rvm64;
         use crate::mem::{Amode, AmodeOffset, AmodeOffsetPlusKnownOffset, GprMem};
 
         let mem: GprMem<FuzzReg, FuzzReg> = GprMem::Mem(Amode::ImmReg {
@@ -501,23 +501,23 @@ mod test {
             },
             trap: None,
         });
-        let inst = andq_rvm::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
+        let inst = and_rvm64::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4C418217F50");
     }
 
     #[test]
-    fn apx_orq_rvm_ndd_encoding() {
-        use crate::inst::orq_rvm;
+    fn apx_or_rvm64_ndd_encoding() {
+        use crate::inst::or_rvm64;
 
-        let inst = orq_rvm::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
+        let inst = or_rvm64::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4FC1809CA");
     }
 
     #[test]
-    fn apx_orq_rvm_ndd_disp8_is_unscaled() {
-        use crate::inst::orq_rvm;
+    fn apx_or_rvm64_ndd_disp8_is_unscaled() {
+        use crate::inst::or_rvm64;
         use crate::mem::{Amode, AmodeOffset, AmodeOffsetPlusKnownOffset, GprMem};
 
         let mem: GprMem<FuzzReg, FuzzReg> = GprMem::Mem(Amode::ImmReg {
@@ -528,23 +528,23 @@ mod test {
             },
             trap: None,
         });
-        let inst = orq_rvm::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
+        let inst = or_rvm64::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4C418097F50");
     }
 
     #[test]
-    fn apx_xorq_rvm_ndd_encoding() {
-        use crate::inst::xorq_rvm;
+    fn apx_xor_rvm64_ndd_encoding() {
+        use crate::inst::xor_rvm64;
 
-        let inst = xorq_rvm::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
+        let inst = xor_rvm64::<FuzzRegs>::new(FuzzReg::new(1), FuzzReg::new(0), FuzzReg::new(2));
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4FC1831CA");
     }
 
     #[test]
-    fn apx_xorq_rvm_ndd_disp8_is_unscaled() {
-        use crate::inst::xorq_rvm;
+    fn apx_xor_rvm64_ndd_disp8_is_unscaled() {
+        use crate::inst::xor_rvm64;
         use crate::mem::{Amode, AmodeOffset, AmodeOffsetPlusKnownOffset, GprMem};
 
         let mem: GprMem<FuzzReg, FuzzReg> = GprMem::Mem(Amode::ImmReg {
@@ -555,7 +555,7 @@ mod test {
             },
             trap: None,
         });
-        let inst = xorq_rvm::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
+        let inst = xor_rvm64::<FuzzRegs>::new(FuzzReg::new(7), FuzzReg::new(7), mem);
         let assembled = assemble(&inst.into());
         assert_eq!(pretty_print_hexadecimal(&assembled), "62F4C418317F50");
     }

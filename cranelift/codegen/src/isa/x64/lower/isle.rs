@@ -2030,18 +2030,18 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
     // instruction which generates two distinct temporary registers for output
     // which calculates both the high and low halves of the result.
 
-    fn x64_mulxl_rvm_hi(&mut self, src1: &GprMem, src2: Gpr) -> Gpr {
+    fn x64_mulx_rvm32_hi(&mut self, src1: &GprMem, src2: Gpr) -> Gpr {
         let ret = self.temp_writable_gpr();
         let src1 = self.convert_gpr_mem_to_assembler_read_gpr_mem(src1);
-        let inst = asm::inst::mulxl_rvm::new(ret, ret, src1, src2);
+        let inst = asm::inst::mulx_rvm32::new(ret, ret, src1, src2);
         self.emit(&MInst::External { inst: inst.into() });
         ret.to_reg()
     }
 
-    fn x64_mulxq_rvm_hi(&mut self, src1: &GprMem, src2: Gpr) -> Gpr {
+    fn x64_mulx_rvm64_hi(&mut self, src1: &GprMem, src2: Gpr) -> Gpr {
         let ret = self.temp_writable_gpr();
         let src1 = self.convert_gpr_mem_to_assembler_read_gpr_mem(src1);
-        let inst = asm::inst::mulxq_rvm::new(ret, ret, src1, src2);
+        let inst = asm::inst::mulx_rvm64::new(ret, ret, src1, src2);
         self.emit(&MInst::External { inst: inst.into() });
         ret.to_reg()
     }

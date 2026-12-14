@@ -100,35 +100,18 @@ impl dsl::Inst {
         });
     }
 
-    /// `fn mnemonic(&self) -> Cow<'static, str> { ... }`
+    /// `fn mnemonic(&self) -> &'static str { ... }`
     ///
-    /// This is the mnemonic Intel XED prints for this encoding, which is what
-    /// the fuzzer's XED oracle compares against; see
-    /// [`dsl::Inst::xed_mnemonics`].
+    /// This is the Intel-syntax mnemonic XED prints for this encoding, which
+    /// is what the fuzzer's XED oracle compares against; see
+    /// [`dsl::Inst::mnemonic`].
     pub fn generate_mnemonic_function(&self, f: &mut Formatter) {
-        let (reg, mem) = self.xed_mnemonics();
+        let mnemonic = &self.mnemonic;
         fmtln!(f, "#[must_use]");
         fmtln!(f, "#[inline]");
-        f.add_block(
-            &format!("pub fn mnemonic(&self) -> alloc::borrow::Cow<'static, str>"),
-            |f| {
-                let borrow = |m| format!("alloc::borrow::Cow::Borrowed(\"{m}\")");
-                let loc = self.format.uses_memory();
-                match loc {
-                    // The marker is only appended when the `r/m` operand holds
-                    // memory; a memory-only operand always does.
-                    Some(loc) if reg != mem && !loc.is_memory_only() => {
-                        fmtln!(f, "if self.{loc}.is_memory() {{");
-                        f.indent(|f| fmtln!(f, "{}", borrow(&mem)));
-                        fmtln!(f, "}} else {{");
-                        f.indent(|f| fmtln!(f, "{}", borrow(&reg)));
-                        fmtln!(f, "}}");
-                    }
-                    Some(_) if reg != mem => fmtln!(f, "{}", borrow(&mem)),
-                    _ => fmtln!(f, "{}", borrow(&reg)),
-                }
-            },
-        );
+        f.add_block("pub fn mnemonic(&self) -> &'static str", |f| {
+            fmtln!(f, "\"{mnemonic}\"");
+        });
     }
 
     /// `fn encode(&self, ...) { ... }`
@@ -293,13 +276,14 @@ impl dsl::Inst {
                             fmtln!(f, "f.write_str(&name)");
                             return;
                         }
+                        let ptr = self.intel_memory_ptr();
                         for op in self.format.operands.iter() {
                             let location = op.location;
-                            let to_string = location.generate_to_string(op.extension);
+                            let to_string = location.generate_to_string(op.extension, ptr);
                             fmtln!(f, "let {location} = {to_string};");
                         }
                         let nd = self.encoding.is_nd();
-                        let ordered_ops = self.format.generate_att_style_operands(nd);
+                        let ordered_ops = self.format.generate_intel_style_operands(nd);
                         // The implicit-operand and trap annotations, after
                         // `;;`, are ours; XED prints neither.
                         let mut implicit_ops = self.format.generate_implicit_operands();

@@ -3,13 +3,6 @@ use crate::dsl::{align, evex, fmt, inst, r, rex, rw, vex, w};
 
 #[rustfmt::skip] // Keeps instructions on a single line.
 pub fn list() -> Vec<Inst> {
-    // Note that `p{extr,ins}r{w,b}` below operate on 32-bit registers but a
-    // smaller-width memory location. This means that disassembly in Capstone
-    // doesn't match `rm8`, for example. For now pretend both of these are
-    // `rm32` to get disassembly matching Capstone.
-    let r32m8 = rm32;
-    let r32m16 = rm32;
-
     vec![
         // Extract from a single XMM lane.
         inst("extractps", fmt("A", [w(rm32), r(xmm1), r(imm8)]), rex([0x66, 0x0F, 0x3A, 0x17]).r().ib(), (_64b | compat) & sse41).alt(avx, "vextractps_b"),

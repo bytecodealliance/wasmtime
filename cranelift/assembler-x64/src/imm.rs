@@ -5,11 +5,11 @@ use alloc::{format, string::String};
 use core::fmt;
 
 /// This helper function prints the unsigned hexadecimal representation of the
-/// immediate value: e.g., this prints `$0xfe` to represent both the signed `-2`
+/// immediate value: e.g., this prints `0xfe` to represent both the signed `-2`
 /// and the unsigned `254`.
 macro_rules! hexify {
     ($n:expr) => {
-        format!("$0x{:x}", $n)
+        format!("0x{:x}", $n)
     };
 }
 
@@ -18,7 +18,7 @@ macro_rules! hexify_sign_extend {
     ($n:expr, $from:ty => $to:ty) => {{
         let from: $from = $n; // Assert the type we expect.
         let to = <$to>::from(from);
-        format!("$0x{:x}", to)
+        format!("0x{:x}", to)
     }};
 }
 
@@ -58,7 +58,7 @@ impl TryFrom<i32> for Imm8 {
 
 impl fmt::Display for Imm8 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
@@ -143,7 +143,7 @@ impl TryFrom<i32> for Imm16 {
 
 impl fmt::Display for Imm16 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
@@ -232,7 +232,7 @@ impl From<i32> for Imm32 {
 
 impl fmt::Display for Imm32 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
@@ -309,7 +309,7 @@ impl From<u64> for Imm64 {
 
 impl fmt::Display for Imm64 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 

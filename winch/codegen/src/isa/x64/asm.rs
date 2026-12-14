@@ -373,23 +373,23 @@ impl Assembler {
 
     /// Push register.
     pub fn push_r(&mut self, reg: Reg) {
-        let inst = asm::inst::pushq_o::new(reg).into();
+        let inst = asm::inst::push_o64::new(reg).into();
         self.emit(Inst::External { inst });
     }
 
     /// Pop to register.
     pub fn pop_r(&mut self, dst: WritableReg) {
         let writable: WritableGpr = dst.map(Into::into);
-        let inst = asm::inst::popq_o::new(writable).into();
+        let inst = asm::inst::pop_o64::new(writable).into();
         self.emit(Inst::External { inst });
     }
 
     /// Return and pop the given number of stack-argument bytes.
     pub fn ret(&mut self, stack_args_size: u16) {
         let inst = if stack_args_size == 0 {
-            asm::inst::retq_zo::new().into()
+            asm::inst::ret_zo::new().into()
         } else {
-            asm::inst::retq_i::new(stack_args_size).into()
+            asm::inst::ret_i::new(stack_args_size).into()
         };
         self.emit(Inst::External { inst });
     }
@@ -398,10 +398,10 @@ impl Assembler {
     pub fn mov_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst: WritableGpr = dst.map(|r| r.into());
         let inst = match size {
-            OperandSize::S8 => asm::inst::movb_mr::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::movw_mr::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::movl_mr::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::movq_mr::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::mov_mr8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::mov_mr16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::mov_mr32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::mov_mr64::new(dst, src).into(),
             _ => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -412,10 +412,10 @@ impl Assembler {
         assert!(addr.is_offset());
         let dst = Self::to_synthetic_amode(addr, flags);
         let inst = match size {
-            OperandSize::S8 => asm::inst::movb_mr::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::movw_mr::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::movl_mr::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::movq_mr::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::mov_mr8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::mov_mr16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::mov_mr32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::mov_mr64::new(dst, src).into(),
             _ => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -428,14 +428,14 @@ impl Assembler {
         let inst = match size {
             OperandSize::S8 => {
                 let src = i8::try_from(src).unwrap();
-                asm::inst::movb_mi::new(dst, src.cast_unsigned()).into()
+                asm::inst::mov_mi8::new(dst, src.cast_unsigned()).into()
             }
             OperandSize::S16 => {
                 let src = i16::try_from(src).unwrap();
-                asm::inst::movw_mi::new(dst, src.cast_unsigned()).into()
+                asm::inst::mov_mi16::new(dst, src.cast_unsigned()).into()
             }
-            OperandSize::S32 => asm::inst::movl_mi::new(dst, src.cast_unsigned()).into(),
-            OperandSize::S64 => asm::inst::movq_mi_sxl::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::mov_mi32::new(dst, src.cast_unsigned()).into(),
+            OperandSize::S64 => asm::inst::mov_mi64_sxl::new(dst, src).into(),
             _ => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -459,10 +459,10 @@ impl Assembler {
         if let Some(ext) = ext {
             let dst = WritableGpr::from_reg(dst.to_reg().into());
             let inst = match ext.into() {
-                ExtMode::BL => asm::inst::movzbl_rm::new(dst, src).into(),
-                ExtMode::BQ => asm::inst::movzbq_rm::new(dst, src).into(),
-                ExtMode::WL => asm::inst::movzwl_rm::new(dst, src).into(),
-                ExtMode::WQ => asm::inst::movzwq_rm::new(dst, src).into(),
+                ExtMode::BL => asm::inst::movzx_rm32_8::new(dst, src).into(),
+                ExtMode::BQ => asm::inst::movzx_rm64_8::new(dst, src).into(),
+                ExtMode::WL => asm::inst::movzx_rm32_16::new(dst, src).into(),
+                ExtMode::WQ => asm::inst::movzx_rm64_16::new(dst, src).into(),
                 ExtMode::LQ => {
                     // This instruction selection may seem strange but is
                     // correct in 64-bit mode: section 3.4.1.1 of the Intel
@@ -471,13 +471,13 @@ impl Assembler {
                     // destination general-purpose register." This is applicable
                     // beyond `mov` but we use this fact to zero-extend `src`
                     // into `dst`.
-                    asm::inst::movl_rm::new(dst, src).into()
+                    asm::inst::mov_rm32::new(dst, src).into()
                 }
             };
             self.emit(Inst::External { inst });
         } else {
             let dst = WritableGpr::from_reg(dst.to_reg().into());
-            let inst = asm::inst::movq_rm::new(dst, src).into();
+            let inst = asm::inst::mov_rm64::new(dst, src).into();
             self.emit(Inst::External { inst });
         }
     }
@@ -493,11 +493,11 @@ impl Assembler {
         let src = Self::to_synthetic_amode(addr, memflags);
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match ext.into() {
-            ExtMode::BL => asm::inst::movsbl_rm::new(dst, src).into(),
-            ExtMode::BQ => asm::inst::movsbq_rm::new(dst, src).into(),
-            ExtMode::WL => asm::inst::movswl_rm::new(dst, src).into(),
-            ExtMode::WQ => asm::inst::movswq_rm::new(dst, src).into(),
-            ExtMode::LQ => asm::inst::movslq_rm::new(dst, src).into(),
+            ExtMode::BL => asm::inst::movsx_rm32_8::new(dst, src).into(),
+            ExtMode::BQ => asm::inst::movsx_rm64_8::new(dst, src).into(),
+            ExtMode::WL => asm::inst::movsx_rm32_16::new(dst, src).into(),
+            ExtMode::WQ => asm::inst::movsx_rm64_16::new(dst, src).into(),
+            ExtMode::LQ => asm::inst::movsxd_rm64::new(dst, src).into(),
         };
         self.emit(Inst::External { inst });
     }
@@ -506,10 +506,10 @@ impl Assembler {
     pub fn movzx_rr(&mut self, src: Reg, dst: WritableReg, kind: Extend<Zero>) {
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match kind.into() {
-            ExtMode::BL => asm::inst::movzbl_rm::new(dst, src).into(),
-            ExtMode::BQ => asm::inst::movzbq_rm::new(dst, src).into(),
-            ExtMode::WL => asm::inst::movzwl_rm::new(dst, src).into(),
-            ExtMode::WQ => asm::inst::movzwq_rm::new(dst, src).into(),
+            ExtMode::BL => asm::inst::movzx_rm32_8::new(dst, src).into(),
+            ExtMode::BQ => asm::inst::movzx_rm64_8::new(dst, src).into(),
+            ExtMode::WL => asm::inst::movzx_rm32_16::new(dst, src).into(),
+            ExtMode::WQ => asm::inst::movzx_rm64_16::new(dst, src).into(),
             ExtMode::LQ => {
                 // This instruction selection may seem strange but is correct in
                 // 64-bit mode: section 3.4.1.1 of the Intel manual says that
@@ -517,7 +517,7 @@ impl Assembler {
                 // 64-bit result in the destination general-purpose register."
                 // This is applicable beyond `mov` but we use this fact to
                 // zero-extend `src` into `dst`.
-                asm::inst::movl_rm::new(dst, src).into()
+                asm::inst::mov_rm32::new(dst, src).into()
             }
         };
         self.emit(Inst::External { inst });
@@ -527,11 +527,11 @@ impl Assembler {
     pub fn movsx_rr(&mut self, src: Reg, dst: WritableReg, kind: Extend<Signed>) {
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match kind.into() {
-            ExtMode::BL => asm::inst::movsbl_rm::new(dst, src).into(),
-            ExtMode::BQ => asm::inst::movsbq_rm::new(dst, src).into(),
-            ExtMode::WL => asm::inst::movswl_rm::new(dst, src).into(),
-            ExtMode::WQ => asm::inst::movswq_rm::new(dst, src).into(),
-            ExtMode::LQ => asm::inst::movslq_rm::new(dst, src).into(),
+            ExtMode::BL => asm::inst::movsx_rm32_8::new(dst, src).into(),
+            ExtMode::BQ => asm::inst::movsx_rm64_8::new(dst, src).into(),
+            ExtMode::WL => asm::inst::movsx_rm32_16::new(dst, src).into(),
+            ExtMode::WQ => asm::inst::movsx_rm64_16::new(dst, src).into(),
+            ExtMode::LQ => asm::inst::movsxd_rm64::new(dst, src).into(),
         };
         self.emit(Inst::External { inst });
     }
@@ -544,28 +544,28 @@ impl Assembler {
         let dst: WritableGpr = dst.map(Into::into);
         let inst = match size {
             S8 | S16 | S32 => match cc {
-                Eq => asm::inst::cmovel_rm::new(dst, src).into(),
-                Ne => asm::inst::cmovnel_rm::new(dst, src).into(),
-                LtS => asm::inst::cmovll_rm::new(dst, src).into(),
-                LtU => asm::inst::cmovbl_rm::new(dst, src).into(),
-                GtS => asm::inst::cmovgl_rm::new(dst, src).into(),
-                GtU => asm::inst::cmoval_rm::new(dst, src).into(),
-                LeS => asm::inst::cmovlel_rm::new(dst, src).into(),
-                LeU => asm::inst::cmovbel_rm::new(dst, src).into(),
-                GeS => asm::inst::cmovgel_rm::new(dst, src).into(),
-                GeU => asm::inst::cmovael_rm::new(dst, src).into(),
+                Eq => asm::inst::cmovz_rm32::new(dst, src).into(),
+                Ne => asm::inst::cmovnz_rm32::new(dst, src).into(),
+                LtS => asm::inst::cmovl_rm32::new(dst, src).into(),
+                LtU => asm::inst::cmovb_rm32::new(dst, src).into(),
+                GtS => asm::inst::cmovnle_rm32::new(dst, src).into(),
+                GtU => asm::inst::cmovnbe_rm32::new(dst, src).into(),
+                LeS => asm::inst::cmovle_rm32::new(dst, src).into(),
+                LeU => asm::inst::cmovbe_rm32::new(dst, src).into(),
+                GeS => asm::inst::cmovnl_rm32::new(dst, src).into(),
+                GeU => asm::inst::cmovnb_rm32::new(dst, src).into(),
             },
             S64 => match cc {
-                Eq => asm::inst::cmoveq_rm::new(dst, src).into(),
-                Ne => asm::inst::cmovneq_rm::new(dst, src).into(),
-                LtS => asm::inst::cmovlq_rm::new(dst, src).into(),
-                LtU => asm::inst::cmovbq_rm::new(dst, src).into(),
-                GtS => asm::inst::cmovgq_rm::new(dst, src).into(),
-                GtU => asm::inst::cmovaq_rm::new(dst, src).into(),
-                LeS => asm::inst::cmovleq_rm::new(dst, src).into(),
-                LeU => asm::inst::cmovbeq_rm::new(dst, src).into(),
-                GeS => asm::inst::cmovgeq_rm::new(dst, src).into(),
-                GeU => asm::inst::cmovaeq_rm::new(dst, src).into(),
+                Eq => asm::inst::cmovz_rm64::new(dst, src).into(),
+                Ne => asm::inst::cmovnz_rm64::new(dst, src).into(),
+                LtS => asm::inst::cmovl_rm64::new(dst, src).into(),
+                LtU => asm::inst::cmovb_rm64::new(dst, src).into(),
+                GtS => asm::inst::cmovnle_rm64::new(dst, src).into(),
+                GtU => asm::inst::cmovnbe_rm64::new(dst, src).into(),
+                LeS => asm::inst::cmovle_rm64::new(dst, src).into(),
+                LeU => asm::inst::cmovbe_rm64::new(dst, src).into(),
+                GeS => asm::inst::cmovnl_rm64::new(dst, src).into(),
+                GeU => asm::inst::cmovnb_rm64::new(dst, src).into(),
             },
             _ => unreachable!(),
         };
@@ -748,10 +748,10 @@ impl Assembler {
     pub fn sub_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::subb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::subw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::subl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::subq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::sub_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::sub_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::sub_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::sub_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -761,10 +761,10 @@ impl Assembler {
     pub fn sub_ir(&mut self, imm: i32, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::subb_mi::new(dst, u8::try_from(imm).unwrap()).into(),
-            OperandSize::S16 => asm::inst::subw_mi::new(dst, u16::try_from(imm).unwrap()).into(),
-            OperandSize::S32 => asm::inst::subl_mi::new(dst, imm as u32).into(),
-            OperandSize::S64 => asm::inst::subq_mi_sxl::new(dst, imm).into(),
+            OperandSize::S8 => asm::inst::sub_mi8::new(dst, u8::try_from(imm).unwrap()).into(),
+            OperandSize::S16 => asm::inst::sub_mi16::new(dst, u16::try_from(imm).unwrap()).into(),
+            OperandSize::S32 => asm::inst::sub_mi32::new(dst, imm as u32).into(),
+            OperandSize::S64 => asm::inst::sub_mi64_sxl::new(dst, imm).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -774,10 +774,10 @@ impl Assembler {
     pub fn and_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::andb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::andw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::andl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::andq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::and_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::and_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::and_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::and_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -786,10 +786,10 @@ impl Assembler {
     pub fn and_ir(&mut self, imm: i32, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::andb_mi::new(dst, u8::try_from(imm).unwrap()).into(),
-            OperandSize::S16 => asm::inst::andw_mi::new(dst, u16::try_from(imm).unwrap()).into(),
-            OperandSize::S32 => asm::inst::andl_mi::new(dst, imm as u32).into(),
-            OperandSize::S64 => asm::inst::andq_mi_sxl::new(dst, imm).into(),
+            OperandSize::S8 => asm::inst::and_mi8::new(dst, u8::try_from(imm).unwrap()).into(),
+            OperandSize::S16 => asm::inst::and_mi16::new(dst, u16::try_from(imm).unwrap()).into(),
+            OperandSize::S32 => asm::inst::and_mi32::new(dst, imm as u32).into(),
+            OperandSize::S64 => asm::inst::and_mi64_sxl::new(dst, imm).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -897,10 +897,10 @@ impl Assembler {
         use OperandSize::*;
         let dst = pair_xmm(dst);
         let inst = match (src_size, dst_size) {
-            (S32, S32) => asm::inst::cvtsi2ssl_a::new(dst, src).into(),
-            (S32, S64) => asm::inst::cvtsi2sdl_a::new(dst, src).into(),
-            (S64, S32) => asm::inst::cvtsi2ssq_a::new(dst, src).into(),
-            (S64, S64) => asm::inst::cvtsi2sdq_a::new(dst, src).into(),
+            (S32, S32) => asm::inst::cvtsi2ss_a::new(dst, src).into(),
+            (S32, S64) => asm::inst::cvtsi2sd_a::new(dst, src).into(),
+            (S64, S32) => asm::inst::cvtsi2ss_aq::new(dst, src).into(),
+            (S64, S64) => asm::inst::cvtsi2sd_aq::new(dst, src).into(),
             _ => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -945,10 +945,10 @@ impl Assembler {
     pub fn or_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::orb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::orw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::orl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::orq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::or_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::or_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::or_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::or_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -957,10 +957,10 @@ impl Assembler {
     pub fn or_ir(&mut self, imm: i32, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::orb_mi::new(dst, u8::try_from(imm).unwrap()).into(),
-            OperandSize::S16 => asm::inst::orw_mi::new(dst, u16::try_from(imm).unwrap()).into(),
-            OperandSize::S32 => asm::inst::orl_mi::new(dst, imm as u32).into(),
-            OperandSize::S64 => asm::inst::orq_mi_sxl::new(dst, imm).into(),
+            OperandSize::S8 => asm::inst::or_mi8::new(dst, u8::try_from(imm).unwrap()).into(),
+            OperandSize::S16 => asm::inst::or_mi16::new(dst, u16::try_from(imm).unwrap()).into(),
+            OperandSize::S32 => asm::inst::or_mi32::new(dst, imm as u32).into(),
+            OperandSize::S64 => asm::inst::or_mi64_sxl::new(dst, imm).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -980,10 +980,10 @@ impl Assembler {
     pub fn xor_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::xorb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::xorw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::xorl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::xorq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::xor_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::xor_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::xor_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::xor_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -992,10 +992,10 @@ impl Assembler {
     pub fn xor_ir(&mut self, imm: i32, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::xorb_mi::new(dst, u8::try_from(imm).unwrap()).into(),
-            OperandSize::S16 => asm::inst::xorw_mi::new(dst, u16::try_from(imm).unwrap()).into(),
-            OperandSize::S32 => asm::inst::xorl_mi::new(dst, imm as u32).into(),
-            OperandSize::S64 => asm::inst::xorq_mi_sxl::new(dst, imm).into(),
+            OperandSize::S8 => asm::inst::xor_mi8::new(dst, u8::try_from(imm).unwrap()).into(),
+            OperandSize::S16 => asm::inst::xor_mi16::new(dst, u16::try_from(imm).unwrap()).into(),
+            OperandSize::S32 => asm::inst::xor_mi32::new(dst, imm as u32).into(),
+            OperandSize::S64 => asm::inst::xor_mi64_sxl::new(dst, imm).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1017,20 +1017,20 @@ impl Assembler {
         let dst = pair_gpr(dst);
         let src: Gpr = src.into();
         let inst = match (kind, size) {
-            (ShiftKind::Shl, OperandSize::S32) => asm::inst::shll_mc::new(dst, src).into(),
-            (ShiftKind::Shl, OperandSize::S64) => asm::inst::shlq_mc::new(dst, src).into(),
+            (ShiftKind::Shl, OperandSize::S32) => asm::inst::shl_mc32::new(dst, src).into(),
+            (ShiftKind::Shl, OperandSize::S64) => asm::inst::shl_mc64::new(dst, src).into(),
             (ShiftKind::Shl, _) => todo!(),
-            (ShiftKind::ShrS, OperandSize::S32) => asm::inst::sarl_mc::new(dst, src).into(),
-            (ShiftKind::ShrS, OperandSize::S64) => asm::inst::sarq_mc::new(dst, src).into(),
+            (ShiftKind::ShrS, OperandSize::S32) => asm::inst::sar_mc32::new(dst, src).into(),
+            (ShiftKind::ShrS, OperandSize::S64) => asm::inst::sar_mc64::new(dst, src).into(),
             (ShiftKind::ShrS, _) => todo!(),
-            (ShiftKind::ShrU, OperandSize::S32) => asm::inst::shrl_mc::new(dst, src).into(),
-            (ShiftKind::ShrU, OperandSize::S64) => asm::inst::shrq_mc::new(dst, src).into(),
+            (ShiftKind::ShrU, OperandSize::S32) => asm::inst::shr_mc32::new(dst, src).into(),
+            (ShiftKind::ShrU, OperandSize::S64) => asm::inst::shr_mc64::new(dst, src).into(),
             (ShiftKind::ShrU, _) => todo!(),
-            (ShiftKind::Rotl, OperandSize::S32) => asm::inst::roll_mc::new(dst, src).into(),
-            (ShiftKind::Rotl, OperandSize::S64) => asm::inst::rolq_mc::new(dst, src).into(),
+            (ShiftKind::Rotl, OperandSize::S32) => asm::inst::rol_mc32::new(dst, src).into(),
+            (ShiftKind::Rotl, OperandSize::S64) => asm::inst::rol_mc64::new(dst, src).into(),
             (ShiftKind::Rotl, _) => todo!(),
-            (ShiftKind::Rotr, OperandSize::S32) => asm::inst::rorl_mc::new(dst, src).into(),
-            (ShiftKind::Rotr, OperandSize::S64) => asm::inst::rorq_mc::new(dst, src).into(),
+            (ShiftKind::Rotr, OperandSize::S32) => asm::inst::ror_mc32::new(dst, src).into(),
+            (ShiftKind::Rotr, OperandSize::S64) => asm::inst::ror_mc64::new(dst, src).into(),
             (ShiftKind::Rotr, _) => todo!(),
         };
         self.emit(Inst::External { inst });
@@ -1040,20 +1040,20 @@ impl Assembler {
     pub fn shift_ir(&mut self, imm: u8, dst: WritableReg, kind: ShiftKind, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match (kind, size) {
-            (ShiftKind::Shl, OperandSize::S32) => asm::inst::shll_mi::new(dst, imm).into(),
-            (ShiftKind::Shl, OperandSize::S64) => asm::inst::shlq_mi::new(dst, imm).into(),
+            (ShiftKind::Shl, OperandSize::S32) => asm::inst::shl_mi32::new(dst, imm).into(),
+            (ShiftKind::Shl, OperandSize::S64) => asm::inst::shl_mi64::new(dst, imm).into(),
             (ShiftKind::Shl, _) => todo!(),
-            (ShiftKind::ShrS, OperandSize::S32) => asm::inst::sarl_mi::new(dst, imm).into(),
-            (ShiftKind::ShrS, OperandSize::S64) => asm::inst::sarq_mi::new(dst, imm).into(),
+            (ShiftKind::ShrS, OperandSize::S32) => asm::inst::sar_mi32::new(dst, imm).into(),
+            (ShiftKind::ShrS, OperandSize::S64) => asm::inst::sar_mi64::new(dst, imm).into(),
             (ShiftKind::ShrS, _) => todo!(),
-            (ShiftKind::ShrU, OperandSize::S32) => asm::inst::shrl_mi::new(dst, imm).into(),
-            (ShiftKind::ShrU, OperandSize::S64) => asm::inst::shrq_mi::new(dst, imm).into(),
+            (ShiftKind::ShrU, OperandSize::S32) => asm::inst::shr_mi32::new(dst, imm).into(),
+            (ShiftKind::ShrU, OperandSize::S64) => asm::inst::shr_mi64::new(dst, imm).into(),
             (ShiftKind::ShrU, _) => todo!(),
-            (ShiftKind::Rotl, OperandSize::S32) => asm::inst::roll_mi::new(dst, imm).into(),
-            (ShiftKind::Rotl, OperandSize::S64) => asm::inst::rolq_mi::new(dst, imm).into(),
+            (ShiftKind::Rotl, OperandSize::S32) => asm::inst::rol_mi32::new(dst, imm).into(),
+            (ShiftKind::Rotl, OperandSize::S64) => asm::inst::rol_mi64::new(dst, imm).into(),
             (ShiftKind::Rotl, _) => todo!(),
-            (ShiftKind::Rotr, OperandSize::S32) => asm::inst::rorl_mi::new(dst, imm).into(),
-            (ShiftKind::Rotr, OperandSize::S64) => asm::inst::rorq_mi::new(dst, imm).into(),
+            (ShiftKind::Rotr, OperandSize::S32) => asm::inst::ror_mi32::new(dst, imm).into(),
+            (ShiftKind::Rotr, OperandSize::S64) => asm::inst::ror_mi64::new(dst, imm).into(),
             (ShiftKind::Rotr, _) => todo!(),
         };
         self.emit(Inst::External { inst });
@@ -1082,8 +1082,8 @@ impl Assembler {
                 let ext_dst: WritableGpr = dst.1.into();
                 let ext_src: Gpr = dst.0.into();
                 let inst = match size {
-                    OperandSize::S32 => asm::inst::cltd_zo::new(ext_dst, ext_src).into(),
-                    OperandSize::S64 => asm::inst::cqto_zo::new(ext_dst, ext_src).into(),
+                    OperandSize::S32 => asm::inst::cdq_zo::new(ext_dst, ext_src).into(),
+                    OperandSize::S64 => asm::inst::cqo_zo::new(ext_dst, ext_src).into(),
                     _ => unimplemented!(),
                 };
                 self.emit(Inst::External { inst });
@@ -1104,16 +1104,16 @@ impl Assembler {
         let dst1 = pair_gpr(writable!(dst.1));
         let inst = match (kind, size) {
             (DivKind::Signed, OperandSize::S32) => {
-                asm::inst::idivl_m::new(dst0, dst1, divisor, trap).into()
+                asm::inst::idiv_m32::new(dst0, dst1, divisor, trap).into()
             }
             (DivKind::Unsigned, OperandSize::S32) => {
-                asm::inst::divl_m::new(dst0, dst1, divisor, trap).into()
+                asm::inst::div_m32::new(dst0, dst1, divisor, trap).into()
             }
             (DivKind::Signed, OperandSize::S64) => {
-                asm::inst::idivq_m::new(dst0, dst1, divisor, trap).into()
+                asm::inst::idiv_m64::new(dst0, dst1, divisor, trap).into()
             }
             (DivKind::Unsigned, OperandSize::S64) => {
-                asm::inst::divq_m::new(dst0, dst1, divisor, trap).into()
+                asm::inst::div_m64::new(dst0, dst1, divisor, trap).into()
             }
             _ => todo!(),
         };
@@ -1139,8 +1139,8 @@ impl Assembler {
                 // instruction for this operation.
                 let ext_src: Gpr = dst.0.into();
                 let inst = match size {
-                    OperandSize::S32 => asm::inst::cltd_zo::new(ext_dst, ext_src).into(),
-                    OperandSize::S64 => asm::inst::cqto_zo::new(ext_dst, ext_src).into(),
+                    OperandSize::S32 => asm::inst::cdq_zo::new(ext_dst, ext_src).into(),
+                    OperandSize::S64 => asm::inst::cqo_zo::new(ext_dst, ext_src).into(),
                     _ => unimplemented!(),
                 };
                 self.emit(Inst::External { inst });
@@ -1162,8 +1162,8 @@ impl Assembler {
                 let dst1 = pair_gpr(writable!(dst.1));
                 let trap = TrapCode::INTEGER_DIVISION_BY_ZERO;
                 let inst = match size {
-                    OperandSize::S32 => asm::inst::divl_m::new(dst0, dst1, divisor, trap).into(),
-                    OperandSize::S64 => asm::inst::divq_m::new(dst0, dst1, divisor, trap).into(),
+                    OperandSize::S32 => asm::inst::div_m32::new(dst0, dst1, divisor, trap).into(),
+                    OperandSize::S64 => asm::inst::div_m64::new(dst0, dst1, divisor, trap).into(),
                     _ => todo!(),
                 };
                 self.emit(Inst::External { inst });
@@ -1177,9 +1177,9 @@ impl Assembler {
         let src = dst.to_reg();
         let dst: WritableGpr = dst.to_reg().into();
         let inst = match size {
-            S16 => asm::inst::imulw_rmi::new(dst, src, u16::try_from(imm).unwrap()).into(),
-            S32 => asm::inst::imull_rmi::new(dst, src, imm as u32).into(),
-            S64 => asm::inst::imulq_rmi_sxl::new(dst, src, imm).into(),
+            S16 => asm::inst::imul_rmi16::new(dst, src, u16::try_from(imm).unwrap()).into(),
+            S32 => asm::inst::imul_rmi32::new(dst, src, imm as u32).into(),
+            S64 => asm::inst::imul_rmi64_sxl::new(dst, src, imm).into(),
             S8 | S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1190,9 +1190,9 @@ impl Assembler {
         use OperandSize::*;
         let dst = pair_gpr(dst);
         let inst = match size {
-            S16 => asm::inst::imulw_rm::new(dst, src).into(),
-            S32 => asm::inst::imull_rm::new(dst, src).into(),
-            S64 => asm::inst::imulq_rm::new(dst, src).into(),
+            S16 => asm::inst::imul_rm16::new(dst, src).into(),
+            S32 => asm::inst::imul_rm32::new(dst, src).into(),
+            S64 => asm::inst::imul_rm64::new(dst, src).into(),
             S8 | S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1202,10 +1202,10 @@ impl Assembler {
     pub fn add_ir(&mut self, imm: i32, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::addb_mi::new(dst, u8::try_from(imm).unwrap()).into(),
-            OperandSize::S16 => asm::inst::addw_mi::new(dst, u16::try_from(imm).unwrap()).into(),
-            OperandSize::S32 => asm::inst::addl_mi::new(dst, imm as u32).into(),
-            OperandSize::S64 => asm::inst::addq_mi_sxl::new(dst, imm).into(),
+            OperandSize::S8 => asm::inst::add_mi8::new(dst, u8::try_from(imm).unwrap()).into(),
+            OperandSize::S16 => asm::inst::add_mi16::new(dst, u16::try_from(imm).unwrap()).into(),
+            OperandSize::S32 => asm::inst::add_mi32::new(dst, imm as u32).into(),
+            OperandSize::S64 => asm::inst::add_mi64_sxl::new(dst, imm).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1213,7 +1213,7 @@ impl Assembler {
 
     /// Add a sign-extended 8-bit immediate to a 64-bit register.
     pub fn add_ir8(&mut self, imm: i8, dst: WritableReg) {
-        let inst = asm::inst::addq_mi_sxb::new(pair_gpr(dst), imm).into();
+        let inst = asm::inst::add_mi64_sxb::new(pair_gpr(dst), imm).into();
         self.emit(Inst::External { inst });
     }
 
@@ -1221,10 +1221,10 @@ impl Assembler {
     pub fn add_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::addb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::addw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::addl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::addq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::add_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::add_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::add_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::add_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1241,10 +1241,10 @@ impl Assembler {
         let mem = Self::to_synthetic_amode(&addr, flags);
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::lock_xaddb_mr::new(mem, dst).into(),
-            OperandSize::S16 => asm::inst::lock_xaddw_mr::new(mem, dst).into(),
-            OperandSize::S32 => asm::inst::lock_xaddl_mr::new(mem, dst).into(),
-            OperandSize::S64 => asm::inst::lock_xaddq_mr::new(mem, dst).into(),
+            OperandSize::S8 => asm::inst::lock_xadd_mr8::new(mem, dst).into(),
+            OperandSize::S16 => asm::inst::lock_xadd_mr16::new(mem, dst).into(),
+            OperandSize::S32 => asm::inst::lock_xadd_mr32::new(mem, dst).into(),
+            OperandSize::S64 => asm::inst::lock_xadd_mr64::new(mem, dst).into(),
             OperandSize::S128 => unimplemented!(),
         };
 
@@ -1284,10 +1284,10 @@ impl Assembler {
         let mem = Self::to_synthetic_amode(&addr, flags);
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::xchgb_rm::new(dst, mem).into(),
-            OperandSize::S16 => asm::inst::xchgw_rm::new(dst, mem).into(),
-            OperandSize::S32 => asm::inst::xchgl_rm::new(dst, mem).into(),
-            OperandSize::S64 => asm::inst::xchgq_rm::new(dst, mem).into(),
+            OperandSize::S8 => asm::inst::xchg_rm8::new(dst, mem).into(),
+            OperandSize::S16 => asm::inst::xchg_rm16::new(dst, mem).into(),
+            OperandSize::S32 => asm::inst::xchg_rm32::new(dst, mem).into(),
+            OperandSize::S64 => asm::inst::xchg_rm64::new(dst, mem).into(),
             OperandSize::S128 => unimplemented!(),
         };
 
@@ -1305,10 +1305,10 @@ impl Assembler {
         let mem = Self::to_synthetic_amode(&addr, flags);
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::lock_cmpxchgb_mr::new(mem, replacement, dst).into(),
-            OperandSize::S16 => asm::inst::lock_cmpxchgw_mr::new(mem, replacement, dst).into(),
-            OperandSize::S32 => asm::inst::lock_cmpxchgl_mr::new(mem, replacement, dst).into(),
-            OperandSize::S64 => asm::inst::lock_cmpxchgq_mr::new(mem, replacement, dst).into(),
+            OperandSize::S8 => asm::inst::lock_cmpxchg_mr8::new(mem, replacement, dst).into(),
+            OperandSize::S16 => asm::inst::lock_cmpxchg_mr16::new(mem, replacement, dst).into(),
+            OperandSize::S32 => asm::inst::lock_cmpxchg_mr32::new(mem, replacement, dst).into(),
+            OperandSize::S64 => asm::inst::lock_cmpxchg_mr64::new(mem, replacement, dst).into(),
             OperandSize::S128 => unimplemented!(),
         };
 
@@ -1319,22 +1319,22 @@ impl Assembler {
         let inst = match size {
             OperandSize::S8 => {
                 let imm = i8::try_from(imm).unwrap();
-                asm::inst::cmpb_mi::new(src1, imm.cast_unsigned()).into()
+                asm::inst::cmp_mi8::new(src1, imm.cast_unsigned()).into()
             }
             OperandSize::S16 => match i8::try_from(imm) {
-                Ok(imm8) => asm::inst::cmpw_mi_sxb::new(src1, imm8).into(),
+                Ok(imm8) => asm::inst::cmp_mi16_sxb::new(src1, imm8).into(),
                 Err(_) => {
-                    asm::inst::cmpw_mi::new(src1, i16::try_from(imm).unwrap().cast_unsigned())
+                    asm::inst::cmp_mi16::new(src1, i16::try_from(imm).unwrap().cast_unsigned())
                         .into()
                 }
             },
             OperandSize::S32 => match i8::try_from(imm) {
-                Ok(imm8) => asm::inst::cmpl_mi_sxb::new(src1, imm8).into(),
-                Err(_) => asm::inst::cmpl_mi::new(src1, imm.cast_unsigned()).into(),
+                Ok(imm8) => asm::inst::cmp_mi32_sxb::new(src1, imm8).into(),
+                Err(_) => asm::inst::cmp_mi32::new(src1, imm.cast_unsigned()).into(),
             },
             OperandSize::S64 => match i8::try_from(imm) {
-                Ok(imm8) => asm::inst::cmpq_mi_sxb::new(src1, imm8).into(),
-                Err(_) => asm::inst::cmpq_mi::new(src1, imm).into(),
+                Ok(imm8) => asm::inst::cmp_mi64_sxb::new(src1, imm8).into(),
+                Err(_) => asm::inst::cmp_mi64::new(src1, imm).into(),
             },
             OperandSize::S128 => unimplemented!(),
         };
@@ -1344,10 +1344,10 @@ impl Assembler {
 
     pub fn cmp_rr(&mut self, src1: Reg, src2: Reg, size: OperandSize) {
         let inst = match size {
-            OperandSize::S8 => asm::inst::cmpb_rm::new(src1, src2).into(),
-            OperandSize::S16 => asm::inst::cmpw_rm::new(src1, src2).into(),
-            OperandSize::S32 => asm::inst::cmpl_rm::new(src1, src2).into(),
-            OperandSize::S64 => asm::inst::cmpq_rm::new(src1, src2).into(),
+            OperandSize::S8 => asm::inst::cmp_rm8::new(src1, src2).into(),
+            OperandSize::S16 => asm::inst::cmp_rm16::new(src1, src2).into(),
+            OperandSize::S32 => asm::inst::cmp_rm32::new(src1, src2).into(),
+            OperandSize::S64 => asm::inst::cmp_rm64::new(src1, src2).into(),
             OperandSize::S128 => unimplemented!(),
         };
 
@@ -1372,9 +1372,9 @@ impl Assembler {
         );
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match size {
-            OperandSize::S16 => asm::inst::popcntw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::popcntl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::popcntq_rm::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::popcnt_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::popcnt_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::popcnt_rm64::new(dst, src).into(),
             OperandSize::S8 | OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1383,10 +1383,10 @@ impl Assembler {
     /// Emit a test instruction with two register operands.
     pub fn test_rr(&mut self, src1: Reg, src2: Reg, size: OperandSize) {
         let inst = match size {
-            OperandSize::S8 => asm::inst::testb_mr::new(src1, src2).into(),
-            OperandSize::S16 => asm::inst::testw_mr::new(src1, src2).into(),
-            OperandSize::S32 => asm::inst::testl_mr::new(src1, src2).into(),
-            OperandSize::S64 => asm::inst::testq_mr::new(src1, src2).into(),
+            OperandSize::S8 => asm::inst::test_mr8::new(src1, src2).into(),
+            OperandSize::S16 => asm::inst::test_mr16::new(src1, src2).into(),
+            OperandSize::S32 => asm::inst::test_mr32::new(src1, src2).into(),
+            OperandSize::S64 => asm::inst::test_mr64::new(src1, src2).into(),
             OperandSize::S128 => unimplemented!(),
         };
 
@@ -1415,32 +1415,27 @@ impl Assembler {
         // Clear the dst register or bits 1 to 31 may be incorrectly set.
         // Don't use xor since it updates the status register.
         let dst: WritableGpr = dst.map(Into::into);
-        let inst = asm::inst::movl_oi::new(dst, 0).into();
+        let inst = asm::inst::mov_oi32::new(dst, 0).into();
         self.emit(Inst::External { inst });
 
         // Copy correct bit from status register into dst register.
-        //
-        // Note that some of these mnemonics don't match exactly and that's
-        // intentional as there are multiple mnemonics for the same encoding in
-        // some cases and the assembler picked ones that match Capstone rather
-        // than Cranelift.
         let inst = match cc {
-            CC::O => asm::inst::seto_m::new(dst).into(),
-            CC::NO => asm::inst::setno_m::new(dst).into(),
-            CC::B => asm::inst::setb_m::new(dst).into(),
-            CC::NB => asm::inst::setae_m::new(dst).into(), //  nb == ae
-            CC::Z => asm::inst::sete_m::new(dst).into(),   //   z ==  e
-            CC::NZ => asm::inst::setne_m::new(dst).into(), //  nz == ne
-            CC::BE => asm::inst::setbe_m::new(dst).into(),
-            CC::NBE => asm::inst::seta_m::new(dst).into(), // nbe ==  a
-            CC::S => asm::inst::sets_m::new(dst).into(),
-            CC::NS => asm::inst::setns_m::new(dst).into(),
-            CC::L => asm::inst::setl_m::new(dst).into(),
-            CC::NL => asm::inst::setge_m::new(dst).into(), //  nl == ge
-            CC::LE => asm::inst::setle_m::new(dst).into(),
-            CC::NLE => asm::inst::setg_m::new(dst).into(), // nle ==  g
-            CC::P => asm::inst::setp_m::new(dst).into(),
-            CC::NP => asm::inst::setnp_m::new(dst).into(),
+            CC::O => asm::inst::seto_m8::new(dst).into(),
+            CC::NO => asm::inst::setno_m8::new(dst).into(),
+            CC::B => asm::inst::setb_m8::new(dst).into(),
+            CC::NB => asm::inst::setnb_m8::new(dst).into(),
+            CC::Z => asm::inst::setz_m8::new(dst).into(),
+            CC::NZ => asm::inst::setnz_m8::new(dst).into(),
+            CC::BE => asm::inst::setbe_m8::new(dst).into(),
+            CC::NBE => asm::inst::setnbe_m8::new(dst).into(),
+            CC::S => asm::inst::sets_m8::new(dst).into(),
+            CC::NS => asm::inst::setns_m8::new(dst).into(),
+            CC::L => asm::inst::setl_m8::new(dst).into(),
+            CC::NL => asm::inst::setnl_m8::new(dst).into(),
+            CC::LE => asm::inst::setle_m8::new(dst).into(),
+            CC::NLE => asm::inst::setnle_m8::new(dst).into(),
+            CC::P => asm::inst::setp_m8::new(dst).into(),
+            CC::NP => asm::inst::setnp_m8::new(dst).into(),
         };
         self.emit(Inst::External { inst });
     }
@@ -1451,9 +1446,9 @@ impl Assembler {
         assert!(self.isa_flags.has_lzcnt(), "Requires has_lzcnt flag");
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match size {
-            OperandSize::S16 => asm::inst::lzcntw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::lzcntl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::lzcntq_rm::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::lzcnt_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::lzcnt_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::lzcnt_rm64::new(dst, src).into(),
             OperandSize::S8 | OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1465,9 +1460,9 @@ impl Assembler {
         assert!(self.isa_flags.has_bmi1(), "Requires has_bmi1 flag");
         let dst = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match size {
-            OperandSize::S16 => asm::inst::tzcntw_a::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::tzcntl_a::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::tzcntq_a::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::tzcnt_a16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::tzcnt_a32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::tzcnt_a64::new(dst, src).into(),
             OperandSize::S8 | OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1478,9 +1473,9 @@ impl Assembler {
     pub fn bsr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst: WritableGpr = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match size {
-            OperandSize::S16 => asm::inst::bsrw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::bsrl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::bsrq_rm::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::bsr_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::bsr_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::bsr_rm64::new(dst, src).into(),
             OperandSize::S8 | OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1493,10 +1488,10 @@ impl Assembler {
             write: WritableGpr::from_reg(write.to_reg().into()),
         };
         let inst = match size {
-            OperandSize::S8 => asm::inst::negb_m::new(gpr).into(),
-            OperandSize::S16 => asm::inst::negw_m::new(gpr).into(),
-            OperandSize::S32 => asm::inst::negl_m::new(gpr).into(),
-            OperandSize::S64 => asm::inst::negq_m::new(gpr).into(),
+            OperandSize::S8 => asm::inst::neg_m8::new(gpr).into(),
+            OperandSize::S16 => asm::inst::neg_m16::new(gpr).into(),
+            OperandSize::S32 => asm::inst::neg_m32::new(gpr).into(),
+            OperandSize::S64 => asm::inst::neg_m64::new(gpr).into(),
             OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1507,9 +1502,9 @@ impl Assembler {
     pub fn bsf(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst: WritableGpr = WritableGpr::from_reg(dst.to_reg().into());
         let inst = match size {
-            OperandSize::S16 => asm::inst::bsfw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::bsfl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::bsfq_rm::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::bsf_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::bsf_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::bsf_rm64::new(dst, src).into(),
             OperandSize::S8 | OperandSize::S128 => unreachable!(),
         };
         self.emit(Inst::External { inst });
@@ -1648,7 +1643,7 @@ impl Assembler {
     /// Emit a tail jump to an unknown location through a register.
     pub fn tail_jump_with_reg(&mut self, callee: Reg) {
         let callee = Gpr::unwrap_new(callee.into());
-        let inst = asm::inst::jmpq_m::new(callee).into();
+        let inst = asm::inst::jmp_m64::new(callee).into();
         self.emit(Inst::External { inst });
         self.buffer.add_call_site();
     }
@@ -1718,9 +1713,9 @@ impl Assembler {
         let addr = Self::to_synthetic_amode(addr, MemFlagsData::trusted());
         let dst: WritableGpr = dst.map(Into::into);
         let inst = match size {
-            OperandSize::S16 => asm::inst::leaw_rm::new(dst, addr).into(),
-            OperandSize::S32 => asm::inst::leal_rm::new(dst, addr).into(),
-            OperandSize::S64 => asm::inst::leaq_rm::new(dst, addr).into(),
+            OperandSize::S16 => asm::inst::lea_rm16::new(dst, addr).into(),
+            OperandSize::S32 => asm::inst::lea_rm32::new(dst, addr).into(),
+            OperandSize::S64 => asm::inst::lea_rm64::new(dst, addr).into(),
             OperandSize::S8 | OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1729,10 +1724,10 @@ impl Assembler {
     pub fn adc_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::adcb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::adcw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::adcl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::adcq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::adc_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::adc_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::adc_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::adc_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1741,10 +1736,10 @@ impl Assembler {
     pub fn sbb_rr(&mut self, src: Reg, dst: WritableReg, size: OperandSize) {
         let dst = pair_gpr(dst);
         let inst = match size {
-            OperandSize::S8 => asm::inst::sbbb_rm::new(dst, src).into(),
-            OperandSize::S16 => asm::inst::sbbw_rm::new(dst, src).into(),
-            OperandSize::S32 => asm::inst::sbbl_rm::new(dst, src).into(),
-            OperandSize::S64 => asm::inst::sbbq_rm::new(dst, src).into(),
+            OperandSize::S8 => asm::inst::sbb_rm8::new(dst, src).into(),
+            OperandSize::S16 => asm::inst::sbb_rm16::new(dst, src).into(),
+            OperandSize::S32 => asm::inst::sbb_rm32::new(dst, src).into(),
+            OperandSize::S64 => asm::inst::sbb_rm64::new(dst, src).into(),
             OperandSize::S128 => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -1772,14 +1767,14 @@ impl Assembler {
             assert_eq!(dst_lo, dst_hi);
         }
         let inst = match (size, kind) {
-            (S8, Unsigned) => asm::inst::mulb_m::new(rax, rhs).into(),
-            (S8, Signed) => asm::inst::imulb_m::new(rax, rhs).into(),
-            (S16, Unsigned) => asm::inst::mulw_m::new(rax, rdx, rhs).into(),
-            (S16, Signed) => asm::inst::imulw_m::new(rax, rdx, rhs).into(),
-            (S32, Unsigned) => asm::inst::mull_m::new(rax, rdx, rhs).into(),
-            (S32, Signed) => asm::inst::imull_m::new(rax, rdx, rhs).into(),
-            (S64, Unsigned) => asm::inst::mulq_m::new(rax, rdx, rhs).into(),
-            (S64, Signed) => asm::inst::imulq_m::new(rax, rdx, rhs).into(),
+            (S8, Unsigned) => asm::inst::mul_m8::new(rax, rhs).into(),
+            (S8, Signed) => asm::inst::imul_m8::new(rax, rhs).into(),
+            (S16, Unsigned) => asm::inst::mul_m16::new(rax, rdx, rhs).into(),
+            (S16, Signed) => asm::inst::imul_m16::new(rax, rdx, rhs).into(),
+            (S32, Unsigned) => asm::inst::mul_m32::new(rax, rdx, rhs).into(),
+            (S32, Signed) => asm::inst::imul_m32::new(rax, rdx, rhs).into(),
+            (S64, Unsigned) => asm::inst::mul_m64::new(rax, rdx, rhs).into(),
+            (S64, Signed) => asm::inst::imul_m64::new(rax, rdx, rhs).into(),
             (S128, _) => unimplemented!(),
         };
         self.emit(Inst::External { inst });
@@ -2838,8 +2833,8 @@ impl PatchableAddToReg {
         // Emit the opcode and register use for the add instruction.
         let reg = pair_gpr(Writable::from_reg(reg));
         let inst = match size {
-            OperandSize::S32 => asm::inst::addl_mi::new(reg, 0_u32).into(),
-            OperandSize::S64 => asm::inst::addq_mi_sxl::new(reg, 0_i32).into(),
+            OperandSize::S32 => asm::inst::add_mi32::new(reg, 0_u32).into(),
+            OperandSize::S64 => asm::inst::add_mi64_sxl::new(reg, 0_i32).into(),
             _ => {
                 panic!(
                     "{}-bit addition is not supported, please see the comment on PatchableAddToReg::new",

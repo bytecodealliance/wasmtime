@@ -126,9 +126,11 @@ pub fn sxw(location: Location) -> Operand {
 /// A format describes the operands for an instruction.
 #[derive(Clone)]
 pub struct Format {
-    /// This name, when combined with the instruction mnemonic, uniquely
-    /// identifies an instruction. The reference manual uses this name in the
-    /// "Instruction Operand Encoding" table.
+    /// The name in the "Instruction Operand Encoding" table of the reference
+    /// manual typically.
+    ///
+    /// This is used to help uniquely identify instructions. See `Inst::name`
+    /// for more information.
     pub name: String,
     /// These operands should match the "Instruction" column in the reference
     /// manual.
@@ -328,6 +330,10 @@ pub enum Location {
     rm16,
     rm32,
     rm64,
+    // A 32-bit register or an 8-bit (or 16-bit) memory location: these access a
+    // whole 32-bit register but only part of the equivalent memory.
+    r32m8,
+    r32m16,
 
     // XMM registers, and their memory forms.
     xmm1,
@@ -349,15 +355,32 @@ pub enum Location {
 
 impl Location {
     /// Return the number of bits accessed.
+    ///
+    /// For locations that may be a register or memory this is the size of the
+    /// register; see [`Location::memory_bits`] for the size of the memory.
     #[must_use]
     pub fn bits(&self) -> u16 {
         use Location::*;
         match self {
             al | cl | imm8 | r8 | rm8 | m8 | xmm_m8 => 8,
             ax | dx | imm16 | r16 | rm16 | m16 | xmm_m16 => 16,
-            eax | edx | imm32 | r32 | r32a | r32b | rm32 | m32 | xmm_m32 => 32,
+            eax | edx | imm32 | r32 | r32a | r32b | rm32 | r32m8 | r32m16 | m32 | xmm_m32 => 32,
             rax | rbx | rcx | rdx | imm64 | r64 | r64a | r64b | rm64 | m64 | xmm_m64 => 64,
             xmm1 | xmm2 | xmm3 | xmm_m128 | xmm0 | m128 => 128,
+        }
+    }
+
+    /// Return the number of bits accessed when this location is memory.
+    ///
+    /// This is the same as [`Location::bits`] except for locations whose
+    /// register and memory forms differ in size, such as `r32m8`.
+    #[must_use]
+    pub fn memory_bits(&self) -> u16 {
+        use Location::*;
+        match self {
+            r32m8 => 8,
+            r32m16 => 16,
+            _ => self.bits(),
         }
     }
 
@@ -407,9 +430,8 @@ impl Location {
             r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b | xmm1 | xmm2 | xmm3 => {
                 OperandKind::Reg(*self)
             }
-            rm8 | rm16 | rm32 | rm64 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64 | xmm_m128 => {
-                OperandKind::RegMem(*self)
-            }
+            rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64
+            | xmm_m128 => OperandKind::RegMem(*self),
             m8 | m16 | m32 | m64 | m128 => OperandKind::Mem(*self),
         }
     }
@@ -424,7 +446,9 @@ impl Location {
         match self {
             imm8 | imm16 | imm32 | imm64 | m8 | m16 | m32 | m64 | m128 => None,
             al | ax | eax | rax | rbx | cl | rcx | dx | edx | rdx | r8 | r16 | r32 | r32a
-            | r32b | r64 | r64a | r64b | rm8 | rm16 | rm32 | rm64 => Some(RegClass::Gpr),
+            | r32b | r64 | r64a | r64b | rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => {
+                Some(RegClass::Gpr)
+            }
             xmm1 | xmm2 | xmm3 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64 | xmm_m128 | xmm0 => {
                 Some(RegClass::Xmm)
             }
@@ -465,6 +489,8 @@ impl core::fmt::Display for Location {
             rm16 => write!(f, "rm16"),
             rm32 => write!(f, "rm32"),
             rm64 => write!(f, "rm64"),
+            r32m8 => write!(f, "r32m8"),
+            r32m16 => write!(f, "r32m16"),
 
             xmm1 => write!(f, "xmm1"),
             xmm2 => write!(f, "xmm2"),

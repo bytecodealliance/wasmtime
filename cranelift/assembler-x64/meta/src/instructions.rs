@@ -88,11 +88,16 @@ pub fn list() -> Vec<Inst> {
 ///
 /// Expects that each AVX alternate to be of an SSE instruction (currently).
 fn check_avx_alternates(all: &mut [Inst]) {
-    let name_to_index: HashMap<String, usize> = all
-        .iter()
-        .enumerate()
-        .map(|(index, inst)| (inst.name().clone(), index))
-        .collect();
+    let mut name_to_index: HashMap<String, usize> = HashMap::new();
+    for (index, inst) in all.iter().enumerate() {
+        if let Some(prev) = name_to_index.insert(inst.name(), index) {
+            panic!(
+                "duplicate instruction name `{}`; give one a distinct format name:\n{}\n{inst}",
+                inst.name(),
+                all[prev]
+            );
+        }
+    }
     for inst in all.iter().filter(|inst| inst.alternate.is_some()) {
         assert!(
             inst.features.is_sse(),

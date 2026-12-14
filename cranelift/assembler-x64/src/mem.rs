@@ -1,6 +1,6 @@
 //! Memory operands to instructions.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 
 use crate::api::{AsReg, CodeSink, Constant, KnownOffset, Label, TrapCode};
 use crate::gpr::{self, NonRspGpr, Size};
@@ -103,16 +103,15 @@ impl From<i32> for AmodeOffset {
 
 impl core::fmt::LowerHex for AmodeOffset {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        // Match how XED pretty-prints memory displacements: omitted when zero,
-        // otherwise signed hexadecimal.
+        // Match how XED pretty-prints memory displacements in Intel syntax,
+        // e.g. `[rax-0x10]`: omitted when zero, otherwise signed hexadecimal
+        // with an explicit sign so that it can directly follow a register.
         if self.0 == 0 {
             return Ok(());
         }
-        if self.0 < 0 {
-            write!(f, "-")?;
-        }
+        let sign = if self.0 < 0 { '-' } else { '+' };
         let abs = self.0.unsigned_abs();
-        write!(f, "0x{abs:x}")
+        write!(f, "{sign}0x{abs:x}")
     }
 }
 
@@ -153,7 +152,7 @@ impl AmodeOffsetPlusKnownOffset {
 impl core::fmt::LowerHex for AmodeOffsetPlusKnownOffset {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         if let Some(offset) = self.offset {
-            write!(f, "<offset:{offset}>+")?;
+            write!(f, "+<offset:{offset}>")?;
         }
         core::fmt::LowerHex::fmt(&self.simm32, f)
     }
@@ -171,13 +170,14 @@ pub enum DeferredTarget {
 impl<R: AsReg> core::fmt::Display for Amode<R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let pointer_width = Size::Quadword;
-        // Like XED, print no space after the commas and always state the scale.
+        // Like XED's Intel syntax: `[base+index*scale+disp]`, always stating
+        // the scale.
         match self {
             Amode::ImmReg { simm32, base, .. } => {
                 // Note: size is always 8; the address is 64 bits,
                 // even if the addressed operand is smaller.
                 let base = base.to_string(Some(pointer_width));
-                write!(f, "{simm32:x}({base})")
+                write!(f, "[{base}{simm32:x}]")
             }
             Amode::ImmRegRegShift {
                 simm32,
@@ -189,9 +189,9 @@ impl<R: AsReg> core::fmt::Display for Amode<R> {
                 let base = base.to_string(Some(pointer_width));
                 let index = index.to_string(pointer_width);
                 let shift = scale.shift();
-                write!(f, "{simm32:x}({base},{index},{shift})")
+                write!(f, "[{base}+{index}*{shift}{simm32:x}]")
             }
-            Amode::RipRelative { .. } => write!(f, "(%rip)"),
+            Amode::RipRelative { .. } => write!(f, "[rip]"),
         }
     }
 }
@@ -262,11 +262,12 @@ impl<R: AsReg, M: AsReg> GprMem<R, M> {
         matches!(self, GprMem::Mem(_))
     }
 
-    /// Pretty-print the operand.
-    pub fn to_string(&self, size: Size) -> String {
+    /// Pretty-print the operand in Intel syntax: a register of `size`, or a
+    /// memory reference prefixed by `ptr` (e.g., `dword ptr [rax]`).
+    pub fn to_string(&self, size: Size, ptr: &str) -> String {
         match self {
             GprMem::Gpr(gpr) => gpr.to_string(Some(size)),
-            GprMem::Mem(amode) => amode.to_string(),
+            GprMem::Mem(amode) => alloc::format!("{ptr} {amode}"),
         }
     }
 
@@ -337,11 +338,12 @@ impl<R: AsReg, M: AsReg> XmmMem<R, M> {
         matches!(self, XmmMem::Mem(_))
     }
 
-    /// Pretty-print the operand.
-    pub fn to_string(&self) -> String {
+    /// Pretty-print the operand in Intel syntax: a register, or a memory
+    /// reference prefixed by `ptr` (e.g., `xmmword ptr [rax]`).
+    pub fn to_string(&self, ptr: &str) -> String {
         match self {
             XmmMem::Xmm(xmm) => xmm.to_string(None),
-            XmmMem::Mem(amode) => amode.to_string(),
+            XmmMem::Mem(amode) => alloc::format!("{ptr} {amode}"),
         }
     }
 
