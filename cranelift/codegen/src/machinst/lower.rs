@@ -1159,6 +1159,19 @@ impl<'func, I: VCodeInst> Lower<'func, I> {
         for succ_idx in 0..self.vcode.block_order().succ_indices(block).1.len() {
             branch_arg_vregs.clear();
             let (succ, args) = self.collect_block_call(block, succ_idx, &mut branch_arg_vregs);
+
+            // Entries of a `br_table` with the same destination and arguments
+            // share one critical-edge block (see `BlockLoweringOrder::new`), so
+            // that block is the successor at several indices. The machine branch
+            // keeps one target per table entry, but the CFG that regalloc sees
+            // must list the block once: listed twice, it would have this block as
+            // a predecessor twice and look like an unsplit critical edge.
+            if matches!(
+                self.vcode.block_order().lowered_order()[succ.index()],
+                LoweredBlock::CriticalEdge { succ_idx: rep, .. } if rep as usize != succ_idx
+            ) {
+                continue;
+            }
             self.vcode.add_succ(succ, args);
         }
     }

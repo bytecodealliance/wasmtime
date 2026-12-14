@@ -321,16 +321,14 @@ block2:
 ;   cmovbl %r8d, %edi
 ;   br_table %rdi, %rcx, %rax
 ; block1:
-;   jmp     label4
+;   jmp     label3
 ; block2:
-;   jmp     label4
-; block3:
 ;   uninit  %rax
 ;   xorl %eax, %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-; block4:
+; block3:
 ;   movl $0x1, %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -969,23 +967,21 @@ block5(v5: i32):
 ;   cmovbl %r11d, %r10d
 ;   br_table %r10, %rcx, %rax
 ; block1:
-;   jmp     label4
+;   jmp     label3
 ; block2:
-;   jmp     label4
+;   movl $0x3, %r8d
+;   jmp     label6
 ; block3:
-;   movl $0x3, %r9d
-;   jmp     label7
+;   movl $0x2, %r8d
+;   jmp     label6
 ; block4:
-;   movl $0x2, %r9d
-;   jmp     label7
+;   movl $0x1, %r8d
+;   jmp     label6
 ; block5:
-;   movl $0x1, %r9d
-;   jmp     label7
+;   movl $0x4, %r8d
+;   jmp     label6
 ; block6:
-;   movl $0x4, %r9d
-;   jmp     label7
-; block7:
-;   leal (%rdi, %r9), %eax
+;   leal (%rdi, %r8), %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1009,18 +1005,18 @@ block5(v5: i32):
 ; block2: ; offset 0x38
 ;   jmp 0x48
 ; block3: ; offset 0x3d
-;   movl $3, %r9d
+;   movl $3, %r8d
 ;   jmp 0x64
 ; block4: ; offset 0x48
-;   movl $2, %r9d
+;   movl $2, %r8d
 ;   jmp 0x64
 ; block5: ; offset 0x53
-;   movl $1, %r9d
+;   movl $1, %r8d
 ;   jmp 0x64
 ; block6: ; offset 0x5e
-;   movl $4, %r9d
+;   movl $4, %r8d
 ; block7: ; offset 0x64
-;   leal (%rdi, %r9), %eax
+;   leal (%rdi, %r8), %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1052,19 +1048,16 @@ block1(v5: i32):
 ;   br_table %r9, %rdi, %rsi
 ; block1:
 ;   movq %r11, %rax
-;   jmp     label6
+;   jmp     label5
 ; block2:
 ;   movq %rdx, %rax
-;   jmp     label6
+;   jmp     label5
 ; block3:
 ;   movq %rcx, %rax
-;   jmp     label6
+;   jmp     label5
 ; block4:
-;   movq %rcx, %rax
-;   jmp     label6
+;   jmp     label5
 ; block5:
-;   jmp     label6
-; block6:
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -1090,21 +1083,18 @@ block1(v5: i32):
 ;   addb %al, (%rax)
 ;   andb $0, %al
 ;   addb %al, (%rax)
-;   subb $0, %al
+;   andb $0, %al
 ;   addb %al, (%rax)
-;   .byte 0x2f, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00
+;   .byte 0x27, 0x00, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00
 ; block2: ; offset 0x4d
 ;   movq %r11, %rax
-;   jmp 0x68
+;   jmp 0x60
 ; block3: ; offset 0x55
 ;   movq %rdx, %rax
-;   jmp 0x68
+;   jmp 0x60
 ; block4: ; offset 0x5d
 ;   movq %rcx, %rax
-;   jmp 0x68
-; block5: ; offset 0x65
-;   movq %rcx, %rax
-; block6: ; offset 0x68
+; block5: ; offset 0x60
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

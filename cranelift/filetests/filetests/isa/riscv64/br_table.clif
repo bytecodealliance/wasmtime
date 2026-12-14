@@ -29,24 +29,22 @@ block5(v5: i32):
 
 ; VCode:
 ; block0:
-;   br_table a0,[MachLabel(6),MachLabel(5),MachLabel(1),MachLabel(2),MachLabel(3)]##tmp1=a2,tmp2=a1
+;   br_table a0,[MachLabel(5),MachLabel(4),MachLabel(1),MachLabel(1),MachLabel(2)]##tmp1=a2,tmp2=a1
 ; block1:
-;   j label4
+;   j label3
 ; block2:
-;   j label4
-; block3:
 ;   li a1,3
-;   j label7
-; block4:
+;   j label6
+; block3:
 ;   li a1,2
-;   j label7
-; block5:
+;   j label6
+; block4:
 ;   li a1,1
-;   j label7
-; block6:
+;   j label6
+; block5:
 ;   li a1,4
-;   j label7
-; block7:
+;   j label6
+; block6:
 ;   addw a0,a0,a1
 ;   ret
 ;
