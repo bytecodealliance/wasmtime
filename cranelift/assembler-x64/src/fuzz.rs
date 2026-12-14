@@ -117,66 +117,95 @@ impl CodeSink for TestCodeSink {
 /// Disassemble a single instruction with Intel XED, returning its AT&T-syntax
 /// string.
 fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
-    use core::ffi::{c_char, c_void};
+    match xed::Inst::decode_one(assembled).and_then(|i| i.format_att()) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("> {original}");
+            println!("  debug: {original:x?}");
+            println!("  assembled: {}", pretty_print_hexadecimal(assembled));
+            panic!("{e}");
+        }
+    }
+}
+
+mod xed {
+    use core::ffi::c_void;
+    use std::format;
+    use std::mem::MaybeUninit;
+    use std::string::{String, ToString};
     use std::sync::Once;
     use xed_sys::*;
 
-    // XED requires a one-time global table initialization before any decode.
-    static INIT: Once = Once::new();
-    // SAFETY: `xed_tables_init` is safe to call; `Once` guarantees it runs
-    // exactly once even across threads.
-    INIT.call_once(|| unsafe { xed_tables_init() });
+    /// XED requires a one-time global table initialization before any decode.
+    fn init() {
+        static INIT: Once = Once::new();
+        // SAFETY: `xed_tables_init` is safe to call; `Once` guarantees it runs
+        // exactly once even across threads.
+        INIT.call_once(|| unsafe { xed_tables_init() });
+    }
 
-    // SAFETY: all of the following are standard XED decode/format calls
-    // operating on stack-allocated, properly initialized structures.
-    unsafe {
-        let mut xedd: xed_decoded_inst_t = core::mem::zeroed();
-        xed_decoded_inst_zero(&mut xedd);
-        xed_decoded_inst_set_mode(&mut xedd, XED_MACHINE_MODE_LONG_64, XED_ADDRESS_WIDTH_64b);
+    pub struct Inst {
+        raw: xed_decoded_inst_t,
+    }
 
-        let error = xed_decode(
-            &mut xedd,
-            assembled.as_ptr(),
-            assembled.len() as core::ffi::c_uint,
-        );
-        if error != XED_ERROR_NONE {
-            println!("> {original}");
-            println!("  debug: {original:x?}");
-            println!("  assembled: {}", pretty_print_hexadecimal(assembled));
-            let name = core::ffi::CStr::from_ptr(xed_error_enum_t2str(error));
-            panic!("xed failed to decode: {}", name.to_string_lossy());
+    impl Inst {
+        pub fn decode_one(inst: &[u8]) -> Result<Self, String> {
+            init();
+            let mut xed = MaybeUninit::<xed_decoded_inst_t>::uninit();
+            unsafe {
+                xed_decoded_inst_zero(xed.as_mut_ptr());
+                xed_decoded_inst_set_mode(
+                    xed.as_mut_ptr(),
+                    XED_MACHINE_MODE_LONG_64,
+                    XED_ADDRESS_WIDTH_64b,
+                );
+                let error = xed_decode(
+                    xed.as_mut_ptr(),
+                    inst.as_ptr(),
+                    inst.len().try_into().unwrap(),
+                );
+                if error != XED_ERROR_NONE {
+                    let name = core::ffi::CStr::from_ptr(xed_error_enum_t2str(error));
+                    return Err(format!("xed failed to decode: {}", name.to_string_lossy()));
+                }
+
+                // XED must consume exactly this one instruction; a shorter
+                // length means trailing bytes were not part of the
+                // instruction.
+                let decoded_len = xed_decoded_inst_get_length(xed.as_ptr()) as usize;
+                if decoded_len != inst.len() {
+                    return Err(format!("xed did not consume all bytes"));
+                }
+
+                Ok(Self {
+                    raw: xed.assume_init(),
+                })
+            }
         }
 
-        // XED must consume exactly the bytes we emitted; a shorter length means
-        // trailing bytes were not part of the instruction.
-        let decoded_len = xed_decoded_inst_get_length(&xedd) as usize;
-        if decoded_len != assembled.len() {
-            println!("> {original}");
-            println!("  debug: {original:x?}");
-            println!("  assembled: {}", pretty_print_hexadecimal(assembled));
-            assert_eq!(
-                decoded_len,
-                assembled.len(),
-                "xed did not consume all bytes"
-            );
+        /// Format in AT&T syntax
+        pub fn format_att(&self) -> Result<String, String> {
+            let mut buf: [u8; 256] = [0; 256];
+            let ok = unsafe {
+                xed_format_context(
+                    XED_SYNTAX_ATT,
+                    &self.raw,
+                    buf.as_mut_ptr().cast(),
+                    buf.len() as core::ffi::c_int,
+                    0,
+                    core::ptr::null_mut::<c_void>(),
+                    None,
+                )
+            };
+            if ok == 0 {
+                return Err(format!("xed failed to format instruction"));
+            }
+            Ok(core::ffi::CStr::from_bytes_until_nul(&buf)
+                .map_err(|e| e.to_string())?
+                .to_str()
+                .map_err(|e| format!("xed returned invalid UTF-8: {e}"))?
+                .to_string())
         }
-
-        // Format in AT&T syntax to match the assembler's own pretty-printing.
-        let mut buf: [c_char; 256] = [0; 256];
-        let ok = xed_format_context(
-            XED_SYNTAX_ATT,
-            &xedd,
-            buf.as_mut_ptr(),
-            buf.len() as core::ffi::c_int,
-            0,
-            core::ptr::null_mut::<c_void>(),
-            None,
-        );
-        assert!(ok != 0, "xed failed to format instruction");
-
-        core::ffi::CStr::from_ptr(buf.as_ptr())
-            .to_string_lossy()
-            .into_owned()
     }
 }
 
