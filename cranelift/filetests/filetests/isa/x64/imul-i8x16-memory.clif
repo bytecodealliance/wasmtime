@@ -1,0 +1,20 @@
+test compile
+set opt_level=none
+target x86_64
+target x86_64 skylake
+
+; The load has one CLIF use, but the byte multiply reads it twice.
+function %imul_i8x16_memory(i8x16, i64) -> i8x16 {
+block0(v0: i8x16, v1: i64):
+    v2 = load.i8x16 v1
+    v3 = imul v0, v2
+    return v3
+}
+; check: $(=\bv?movdqu\b)
+; check: $(=\bv?pmullw\b)
+; check: $(=\bv?psrlw\b)
+; check: $(=\bv?psrlw\b)
+; check: $(=\bv?pmullw\b)
+; check: $(=\bv?psllw\b)
+; check: $(=\bv?pand\b)
+; check: $(=\bv?por\b)
