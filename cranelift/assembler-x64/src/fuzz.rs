@@ -4,22 +4,18 @@
 //! throughout this crate to avoid depending on the `arbitrary` crate
 //! unconditionally (use the `fuzz` feature instead).
 
+use std::println;
 use std::string::{String, ToString};
 use std::vec::Vec;
-use std::{format, println};
 
 use crate::{
-    AmodeOffset, AmodeOffsetPlusKnownOffset, AsReg, CodeSink, DeferredTarget, Feature, Features,
-    Fixed, Gpr, Inst, KnownOffset, NonRspGpr, Registers, TrapCode, Xmm,
+    AmodeOffset, AmodeOffsetPlusKnownOffset, AsReg, CodeSink, DeferredTarget, Fixed, Gpr, Inst,
+    KnownOffset, NonRspGpr, Registers, TrapCode, Xmm,
 };
 use arbitrary::{Arbitrary, Result, Unstructured};
-use capstone::{Capstone, arch::BuildsCapstone, arch::BuildsCapstoneSyntax, arch::x86};
 
 /// Take a random assembly instruction and check its encoding and
-/// pretty-printing against a known-good disassembler.
-///
-/// This uses Capstone as the disassembler oracle; see `roundtrip_with` for the
-/// oracle-agnostic core.
+/// pretty-printing against a known-good disassembler, Intel XED.
 ///
 /// # Panics
 ///
@@ -27,100 +23,23 @@ use capstone::{Capstone, arch::BuildsCapstone, arch::BuildsCapstoneSyntax, arch:
 /// fuzzer infrastructure. It may fail during assembly, disassembly, or when
 /// comparing the disassembled strings.
 pub fn roundtrip(inst: &Inst<FuzzRegs>) {
-    // The bundled capstone build does not disassemble AVX-VNNI instructions, so
-    // the roundtrip oracle has no reference to compare against; skip them. Their
-    // encodings are covered by dedicated filetests.
-    if features_mention(inst.features(), Feature::avx_vnni)
-        || features_mention(inst.features(), Feature::avx_vnni_int8)
-    {
-        return;
-    }
-
-    // Likewise, capstone cannot decode the APX extended-EVEX ("map 4")
-    // encodings at all, returning zero instructions. These are instead checked
-    // against XED by `roundtrip_xed`, which does understand map 4.
-    if features_mention(inst.features(), Feature::apx) {
-        return;
-    }
-
-    roundtrip_with(
-        inst,
-        "capstone",
-        disassemble_capstone,
-        capstone_matches,
-        |i| format!("{i}"),
-    );
-}
-
-/// Like [`roundtrip`], but uses Intel XED as the disassembler oracle instead of
-/// Capstone.
-///
-/// XED understands newer encodings (e.g. APX) that the bundled Capstone does
-/// not, so this is a useful second oracle. It is only available with the
-/// `fuzz-xed` feature (which requires building XED from source).
-///
-/// # Panics
-///
-/// See [`roundtrip`].
-#[cfg(all(feature = "fuzz-xed", target_arch = "x86_64", target_os = "linux"))]
-pub fn roundtrip_xed(inst: &Inst<FuzzRegs>) {
-    roundtrip_with(inst, "xed", disassemble_xed, xed_matches, |i| {
-        format!("{i:#}")
-    });
-}
-
-/// The oracle-agnostic core of [`roundtrip`]: assemble `inst`, disassemble the
-/// resulting bytes with the provided `disassemble` oracle, and check that the
-/// oracle's output matches how `render` prints the instruction, as judged by
-/// the oracle-specific `matches` predicate.
-///
-/// `render` selects the syntax to compare against: `{inst}` is the assembler's
-/// own (what Cranelift's disassembly and the `precise-output` filetests use),
-/// while `{inst:#}` is XED's. Printing directly in the oracle's dialect avoids
-/// having to reconcile the two strings afterwards.
-///
-/// The `oracle` name is only used to label diagnostic output on failure.
-fn roundtrip_with(
-    inst: &Inst<FuzzRegs>,
-    oracle: &str,
-    disassemble: impl Fn(&[u8], &Inst<FuzzRegs>) -> String,
-    matches: impl Fn(&str, &str) -> bool,
-    render: impl Fn(&Inst<FuzzRegs>) -> String,
-) {
     // Check that we can actually assemble this instruction.
     let assembled = assemble(inst);
-    let expected = disassemble(&assembled, inst);
+    let expected = disassemble_xed(&assembled, inst);
 
-    // Check that our pretty-printed output matches the known-good output. Trim
-    // off the instruction offset first.
-    let expected = expected.split_once(' ').unwrap().1;
-    let actual = render(inst);
-    if !matches(expected, &actual) {
+    // Check that our pretty-printed output matches the known-good output. Our
+    // `;; ...` annotations of implicit operands and trap codes have no XED
+    // equivalent, and XED pads the mnemonic with extra spaces.
+    let actual = inst.to_string();
+    let actual = remove_after_semicolon(&actual);
+    if !expected.split_whitespace().eq(actual.split_whitespace()) {
         println!("> {inst}");
         println!("  debug: {inst:x?}");
         println!("  assembled: {}", pretty_print_hexadecimal(&assembled));
-        println!("  expected ({oracle}): {expected}");
-        println!("  actual (to_string):  {actual}");
-        assert_eq!(expected, &actual);
+        println!("  expected (xed): {expected}");
+        println!("  actual (to_string): {actual}");
+        assert_eq!(expected, actual);
     }
-}
-
-/// Whether an instruction's feature term references `target`; used to skip
-/// instructions the disassembler oracle cannot handle.
-fn features_mention(features: &Features, target: Feature) -> bool {
-    match features {
-        Features::And(a, b) | Features::Or(a, b) => {
-            features_mention(a, target) || features_mention(b, target)
-        }
-        Features::Feature(f) => *f == target,
-    }
-}
-
-/// Comparison predicate for the Capstone oracle: exact match, or match after
-/// applying Capstone-specific normalization ([`fix_up`]) to the assembler
-/// output.
-fn capstone_matches(expected: &str, actual: &str) -> bool {
-    expected == actual || expected.trim() == fix_up(actual)
 }
 
 /// Use this assembler to emit machine code into a byte buffer.
@@ -195,51 +114,10 @@ impl CodeSink for TestCodeSink {
     }
 }
 
-/// Disassemble a single instruction with Capstone, returning its AT&T-syntax
-/// string. This is the default [`roundtrip`] oracle.
-///
-/// Building a new `Capstone` each time is suboptimal (TODO).
-fn disassemble_capstone(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
-    let cs = Capstone::new()
-        .x86()
-        .mode(x86::ArchMode::Mode64)
-        .syntax(x86::ArchSyntax::Att)
-        .detail(true)
-        .build()
-        .expect("failed to create Capstone object");
-    let insts = cs
-        .disasm_all(assembled, 0x0)
-        .expect("failed to disassemble");
-
-    if insts.len() != 1 {
-        println!("> {original}");
-        println!("  debug: {original:x?}");
-        println!("  assembled: {}", pretty_print_hexadecimal(&assembled));
-        assert_eq!(insts.len(), 1, "not a single instruction");
-    }
-
-    let inst = insts.first().expect("at least one instruction");
-    if assembled.len() != inst.len() {
-        println!("> {original}");
-        println!("  debug: {original:x?}");
-        println!("  assembled: {}", pretty_print_hexadecimal(&assembled));
-        println!(
-            "  capstone-assembled: {}",
-            pretty_print_hexadecimal(inst.bytes())
-        );
-        assert_eq!(assembled.len(), inst.len(), "extra bytes not disassembled");
-    }
-
-    inst.to_string()
-}
-
-/// Disassemble a single instruction with Intel XED, returning a string in the
-/// same shape as [`disassemble_capstone`] (a leading offset token, a space,
-/// then the AT&T-syntax instruction) so that [`roundtrip_with`] can compare it
-/// uniformly.
-#[cfg(all(feature = "fuzz-xed", target_arch = "x86_64", target_os = "linux"))]
+/// Disassemble a single instruction with Intel XED, returning its AT&T-syntax
+/// string.
 fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
-    use core::ffi::c_void;
+    use core::ffi::{c_char, c_void};
     use std::sync::Once;
     use xed_sys::*;
 
@@ -284,7 +162,7 @@ fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
         }
 
         // Format in AT&T syntax to match the assembler's own pretty-printing.
-        let mut buf = [0i8; 256];
+        let mut buf: [c_char; 256] = [0; 256];
         let ok = xed_format_context(
             XED_SYNTAX_ATT,
             &xedd,
@@ -296,13 +174,9 @@ fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
         );
         assert!(ok != 0, "xed failed to format instruction");
 
-        let disasm = core::ffi::CStr::from_ptr(buf.as_ptr())
+        core::ffi::CStr::from_ptr(buf.as_ptr())
             .to_string_lossy()
-            .into_owned();
-
-        // Prepend a fake offset token so the shape matches Capstone's
-        // `0x0: <inst>` output that `roundtrip_with` expects.
-        format!("0: {disasm}")
+            .into_owned()
     }
 }
 
@@ -315,92 +189,9 @@ fn pretty_print_hexadecimal(hex: &[u8]) -> String {
     s
 }
 
-/// See `replace_signed_immediates`.
-macro_rules! hex_print_signed_imm {
-    ($hex:expr, $from:ty => $to:ty) => {{
-        let imm = <$from>::from_str_radix($hex, 16).unwrap() as $to;
-        let mut simm = String::new();
-        if imm < 0 {
-            simm.push_str("-");
-        }
-        let abs = match imm.checked_abs() {
-            Some(i) => i,
-            None => <$to>::MIN,
-        };
-        if imm > -10 && imm < 10 {
-            simm.push_str(&format!("{:x}", abs));
-        } else {
-            simm.push_str(&format!("0x{:x}", abs));
-        }
-        simm
-    }};
-}
-
-/// Replace signed immediates in the disassembly with their unsigned hexadecimal
-/// equivalent. This is only necessary to match `capstone`'s complex
-/// pretty-printing rules; e.g. `capstone` will:
-/// - omit the `0x` prefix when printing `0x0` as `0`.
-/// - omit the `0x` prefix when print small values (less than 10)
-/// - print negative values as `-0x...` (signed hex) instead of `0xff...`
-///   (normal hex)
-/// - print `mov` immediates as base-10 instead of base-16 (?!).
-fn replace_signed_immediates(dis: &str) -> alloc::borrow::Cow<'_, str> {
-    match dis.find('$') {
-        None => dis.into(),
-        Some(idx) => {
-            let (prefix, rest) = dis.split_at(idx + 1); // Skip the '$'.
-            let (_, rest) = chomp("-", rest); // Skip the '-' if it's there.
-            let (_, rest) = chomp("0x", rest); // Skip the '0x' if it's there.
-            let n = rest.chars().take_while(char::is_ascii_hexdigit).count();
-            let (hex, rest) = rest.split_at(n); // Split at next non-hex character.
-            let simm = if dis.starts_with("mov") {
-                u64::from_str_radix(hex, 16).unwrap().to_string()
-            } else {
-                match hex.len() {
-                    1 | 2 => hex_print_signed_imm!(hex, u8 => i8),
-                    4 => hex_print_signed_imm!(hex, u16 => i16),
-                    8 => hex_print_signed_imm!(hex, u32 => i32),
-                    16 => hex_print_signed_imm!(hex, u64 => i64),
-                    _ => panic!("unexpected length for hex: {hex}"),
-                }
-            };
-            format!("{prefix}{simm}{rest}").into()
-        }
-    }
-}
-
-// See `replace_signed_immediates`.
-fn chomp<'a>(pat: &str, s: &'a str) -> (&'a str, &'a str) {
-    if s.starts_with(pat) {
-        s.split_at(pat.len())
-    } else {
-        ("", s)
-    }
-}
-
-#[test]
-fn replace() {
-    assert_eq!(
-        replace_signed_immediates("andl $0xffffff9a, %r11d"),
-        "andl $-0x66, %r11d"
-    );
-    assert_eq!(
-        replace_signed_immediates("xorq $0xffffffffffffffbc, 0x7f139ecc(%r9)"),
-        "xorq $-0x44, 0x7f139ecc(%r9)"
-    );
-    assert_eq!(
-        replace_signed_immediates("subl $0x3ca77a19, -0x1a030f40(%r14)"),
-        "subl $0x3ca77a19, -0x1a030f40(%r14)"
-    );
-    assert_eq!(
-        replace_signed_immediates("movq $0xffffffff864ae103, %rsi"),
-        "movq $18446744071667638531, %rsi"
-    );
-}
-
 /// Remove everything after the first semicolon in the disassembly and trim any
-/// trailing spaces. This is necessary to remove the implicit operands we end up
-/// printing for Cranelift's sake.
+/// trailing spaces. This is necessary to remove the implicit operands and trap
+/// codes we end up printing for Cranelift's sake.
 fn remove_after_semicolon(dis: &str) -> &str {
     match dis.find(';') {
         None => dis,
@@ -412,27 +203,11 @@ fn remove_after_semicolon(dis: &str) -> &str {
 }
 
 #[test]
-fn remove_after_parenthesis_test() {
+fn remove_after_semicolon_test() {
     assert_eq!(
         remove_after_semicolon("imulb 0x7658eddd(%rcx) ;; implicit: %ax"),
         "imulb 0x7658eddd(%rcx)"
     );
-}
-
-/// Run some post-processing on the disassembly to make it match Capstone.
-fn fix_up(dis: &str) -> alloc::borrow::Cow<'_, str> {
-    let dis = remove_after_semicolon(dis);
-    replace_signed_immediates(&dis)
-}
-
-/// Comparison predicate for the XED oracle.
-///
-/// The assembler renders the instruction in XED's own dialect (`{inst:#}`), so
-/// the two strings agree exactly apart from the extra padding XED inserts after
-/// the mnemonic.
-#[cfg(all(feature = "fuzz-xed", target_arch = "x86_64", target_os = "linux"))]
-fn xed_matches(expected: &str, actual: &str) -> bool {
-    expected.split_whitespace().eq(actual.split_whitespace())
 }
 
 /// Fuzz-specific registers.
@@ -580,30 +355,11 @@ mod test {
         }
     }
 
-    /// Same as [`smoke`], but exercises the Intel XED oracle. Only available
-    /// with the `fuzz-xed` feature.
-    ///
-    /// The instruction is printed in XED's dialect (`{inst:#}`) so that the two
-    /// can be compared directly. Run explicitly with
-    /// `cargo test --features fuzz-xed -- smoke_xed`.
-    #[cfg(all(feature = "fuzz-xed", target_arch = "x86_64", target_os = "linux"))]
-    #[test]
-    fn smoke_xed() {
-        let count = AtomicUsize::new(0);
-        arbtest(|u| {
-            let inst: Inst<FuzzRegs> = u.arbitrary()?;
-            roundtrip_xed(&inst);
-            println!("#{}: {inst}", count.fetch_add(1, Ordering::SeqCst));
-            Ok(())
-        })
-        .budget_ms(1_000);
-    }
-
     /// Byte-level encoding check for the APX NDD (new-data-destination) form of
     /// `ADD`, promoted into EVEX "map 4" via the extended-EVEX prefix.
     ///
-    /// We assert the exact bytes rather than round-tripping through Capstone
-    /// because the bundled disassembler does not yet understand APX. With
+    /// We assert the exact bytes in addition to round-tripping through XED so
+    /// that the encoding is pinned down independently of the oracle. With
     /// `ND = 1` the architectural destination is the `vvvv`-encoded register, so
     /// the `RVM` operands are `[ModRM.reg source, vvvv destination, ModRM.rm
     /// source]`. For `addq %rax, %rcx, %rdx` (destination `%rax` = 0 in `vvvv`,

@@ -604,7 +604,6 @@ version = "0.140.0-dev"
 dependencies = [
  "arbitrary",
  "arbtest",
- "capstone",
  "cranelift-assembler-x64-meta",
  "xed-sys",
 ]

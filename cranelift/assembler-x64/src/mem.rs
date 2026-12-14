@@ -103,25 +103,16 @@ impl From<i32> for AmodeOffset {
 
 impl core::fmt::LowerHex for AmodeOffset {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        // This rather complex implementation is necessary to match how
-        // `capstone` pretty-prints memory immediates; XED (the alternate form)
-        // always uses hexadecimal.
+        // Match how XED pretty-prints memory displacements: omitted when zero,
+        // otherwise signed hexadecimal.
         if self.0 == 0 {
             return Ok(());
         }
         if self.0 < 0 {
             write!(f, "-")?;
         }
-        if f.alternate() || self.0 > 9 || self.0 < -9 {
-            write!(f, "0x")?;
-        }
-        let abs = match self.0.checked_abs() {
-            Some(i) => i,
-            None => -2_147_483_648,
-        };
-        // Not `LowerHex::fmt(&abs, f)`: `f` may carry the alternate flag, which
-        // would make the integer emit a second `0x`.
-        write!(f, "{abs:x}")
+        let abs = self.0.unsigned_abs();
+        write!(f, "0x{abs:x}")
     }
 }
 
@@ -180,18 +171,13 @@ pub enum DeferredTarget {
 impl<R: AsReg> core::fmt::Display for Amode<R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let pointer_width = Size::Quadword;
-        // XED prints no space after the commas and always states the scale.
-        let xed = f.alternate();
+        // Like XED, print no space after the commas and always state the scale.
         match self {
             Amode::ImmReg { simm32, base, .. } => {
                 // Note: size is always 8; the address is 64 bits,
                 // even if the addressed operand is smaller.
                 let base = base.to_string(Some(pointer_width));
-                if xed {
-                    write!(f, "{simm32:#x}({base})")
-                } else {
-                    write!(f, "{simm32:x}({base})")
-                }
+                write!(f, "{simm32:x}({base})")
             }
             Amode::ImmRegRegShift {
                 simm32,
@@ -203,13 +189,7 @@ impl<R: AsReg> core::fmt::Display for Amode<R> {
                 let base = base.to_string(Some(pointer_width));
                 let index = index.to_string(pointer_width);
                 let shift = scale.shift();
-                if xed {
-                    write!(f, "{simm32:#x}({base},{index},{shift})")
-                } else if shift > 1 {
-                    write!(f, "{simm32:x}({base}, {index}, {shift})")
-                } else {
-                    write!(f, "{simm32:x}({base}, {index})")
-                }
+                write!(f, "{simm32:x}({base},{index},{shift})")
             }
             Amode::RipRelative { .. } => write!(f, "(%rip)"),
         }
@@ -290,14 +270,6 @@ impl<R: AsReg, M: AsReg> GprMem<R, M> {
         }
     }
 
-    /// Pretty-print the operand in XED's dialect; see [`Amode`]'s `Display`.
-    pub fn to_string_xed(&self, size: Size) -> String {
-        match self {
-            GprMem::Gpr(gpr) => gpr.to_string(Some(size)),
-            GprMem::Mem(amode) => alloc::format!("{amode:#}"),
-        }
-    }
-
     /// Return the [`RexPrefix`] for each variant of this [`GprMem`].
     #[must_use]
     pub(crate) fn as_rex_prefix(&self, enc_reg: u8, has_w_bit: bool, uses_8bit: bool) -> RexPrefix {
@@ -370,14 +342,6 @@ impl<R: AsReg, M: AsReg> XmmMem<R, M> {
         match self {
             XmmMem::Xmm(xmm) => xmm.to_string(None),
             XmmMem::Mem(amode) => amode.to_string(),
-        }
-    }
-
-    /// Pretty-print the operand in XED's dialect; see [`Amode`]'s `Display`.
-    pub fn to_string_xed(&self) -> String {
-        match self {
-            XmmMem::Xmm(xmm) => xmm.to_string(None),
-            XmmMem::Mem(amode) => alloc::format!("{amode:#}"),
         }
     }
 

@@ -15,10 +15,6 @@ pub enum Customization {
     Display,
     /// Modify how an instruction is emitted into the code buffer.
     Encode,
-    /// Modify the instruction mnemonic (see [`crate::dsl::Inst::mnemonic`]);
-    /// this customization is irrelevant if [`Customization::Display`] is also
-    /// specified.
-    Mnemonic,
     /// Modify how a register allocator visits the operands of an instruction.
     Visit,
 }
