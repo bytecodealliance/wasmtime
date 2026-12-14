@@ -5109,6 +5109,7 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "avx512vnni" => Some(std::is_x86_feature_detected!("avx512vnni")),
             "lzcnt" => Some(std::is_x86_feature_detected!("lzcnt")),
             "gfni" => Some(std::is_x86_feature_detected!("gfni")),
+            "apxf" => Some(has_apx()),
 
             _ => None,
         };
@@ -5122,6 +5123,30 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
         let _ = feature;
         return None;
     }
+}
+
+/// `is_x86_feature_detected!("apxf")` is nightly only for now
+/// (rust-lang/rust#139284), so check CPUID and XCR0 directly. This mirrors
+/// the check in `cranelift-native`.
+#[cfg(all(feature = "std", target_arch = "x86_64"))]
+fn has_apx() -> bool {
+    use core::arch::x86_64::{__cpuid, __cpuid_count, _xgetbv};
+
+    // APX_F is CPUID.(EAX=07H,ECX=1H):EDX[bit 21].
+    if __cpuid(0).eax < 7 || __cpuid_count(7, 0).eax < 1 {
+        return false;
+    }
+    if __cpuid_count(7, 1).edx & (1 << 21) == 0 {
+        return false;
+    }
+    // The OS must also have enabled the extended GPR state in XCR0[bit 19],
+    // which requires OSXSAVE (CPUID.01H:ECX[bit 27]) to read.
+    if __cpuid(1).ecx & (1 << 27) == 0 {
+        return false;
+    }
+    // SAFETY: OSXSAVE is set, so `xgetbv` is supported.
+    let xcr0 = unsafe { _xgetbv(0) };
+    xcr0 & (1 << 19) != 0
 }
 
 // What follows in this impl block is intended to be a somewhat-mechanical
