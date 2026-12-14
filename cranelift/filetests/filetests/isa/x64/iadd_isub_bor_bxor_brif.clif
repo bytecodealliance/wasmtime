@@ -334,7 +334,7 @@ block2:
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   jmp     label1
 ; block1:
 ;   leaq (%rax, %rdi), %rax
@@ -352,12 +352,12 @@ block2:
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rax, %rax
-; block2: ; offset 0x7
+;   xorl %eax, %eax
+; block2: ; offset 0x6
 ;   addq %rdi, %rax
 ;   subq $1, %rdi
-;   jne 7
-; block3: ; offset 0x14
+;   jne 6
+; block3: ; offset 0x13
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -592,7 +592,7 @@ block0(v0: i64, v1: i64):
 ;   subq %rsi, %rdi
 ;   jnz #trap=user1
 ;   uninit  %rax
-;   xorq %rax, %rax
+;   xorl %eax, %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -603,8 +603,8 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
 ;   subq %rsi, %rdi
-;   jne 0x15
-;   xorq %rax, %rax
+;   jne 0x14
+;   xorl %eax, %eax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

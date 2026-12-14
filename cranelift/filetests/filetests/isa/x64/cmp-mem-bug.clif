@@ -56,14 +56,17 @@ block0(v0: f64, v1: i64):
 ; block0:
 ;   movsd (%rdi), %xmm1
 ;   ucomisd %xmm1, %xmm0
-;   setnp %r10b
-;   sete %r11b
-;   andl %r11d, %r10d
-;   movzbq %r10b, %rax
-;   ucomisd %xmm1, %xmm0
+;   setnp %al
+;   sete %cl
+;   andl %ecx, %eax
+;   movzbq %al, %rax
+;   movdqa %xmm0, %xmm2
+;   cmpeqsd %xmm1, %xmm2
 ;   movdqa %xmm0, %xmm1
-;   movsd %xmm0, %xmm0; jnp $next; movsd %xmm1, %xmm0; $next:
-;   movsd %xmm0, %xmm0; jz $next; movsd %xmm1, %xmm0; $next:
+;   movdqa %xmm2, %xmm0
+;   andps %xmm1, %xmm0
+;   andnps %xmm1, %xmm2
+;   orps %xmm2, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -75,16 +78,17 @@ block0(v0: f64, v1: i64):
 ; block1: ; offset 0x4
 ;   movsd (%rdi), %xmm1 ; trap: heap_oob
 ;   ucomisd %xmm1, %xmm0
-;   setnp %r10b
-;   sete %r11b
-;   andl %r11d, %r10d
-;   movzbq %r10b, %rax
-;   ucomisd %xmm1, %xmm0
+;   setnp %al
+;   sete %cl
+;   andl %ecx, %eax
+;   movzbq %al, %rax
+;   movdqa %xmm0, %xmm2
+;   cmpeqsd %xmm1, %xmm2
 ;   movdqa %xmm0, %xmm1
-;   jnp 0x2c
-;   movaps %xmm1, %xmm0
-;   je 0x35
-;   movaps %xmm1, %xmm0
+;   movdqa %xmm2, %xmm0
+;   andps %xmm1, %xmm0
+;   andnps %xmm1, %xmm2
+;   orps %xmm2, %xmm0
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq

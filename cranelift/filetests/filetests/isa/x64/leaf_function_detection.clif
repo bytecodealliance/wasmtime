@@ -205,7 +205,7 @@ block0(v0: i32):
 ;   imull $0x2a, %edi, %eax
 ;   movl $0x7, %r8d
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   divl %r8d ;; implicit: %eax, %edx, trap=254
 ;   andl $0x3, %eax
 ;   movq %rbp, %rsp
@@ -219,7 +219,7 @@ block0(v0: i32):
 ; block1: ; offset 0x4
 ;   imull $0x2a, %edi, %eax
 ;   movl $7, %r8d
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   divl %r8d ; trap: int_divz
 ;   andl $3, %eax
 ;   movq %rbp, %rsp

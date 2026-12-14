@@ -1033,7 +1033,7 @@ block0(v0: f32):
 ; block0:
 ;   wclfeb %f2, %f0, 0, 5
 ;   vlgvf %r2, %v2, 0
-;   clfi %r2, 256
+;   clfi %r2, 255
 ;   lochih %r2, 255
 ;   br %r14
 ;
@@ -1041,7 +1041,7 @@ block0(v0: f32):
 ; block0: ; offset 0x0
 ;   vclgd %v2, %v0, 2, 8, 5
 ;   vlgvf %r2, %v2, 0
-;   clfi %r2, 0x100
+;   clfi %r2, 0xff
 ;   lochih %r2, 0xff
 ;   br %r14
 
@@ -1221,7 +1221,7 @@ block0(v0: f64):
 ; block0:
 ;   wclgdb %f2, %f0, 0, 5
 ;   lgdr %r2, %f2
-;   clgfi %r2, 256
+;   clgfi %r2, 255
 ;   locghih %r2, 255
 ;   br %r14
 ;
@@ -1229,7 +1229,7 @@ block0(v0: f64):
 ; block0: ; offset 0x0
 ;   wclgdb %f2, %f0, 0, 5
 ;   lgdr %r2, %f2
-;   clgfi %r2, 0x100
+;   clgfi %r2, 0xff
 ;   locghih %r2, 0xff
 ;   br %r14
 

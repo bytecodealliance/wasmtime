@@ -309,10 +309,10 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64):
 ;   xorps %xmm2, %xmm2
 ;   movl %edx, %eax
 ;   cvtsi2ssq %rax, %xmm2
-;   cmpq $0, %rcx
-;   jl 0x3a
+;   testq %rcx, %rcx
+;   jl 0x39
 ;   cvtsi2ssq %rcx, %xmm3
-;   jmp 0x54
+;   jmp 0x53
 ;   movq %rcx, %rdx
 ;   shrq $1, %rdx
 ;   movq %rcx, %rax
@@ -425,7 +425,12 @@ block0(v0: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   cvt_float32_to_uint32_seq %xmm0, %eax, %rsi, %xmm3, %xmm4
+;   movl $0xffffffff, %edx
+;   ucomiss %xmm0, %xmm0
+;   jp #trap=bad_toint
+;   cvttss2si %xmm0, %rax
+;   cmpq %rdx, %rax
+;   jnbe #trap=int_ovf
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -435,21 +440,12 @@ block0(v0: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl $0x4f000000, %esi
-;   movd %esi, %xmm3
-;   ucomiss %xmm3, %xmm0
-;   jae 0x2b
-;   jp 0x49
-;   cvttss2si %xmm0, %eax
-;   cmpl $0, %eax
-;   jge 0x44
-;   ud2 ; trap: int_ovf
-;   movaps %xmm0, %xmm4
-;   subss %xmm3, %xmm4
-;   cvttss2si %xmm4, %eax
-;   cmpl $0, %eax
-;   jl 0x4b
-;   addl $0x80000000, %eax
+;   movl $0xffffffff, %edx
+;   ucomiss %xmm0, %xmm0
+;   jp 0x25
+;   cvttss2si %xmm0, %rax
+;   cmpq %rdx, %rax
+;   ja 0x27
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -479,17 +475,17 @@ block0(v0: f32):
 ;   movl $0x5f000000, %esi
 ;   movd %esi, %xmm3
 ;   ucomiss %xmm3, %xmm0
-;   jae 0x2d
-;   jp 0x55
+;   jae 0x2c
+;   jp 0x53
 ;   cvttss2si %xmm0, %rax
-;   cmpq $0, %rax
-;   jge 0x50
+;   testq %rax, %rax
+;   jge 0x4e
 ;   ud2 ; trap: int_ovf
 ;   movaps %xmm0, %xmm4
 ;   subss %xmm3, %xmm4
 ;   cvttss2si %xmm4, %rax
-;   cmpq $0, %rax
-;   jl 0x57
+;   testq %rax, %rax
+;   jl 0x55
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -508,7 +504,12 @@ block0(v0: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   cvt_float64_to_uint32_seq %xmm0, %eax, %rsi, %xmm3, %xmm4
+;   movl $0xffffffff, %edx
+;   ucomisd %xmm0, %xmm0
+;   jp #trap=bad_toint
+;   cvttsd2si %xmm0, %rax
+;   cmpq %rdx, %rax
+;   jnbe #trap=int_ovf
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -518,21 +519,12 @@ block0(v0: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movabsq $0x41e0000000000000, %rsi
-;   movq %rsi, %xmm3
-;   ucomisd %xmm3, %xmm0
-;   jae 0x32
-;   jp 0x50
-;   cvttsd2si %xmm0, %eax
-;   cmpl $0, %eax
-;   jge 0x4b
-;   ud2 ; trap: int_ovf
-;   movaps %xmm0, %xmm4
-;   subsd %xmm3, %xmm4
-;   cvttsd2si %xmm4, %eax
-;   cmpl $0, %eax
-;   jl 0x52
-;   addl $0x80000000, %eax
+;   movl $0xffffffff, %edx
+;   ucomisd %xmm0, %xmm0
+;   jp 0x26
+;   cvttsd2si %xmm0, %rax
+;   cmpq %rdx, %rax
+;   ja 0x28
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -562,17 +554,17 @@ block0(v0: f64):
 ;   movabsq $0x43e0000000000000, %rsi
 ;   movq %rsi, %xmm3
 ;   ucomisd %xmm3, %xmm0
-;   jae 0x34
-;   jp 0x5c
+;   jae 0x33
+;   jp 0x5a
 ;   cvttsd2si %xmm0, %rax
-;   cmpq $0, %rax
-;   jge 0x57
+;   testq %rax, %rax
+;   jge 0x55
 ;   ud2 ; trap: int_ovf
 ;   movaps %xmm0, %xmm4
 ;   subsd %xmm3, %xmm4
 ;   cvttsd2si %xmm4, %rax
-;   cmpq $0, %rax
-;   jl 0x5e
+;   testq %rax, %rax
+;   jl 0x5c
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -591,7 +583,13 @@ block0(v0: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   cvt_float32_to_uint32_sat_seq %xmm0, %eax, %rsi, %xmm3, %xmm4
+;   uninit  %xmm3
+;   xorps %xmm3, %xmm3
+;   maxss %xmm3, %xmm0
+;   cvttss2si %xmm0, %rax
+;   movl $0xffffffff, %r10d
+;   cmpq %r10, %rax
+;   cmovaq %r10, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -601,26 +599,12 @@ block0(v0: f32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movl $0x4f000000, %esi
-;   movd %esi, %xmm3
-;   ucomiss %xmm3, %xmm0
-;   jae 0x37
-;   jnp 0x23
-;   xorl %eax, %eax
-;   jmp 0x5a
-;   cvttss2si %xmm0, %eax
-;   cmpl $0, %eax
-;   jge 0x5a
-;   xorl %eax, %eax
-;   jmp 0x5a
-;   movaps %xmm0, %xmm4
-;   subss %xmm3, %xmm4
-;   cvttss2si %xmm4, %eax
-;   cmpl $0, %eax
-;   jge 0x55
-;   movl $0xffffffff, %eax
-;   jmp 0x5a
-;   addl $0x80000000, %eax
+;   xorps %xmm3, %xmm3
+;   maxss %xmm3, %xmm0
+;   cvttss2si %xmm0, %rax
+;   movl $0xffffffff, %r10d
+;   cmpq %r10, %rax
+;   cmovaq %r10, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -648,22 +632,22 @@ block0(v0: f32):
 ;   movl $0x5f000000, %esi
 ;   movd %esi, %xmm3
 ;   ucomiss %xmm3, %xmm0
-;   jae 0x3b
+;   jae 0x39
 ;   jnp 0x24
 ;   xorq %rax, %rax
-;   jmp 0x6a
+;   jmp 0x67
 ;   cvttss2si %xmm0, %rax
-;   cmpq $0, %rax
-;   jge 0x6a
-;   xorq %rax, %rax
-;   jmp 0x6a
+;   testq %rax, %rax
+;   jge 0x67
+;   xorl %eax, %eax
+;   jmp 0x67
 ;   movaps %xmm0, %xmm4
 ;   subss %xmm3, %xmm4
 ;   cvttss2si %xmm4, %rax
-;   cmpq $0, %rax
-;   jge 0x5d
+;   testq %rax, %rax
+;   jge 0x5a
 ;   movq $18446744073709551615, %rax
-;   jmp 0x6a
+;   jmp 0x67
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -680,7 +664,13 @@ block0(v0: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block0:
-;   cvt_float64_to_uint32_sat_seq %xmm0, %eax, %rsi, %xmm3, %xmm4
+;   uninit  %xmm3
+;   xorpd %xmm3, %xmm3
+;   maxsd %xmm3, %xmm0
+;   cvttsd2si %xmm0, %rax
+;   movl $0xffffffff, %r10d
+;   cmpq %r10, %rax
+;   cmovaq %r10, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -690,26 +680,12 @@ block0(v0: f64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   movabsq $0x41e0000000000000, %rsi
-;   movq %rsi, %xmm3
-;   ucomisd %xmm3, %xmm0
-;   jae 0x3e
-;   jnp 0x2a
-;   xorl %eax, %eax
-;   jmp 0x61
-;   cvttsd2si %xmm0, %eax
-;   cmpl $0, %eax
-;   jge 0x61
-;   xorl %eax, %eax
-;   jmp 0x61
-;   movaps %xmm0, %xmm4
-;   subsd %xmm3, %xmm4
-;   cvttsd2si %xmm4, %eax
-;   cmpl $0, %eax
-;   jge 0x5c
-;   movl $0xffffffff, %eax
-;   jmp 0x61
-;   addl $0x80000000, %eax
+;   xorpd %xmm3, %xmm3
+;   maxsd %xmm3, %xmm0
+;   cvttsd2si %xmm0, %rax
+;   movl $0xffffffff, %r10d
+;   cmpq %r10, %rax
+;   cmovaq %r10, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -737,22 +713,22 @@ block0(v0: f64):
 ;   movabsq $0x43e0000000000000, %rsi
 ;   movq %rsi, %xmm3
 ;   ucomisd %xmm3, %xmm0
-;   jae 0x42
+;   jae 0x40
 ;   jnp 0x2b
 ;   xorq %rax, %rax
-;   jmp 0x71
+;   jmp 0x6e
 ;   cvttsd2si %xmm0, %rax
-;   cmpq $0, %rax
-;   jge 0x71
-;   xorq %rax, %rax
-;   jmp 0x71
+;   testq %rax, %rax
+;   jge 0x6e
+;   xorl %eax, %eax
+;   jmp 0x6e
 ;   movaps %xmm0, %xmm4
 ;   subsd %xmm3, %xmm4
 ;   cvttsd2si %xmm4, %rax
-;   cmpq $0, %rax
-;   jge 0x64
+;   testq %rax, %rax
+;   jge 0x61
 ;   movq $18446744073709551615, %rax
-;   jmp 0x71
+;   jmp 0x6e
 ;   movabsq $9223372036854775808, %rsi
 ;   addq %rsi, %rax
 ;   movq %rbp, %rsp
@@ -972,14 +948,14 @@ block0(v0: f32):
 ; block1: ; offset 0x4
 ;   cvttss2si %xmm0, %rax
 ;   cmpq $1, %rax
-;   jno 0x3b
+;   jno 0x3a
 ;   ucomiss %xmm0, %xmm0
-;   jnp 0x24
-;   xorq %rax, %rax
-;   jmp 0x3b
+;   jnp 0x23
+;   xorl %eax, %eax
+;   jmp 0x3a
 ;   xorpd %xmm3, %xmm3
 ;   ucomiss %xmm0, %xmm3
-;   jae 0x3b
+;   jae 0x3a
 ;   movabsq $0x7fffffffffffffff, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -1042,14 +1018,14 @@ block0(v0: f64):
 ; block1: ; offset 0x4
 ;   cvttsd2si %xmm0, %rax
 ;   cmpq $1, %rax
-;   jno 0x3d
+;   jno 0x3c
 ;   ucomisd %xmm0, %xmm0
-;   jnp 0x25
-;   xorq %rax, %rax
-;   jmp 0x3d
+;   jnp 0x24
+;   xorl %eax, %eax
+;   jmp 0x3c
 ;   xorpd %xmm3, %xmm3
 ;   ucomisd %xmm0, %xmm3
-;   jae 0x3d
+;   jae 0x3c
 ;   movabsq $0x7fffffffffffffff, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
@@ -1251,3 +1227,81 @@ block0(v0: i64x2):
 ;   popq %rbp
 ;   retq
 
+function %fcvt_to_uint_load_f64_i32(i64) -> i32 {
+block0(v0: i64):
+    v1 = load.f64 v0
+    v2 = fcvt_to_uint.i32 v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsd (%rdi), %xmm4
+;   movl $0xffffffff, %esi
+;   ucomisd %xmm4, %xmm4
+;   jp #trap=bad_toint
+;   cvttsd2si %xmm4, %rax
+;   cmpq %rsi, %rax
+;   jnbe #trap=int_ovf
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsd (%rdi), %xmm4 ; trap: heap_oob
+;   movl $0xffffffff, %esi
+;   ucomisd %xmm4, %xmm4
+;   jp 0x2a
+;   cvttsd2si %xmm4, %rax
+;   cmpq %rsi, %rax
+;   ja 0x2c
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   ud2 ; trap: bad_toint
+;   ud2 ; trap: int_ovf
+
+function %fcvt_to_uint_sat_load_f32_i32(i64) -> i32 {
+block0(v0: i64):
+    v1 = load.f32 v0
+    v2 = fcvt_to_uint_sat.i32 v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movss (%rdi), %xmm4
+;   uninit  %xmm5
+;   xorps %xmm5, %xmm5
+;   maxss %xmm5, %xmm4
+;   cvttss2si %xmm4, %rax
+;   movl $0xffffffff, %r11d
+;   cmpq %r11, %rax
+;   cmovaq %r11, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movss (%rdi), %xmm4 ; trap: heap_oob
+;   xorps %xmm5, %xmm5
+;   maxss %xmm5, %xmm4
+;   cvttss2si %xmm4, %rax
+;   movl $0xffffffff, %r11d
+;   cmpq %r11, %rax
+;   cmovaq %r11, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq

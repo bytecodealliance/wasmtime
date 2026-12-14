@@ -21,7 +21,7 @@
 ;; wasm[0]::function[0]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorq    %r8, %r8
+;;       xorl    %r8d, %r8d
 ;;       movq    0x38(%rdi), %r9
 ;;       leaq    0x1000(%r9, %rdx), %rdi
 ;;       cmpq    0xe(%rip), %rdx
@@ -37,7 +37,7 @@
 ;; wasm[0]::function[1]:
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
-;;       xorq    %r8, %r8
+;;       xorl    %r8d, %r8d
 ;;       movq    0x38(%rdi), %r9
 ;;       leaq    0x1000(%r9, %rdx), %rdi
 ;;       cmpq    0xe(%rip), %rdx

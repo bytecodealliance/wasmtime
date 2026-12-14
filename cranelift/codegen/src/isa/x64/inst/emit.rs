@@ -942,7 +942,7 @@ pub(crate) fn emit(
             //
             // Emit the following sequence:
             //
-            //  cmp 0, %src
+            //  test %src, %src
             //  jl handle_negative
             //
             //  ;; handle positive, which can't overflow
@@ -969,8 +969,7 @@ pub(crate) fn emit(
 
             // If x seen as a signed int64 is not negative, a signed-conversion will do the right
             // thing.
-            // TODO use tst src, src here.
-            asm::inst::cmpq_mi_sxb::new(src, 0).emit(sink, info, state);
+            Inst::test_self(OperandSize::Size64, Gpr::unwrap_new(src)).emit(sink, info, state);
 
             one_way_jmp(sink, CC::L, handle_negative);
 
@@ -1121,12 +1120,8 @@ pub(crate) fn emit(
                 one_way_jmp(sink, CC::NP, not_nan); // go to not_nan if not a NaN
 
                 // For NaN, emit 0.
-                let inst: AsmInst = match *dst_size {
-                    OperandSize::Size32 => asm::inst::xorl_rm::new(dst, dst).into(),
-                    OperandSize::Size64 => asm::inst::xorq_rm::new(dst, dst).into(),
-                    _ => unreachable!(),
-                };
-                inst.emit(sink, info, state);
+                // A 32-bit `xor` zeroes the whole register.
+                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);
@@ -1362,20 +1357,15 @@ pub(crate) fn emit(
 
             cvtt_op(dst, src).emit(sink, info, state);
 
-            let inst = Inst::cmp_mi_sxb(*dst_size, Gpr::unwrap_new(dst.to_reg()), 0);
-            inst.emit(sink, info, state);
+            Inst::test_self(*dst_size, Gpr::unwrap_new(dst.to_reg())).emit(sink, info, state);
 
             one_way_jmp(sink, CC::NL, done); // if dst >= 0, jump to done
 
             if *is_saturating {
                 // The input was "small" (< 2**(width -1)), so the only way to get an integer
                 // overflow is because the input was too small: saturate to the min value, i.e. 0.
-                let inst: AsmInst = match *dst_size {
-                    OperandSize::Size32 => asm::inst::xorl_rm::new(dst, dst).into(),
-                    OperandSize::Size64 => asm::inst::xorq_rm::new(dst, dst).into(),
-                    _ => unreachable!(),
-                };
-                inst.emit(sink, info, state);
+                // A 32-bit `xor` zeroes the whole register.
+                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);
@@ -1395,8 +1385,7 @@ pub(crate) fn emit(
 
             cvtt_op(dst, tmp_xmm2.to_reg()).emit(sink, info, state);
 
-            let inst = Inst::cmp_mi_sxb(*dst_size, Gpr::unwrap_new(dst.to_reg()), 0);
-            inst.emit(sink, info, state);
+            Inst::test_self(*dst_size, Gpr::unwrap_new(dst.to_reg())).emit(sink, info, state);
 
             if *is_saturating {
                 let next_is_large = sink.get_label();

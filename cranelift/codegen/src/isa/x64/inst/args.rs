@@ -1011,7 +1011,7 @@ impl fmt::Display for CC {
 /// Encode the ways that floats can be compared. This is used in float comparisons such as `cmpps`,
 /// e.g.; it is distinguished from other float comparisons (e.g. `ucomiss`) in that those use EFLAGS
 /// whereas [FcmpImm] is used as an immediate.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum FcmpImm {
     /// Equal comparison.
     Equal = 0x00,

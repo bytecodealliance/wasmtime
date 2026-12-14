@@ -23,7 +23,7 @@ block2:
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %r8
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   btq %rsi, %rdi
 ;   jb      label2; j label1
 ; block1:
@@ -43,7 +43,7 @@ block2:
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   btq %rsi, %rdi
 ;   jb 0x18
 ; block2: ; offset 0x11
@@ -72,7 +72,7 @@ block0(v0: i64, v9: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %r8
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   andq $0x3f, %rsi
 ;   bzhiq %rsi, %rdi, %rax
 ;   movq %rbp, %rsp
@@ -84,7 +84,7 @@ block0(v0: i64, v9: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %r8, %r8
+;   xorl %r8d, %r8d
 ;   andq $0x3f, %rsi
 ;   bzhiq %rsi, %rdi, %rax
 ;   movq %rbp, %rsp

@@ -1,0 +1,375 @@
+test compile precise-output
+set opt_level=none
+set preserve_frame_pointers=false
+target x86_64
+
+function %band_i64_0xffffffff(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xffffffff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl %edi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl %edi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xffffffff_lhs(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xffffffff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl %edi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl %edi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xffff(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xffff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xffff_lhs(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xffff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xff(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xff_lhs(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i32_0xffff(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0xffff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i32_0xffff_lhs(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0xffff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwl %di, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i32_0xff(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0xff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i32_0xff_lhs(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0xff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i16_0xff(i16) -> i16 {
+block0(v0: i16):
+    v1 = iconst.i16 0xff
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i16_0xff_lhs(i16) -> i16 {
+block0(v0: i16):
+    v1 = iconst.i16 0xff
+    v2 = band v1, v0
+    return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbl %dil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i64_0xffffffff_load(i64) -> i64 {
+block0(v0: i64):
+    v1 = load.i64 v0
+    v2 = iconst.i64 0xffffffff
+    v3 = band v1, v2
+    return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movq (%rdi), %rsi
+;   movl %esi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq (%rdi), %rsi ; trap: heap_oob
+;   movl %esi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %band_i32_0xff_load(i64) -> i32 {
+block0(v0: i64):
+    v1 = load.i32 v0
+    v2 = iconst.i32 0xff
+    v3 = band v1, v2
+    return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl (%rdi), %esi
+;   movzbl %sil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl (%rdi), %esi ; trap: heap_oob
+;   movzbl %sil, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+

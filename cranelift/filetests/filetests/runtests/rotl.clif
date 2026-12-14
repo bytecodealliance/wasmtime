@@ -333,3 +333,18 @@ block0(v0: i64):
 }
 ; run: %rotl_i64_const128(0xe000000000000004) == 0xe000000000000004
 ; run: %rotl_i64_const128(0xa00000000000000a) == 0xa00000000000000a
+
+function %rotl_i8_9() -> i64 {
+    ss0 = explicit_slot 8
+block0:
+    v0 = stack_addr.i64 ss0
+    v1 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v1, v0
+    v2 = load.i8 v0+1
+    v3 = iconst.i32 9
+    v4 = rotl v2, v3
+    store v4, v0+1
+    v5 = uload8.i64 v0+1
+    return v5
+}
+; run: %rotl_i8_9() == 0x4b

@@ -41,7 +41,7 @@ block0(v0: i16, v1: i16):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divw %si ;; implicit: %ax, %dx, trap=254
 ;   movq %rdx, %rax
@@ -54,7 +54,7 @@ block0(v0: i16, v1: i16):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divw %si ; trap: int_divz
 ;   movq %rdx, %rax
@@ -73,7 +73,7 @@ block0(v0: i32, v1: i32):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divl %esi ;; implicit: %eax, %edx, trap=254
 ;   movq %rdx, %rax
@@ -86,7 +86,7 @@ block0(v0: i32, v1: i32):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divl %esi ; trap: int_divz
 ;   movq %rdx, %rax
@@ -105,7 +105,7 @@ block0(v0: i64, v1: i64):
 ;   movq %rsp, %rbp
 ; block0:
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divq %rsi ;; implicit: %rax, %rdx, trap=254
 ;   movq %rdx, %rax
@@ -118,7 +118,7 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rdi, %rax
 ;   divq %rsi ; trap: int_divz
 ;   movq %rdx, %rax

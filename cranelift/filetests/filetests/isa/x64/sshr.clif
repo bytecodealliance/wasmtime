@@ -28,7 +28,7 @@ block0(v0: i128, v1: i8):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -57,7 +57,7 @@ block0(v0: i128, v1: i8):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -93,7 +93,7 @@ block0(v0: i128, v1: i64):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -123,7 +123,7 @@ block0(v0: i128, v1: i64):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -159,7 +159,7 @@ block0(v0: i128, v1: i32):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -189,7 +189,7 @@ block0(v0: i128, v1: i32):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -225,7 +225,7 @@ block0(v0: i128, v1: i16):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -255,7 +255,7 @@ block0(v0: i128, v1: i16):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -291,7 +291,7 @@ block0(v0: i128, v1: i8):
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
 ;   uninit  %rdx
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
@@ -321,7 +321,7 @@ block0(v0: i128, v1: i8):
 ;   subq %r9, %rcx
 ;   movq %rsi, %rax
 ;   shlq %cl, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   testq $0x7f, %r9
 ;   cmoveq %rdx, %rax
 ;   orq %rax, %rdi
