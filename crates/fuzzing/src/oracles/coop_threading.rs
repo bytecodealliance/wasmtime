@@ -399,6 +399,8 @@ pub fn run(mut config: generators::Config, program: CoopThreading) -> Result<Vec
         &engine,
         Host::new(program.threads.len(), program.n_futures()),
     );
+    // Leave some headroom in addition to the maximum threads.
+    store.set_max_fibers(u32::try_from(program.threads.len()).unwrap() + 8);
 
     let instance = crate::block_on(linker.instantiate_async(&mut store, &component))?;
     let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
