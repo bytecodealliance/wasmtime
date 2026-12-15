@@ -10,14 +10,11 @@
 
 use crate::{
     Result, bail_bug,
-    hash_map::HashMap,
+    prelude::*,
     type_registry::TypeRegistry,
     vm::{SendSyncPtr, VMFuncRef},
 };
-use wasmtime_core::{
-    alloc::PanicOnOom,
-    slab::{Id, Slab},
-};
+use wasmtime_core::slab::{Id, Slab};
 use wasmtime_environ::VMSharedTypeIndex;
 
 /// An identifier into the `FuncRefTable`.
@@ -44,7 +41,7 @@ impl FuncRefTableId {
 /// raw `VMFuncRef`s.
 #[derive(Default)]
 pub struct FuncRefTable {
-    interned: HashMap<Option<SendSyncPtr<VMFuncRef>>, FuncRefTableId>,
+    interned: TryHashMap<Option<SendSyncPtr<VMFuncRef>>, FuncRefTableId>,
     slab: Slab<Option<SendSyncPtr<VMFuncRef>>>,
 }
 
@@ -56,11 +53,29 @@ impl FuncRefTable {
     ///
     /// The given `func_ref` must point to a valid `VMFuncRef` and must remain
     /// valid for the duration of this table's lifetime.
-    pub unsafe fn intern(&mut self, func_ref: Option<SendSyncPtr<VMFuncRef>>) -> FuncRefTableId {
-        *self.interned.entry(func_ref).or_insert_with(|| {
-            // TODO(#12069): handle allocation failure here
-            FuncRefTableId(self.slab.alloc(func_ref).panic_on_oom())
-        })
+    pub unsafe fn intern(
+        &mut self,
+        func_ref: Option<SendSyncPtr<VMFuncRef>>,
+    ) -> Result<FuncRefTableId, OutOfMemory> {
+        if let Some(id) = self.interned.get(&func_ref) {
+            return Ok(*id);
+        }
+        // Reserve space in both the map and slab before inserting into
+        // either, so that we never leave an entry in one but not the other.
+        self.interned.reserve(1)?;
+        self.slab.reserve(1)?;
+        let id = FuncRefTableId(self.slab.alloc(func_ref).expect("reserved capacity"));
+        let old = self
+            .interned
+            .insert(func_ref, id)
+            .expect("reserved capacity");
+        debug_assert!(old.is_none());
+        Ok(id)
+    }
+
+    /// Get the ID of an already-interned `VMFuncRef`, without interning it.
+    pub fn lookup(&self, func_ref: Option<SendSyncPtr<VMFuncRef>>) -> Option<FuncRefTableId> {
+        self.interned.get(&func_ref).copied()
     }
 
     /// Get the `VMFuncRef` associated with the given ID.

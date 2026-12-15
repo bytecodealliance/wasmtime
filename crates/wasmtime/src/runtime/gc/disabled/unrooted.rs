@@ -49,7 +49,14 @@ impl<T: GcRef> Unrooted<T> {
         match self.inner {}
     }
 
-    pub(crate) fn to_rooted_unchecked(&self, _store: &mut AutoAssertNoGc<'_>) -> Rooted<T> {
+    pub(crate) fn is_i31(&self) -> bool {
+        match self.inner {}
+    }
+
+    pub(crate) fn to_rooted_unchecked(
+        &self,
+        _store: &mut AutoAssertNoGc<'_>,
+    ) -> Result<Rooted<T>, crate::OutOfMemory> {
         match self.inner {}
     }
 

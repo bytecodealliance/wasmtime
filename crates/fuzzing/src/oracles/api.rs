@@ -937,7 +937,7 @@ pub fn make_api_calls(api: ApiCalls) {
                 if !gc_enabled {
                     continue;
                 }
-                let pre = StructRefPre::new(&mut *st, sty.clone());
+                let pre = StructRefPre::new(&mut *st, sty.clone()).unwrap();
                 struct_ref_pres.insert(id, (pre, sty, store));
             }
 
@@ -1045,7 +1045,7 @@ pub fn make_api_calls(api: ApiCalls) {
                     Mutability::Const
                 };
                 let ft = FieldType::new(mutability, StorageType::ValType(elem_ty.to_wasmtime()));
-                let at = ArrayType::new(&engine, ft);
+                let at = ArrayType::new(&engine, ft).unwrap();
                 array_types.insert(id, at);
             }
 
@@ -1071,7 +1071,7 @@ pub fn make_api_calls(api: ApiCalls) {
                 if !gc_enabled {
                     continue;
                 }
-                let pre = ArrayRefPre::new(&mut *st, aty.clone());
+                let pre = ArrayRefPre::new(&mut *st, aty.clone()).unwrap();
                 array_ref_pres.insert(id, (pre, aty, store));
             }
 
@@ -1244,7 +1244,7 @@ pub fn make_api_calls(api: ApiCalls) {
                 if !gc_enabled {
                     continue;
                 }
-                let pre = ExnRefPre::new(&mut *st, ety.clone());
+                let pre = ExnRefPre::new(&mut *st, ety.clone()).unwrap();
                 exn_ref_pres.insert(id, (pre, ety, store));
             }
 

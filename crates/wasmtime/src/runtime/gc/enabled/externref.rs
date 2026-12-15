@@ -326,7 +326,7 @@ impl ExternRef {
         store.rr.reject("host allocation of GC objects")?;
         // Allocate the box once, regardless how many gc-and-retry attempts we
         // make.
-        let value: Box<dyn Any + Send + Sync> = Box::new(value);
+        let value: Box<dyn Any + Send + Sync> = try_new::<Box<T>>(value)?;
 
         let gc_ref = store
             .retry_after_gc_async(limiter, value, asyncness, |store, value| {
@@ -347,7 +347,7 @@ impl ExternRef {
             )?;
 
         let mut ctx = AutoAssertNoGc::new(store);
-        Ok(Self::from_cloned_gc_ref(&mut ctx, gc_ref.into()))
+        Ok(Self::from_cloned_gc_ref(&mut ctx, gc_ref.into())?)
     }
 
     /// Convert an `anyref` into an `externref`.
@@ -377,7 +377,7 @@ impl ExternRef {
     ///
     /// // Create an `anyref`.
     /// let i31 = I31::wrapping_u32(0x1234);
-    /// let anyref = AnyRef::from_i31(&mut store, i31);
+    /// let anyref = AnyRef::from_i31(&store, i31).to_rooted(&mut store)?;
     ///
     /// // Convert that `anyref` into an `externref`.
     /// let externref = ExternRef::convert_any(&mut store, anyref)?;
@@ -404,7 +404,7 @@ impl ExternRef {
         anyref: Rooted<AnyRef>,
     ) -> Result<Rooted<ExternRef>> {
         let gc_ref = anyref.try_clone_gc_ref(store)?;
-        Ok(Self::from_cloned_gc_ref(store, gc_ref))
+        Ok(Self::from_cloned_gc_ref(store, gc_ref)?)
     }
 
     /// Create a new `Rooted<ExternRef>` from the given GC reference.
@@ -419,7 +419,7 @@ impl ExternRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         if !gc_ref.is_i31() {
             assert!(
                 gc_ref.is_extern_ref(&**store.unwrap_gc_store().gc_heap.get())
@@ -533,7 +533,13 @@ impl ExternRef {
         }
     }
 
-    /// Creates a new strongly-owned [`ExternRef`] from the raw value provided.
+    /// Creates an unrooted [`ExternRef`] reference from the raw value provided.
+    ///
+    /// The result is an [`Unrooted`](crate::Unrooted) reference, valid only
+    /// until the store's GC heap next changes; use
+    /// [`Unrooted::to_rooted`](crate::Unrooted::to_rooted) or
+    /// [`Unrooted::to_owned_rooted`](crate::Unrooted::to_owned_rooted) to keep
+    /// it alive for longer.
     ///
     /// This is intended to be used in conjunction with [`Func::new_unchecked`],
     /// [`Func::call_unchecked`], and [`ValRaw`] with its `externref` field.
@@ -564,16 +570,21 @@ impl ExternRef {
     /// [`Store`]: crate::Store
     /// [`TypedFunc`]: crate::TypedFunc
     /// [`ValRaw`]: crate::ValRaw
-    pub fn from_raw(mut store: impl AsContextMut, raw: u32) -> Option<Rooted<ExternRef>> {
-        let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
-        Self::_from_raw(&mut store, raw)
+    pub fn from_raw(store: impl crate::AsContext, raw: u32) -> Option<crate::Unrooted<ExternRef>> {
+        crate::Unrooted::from_raw_u32(store.as_context().0, raw)
     }
 
+    /// Like `from_raw`, but roots the reference in the current LIFO scope.
     // (Not actually memory unsafe since we have indexed GC heaps.)
-    pub(crate) fn _from_raw(store: &mut AutoAssertNoGc, raw: u32) -> Option<Rooted<ExternRef>> {
-        let gc_ref = VMGcRef::from_raw_u32(raw)?;
+    pub(crate) fn from_raw_rooted(
+        store: &mut AutoAssertNoGc,
+        raw: u32,
+    ) -> Result<Option<Rooted<ExternRef>>, OutOfMemory> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw) else {
+            return Ok(None);
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        Some(Self::from_cloned_gc_ref(store, gc_ref))
+        Ok(Some(Self::from_cloned_gc_ref(store, gc_ref)?))
     }
 
     /// Converts this [`ExternRef`] to a raw value suitable to store within a

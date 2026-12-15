@@ -348,7 +348,9 @@ impl Val {
                         unimplemented!()
                     }
 
-                    HeapType::Extern => ExternRef::_from_raw(store, raw.get_externref()).into(),
+                    HeapType::Extern => {
+                        ExternRef::from_raw_rooted(store, raw.get_externref())?.into()
+                    }
 
                     HeapType::NoExtern => Ref::Extern(None),
 
@@ -359,10 +361,10 @@ impl Val {
                     | HeapType::ConcreteArray(_)
                     | HeapType::Struct
                     | HeapType::ConcreteStruct(_) => {
-                        AnyRef::_from_raw(store, raw.get_anyref()).into()
+                        AnyRef::from_raw_rooted(store, raw.get_anyref())?.into()
                     }
 
-                    HeapType::Exn => ExnRef::_from_raw(store, raw.get_exnref()).into(),
+                    HeapType::Exn => ExnRef::from_raw_rooted(store, raw.get_exnref())?.into(),
                     HeapType::NoExn => Ref::Exn(None),
 
                     HeapType::None => Ref::Any(None),
@@ -642,16 +644,20 @@ impl Val {
     /// Panics if any of `vals` is associated with a different store.
     pub fn ensure_all_rooted(mut store: impl AsContextMut, vals: &mut [Val]) -> Result<()> {
         let store = store.as_context_mut().0;
+        let mut num_unrooted = 0;
         for val in vals.iter() {
             match val {
                 Val::ExternRef(Some(r)) => {
                     r.try_gc_ref(store)?;
+                    num_unrooted += usize::from(r.is_unrooted());
                 }
                 Val::AnyRef(Some(r)) => {
                     r.try_gc_ref(store)?;
+                    num_unrooted += usize::from(r.is_unrooted());
                 }
                 Val::ExnRef(Some(r)) => {
                     r.try_gc_ref(store)?;
+                    num_unrooted += usize::from(r.is_unrooted());
                 }
                 // TODO: handle continuation references here once they are GC objects.
                 Val::I32(_)
@@ -666,12 +672,16 @@ impl Val {
                 | Val::ContRef(_) => {}
             }
         }
+        // Reserve space for all the new roots up front, so that we either root
+        // all of `vals` or none of them.
+        store.reserve_gc_lifo_roots(num_unrooted)?;
         let mut store = AutoAssertNoGc::new(store);
         for val in vals {
+            // These cannot fail, since we reserved capacity above.
             match val {
-                Val::ExternRef(Some(r)) => r.ensure_rooted_unchecked(&mut store),
-                Val::AnyRef(Some(r)) => r.ensure_rooted_unchecked(&mut store),
-                Val::ExnRef(Some(r)) => r.ensure_rooted_unchecked(&mut store),
+                Val::ExternRef(Some(r)) => r.ensure_rooted_unchecked(&mut store)?,
+                Val::AnyRef(Some(r)) => r.ensure_rooted_unchecked(&mut store)?,
+                Val::ExnRef(Some(r)) => r.ensure_rooted_unchecked(&mut store)?,
                 // TODO: handle continuation references here once they are GC objects.
                 Val::I32(_)
                 | Val::I64(_)
@@ -694,19 +704,23 @@ impl Val {
     /// [`StructRef::new`] or [`Func::call`], use this to check that their
     /// values are rooted; see [`Val::ensure_rooted`].
     ///
+    /// Unrooted `i31` references are allowed: an `i31` is not an object in the
+    /// GC heap, so it is always valid, whether or not it is rooted.
+    ///
     /// # Errors
     ///
-    /// Returns an error if this value holds an unrooted GC reference.
+    /// Returns an error if this value holds an unrooted GC reference that is
+    /// not an `i31`.
     pub fn validate_rooted(&self) -> Result<()> {
         match self {
             Val::ExternRef(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             Val::AnyRef(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             Val::ExnRef(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             // TODO: handle continuation references here once they are GC objects.
             Val::I32(_)
@@ -1786,17 +1800,18 @@ impl Ref {
     ///
     /// # Errors
     ///
-    /// Returns an error if this is an unrooted GC reference.
+    /// Returns an error if this is an unrooted GC reference that is not an
+    /// `i31`.
     pub fn validate_rooted(&self) -> Result<()> {
         match self {
             Ref::Extern(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             Ref::Any(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             Ref::Exn(Some(r)) => {
-                r.validate_rooted()?;
+                r.validate_storable()?;
             }
             Ref::Extern(None) | Ref::Any(None) | Ref::Exn(None) | Ref::Func(_) => {}
         }

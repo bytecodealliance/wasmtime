@@ -46,7 +46,7 @@ use wasmtime_environ::{GcStructLayout, VMGcKind, VMSharedTypeIndex};
 /// )?;
 ///
 /// // Create an allocator for the struct type.
-/// let allocator = StructRefPre::new(&mut store, struct_ty);
+/// let allocator = StructRefPre::new(&mut store, struct_ty)?;
 ///
 /// {
 ///     let mut scope = RootScope::new(&mut store);
@@ -71,18 +71,24 @@ impl StructRefPre {
     /// Create a new `StructRefPre` that is associated with the given store
     /// and type.
     ///
+    /// # Errors
+    ///
+    /// This function will return an [`OutOfMemory`](crate::OutOfMemory) error
+    /// when memory allocation fails. See the `OutOfMemory` type's
+    /// documentation for details on Wasmtime's out-of-memory handling.
+    ///
     /// # Panics
     ///
     /// Panics if `ty` was not created with the same
     /// [`Engine`](crate::Engine) as `store`.
-    pub fn new(mut store: impl AsContextMut, ty: StructType) -> Self {
-        Self::_new(store.as_context_mut().0, ty)
+    pub fn new(mut store: impl AsContextMut, ty: StructType) -> Result<Self> {
+        Ok(Self::_new(store.as_context_mut().0, ty)?)
     }
 
-    pub(crate) fn _new(store: &mut StoreOpaque, ty: StructType) -> Self {
-        store.insert_gc_host_alloc_type(ty.registered_type().clone());
+    pub(crate) fn _new(store: &mut StoreOpaque, ty: StructType) -> Result<Self, OutOfMemory> {
+        store.insert_gc_host_alloc_type(ty.registered_type().clone())?;
         let store_id = store.id();
-        StructRefPre { store_id, ty }
+        Ok(StructRefPre { store_id, ty })
     }
 
     pub(crate) fn layout(&self) -> &GcStructLayout {
@@ -135,7 +141,7 @@ impl StructRefPre {
 /// )?;
 ///
 /// // Create an allocator for the struct type.
-/// let allocator = StructRefPre::new(&mut store, struct_ty);
+/// let allocator = StructRefPre::new(&mut store, struct_ty)?;
 ///
 /// {
 ///     let mut scope = RootScope::new(&mut store);
@@ -365,6 +371,12 @@ impl StructRef {
         // uninitialized fields as a GC reference.
         let mut store = AutoAssertNoGc::new(store);
         match (|| {
+            // Do all fallible preparation of the field values, such as
+            // interning `funcref`s, before writing any fields, so that we
+            // never fail with only some of them written.
+            for val in fields {
+                VMGcRef::prepare_to_initialize_val(&mut store, val)?;
+            }
             for (index, (ty, val)) in allocator.ty.fields().zip(fields).enumerate() {
                 structref.initialize_field(
                     &mut store,
@@ -376,7 +388,7 @@ impl StructRef {
             }
             Ok(())
         })() {
-            Ok(()) => Ok(Rooted::new(&mut store, structref.into())),
+            Ok(()) => Ok(Rooted::new(&mut store, structref.into())?),
             Err(e) => {
                 store
                     .require_gc_store_mut()?
@@ -666,7 +678,7 @@ impl StructRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         debug_assert!(gc_ref.is_structref(&**store.unwrap_gc_store().gc_heap.get()));
         Rooted::new(store, gc_ref)
     }

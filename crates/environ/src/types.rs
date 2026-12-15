@@ -1266,6 +1266,19 @@ impl fmt::Display for WasmCompositeInnerType {
 
 #[expect(missing_docs, reason = "self-describing functions")]
 impl WasmCompositeInnerType {
+    /// The fields of this struct or exception type, or `None` if this is
+    /// another kind of type.
+    #[inline]
+    pub fn struct_or_exn_fields(
+        &self,
+    ) -> Option<impl ExactSizeIterator<Item = &WasmFieldType> + '_> {
+        match self {
+            Self::Struct(s) => Some(s.fields.iter()),
+            Self::Exn(e) => Some(e.fields.iter()),
+            Self::Array(_) | Self::Func(_) | Self::Cont(_) => None,
+        }
+    }
+
     #[inline]
     pub fn is_array(&self) -> bool {
         matches!(self, Self::Array(_))

@@ -54,14 +54,17 @@ impl From<OwnedRooted<ArrayRef>> for OwnedRooted<AnyRef> {
 impl GcRefImpl for AnyRef {}
 
 impl AnyRef {
-    pub fn from_raw(_store: impl AsContextMut, raw: u32) -> Option<Rooted<Self>> {
+    pub fn from_raw(_store: impl crate::AsContext, raw: u32) -> Option<crate::Unrooted<Self>> {
         assert_eq!(raw, 0);
         None
     }
 
-    pub fn _from_raw(_store: &mut AutoAssertNoGc<'_>, raw: u32) -> Option<Rooted<Self>> {
+    pub(crate) fn from_raw_rooted(
+        _store: &mut AutoAssertNoGc<'_>,
+        raw: u32,
+    ) -> Result<Option<Rooted<Self>>, crate::OutOfMemory> {
         assert_eq!(raw, 0);
-        None
+        Ok(None)
     }
 
     pub fn to_raw(&self, _store: impl AsContextMut) -> Result<u32> {

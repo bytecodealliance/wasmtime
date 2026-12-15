@@ -4,7 +4,6 @@
 //! find outgoing GC-reference edges. This module provides a shared `TraceInfos`
 //! type that both collectors use.
 
-use crate::hash_map::{Entry, HashMap};
 use crate::module::RegisteredModuleId;
 use crate::vm::{GcStoreTraceState, TraceInfo};
 use crate::{bail_bug, prelude::*};
@@ -16,24 +15,44 @@ enum TraceInfoLoc {
     Module(RegisteredModuleId, ModuleInternedTypeIndex),
 }
 
-/// A map from GC type indices to where their tracing information can be found.
-#[derive(Default)]
+/// The number of entries in the `TraceInfos` cache.
+const CACHE_SIZE: usize = 128;
+
+/// A cache from GC type indices to where their tracing information can be
+/// found.
+///
+/// This is a fixed-size, direct-mapped cache, so that looking up trace
+/// information, which happens while collecting garbage and deallocating
+/// objects, never needs to allocate. On a cache miss we just fall back to
+/// `find_trace_info`, which is relatively cheap.
 pub(super) struct TraceInfos {
-    map: HashMap<VMSharedTypeIndex, TraceInfoLoc, foldhash::fast::FixedState>,
+    cache: [Option<(VMSharedTypeIndex, TraceInfoLoc)>; CACHE_SIZE],
+}
+
+impl Default for TraceInfos {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TraceInfos {
-    /// Create a new `TraceInfos` with the given engine and expected array
-    /// element offset for GC-ref arrays.
+    /// Create a new, empty `TraceInfos`.
     pub fn new() -> Self {
         Self {
-            map: HashMap::default(),
+            cache: [None; CACHE_SIZE],
         }
     }
 
     /// Remove all trace info from this collection.
     pub fn clear(&mut self) {
-        self.map.clear();
+        self.cache = [None; CACHE_SIZE];
+    }
+
+    #[inline]
+    fn cache_slot(ty: VMSharedTypeIndex) -> usize {
+        // Fibonacci hashing.
+        let hash = ty.bits().wrapping_mul(0x9E37_79B9);
+        usize::try_from(hash >> (32 - CACHE_SIZE.ilog2())).unwrap()
     }
 
     /// Lookup trace information for `ty`.
@@ -54,22 +73,27 @@ impl TraceInfos {
         state: &'a GcStoreTraceState<'_>,
     ) -> Option<&'a TraceInfo> {
         // Determine where the trace information for `ty` is stored. This lookup
-        // is cached within `self.map` to avoid hitting `find_trace_info` too
+        // is cached within `self.cache` to avoid hitting `find_trace_info` too
         // often.
-        let loc = match self.map.entry(*ty) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(find_trace_info(ty, state)?),
+        let slot = &mut self.cache[Self::cache_slot(*ty)];
+        let loc = match slot {
+            Some((cached_ty, loc)) if cached_ty == ty => *loc,
+            _ => {
+                let loc = find_trace_info(ty, state)?;
+                *slot = Some((*ty, loc));
+                loc
+            }
         };
 
         // Use `loc` to, relatively quickly, go to the trace information as
         // stored within `state`.
         Some(match loc {
-            TraceInfoLoc::HostType(ty) => state.gc_host_alloc_types[ty].1.as_ref()?,
+            TraceInfoLoc::HostType(ty) => state.gc_host_alloc_types.get(&ty)?.1.as_ref()?,
             TraceInfoLoc::Module(module_id, ty) => state
                 .modules
-                .module_by_id(*module_id)?
+                .module_by_id(module_id)?
                 .signatures()
-                .trace_info(*ty)?,
+                .trace_info(ty)?,
         })
     }
 }

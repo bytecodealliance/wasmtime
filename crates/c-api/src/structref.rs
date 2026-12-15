@@ -19,7 +19,7 @@ pub extern "C" fn wasmtime_struct_ref_pre_new(
     cx: WasmtimeStoreContextMut<'_>,
     ty: &wasmtime_struct_type_t,
 ) -> Box<wasmtime_struct_ref_pre_t> {
-    let pre = StructRefPre::new(cx, ty.ty.clone());
+    let pre = StructRefPre::new(cx, ty.ty.clone()).expect("out of memory");
     Box::new(wasmtime_struct_ref_pre_t { pre })
 }
 
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn wasmtime_structref_field(
             .and_then(|s| s.as_wasmtime())
             .ok_or_else(|| wasmtime::format_err!("non-null structref required"))?;
         let mut scope = RootScope::new(&mut cx);
-        let rooted = structref.to_rooted(&mut scope);
+        let rooted = structref.to_rooted(&mut scope)?;
         let val = rooted.field(&mut scope, index)?;
         Ok(crate::wasmtime_val_t::from_val(&mut scope, val))
     })();

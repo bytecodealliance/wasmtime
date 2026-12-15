@@ -635,7 +635,7 @@ impl WastContext {
                 // Discard the thrown exception.
                 let _ = self
                     .core_store
-                    .take_pending_exception()
+                    .take_pending_exception()?
                     .expect("there should be a pending exception on the store");
                 Ok(())
             }

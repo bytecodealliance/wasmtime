@@ -30,7 +30,7 @@
 ;;       mov     sp, x28
 ;;       stur    x16, [x28]
 ;;       mov     x0, x9
-;;       bl      #0x308
+;;       bl      #0x330
 ;;   5c: ldur    x9, [x28, #0x18]
 ;;       ldur    x16, [x9, #0x20]
 ;;       ldur    w1, [x16]
@@ -126,7 +126,7 @@
 ;;       mov     sp, x28
 ;;       mov     x0, x9
 ;;       ldur    w1, [x28, #4]
-;;       bl      #0x338
+;;       bl      #0x360
 ;;  1dc: add     x28, x28, #8
 ;;       mov     sp, x28
 ;;       ldur    x9, [x28, #0x10]

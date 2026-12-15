@@ -235,7 +235,7 @@ impl Instance {
     pub(crate) unsafe fn trace_element_segment_roots(
         self: Pin<&mut Self>,
         gc_roots: &mut crate::vm::GcRootsList,
-    ) {
+    ) -> Result<(), OutOfMemory> {
         for segment in self.passive_elements_mut().iter_mut() {
             if segment.needs_gc_rooting {
                 for e in segment.elements_mut() {
@@ -248,11 +248,12 @@ impl Instance {
                     // Safety: We know this is a type that needs GC rooting and
                     // the lifetime is implied by our safety contract.
                     unsafe {
-                        gc_roots.add_val_raw_root(root, "passive element segment");
+                        gc_roots.add_val_raw_root(root, "passive element segment")?;
                     }
                 }
             }
         }
+        Ok(())
     }
 
     /// Converts a raw `VMContext` pointer into a raw `Instance` pointer.

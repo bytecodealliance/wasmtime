@@ -45,7 +45,8 @@ unsafe impl GcRuntime for CopyingCollector {
 
     fn new_gc_heap(&self, _engine: &Engine) -> Result<Box<dyn GcHeap>> {
         let heap = CopyingHeap::new()?;
-        Ok(Box::new(heap) as _)
+        let heap = try_new::<Box<CopyingHeap>>(heap)?;
+        Ok(heap as _)
     }
 }
 
@@ -952,17 +953,17 @@ unsafe impl GcHeap for CopyingHeap {
         &'a mut self,
         roots: GcRootsIter<'a>,
         trace_state: &'a mut GcStoreTraceState<'b>,
-    ) -> Box<dyn GarbageCollection + 'a>
+    ) -> Result<Box<dyn GarbageCollection + 'a>, OutOfMemory>
     where
         'b: 'a,
     {
         assert_eq!(self.no_gc_count, 0, "Cannot GC inside a no-GC scope!");
-        Box::new(CopyingCollection {
+        Ok(try_new::<Box<CopyingCollection>>(CopyingCollection {
             roots: Some(roots),
             trace_state,
             heap: self,
             phase: CopyingCollectionPhase::ProcessRoots,
-        })
+        })?)
     }
 
     unsafe fn vmctx_gc_heap_data(&self) -> NonNull<u8> {

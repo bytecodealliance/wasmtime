@@ -19,7 +19,7 @@ pub extern "C" fn wasmtime_array_ref_pre_new(
     cx: WasmtimeStoreContextMut<'_>,
     ty: &wasmtime_array_type_t,
 ) -> Box<wasmtime_array_ref_pre_t> {
-    let pre = ArrayRefPre::new(cx, ty.ty.clone());
+    let pre = ArrayRefPre::new(cx, ty.ty.clone()).expect("out of memory");
     Box::new(wasmtime_array_ref_pre_t { pre })
 }
 
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn wasmtime_arrayref_get(
             .and_then(|a| a.as_wasmtime())
             .ok_or_else(|| wasmtime::format_err!("non-null arrayref required"))?;
         let mut scope = RootScope::new(&mut cx);
-        let rooted = arrayref.to_rooted(&mut scope);
+        let rooted = arrayref.to_rooted(&mut scope)?;
         let val = rooted.get(&mut scope, index)?;
         Ok(crate::wasmtime_val_t::from_val(&mut scope, val))
     })();
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn wasmtime_arrayref_set(
             .and_then(|a| a.as_wasmtime())
             .ok_or_else(|| wasmtime::format_err!("non-null arrayref required"))?;
         let mut scope = RootScope::new(&mut cx);
-        let rooted = arrayref.to_rooted(&mut scope);
+        let rooted = arrayref.to_rooted(&mut scope)?;
         let rust_val = val.to_val(&mut scope);
         rooted.set(&mut scope, index, rust_val)
     })();

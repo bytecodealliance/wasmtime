@@ -376,19 +376,28 @@ impl wasmtime_val_t {
             crate::WASMTIME_F64 => Val::F64(self.of.f64),
             crate::WASMTIME_V128 => Val::V128(u128::from_le_bytes(self.of.v128).into()),
             #[cfg(feature = "gc")]
-            crate::WASMTIME_ANYREF => {
-                Val::from(self.of.anyref.as_wasmtime().map(|a| a.to_rooted(cx)))
-            }
+            crate::WASMTIME_ANYREF => Val::from(
+                self.of
+                    .anyref
+                    .as_wasmtime()
+                    .map(|a| a.to_rooted(cx).expect("out of memory")),
+            ),
             #[cfg(feature = "gc")]
-            crate::WASMTIME_EXTERNREF => {
-                Val::from(self.of.externref.as_wasmtime().map(|e| e.to_rooted(cx)))
-            }
+            crate::WASMTIME_EXTERNREF => Val::from(
+                self.of
+                    .externref
+                    .as_wasmtime()
+                    .map(|e| e.to_rooted(cx).expect("out of memory")),
+            ),
             #[cfg(feature = "gc")]
             crate::WASMTIME_FUNCREF => Val::FuncRef(self.of.funcref.as_wasmtime()),
             #[cfg(feature = "gc")]
-            crate::WASMTIME_EXNREF => {
-                Val::from(self.of.exnref.as_wasmtime().map(|e| e.to_rooted(cx)))
-            }
+            crate::WASMTIME_EXNREF => Val::from(
+                self.of
+                    .exnref
+                    .as_wasmtime()
+                    .map(|e| e.to_rooted(cx).expect("out of memory")),
+            ),
             other => panic!("unknown wasmtime_valkind_t: {other}"),
         }
     }

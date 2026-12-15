@@ -46,7 +46,7 @@ use wasmtime_environ::{GcStructLayout, VMGcKind, VMSharedTypeIndex};
 /// )?;
 ///
 /// // Create an allocator for the exn type.
-/// let allocator = ExnRefPre::new(&mut store, exn_ty.clone());
+/// let allocator = ExnRefPre::new(&mut store, exn_ty.clone())?;
 ///
 /// // Create a tag instance to associate with our exception objects.
 /// let tag = Tag::new(&mut store, &exn_ty.tag_type()).unwrap();
@@ -74,18 +74,24 @@ impl ExnRefPre {
     /// Create a new `ExnRefPre` that is associated with the given store
     /// and type.
     ///
+    /// # Errors
+    ///
+    /// This function will return an [`OutOfMemory`](crate::OutOfMemory) error
+    /// when memory allocation fails. See the `OutOfMemory` type's
+    /// documentation for details on Wasmtime's out-of-memory handling.
+    ///
     /// # Panics
     ///
     /// Panics if `ty` was not created with the same
     /// [`Engine`](crate::Engine) as `store`.
-    pub fn new(mut store: impl AsContextMut, ty: ExnType) -> Self {
-        Self::_new(store.as_context_mut().0, ty)
+    pub fn new(mut store: impl AsContextMut, ty: ExnType) -> Result<Self> {
+        Ok(Self::_new(store.as_context_mut().0, ty)?)
     }
 
-    pub(crate) fn _new(store: &mut StoreOpaque, ty: ExnType) -> Self {
-        store.insert_gc_host_alloc_type(ty.registered_type().clone());
+    pub(crate) fn _new(store: &mut StoreOpaque, ty: ExnType) -> Result<Self, OutOfMemory> {
+        store.insert_gc_host_alloc_type(ty.registered_type().clone())?;
         let store_id = store.id();
-        ExnRefPre { store_id, ty }
+        Ok(ExnRefPre { store_id, ty })
     }
 
     pub(crate) fn layout(&self) -> &GcStructLayout {
@@ -135,7 +141,13 @@ unsafe impl GcRefImpl for ExnRef {
 }
 
 impl ExnRef {
-    /// Creates a new strongly-owned [`ExnRef`] from the raw value provided.
+    /// Creates an unrooted [`ExnRef`] reference from the raw value provided.
+    ///
+    /// The result is an [`Unrooted`](crate::Unrooted) reference, valid only
+    /// until the store's GC heap next changes; use
+    /// [`Unrooted::to_rooted`](crate::Unrooted::to_rooted) or
+    /// [`Unrooted::to_owned_rooted`](crate::Unrooted::to_owned_rooted) to keep
+    /// it alive for longer.
     ///
     /// This is intended to be used in conjunction with [`Func::new_unchecked`],
     /// [`Func::call_unchecked`], and [`ValRaw`] with its `anyref` field.
@@ -165,16 +177,21 @@ impl ExnRef {
     /// [`Store`]: crate::Store
     /// [`TypedFunc`]: crate::TypedFunc
     /// [`ValRaw`]: crate::ValRaw
-    pub fn from_raw(mut store: impl AsContextMut, raw: u32) -> Option<Rooted<Self>> {
-        let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
-        Self::_from_raw(&mut store, raw)
+    pub fn from_raw(store: impl crate::AsContext, raw: u32) -> Option<crate::Unrooted<Self>> {
+        crate::Unrooted::from_raw_u32(store.as_context().0, raw)
     }
 
+    /// Like `from_raw`, but roots the reference in the current LIFO scope.
     // (Not actually memory unsafe since we have indexed GC heaps.)
-    pub(crate) fn _from_raw(store: &mut AutoAssertNoGc, raw: u32) -> Option<Rooted<Self>> {
-        let gc_ref = VMGcRef::from_raw_u32(raw)?;
+    pub(crate) fn from_raw_rooted(
+        store: &mut AutoAssertNoGc,
+        raw: u32,
+    ) -> Result<Option<Rooted<Self>>, OutOfMemory> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw) else {
+            return Ok(None);
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        Some(Self::from_cloned_gc_ref(store, gc_ref))
+        Ok(Some(Self::from_cloned_gc_ref(store, gc_ref)?))
     }
 
     /// Synchronously allocate a new exception object and get a
@@ -364,6 +381,12 @@ impl ExnRef {
         match (|| {
             let (instance, index) = tag.to_raw_indices();
             exnref.initialize_tag(&mut store, instance, index)?;
+            // Do all fallible preparation of the field values, such as
+            // interning `funcref`s, before writing any fields, so that we
+            // never fail with only some of them written.
+            for val in fields {
+                VMGcRef::prepare_to_initialize_val(&mut store, val)?;
+            }
             for (index, (ty, val)) in allocator.ty.fields().zip(fields).enumerate() {
                 exnref.initialize_field(
                     &mut store,
@@ -375,7 +398,7 @@ impl ExnRef {
             }
             Ok(())
         })() {
-            Ok(()) => Ok(Rooted::new(&mut store, exnref.into())),
+            Ok(()) => Ok(Rooted::new(&mut store, exnref.into())?),
             Err(e) => {
                 store.require_gc_store_mut()?.dealloc_uninit_exn(exnref)?;
                 Err(e)
@@ -402,7 +425,7 @@ impl ExnRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         debug_assert!(
             store
                 .unwrap_gc_store()

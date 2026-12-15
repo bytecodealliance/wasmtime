@@ -200,32 +200,31 @@ fn func_call_exception_escapes_to_host() -> Result<()> {
         // reason (fallibly).
         .allow_alloc_after_oom(true)
         .test_with_reuse(
-            // Instantiation allocates the store's GC heap, which is not yet
-            // OOM-safe, so do it outside of the OOM-injection phase.
             || {
-                let mut store = Store::try_new(&engine, ())?;
-                let instance = instance_pre.instantiate(&mut store)?;
-                let throw = instance.get_typed_func::<(), ()>(&mut store, "throw")?;
-                Ok((store, throw))
+                let store = Store::try_new(&engine, ())?;
+                Ok(store)
             },
-            |(store, throw)| {
+            |store| {
+                let instance = instance_pre.instantiate(&mut *store)?;
+                let throw = instance.get_typed_func::<(), ()>(&mut *store, "throw")?;
                 let err = throw.call(&mut *store, ()).unwrap_err();
                 if err.is::<OutOfMemory>() {
                     return Err(err);
                 }
                 assert!(err.is::<ThrownException>(), "unexpected error: {err:?}");
+                let exn = store.take_pending_exception()?.unwrap();
+                assert_eq!(exn.field(&*store, 0)?.unwrap_i32(), 42);
                 Ok(())
             },
-            // Note: `Store::take_pending_exception` roots the exception, which
-            // is not yet OOM-safe, so it is only called here, outside of the
-            // OOM-injection phase.
-            |(mut store, throw)| {
+            |mut store| {
                 // Clear any pending exception from the OOM phase, then check
                 // that the store is still usable.
                 let _ = store.take_pending_exception();
+                let instance = instance_pre.instantiate(&mut store)?;
+                let throw = instance.get_typed_func::<(), ()>(&mut store, "throw")?;
                 let err = throw.call(&mut store, ()).unwrap_err();
                 assert!(err.is::<ThrownException>(), "unexpected error: {err:?}");
-                let exn = store.take_pending_exception().unwrap();
+                let exn = store.take_pending_exception()?.unwrap();
                 assert_eq!(exn.field(&mut store, 0)?.unwrap_i32(), 42);
                 Ok(())
             },

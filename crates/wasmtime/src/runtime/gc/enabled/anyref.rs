@@ -80,7 +80,7 @@ use wasmtime_environ::VMGcKind;
 ///     let mut scope = RootScope::new(&mut store);
 ///
 ///     // Call the function with an `i31`.
-///     let arg = AnyRef::from_i31(&mut scope, I31::wrapping_u32(419));
+///     let arg = AnyRef::from_i31(&scope, I31::wrapping_u32(419)).to_rooted(&mut scope)?;
 ///     let result = increment_if_i31.call(&mut scope, Some(arg))?;
 ///     assert_eq!(result.unwrap().as_i31(&scope)?, Some(I31::wrapping_u32(420)));
 ///
@@ -159,6 +159,10 @@ unsafe impl GcRefImpl for AnyRef {
 impl AnyRef {
     /// Construct an `anyref` from an `i31`.
     ///
+    /// The result is an [`Unrooted`] reference, which, since `i31`s are not
+    /// objects in the GC heap, is always valid. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] if you need a rooted reference.
+    ///
     /// # Example
     ///
     /// ```
@@ -170,18 +174,17 @@ impl AnyRef {
     /// let i31 = I31::wrapping_u32(999);
     ///
     /// // Convert it into an `anyref`.
-    /// let anyref = AnyRef::from_i31(&mut store, i31);
+    /// let anyref = AnyRef::from_i31(&store, i31);
     /// # Ok(())
     /// # }
     /// ```
-    pub fn from_i31(mut store: impl AsContextMut, value: I31) -> Rooted<Self> {
-        let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
-        Self::_from_i31(&mut store, value)
+    pub fn from_i31(store: impl AsContext, value: I31) -> Unrooted<Self> {
+        Self::_from_i31(store.as_context().0, value)
     }
 
-    pub(crate) fn _from_i31(store: &mut AutoAssertNoGc<'_>, value: I31) -> Rooted<Self> {
+    pub(crate) fn _from_i31(store: &StoreOpaque, value: I31) -> Unrooted<Self> {
         let gc_ref = VMGcRef::from_i31(value.runtime_i31());
-        Rooted::new(store, gc_ref)
+        Unrooted::new(store, &gc_ref)
     }
 
     /// Convert an `externref` into an `anyref`.
@@ -239,10 +242,16 @@ impl AnyRef {
         externref: Rooted<ExternRef>,
     ) -> Result<Rooted<Self>> {
         let gc_ref = externref.try_clone_gc_ref(store)?;
-        Ok(Self::from_cloned_gc_ref(store, gc_ref))
+        Ok(Self::from_cloned_gc_ref(store, gc_ref)?)
     }
 
-    /// Creates a new strongly-owned [`AnyRef`] from the raw value provided.
+    /// Creates an unrooted [`AnyRef`] reference from the raw value provided.
+    ///
+    /// The result is an [`Unrooted`](crate::Unrooted) reference, valid only
+    /// until the store's GC heap next changes; use
+    /// [`Unrooted::to_rooted`](crate::Unrooted::to_rooted) or
+    /// [`Unrooted::to_owned_rooted`](crate::Unrooted::to_owned_rooted) to keep
+    /// it alive for longer.
     ///
     /// This is intended to be used in conjunction with [`Func::new_unchecked`],
     /// [`Func::call_unchecked`], and [`ValRaw`] with its `anyref` field.
@@ -273,16 +282,21 @@ impl AnyRef {
     /// [`Store`]: crate::Store
     /// [`TypedFunc`]: crate::TypedFunc
     /// [`ValRaw`]: crate::ValRaw
-    pub fn from_raw(mut store: impl AsContextMut, raw: u32) -> Option<Rooted<Self>> {
-        let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
-        Self::_from_raw(&mut store, raw)
+    pub fn from_raw(store: impl AsContext, raw: u32) -> Option<Unrooted<Self>> {
+        Unrooted::from_raw_u32(store.as_context().0, raw)
     }
 
+    /// Like `from_raw`, but roots the reference in the current LIFO scope.
     // (Not actually memory unsafe since we have indexed GC heaps.)
-    pub(crate) fn _from_raw(store: &mut AutoAssertNoGc, raw: u32) -> Option<Rooted<Self>> {
-        let gc_ref = VMGcRef::from_raw_u32(raw)?;
+    pub(crate) fn from_raw_rooted(
+        store: &mut AutoAssertNoGc,
+        raw: u32,
+    ) -> Result<Option<Rooted<Self>>, OutOfMemory> {
+        let Some(gc_ref) = VMGcRef::from_raw_u32(raw) else {
+            return Ok(None);
+        };
         let gc_ref = store.clone_gc_ref(&gc_ref);
-        Some(Self::from_cloned_gc_ref(store, gc_ref))
+        Ok(Some(Self::from_cloned_gc_ref(store, gc_ref)?))
     }
 
     /// Create a new `Rooted<AnyRef>` from the given GC reference.
@@ -293,7 +307,7 @@ impl AnyRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         debug_assert!(
             gc_ref.is_i31()
                 || store

@@ -27,7 +27,6 @@ pub use host_data::*;
 pub use i31::*;
 
 use crate::bail_bug;
-use crate::hash_map::HashMap;
 use crate::module::ModuleRegistry;
 use crate::prelude::*;
 use crate::runtime::epoch_state::EpochState;
@@ -92,7 +91,7 @@ pub struct GcStore {
 
 /// Convenience type definition for the storage, within a `Store`, of
 /// host-allocated types that are one-off used for host allocation.
-pub type StoreGcHostAllocTypes = HashMap<VMSharedTypeIndex, (RegisteredType, Option<TraceInfo>)>;
+pub type StoreGcHostAllocTypes = TryHashMap<VMSharedTypeIndex, (RegisteredType, Option<TraceInfo>)>;
 
 /// Contextual information used when performing a GC to trace GC references as
 /// necesary.
@@ -166,7 +165,7 @@ impl GcStore {
             modules,
             gc_host_alloc_types,
         };
-        let collection = self.gc_heap.get_mut().gc(roots, &mut trace_state);
+        let collection = self.gc_heap.get_mut().gc(roots, &mut trace_state)?;
         collect_async(collection, asyncness, yield_fn).await?;
         self.last_post_gc_allocated_bytes = Some({
             let size = self.gc_heap.get().allocated_bytes();
@@ -322,10 +321,18 @@ impl GcStore {
         &mut self,
         value: Box<dyn Any + Send + Sync>,
     ) -> Result<Result<VMExternRef, (Box<dyn Any + Send + Sync>, u64)>> {
-        let host_data_id = self.host_data_table.alloc(value);
-        match self.gc_heap.get_mut().alloc_externref(host_data_id)? {
-            Ok(x) => Ok(Ok(x)),
-            Err(n) => Ok(Err((self.host_data_table.dealloc(host_data_id)?, n))),
+        let host_data_id = match self.host_data_table.alloc(value) {
+            Ok(id) => id,
+            Err((_value, oom)) => return Err(oom.into()),
+        };
+        match self.gc_heap.get_mut().alloc_externref(host_data_id) {
+            Ok(Ok(x)) => Ok(Ok(x)),
+            Ok(Err(n)) => Ok(Err((self.host_data_table.dealloc(host_data_id)?, n))),
+            Err(e) => {
+                // Don't leak the host data.
+                let _ = self.host_data_table.dealloc(host_data_id);
+                Err(e)
+            }
         }
     }
 
@@ -502,8 +509,8 @@ pub enum TraceInfo {
 }
 
 impl TraceInfo {
-    pub(crate) fn new(gc_layout: &GcLayout) -> Self {
-        match gc_layout {
+    pub(crate) fn new(gc_layout: &GcLayout) -> Result<Self, OutOfMemory> {
+        Ok(match gc_layout {
             GcLayout::Array(l) => TraceInfo::Array {
                 gc_ref_elems: l.elems_are_gc_refs,
             },
@@ -512,8 +519,8 @@ impl TraceInfo {
                     .fields
                     .iter()
                     .filter_map(|f| if f.is_gc_ref { Some(f.offset) } else { None })
-                    .collect(),
+                    .try_collect::<Box<[_]>, _>()?,
             },
-        }
+        })
     }
 }

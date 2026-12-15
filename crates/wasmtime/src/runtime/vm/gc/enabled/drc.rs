@@ -1173,17 +1173,17 @@ unsafe impl GcHeap for DrcHeap {
         &'a mut self,
         roots: GcRootsIter<'a>,
         trace_state: &'a mut GcStoreTraceState<'b>,
-    ) -> Box<dyn GarbageCollection + 'a>
+    ) -> Result<Box<dyn GarbageCollection + 'a>, OutOfMemory>
     where
         'b: 'a,
     {
         assert_eq!(self.no_gc_count, 0, "Cannot GC inside a no-GC scope!");
-        Box::new(DrcCollection {
+        Ok(Box::new(DrcCollection {
             roots,
             trace_state,
             heap: self,
             phase: DrcCollectionPhase::Trace,
-        })
+        }))
     }
 
     unsafe fn vmctx_gc_heap_data(&self) -> NonNull<u8> {

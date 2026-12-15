@@ -1907,29 +1907,29 @@ impl StructType {
     ) -> Result<Self> {
         let fields = fields.into_iter();
 
-        let mut wasmtime_fields = Vec::with_capacity({
+        let mut wasmtime_fields = TryVec::with_capacity({
             let size_hint = fields.size_hint();
             let cap = size_hint.1.unwrap_or(size_hint.0);
             // Only reserve space if we have a supertype, as that is the only time
             // that this vec is used.
             supertype.is_some() as usize * cap
-        });
+        })?;
 
         // Same as in `FuncType::new`: we must prevent any `RegisteredType`s
         // from being reclaimed while constructing this struct type.
-        let mut registrations = smallvec::SmallVec::<[_; 4]>::new();
+        let mut registrations = TryVec::new();
 
         let fields: Box<[WasmFieldType]> = fields
             .map(|ty: FieldType| -> Result<_, Error> {
                 assert!(ty.comes_from_same_engine(engine));
 
                 if supertype.is_some() {
-                    wasmtime_fields.push(ty.clone());
+                    wasmtime_fields.push(ty.clone())?;
                 }
 
                 if let Some(r) = ty.element_type.as_val_type().and_then(|v| v.as_ref()) {
                     if let Some(r) = r.heap_type().as_registered_type() {
-                        registrations.push(r.clone());
+                        registrations.push(r.clone())?;
                     }
                 }
 
@@ -2155,12 +2155,17 @@ impl ArrayType {
     /// subtype of another array type that is associated with a different
     /// engine).
     ///
+    /// # Errors
+    ///
+    /// This function will return an [`OutOfMemory`] error when memory
+    /// allocation fails. See the `OutOfMemory` type's documentation for details
+    /// on Wasmtime's out-of-memory handling.
+    ///
     /// # Panics
     ///
     /// Panics if the given field type is not associated with the given engine.
-    pub fn new(engine: &Engine, field_type: FieldType) -> Self {
+    pub fn new(engine: &Engine, field_type: FieldType) -> Result<Self> {
         Self::with_finality_and_supertype(engine, Finality::Final, None, field_type)
-            .expect("cannot fail without a supertype")
     }
 
     /// Construct a new `StructType` with the given finality, supertype, and

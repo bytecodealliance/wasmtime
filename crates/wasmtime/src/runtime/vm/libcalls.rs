@@ -663,12 +663,13 @@ fn gc_alloc_raw(
 
 // Intern a `funcref` into the GC heap, returning its `FuncRefTableId`.
 //
-// This libcall may not GC as this is called when objects may only be partially
-// initialized. Similarly call hooks are disabled here to forbid
-// errors/cancellation here that may leave the partially initialized object on
-// the heap. Note that no call hook handling happens here at all because this
-// doesn't reenter arbitrary host code, so there's no need for them to be
-// invoked at all.
+// This libcall may fail due to allocation failure. Compiled code never calls
+// it while a new object is only partially initialized: when initializing a new
+// object, it interns any `funcref` field values before allocating the object
+// (see `prepare_init_value` in `wasmtime-cranelift`).
+//
+// This libcall does not GC or reenter arbitrary host code, so call hooks are
+// not invoked around it.
 #[cfg(feature = "gc")]
 #[inline]
 unsafe fn intern_func_ref_for_gc_heap(
@@ -689,7 +690,7 @@ unsafe fn intern_func_ref_for_gc_heap(
         store
             .require_gc_store_mut()?
             .func_ref_table
-            .intern(func_ref)
+            .intern(func_ref)?
     };
     Ok(WithoutCallHooks(func_ref_id.into_raw()))
 }

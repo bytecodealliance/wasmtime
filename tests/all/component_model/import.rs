@@ -1335,7 +1335,7 @@ fn host_throw_is_trap() -> Result<()> {
         linker.root().func_wrap("f", |mut store, (): ()| {
             let ty = wasmtime::TagType::new(wasmtime::FuncType::new(store.engine(), [], []));
             let tag = wasmtime::Tag::new(&mut store, &ty)?;
-            let pre = wasmtime::ExnRefPre::new(&mut store, wasmtime::ExnType::from_tag_type(&ty)?);
+            let pre = wasmtime::ExnRefPre::new(&mut store, wasmtime::ExnType::from_tag_type(&ty)?)?;
             let exn = wasmtime::ExnRef::new(&mut store, &pre, &tag, &[])?;
             store.throw::<()>(exn)
         })?;

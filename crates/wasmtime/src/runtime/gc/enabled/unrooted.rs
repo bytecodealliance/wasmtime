@@ -186,6 +186,12 @@ impl<T: GcRef> Unrooted<T> {
         }
     }
 
+    /// Is this a reference to an `i31`, which is not an object in the GC heap
+    /// and so is always valid, and never needs rooting?
+    pub(crate) fn is_i31(&self) -> bool {
+        matches!(self.repr, Repr::I31(_))
+    }
+
     pub(crate) fn comes_from_same_store(&self, store: &StoreOpaque) -> bool {
         match &self.repr {
             Repr::I31(_) => true,
@@ -260,7 +266,7 @@ impl<T: GcRef> Unrooted<T> {
     pub(crate) fn to_rooted_(&self, store: &mut StoreOpaque) -> Result<Rooted<T>> {
         self.gc_ref(store)?;
         let mut store = AutoAssertNoGc::new(store);
-        Ok(self.to_rooted_unchecked(&mut store))
+        Ok(self.to_rooted_unchecked(&mut store)?)
     }
 
     /// Roots the referenced object until the returned handle is dropped, to
@@ -323,7 +329,10 @@ impl<T: GcRef> Unrooted<T> {
     /// Root this reference in the current LIFO rooting scope, after the caller
     /// has checked that it is valid; see `unchecked_gc_ref` for the
     /// conditions.
-    pub(crate) fn to_rooted_unchecked(&self, store: &mut AutoAssertNoGc<'_>) -> Rooted<T> {
+    pub(crate) fn to_rooted_unchecked(
+        &self,
+        store: &mut AutoAssertNoGc<'_>,
+    ) -> Result<Rooted<T>, OutOfMemory> {
         let gc_ref = store.clone_gc_ref(&self.unchecked_gc_ref());
         Rooted::new(store, gc_ref)
     }
@@ -689,12 +698,12 @@ impl Unrooted<ExternRef> {
 fn field_types(
     store: &StoreOpaque,
     type_index: VMSharedTypeIndex,
-) -> Result<Vec<crate::FieldType>> {
+) -> Result<TryVec<crate::FieldType>> {
     if let Some(ty) = StructType::from_shared_type_index(store.engine(), type_index) {
-        return Ok(ty.fields().collect());
+        return Ok(ty.fields().try_collect()?);
     }
     match ExnType::from_shared_type_index(store.engine(), type_index) {
-        Some(ty) => Ok(ty.fields().collect()),
+        Some(ty) => Ok(ty.fields().try_collect()?),
         None => bail_bug!("invalid struct or exception type index"),
     }
 }
@@ -726,7 +735,7 @@ fn read_field(
 struct Fields<'a> {
     store: &'a StoreOpaque,
     gc_ref: &'a VMGcRef,
-    fields: Vec<crate::FieldType>,
+    fields: TryVec<crate::FieldType>,
     layout: alloc::sync::Arc<wasmtime_environ::GcStructLayout>,
     index: usize,
 }

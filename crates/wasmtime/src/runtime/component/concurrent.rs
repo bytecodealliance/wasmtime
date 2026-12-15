@@ -6599,7 +6599,7 @@ impl ConcurrentState {
         modules: &ModuleRegistry,
         unwind: &dyn Unwind,
         gc_roots_list: &mut GcRootsList,
-    ) {
+    ) -> Result<(), crate::OutOfMemory> {
         let ConcurrentState {
             table,
             worker,
@@ -6636,7 +6636,7 @@ impl ConcurrentState {
                 for mode in set.waiting.values_mut() {
                     match mode {
                         WaitMode::Fiber(fiber) => {
-                            fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+                            fiber.trace_gc_roots(modules, unwind, gc_roots_list)?;
                         }
                         WaitMode::Callback(_) => {}
                     }
@@ -6644,7 +6644,7 @@ impl ConcurrentState {
             } else if let Some(thread) = entry.downcast_mut::<GuestThread>() {
                 match &mut thread.state {
                     GuestThreadState::Suspended(fiber) | GuestThreadState::Ready { fiber } => {
-                        fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+                        fiber.trace_gc_roots(modules, unwind, gc_roots_list)?;
                     }
                     GuestThreadState::NotStartedImplicit
                     | GuestThreadState::NotStartedExplicit(_)
@@ -6654,45 +6654,49 @@ impl ConcurrentState {
             } else if let Some(Some(WorkItem::ResumeFiber { fiber, .. })) =
                 entry.downcast_mut::<Option<WorkItem>>()
             {
-                fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+                fiber.trace_gc_roots(modules, unwind, gc_roots_list)?;
             }
         }
 
         if let Some(fiber) = worker {
-            fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+            fiber.trace_gc_roots(modules, unwind, gc_roots_list)?;
         }
 
-        let mut handle_item = |item: &mut WorkItem| match item {
-            WorkItem::ResumeFiber { fiber, .. } => {
-                fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+        let mut handle_item = |item: &mut WorkItem| -> Result<(), crate::OutOfMemory> {
+            match item {
+                WorkItem::ResumeFiber { fiber, .. } => {
+                    fiber.trace_gc_roots(modules, unwind, gc_roots_list)?;
+                }
+                WorkItem::PushFuture { .. } => {
+                    // TODO(cm-gc): once futures can contain GC roots, we will
+                    // need to trace them.
+                }
+                WorkItem::ResumeThread { .. }
+                | WorkItem::GuestCall { .. }
+                | WorkItem::WorkerFunction(_) => {}
             }
-            WorkItem::PushFuture { .. } => {
-                // TODO(cm-gc): once futures can contain GC roots, we will need
-                // to trace them.
-            }
-            WorkItem::ResumeThread { .. }
-            | WorkItem::GuestCall { .. }
-            | WorkItem::WorkerFunction(_) => {}
+            Ok(())
         };
 
         if let Some(item) = switch_item {
-            handle_item(item);
+            handle_item(item)?;
         }
         if let Some(item) = next_switch_item {
-            handle_item(item);
+            handle_item(item)?;
         }
         for item in high_priority {
-            handle_item(item);
+            handle_item(item)?;
         }
         for item in low_priority {
-            handle_item(item);
+            handle_item(item)?;
         }
         for item in saved_next_switch_items
             .iter_mut()
             .filter_map(|v| v.as_mut())
         {
-            handle_item(item);
+            handle_item(item)?;
         }
+        Ok(())
     }
 
     fn schedule_suspended_thread(

@@ -95,8 +95,9 @@ pub unsafe extern "C" fn wasmtime_eqref_as_struct(
 ) -> bool {
     if let Some(eqref) = eqref.and_then(|e| e.as_wasmtime()) {
         let mut scope = RootScope::new(&mut cx);
-        let rooted = eqref.to_rooted(&mut scope);
-        if let Ok(Some(structref)) = rooted.as_struct(&scope) {
+        if let Ok(rooted) = eqref.to_rooted(&mut scope)
+            && let Ok(Some(structref)) = rooted.as_struct(&scope)
+        {
             let owned = structref.to_owned_rooted(&mut scope).expect("in scope");
             out.write(Some(owned).into());
             return true;
@@ -125,8 +126,9 @@ pub unsafe extern "C" fn wasmtime_eqref_as_array(
 ) -> bool {
     if let Some(eqref) = eqref.and_then(|e| e.as_wasmtime()) {
         let mut scope = RootScope::new(&mut cx);
-        let rooted = eqref.to_rooted(&mut scope);
-        if let Ok(Some(arrayref)) = rooted.as_array(&scope) {
+        if let Ok(rooted) = eqref.to_rooted(&mut scope)
+            && let Ok(Some(arrayref)) = rooted.as_array(&scope)
+        {
             let owned = arrayref.to_owned_rooted(&mut scope).expect("just created");
             out.write(Some(owned).into());
             return true;

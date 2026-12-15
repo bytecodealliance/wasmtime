@@ -27,7 +27,7 @@ pub unsafe extern "C" fn wasmtime_exnref_new(
     let result = (|| {
         let tag_ty = tag.ty(&scope);
         let exn_type = ExnType::from_tag_type(&tag_ty)?;
-        let allocator = ExnRefPre::new(&mut scope, exn_type);
+        let allocator = ExnRefPre::new(&mut scope, exn_type)?;
         let raw_fields = crate::slice_from_raw_parts(fields, nfields);
         let field_vals: Vec<wasmtime::Val> =
             raw_fields.iter().map(|f| f.to_val(&mut scope)).collect();
@@ -65,7 +65,10 @@ pub extern "C" fn wasmtime_exnref_field_count(
 ) -> usize {
     let mut scope = RootScope::new(&mut store);
     let rooted = match unsafe { exn.as_wasmtime() } {
-        Some(e) => e.to_rooted(&mut scope),
+        Some(e) => match e.to_rooted(&mut scope) {
+            Ok(r) => r,
+            Err(_) => return 0,
+        },
         None => return 0,
     };
     let ty = rooted.ty(&scope).unwrap();
@@ -100,13 +103,15 @@ pub unsafe extern "C" fn wasmtime_context_set_exception(
 ) -> Option<Box<wasm_trap_t>> {
     let mut scope = RootScope::new(&mut store);
     let err = match exn.as_wasmtime() {
-        Some(e) => {
-            let rooted = e.to_rooted(&mut scope);
-            let Err(thrown) = scope
-                .as_context_mut()
-                .throw::<std::convert::Infallible>(rooted);
-            thrown
-        }
+        Some(e) => match e.to_rooted(&mut scope) {
+            Ok(rooted) => {
+                let Err(thrown) = scope
+                    .as_context_mut()
+                    .throw::<std::convert::Infallible>(rooted);
+                thrown
+            }
+            Err(e) => e,
+        },
         None => wasmtime::format_err!("exnref is null"),
     };
     Some(Box::new(wasm_trap_t::new(err)))
@@ -118,9 +123,13 @@ pub extern "C" fn wasmtime_context_take_exception(
     out: &mut MaybeUninit<wasmtime_exnref_t>,
 ) -> bool {
     let mut scope = RootScope::new(&mut store);
-    match scope.as_context_mut().take_pending_exception() {
-        Some(rooted) => {
-            let owned = rooted.to_owned_rooted(&mut scope).unwrap();
+    match scope
+        .as_context_mut()
+        .take_pending_exception()
+        .expect("out of memory")
+    {
+        Some(exn) => {
+            let owned = exn.to_owned_rooted(&mut scope).unwrap();
             out.write(owned.into());
             true
         }

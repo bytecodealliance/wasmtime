@@ -16,12 +16,15 @@ pub enum ExnRef {}
 impl GcRefImpl for ExnRef {}
 
 impl ExnRef {
-    pub fn from_raw(_store: impl AsContextMut, _raw: u32) -> Option<Rooted<Self>> {
+    pub fn from_raw(_store: impl crate::AsContext, _raw: u32) -> Option<crate::Unrooted<Self>> {
         None
     }
 
-    pub(crate) fn _from_raw(_store: &mut AutoAssertNoGc, _raw: u32) -> Option<Rooted<Self>> {
-        None
+    pub(crate) fn from_raw_rooted(
+        _store: &mut AutoAssertNoGc,
+        _raw: u32,
+    ) -> Result<Option<Rooted<Self>>, crate::OutOfMemory> {
+        Ok(None)
     }
 
     pub fn to_raw(&self, _store: impl AsContextMut) -> Result<u32> {

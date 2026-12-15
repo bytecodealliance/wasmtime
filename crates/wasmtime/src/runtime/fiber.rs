@@ -480,13 +480,14 @@ impl<'a> StoreFiber<'a> {
         modules: &ModuleRegistry,
         unwind: &dyn Unwind,
         gc_roots_list: &mut GcRootsList,
-    ) {
+    ) -> Result<(), crate::OutOfMemory> {
         if let Some(state) = &mut self.state {
             state
                 .get_mut()
                 .tls
-                .trace_gc_roots(modules, unwind, gc_roots_list);
+                .trace_gc_roots(modules, unwind, gc_roots_list)?;
         }
+        Ok(())
     }
 }
 

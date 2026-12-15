@@ -3911,6 +3911,12 @@ pub enum Collector {
     ///
     /// This collector cannot currently collect cycles; they will leak until the
     /// GC heap's store is dropped.
+    ///
+    /// This collector does not handle out-of-memory conditions: if allocating
+    /// host memory fails while using it (for example while dropping a GC
+    /// reference, or while collecting garbage), the process may abort. See
+    /// [`OutOfMemory`](crate::OutOfMemory) for details on Wasmtime's
+    /// out-of-memory handling.
     DeferredReferenceCounting,
 
     /// The null collector.

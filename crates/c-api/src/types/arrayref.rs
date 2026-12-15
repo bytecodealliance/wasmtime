@@ -20,7 +20,7 @@ pub extern "C" fn wasmtime_array_type_new(
     field: &wasmtime_field_type_t,
 ) -> Box<wasmtime_array_type_t> {
     let ft = field.to_wasmtime();
-    let ty = ArrayType::new(&engine.engine, ft);
+    let ty = ArrayType::new(&engine.engine, ft).expect("out of memory");
     Box::new(wasmtime_array_type_t { ty })
 }
 
