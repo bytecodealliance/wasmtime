@@ -65,10 +65,19 @@ mod xed {
             .include(install_dir.join("include/xed"))
             .file("src/xed-shim.c")
             .compile("xed-shim");
-        println!(
-            "cargo:rustc-link-search=native={}",
-            install_dir.join("lib").display()
-        );
+        // On Windows mbuild names static libraries `xed.lib` regardless of
+        // the compiler, but MinGW-targeting rustc looks for `libxed.a`; copy
+        // the archive to whichever name rustc expects.
+        let lib_dir = install_dir.join("lib");
+        let (want, other) = if env::var("CARGO_CFG_TARGET_ENV").unwrap() == "msvc" {
+            ("xed.lib", "libxed.a")
+        } else {
+            ("libxed.a", "xed.lib")
+        };
+        if !lib_dir.join(want).exists() {
+            fs::copy(lib_dir.join(other), lib_dir.join(want)).unwrap();
+        }
+        println!("cargo:rustc-link-search=native={}", lib_dir.display());
         println!("cargo:rustc-link-lib=static=xed");
     }
 
@@ -141,6 +150,12 @@ mod xed {
             ccflags.push(" ");
             ccflags.push(arg);
         }
+        // XED's generated tables, compiled with `cc`'s `-ffunction-sections
+        // -fdata-sections`, exceed the regular COFF section limit with MinGW
+        // ("file too big").
+        if env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows" && !compiler.is_like_msvc() {
+            ccflags.push(" -Wa,-mbig-obj");
+        }
 
         let jobs = env::var("NUM_JOBS").unwrap_or_else(|_| "1".to_string());
         let mut cmd = python();
@@ -162,6 +177,22 @@ mod xed {
             .arg(concat("--extra-ccflags=", &ccflags))
             .arg(concat("--build-dir=", &build_dir.join("obj")))
             .arg(concat("--install-dir=", &install_dir));
+
+        // Fool `mbuild` into using the toolchain that `cc` selected and found.
+        // This is likely super brittle and may change in the future, but for
+        // now it gets the job done.
+        if compiler.is_like_msvc() && compiler.path().is_absolute() {
+            let bin = compiler.path().parent().unwrap();
+            if env::var_os("VCINSTALLDIR").is_none() {
+                if let Some(vc) = compiler.path().ancestors().nth(7) {
+                    cmd.env("VCINSTALLDIR", vc);
+                }
+            }
+            let mut toolchain = OsString::from("--toolchain=");
+            toolchain.push(bin);
+            toolchain.push("\\");
+            cmd.arg(toolchain);
+        }
         run(&mut cmd);
         return install_dir;
 

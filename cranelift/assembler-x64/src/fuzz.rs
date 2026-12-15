@@ -23,14 +23,16 @@ use arbitrary::{Arbitrary, Result, Unstructured};
 /// fuzzer infrastructure. It may fail during assembly, disassembly, or when
 /// comparing the disassembled strings.
 pub fn roundtrip(inst: &Inst<FuzzRegs>) {
-    // Check that we can actually assemble this instruction.
+    // Check that we can actually assemble and print this instruction.
     let assembled = assemble(inst);
-    let expected = disassemble_xed(&assembled, inst);
+    let actual = inst.to_string();
+    let Some(expected) = disassemble_xed(&assembled, inst) else {
+        return;
+    };
 
     // Check that our pretty-printed output matches the known-good output. Our
     // `;; ...` annotations of implicit operands and trap codes have no XED
     // equivalent, and XED pads the mnemonic with extra spaces.
-    let actual = inst.to_string();
     let actual = remove_after_semicolon(&actual);
     if !expected.split_whitespace().eq(actual.split_whitespace()) {
         println!("> {inst}");
@@ -115,10 +117,15 @@ impl CodeSink for TestCodeSink {
 }
 
 /// Disassemble a single instruction with Intel XED, returning its Intel-syntax
-/// string.
-fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
+/// string, or `None` if XED does not work on this platform.
+fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> Option<String> {
+    // XED does not support big-endian hosts and seems like it just reads
+    // everything in native-endian order which disassembles incorrectly.
+    if cfg!(target_endian = "big") {
+        return None;
+    }
     match xed::decode_intel(assembled) {
-        Ok(s) => s,
+        Ok(s) => Some(s),
         Err(e) => {
             println!("> {original}");
             println!("  debug: {original:x?}");
