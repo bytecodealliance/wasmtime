@@ -9,14 +9,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movss (%rdi), %xmm4
-;   andps %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movss xmm4, dword ptr [rdi]
+;   andps xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -29,7 +29,6 @@ block0(v0: i64, v1: f32):
 ;   popq %rbp
 ;   retq
 
-
 function %f64_band(i64, f64) -> f64 {
 block0(v0: i64, v1: f64):
     v2 = load.f64 aligned v0
@@ -38,14 +37,14 @@ block0(v0: i64, v1: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movsd (%rdi), %xmm4
-;   andpd %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movsd xmm4, qword ptr [rdi]
+;   andpd xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -58,7 +57,6 @@ block0(v0: i64, v1: f64):
 ;   popq %rbp
 ;   retq
 
-
 function %f32_bor(i64, f32) -> f32 {
 block0(v0: i64, v1: f32):
     v2 = load.f32 aligned v0
@@ -67,14 +65,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movss (%rdi), %xmm4
-;   orps %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movss xmm4, dword ptr [rdi]
+;   orps xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -95,14 +93,14 @@ block0(v0: i64, v1: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movsd (%rdi), %xmm4
-;   orpd %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movsd xmm4, qword ptr [rdi]
+;   orpd xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -123,14 +121,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movss (%rdi), %xmm4
-;   xorps %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movss xmm4, dword ptr [rdi]
+;   xorps xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -151,14 +149,14 @@ block0(v0: i64, v1: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movsd (%rdi), %xmm4
-;   xorpd %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movsd xmm4, qword ptr [rdi]
+;   xorpd xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

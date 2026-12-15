@@ -72,282 +72,24 @@ pub mod encode {
     }
 }
 
-pub mod mnemonic {
-    use crate::inst;
-    use crate::{Registers, XmmMem};
-    use alloc::borrow::Cow;
-
-    macro_rules! lock {
-        ($name:tt => $mnemonic:expr) => {
-            pub fn $name<R: Registers>(_: &inst::$name<R>) -> Cow<'static, str> {
-                Cow::Borrowed(concat!("lock ", $mnemonic))
-            }
-        };
-    }
-
-    lock!(lock_addb_mi => "addb");
-    lock!(lock_addw_mi => "addw");
-    lock!(lock_addl_mi => "addl");
-    lock!(lock_addq_mi_sxl => "addq");
-    lock!(lock_addl_mi_sxb => "addl");
-    lock!(lock_addq_mi_sxb => "addq");
-    lock!(lock_addb_mr => "addb");
-    lock!(lock_addw_mr => "addw");
-    lock!(lock_addl_mr => "addl");
-    lock!(lock_addq_mr => "addq");
-
-    lock!(lock_adcb_mi => "adcb");
-    lock!(lock_adcw_mi => "adcw");
-    lock!(lock_adcl_mi => "adcl");
-    lock!(lock_adcq_mi_sxl => "adcq");
-    lock!(lock_adcl_mi_sxb => "adcl");
-    lock!(lock_adcq_mi_sxb => "adcq");
-    lock!(lock_adcb_mr => "adcb");
-    lock!(lock_adcw_mr => "adcw");
-    lock!(lock_adcl_mr => "adcl");
-    lock!(lock_adcq_mr => "adcq");
-
-    lock!(lock_subb_mi => "subb");
-    lock!(lock_subw_mi => "subw");
-    lock!(lock_subl_mi => "subl");
-    lock!(lock_subq_mi_sxl => "subq");
-    lock!(lock_subl_mi_sxb => "subl");
-    lock!(lock_subq_mi_sxb => "subq");
-    lock!(lock_subb_mr => "subb");
-    lock!(lock_subw_mr => "subw");
-    lock!(lock_subl_mr => "subl");
-    lock!(lock_subq_mr => "subq");
-
-    lock!(lock_sbbb_mi => "sbbb");
-    lock!(lock_sbbw_mi => "sbbw");
-    lock!(lock_sbbl_mi => "sbbl");
-    lock!(lock_sbbq_mi_sxl => "sbbq");
-    lock!(lock_sbbl_mi_sxb => "sbbl");
-    lock!(lock_sbbq_mi_sxb => "sbbq");
-    lock!(lock_sbbb_mr => "sbbb");
-    lock!(lock_sbbw_mr => "sbbw");
-    lock!(lock_sbbl_mr => "sbbl");
-    lock!(lock_sbbq_mr => "sbbq");
-
-    lock!(lock_andb_mi => "andb");
-    lock!(lock_andw_mi => "andw");
-    lock!(lock_andl_mi => "andl");
-    lock!(lock_andq_mi_sxl => "andq");
-    lock!(lock_andl_mi_sxb => "andl");
-    lock!(lock_andq_mi_sxb => "andq");
-    lock!(lock_andb_mr => "andb");
-    lock!(lock_andw_mr => "andw");
-    lock!(lock_andl_mr => "andl");
-    lock!(lock_andq_mr => "andq");
-
-    lock!(lock_orb_mi => "orb");
-    lock!(lock_orw_mi => "orw");
-    lock!(lock_orl_mi => "orl");
-    lock!(lock_orq_mi_sxl => "orq");
-    lock!(lock_orl_mi_sxb => "orl");
-    lock!(lock_orq_mi_sxb => "orq");
-    lock!(lock_orb_mr => "orb");
-    lock!(lock_orw_mr => "orw");
-    lock!(lock_orl_mr => "orl");
-    lock!(lock_orq_mr => "orq");
-
-    lock!(lock_xorb_mi => "xorb");
-    lock!(lock_xorw_mi => "xorw");
-    lock!(lock_xorl_mi => "xorl");
-    lock!(lock_xorq_mi_sxl => "xorq");
-    lock!(lock_xorl_mi_sxb => "xorl");
-    lock!(lock_xorq_mi_sxb => "xorq");
-    lock!(lock_xorb_mr => "xorb");
-    lock!(lock_xorw_mr => "xorw");
-    lock!(lock_xorl_mr => "xorl");
-    lock!(lock_xorq_mr => "xorq");
-
-    lock!(lock_xaddb_mr => "xaddb");
-    lock!(lock_xaddw_mr => "xaddw");
-    lock!(lock_xaddl_mr => "xaddl");
-    lock!(lock_xaddq_mr => "xaddq");
-
-    lock!(lock_cmpxchgb_mr => "cmpxchgb");
-    lock!(lock_cmpxchgw_mr => "cmpxchgw");
-    lock!(lock_cmpxchgl_mr => "cmpxchgl");
-    lock!(lock_cmpxchgq_mr => "cmpxchgq");
-    lock!(lock_cmpxchg16b_m => "cmpxchg16b");
-
-    pub fn vcvtpd2ps_a<R: Registers>(inst: &inst::vcvtpd2ps_a<R>) -> Cow<'static, str> {
-        match inst.xmm_m128 {
-            XmmMem::Xmm(_) => "vcvtpd2ps".into(),
-            XmmMem::Mem(_) => "vcvtpd2psx".into(),
-        }
-    }
-
-    pub fn vcvttpd2dq_a<R: Registers>(inst: &inst::vcvttpd2dq_a<R>) -> Cow<'static, str> {
-        match inst.xmm_m128 {
-            XmmMem::Xmm(_) => "vcvttpd2dq".into(),
-            XmmMem::Mem(_) => "vcvttpd2dqx".into(),
-        }
-    }
-
-    pub fn vcvttpd2udq_a<R: Registers>(inst: &inst::vcvttpd2udq_a<R>) -> Cow<'static, str> {
-        match inst.xmm_m128 {
-            XmmMem::Xmm(_) => "vcvttpd2udq".into(),
-            XmmMem::Mem(_) => "vcvttpd2udqx".into(),
-        }
-    }
-}
-
 pub mod display {
     use crate::inst;
-    use crate::{Amode, AsReg, Gpr, GprMem, Registers, Size, XmmMem};
-    use alloc::string::String;
-    use alloc::string::ToString;
+    use crate::{Amode, Gpr, GprMem, Registers, Size};
     use core::fmt;
 
-    pub fn callq_d(f: &mut fmt::Formatter, inst: &inst::callq_d) -> fmt::Result {
-        let inst::callq_d { imm32 } = inst;
-        display_displacement(f, "callq", i64::from(imm32.value()) + 5)
-    }
-
-    pub fn callq_m<R: Registers>(f: &mut fmt::Formatter, inst: &inst::callq_m<R>) -> fmt::Result {
-        let inst::callq_m { rm64 } = inst;
-        // XED writes the target plainly, without the indirect `*`.
-        if f.alternate() {
-            return write!(f, "callq {}", rm64.to_string_xed(Size::Quadword));
-        }
-        let op = rm64.to_string(Size::Quadword);
-        write!(f, "callq *{op}")
-    }
-
-    /// Return the predicate string used for the immediate of a `cmp*`
-    /// instruction.
-    fn pred_as_str(imm: u8) -> &'static str {
-        match imm {
-            0 => "eq",
-            1 => "lt",
-            2 => "le",
-            3 => "unord",
-            4 => "neq",
-            5 => "nlt",
-            6 => "nle",
-            7 => "ord",
-            _ => panic!("not a valid predicate for `cmp*`"),
+    /// The Intel-syntax size prefix of a memory operand of `size`.
+    fn ptr(size: Size) -> &'static str {
+        match size {
+            Size::Byte => "byte ptr",
+            Size::Word => "word ptr",
+            Size::Doubleword => "dword ptr",
+            Size::Quadword => "qword ptr",
         }
     }
 
-    /// Render a possibly-memory XMM operand in the dialect `f` asks for.
-    fn xmm_mem<X: AsReg, M: AsReg>(f: &fmt::Formatter, op: &XmmMem<X, M>) -> String {
-        if f.alternate() {
-            op.to_string_xed()
-        } else {
-            op.to_string()
-        }
-    }
-
-    /// XED appends a width marker to the generic `cmp*` form when the operand
-    /// is memory; see `dsl::Inst::xed_mnemonics`.
-    fn marker<X: AsReg, M: AsReg>(
-        f: &fmt::Formatter,
-        op: &XmmMem<X, M>,
-        marker: &'static str,
-    ) -> &'static str {
-        if f.alternate() && op.is_memory() {
-            marker
-        } else {
-            ""
-        }
-    }
-
-    /// The compare pseudo-ops: we name the predicate in the mnemonic
-    /// (`cmpeqss`), while XED always writes the generic form with an explicit
-    /// predicate immediate.
-    macro_rules! cmp {
-        ($($name:ident($sfx:tt, $op:ident, $mark:tt);)*) => ($(
-            pub fn $name<R: Registers>(f: &mut fmt::Formatter, inst: &inst::$name<R>) -> fmt::Result {
-                let xmm1 = inst.xmm1.to_string();
-                let op = xmm_mem(f, &inst.$op);
-                let pred = inst.imm8.value();
-                if f.alternate() || pred > 7 {
-                    let m = marker(f, &inst.$op, $mark);
-                    let imm8 = inst.imm8.to_string();
-                    write!(f, concat!("cmp", $sfx, "{} {}, {}, {}"), m, imm8, op, xmm1)
-                } else {
-                    write!(f, concat!("cmp{}", $sfx, " {}, {}"), pred_as_str(pred), op, xmm1)
-                }
-            }
-        )*)
-    }
-
-    cmp! {
-        cmpss_a("ss", xmm_m32, "l");
-        cmpsd_a("sd", xmm_m64, "q");
-        cmpps_a("ps", xmm_m128, "x");
-        cmppd_a("pd", xmm_m128, "x");
-    }
-
-    /// Return the predicate string used for the immediate of a `vcmp*`
-    /// instruction; this is a more complex version of `pred_as_str`.
-    fn vex_pred_as_str(imm: u8) -> &'static str {
-        match imm {
-            0x0 => "eq",
-            0x1 => "lt",
-            0x2 => "le",
-            0x3 => "unord",
-            0x4 => "neq",
-            0x5 => "nlt",
-            0x6 => "nle",
-            0x7 => "ord",
-            0x8 => "eq_uq",
-            0x9 => "nge",
-            0xa => "ngt",
-            0xb => "false",
-            0xc => "neq_oq",
-            0xd => "ge",
-            0xe => "gt",
-            0xf => "true",
-            0x10 => "eq_os",
-            0x11 => "lt_oq",
-            0x12 => "le_oq",
-            0x13 => "unord_s",
-            0x14 => "neq_us",
-            0x15 => "nlt_uq",
-            0x16 => "nle_uq",
-            0x17 => "ord_s",
-            0x18 => "eq_us",
-            0x19 => "nge_uq",
-            0x1a => "ngt_uq",
-            0x1b => "false_os",
-            0x1c => "neq_os",
-            0x1d => "ge_oq",
-            0x1e => "gt_oq",
-            0x1f => "true_us",
-            _ => panic!("not a valid predicate for `cmp*`"),
-        }
-    }
-
-    /// The VEX compare pseudo-ops; see the `cmp!` macro above.
-    macro_rules! vcmp {
-        ($($name:ident($sfx:tt, $op:ident, $mark:tt);)*) => ($(
-            pub fn $name<R: Registers>(f: &mut fmt::Formatter, inst: &inst::$name<R>) -> fmt::Result {
-                let xmm1 = inst.xmm1.to_string();
-                let xmm2 = inst.xmm2.to_string();
-                let op = xmm_mem(f, &inst.$op);
-                let pred = inst.imm8.value();
-                if f.alternate() || pred > 0x1f {
-                    let m = marker(f, &inst.$op, $mark);
-                    let imm8 = inst.imm8.to_string();
-                    write!(f, concat!("vcmp", $sfx, "{} {}, {}, {}, {}"), m, imm8, op, xmm2, xmm1)
-                } else {
-                    let p = vex_pred_as_str(pred);
-                    write!(f, concat!("vcmp{}", $sfx, " {}, {}, {}"), p, op, xmm2, xmm1)
-                }
-            }
-        )*)
-    }
-
-    vcmp! {
-        vcmpss_b("ss", xmm_m32, "l");
-        vcmpsd_b("sd", xmm_m64, "q");
-        vcmpps_b("ps", xmm_m128, "x");
-        vcmppd_b("pd", xmm_m128, "x");
+    pub fn call_d(f: &mut fmt::Formatter, inst: &inst::call_d) -> fmt::Result {
+        let inst::call_d { imm32 } = inst;
+        display_displacement(f, inst.mnemonic(), i64::from(imm32.value()) + 5)
     }
 
     pub fn nop_1b(f: &mut fmt::Formatter, _: &inst::nop_1b) -> fmt::Result {
@@ -356,90 +98,70 @@ pub mod display {
 
     pub fn nop_2b(f: &mut fmt::Formatter, _: &inst::nop_2b) -> fmt::Result {
         // XED spells the operand-size prefix out for the two-byte form.
-        if f.alternate() {
-            write!(f, "data16 nop")
-        } else {
-            write!(f, "nop")
-        }
+        write!(f, "data16 nop")
     }
 
     pub fn nop_3b(f: &mut fmt::Formatter, _: &inst::nop_3b) -> fmt::Result {
-        write!(f, "nopl (%rax)")
+        write!(f, "nop dword ptr [rax]")
     }
 
     pub fn nop_4b(f: &mut fmt::Formatter, _: &inst::nop_4b) -> fmt::Result {
-        write!(f, "nopl (%rax)")
+        write!(f, "nop dword ptr [rax]")
     }
 
     pub fn nop_5b(f: &mut fmt::Formatter, _: &inst::nop_5b) -> fmt::Result {
-        if f.alternate() {
-            write!(f, "nopl (%rax,%rax,1)")
-        } else {
-            write!(f, "nopl (%rax, %rax)")
-        }
+        write!(f, "nop dword ptr [rax+rax*1]")
     }
 
     pub fn nop_6b(f: &mut fmt::Formatter, _: &inst::nop_6b) -> fmt::Result {
-        if f.alternate() {
-            write!(f, "nopw (%rax,%rax,1)")
-        } else {
-            write!(f, "nopw (%rax, %rax)")
-        }
+        write!(f, "nop word ptr [rax+rax*1]")
     }
 
     pub fn nop_7b(f: &mut fmt::Formatter, _: &inst::nop_7b) -> fmt::Result {
-        write!(f, "nopl (%rax)")
+        write!(f, "nop dword ptr [rax]")
     }
 
     pub fn nop_8b(f: &mut fmt::Formatter, _: &inst::nop_8b) -> fmt::Result {
-        if f.alternate() {
-            write!(f, "nopl (%rax,%rax,1)")
-        } else {
-            write!(f, "nopl (%rax, %rax)")
-        }
+        write!(f, "nop dword ptr [rax+rax*1]")
     }
 
     pub fn nop_9b(f: &mut fmt::Formatter, _: &inst::nop_9b) -> fmt::Result {
-        if f.alternate() {
-            write!(f, "nopw (%rax,%rax,1)")
-        } else {
-            write!(f, "nopw (%rax, %rax)")
-        }
+        write!(f, "nop word ptr [rax+rax*1]")
     }
 
-    pub fn xchgb_rm<R: Registers>(
+    pub fn xchg_rm8<R: Registers>(
         f: &mut fmt::Formatter<'_>,
-        inst: &inst::xchgb_rm<R>,
+        inst: &inst::xchg_rm8<R>,
     ) -> fmt::Result {
-        let inst::xchgb_rm { r8, m8 } = inst;
+        let inst::xchg_rm8 { r8, m8 } = inst;
         xchg_rm::<R>(f, r8, m8, Size::Byte)
     }
 
-    pub fn xchgw_rm<R: Registers>(
+    pub fn xchg_rm16<R: Registers>(
         f: &mut fmt::Formatter<'_>,
-        inst: &inst::xchgw_rm<R>,
+        inst: &inst::xchg_rm16<R>,
     ) -> fmt::Result {
-        let inst::xchgw_rm { r16, m16 } = inst;
+        let inst::xchg_rm16 { r16, m16 } = inst;
         xchg_rm::<R>(f, r16, m16, Size::Word)
     }
 
-    pub fn xchgl_rm<R: Registers>(
+    pub fn xchg_rm32<R: Registers>(
         f: &mut fmt::Formatter<'_>,
-        inst: &inst::xchgl_rm<R>,
+        inst: &inst::xchg_rm32<R>,
     ) -> fmt::Result {
-        let inst::xchgl_rm { r32, m32 } = inst;
+        let inst::xchg_rm32 { r32, m32 } = inst;
         xchg_rm::<R>(f, r32, m32, Size::Doubleword)
     }
 
-    pub fn xchgq_rm<R: Registers>(
+    pub fn xchg_rm64<R: Registers>(
         f: &mut fmt::Formatter<'_>,
-        inst: &inst::xchgq_rm<R>,
+        inst: &inst::xchg_rm64<R>,
     ) -> fmt::Result {
-        let inst::xchgq_rm { r64, m64 } = inst;
+        let inst::xchg_rm64 { r64, m64 } = inst;
         xchg_rm::<R>(f, r64, m64, Size::Quadword)
     }
 
-    /// Swap the order of printing (register first) to match Capstone.
+    /// Swap the order of printing (memory first) to match XED.
     fn xchg_rm<R: Registers>(
         f: &mut fmt::Formatter<'_>,
         reg: &Gpr<R::ReadWriteGpr>,
@@ -447,118 +169,153 @@ pub mod display {
         size: Size,
     ) -> fmt::Result {
         let reg = reg.to_string(size);
-        let mem = if f.alternate() {
-            alloc::format!("{mem:#}")
-        } else {
-            mem.to_string()
-        };
-        let suffix = match size {
-            Size::Byte => "b",
-            Size::Word => "w",
-            Size::Doubleword => "l",
-            Size::Quadword => "q",
-        };
-        write!(f, "xchg{suffix} {reg}, {mem}")
+        let ptr = ptr(size);
+        write!(f, "xchg {ptr} {mem}, {reg}")
     }
 
-    pub fn sarb_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::sarb_m1<R>) -> fmt::Result {
-        let inst::sarb_m1 { rm8 } = inst;
-        shift_m1::<R>(f, "sarb", rm8, Size::Byte)
+    pub fn sar_m1_8<R: Registers>(f: &mut fmt::Formatter, inst: &inst::sar_m1_8<R>) -> fmt::Result {
+        let inst::sar_m1_8 { rm8 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm8, Size::Byte)
     }
 
-    pub fn sarw_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::sarw_m1<R>) -> fmt::Result {
-        let inst::sarw_m1 { rm16 } = inst;
-        shift_m1::<R>(f, "sarw", rm16, Size::Word)
+    pub fn sar_m1_16<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::sar_m1_16<R>,
+    ) -> fmt::Result {
+        let inst::sar_m1_16 { rm16 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm16, Size::Word)
     }
 
-    pub fn sarl_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::sarl_m1<R>) -> fmt::Result {
-        let inst::sarl_m1 { rm32 } = inst;
-        shift_m1::<R>(f, "sarl", rm32, Size::Doubleword)
+    pub fn sar_m1_32<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::sar_m1_32<R>,
+    ) -> fmt::Result {
+        let inst::sar_m1_32 { rm32 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm32, Size::Doubleword)
     }
 
-    pub fn sarq_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::sarq_m1<R>) -> fmt::Result {
-        let inst::sarq_m1 { rm64 } = inst;
-        shift_m1::<R>(f, "sarq", rm64, Size::Quadword)
+    pub fn sar_m1_64<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::sar_m1_64<R>,
+    ) -> fmt::Result {
+        let inst::sar_m1_64 { rm64 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm64, Size::Quadword)
     }
 
-    pub fn shlb_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shlb_m1<R>) -> fmt::Result {
-        let inst::shlb_m1 { rm8 } = inst;
-        shift_m1::<R>(f, "shlb", rm8, Size::Byte)
+    pub fn shl_m1_8<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shl_m1_8<R>) -> fmt::Result {
+        let inst::shl_m1_8 { rm8 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm8, Size::Byte)
     }
 
-    pub fn shlw_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shlw_m1<R>) -> fmt::Result {
-        let inst::shlw_m1 { rm16 } = inst;
-        shift_m1::<R>(f, "shlw", rm16, Size::Word)
+    pub fn shl_m1_16<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shl_m1_16<R>,
+    ) -> fmt::Result {
+        let inst::shl_m1_16 { rm16 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm16, Size::Word)
     }
 
-    pub fn shll_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shll_m1<R>) -> fmt::Result {
-        let inst::shll_m1 { rm32 } = inst;
-        shift_m1::<R>(f, "shll", rm32, Size::Doubleword)
+    pub fn shl_m1_32<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shl_m1_32<R>,
+    ) -> fmt::Result {
+        let inst::shl_m1_32 { rm32 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm32, Size::Doubleword)
     }
 
-    pub fn shlq_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shlq_m1<R>) -> fmt::Result {
-        let inst::shlq_m1 { rm64 } = inst;
-        shift_m1::<R>(f, "shlq", rm64, Size::Quadword)
+    pub fn shl_m1_64<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shl_m1_64<R>,
+    ) -> fmt::Result {
+        let inst::shl_m1_64 { rm64 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm64, Size::Quadword)
     }
 
-    pub fn shrb_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shrb_m1<R>) -> fmt::Result {
-        let inst::shrb_m1 { rm8 } = inst;
-        shift_m1::<R>(f, "shrb", rm8, Size::Byte)
+    pub fn shr_m1_8<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shr_m1_8<R>) -> fmt::Result {
+        let inst::shr_m1_8 { rm8 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm8, Size::Byte)
     }
 
-    pub fn shrw_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shrw_m1<R>) -> fmt::Result {
-        let inst::shrw_m1 { rm16 } = inst;
-        shift_m1::<R>(f, "shrw", rm16, Size::Word)
+    pub fn shr_m1_16<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shr_m1_16<R>,
+    ) -> fmt::Result {
+        let inst::shr_m1_16 { rm16 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm16, Size::Word)
     }
 
-    pub fn shrl_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shrl_m1<R>) -> fmt::Result {
-        let inst::shrl_m1 { rm32 } = inst;
-        shift_m1::<R>(f, "shrl", rm32, Size::Doubleword)
+    pub fn shr_m1_32<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shr_m1_32<R>,
+    ) -> fmt::Result {
+        let inst::shr_m1_32 { rm32 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm32, Size::Doubleword)
     }
 
-    pub fn shrq_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::shrq_m1<R>) -> fmt::Result {
-        let inst::shrq_m1 { rm64 } = inst;
-        shift_m1::<R>(f, "shrq", rm64, Size::Quadword)
+    pub fn shr_m1_64<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::shr_m1_64<R>,
+    ) -> fmt::Result {
+        let inst::shr_m1_64 { rm64 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm64, Size::Quadword)
     }
 
-    pub fn rorb_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rorb_m1<R>) -> fmt::Result {
-        let inst::rorb_m1 { rm8 } = inst;
-        shift_m1::<R>(f, "rorb", rm8, Size::Byte)
+    pub fn ror_m1_8<R: Registers>(f: &mut fmt::Formatter, inst: &inst::ror_m1_8<R>) -> fmt::Result {
+        let inst::ror_m1_8 { rm8 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm8, Size::Byte)
     }
 
-    pub fn rorw_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rorw_m1<R>) -> fmt::Result {
-        let inst::rorw_m1 { rm16 } = inst;
-        shift_m1::<R>(f, "rorw", rm16, Size::Word)
+    pub fn ror_m1_16<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::ror_m1_16<R>,
+    ) -> fmt::Result {
+        let inst::ror_m1_16 { rm16 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm16, Size::Word)
     }
 
-    pub fn rorl_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rorl_m1<R>) -> fmt::Result {
-        let inst::rorl_m1 { rm32 } = inst;
-        shift_m1::<R>(f, "rorl", rm32, Size::Doubleword)
+    pub fn ror_m1_32<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::ror_m1_32<R>,
+    ) -> fmt::Result {
+        let inst::ror_m1_32 { rm32 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm32, Size::Doubleword)
     }
 
-    pub fn rorq_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rorq_m1<R>) -> fmt::Result {
-        let inst::rorq_m1 { rm64 } = inst;
-        shift_m1::<R>(f, "rorq", rm64, Size::Quadword)
+    pub fn ror_m1_64<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::ror_m1_64<R>,
+    ) -> fmt::Result {
+        let inst::ror_m1_64 { rm64 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm64, Size::Quadword)
     }
 
-    pub fn rolb_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rolb_m1<R>) -> fmt::Result {
-        let inst::rolb_m1 { rm8 } = inst;
-        shift_m1::<R>(f, "rolb", rm8, Size::Byte)
+    pub fn rol_m1_8<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rol_m1_8<R>) -> fmt::Result {
+        let inst::rol_m1_8 { rm8 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm8, Size::Byte)
     }
 
-    pub fn rolw_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rolw_m1<R>) -> fmt::Result {
-        let inst::rolw_m1 { rm16 } = inst;
-        shift_m1::<R>(f, "rolw", rm16, Size::Word)
+    pub fn rol_m1_16<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::rol_m1_16<R>,
+    ) -> fmt::Result {
+        let inst::rol_m1_16 { rm16 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm16, Size::Word)
     }
 
-    pub fn roll_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::roll_m1<R>) -> fmt::Result {
-        let inst::roll_m1 { rm32 } = inst;
-        shift_m1::<R>(f, "roll", rm32, Size::Doubleword)
+    pub fn rol_m1_32<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::rol_m1_32<R>,
+    ) -> fmt::Result {
+        let inst::rol_m1_32 { rm32 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm32, Size::Doubleword)
     }
 
-    pub fn rolq_m1<R: Registers>(f: &mut fmt::Formatter, inst: &inst::rolq_m1<R>) -> fmt::Result {
-        let inst::rolq_m1 { rm64 } = inst;
-        shift_m1::<R>(f, "rolq", rm64, Size::Quadword)
+    pub fn rol_m1_64<R: Registers>(
+        f: &mut fmt::Formatter,
+        inst: &inst::rol_m1_64<R>,
+    ) -> fmt::Result {
+        let inst::rol_m1_64 { rm64 } = inst;
+        shift_m1::<R>(f, inst.mnemonic(), rm64, Size::Quadword)
     }
 
     fn shift_m1<R: Registers>(
@@ -567,36 +324,9 @@ pub mod display {
         rm: &GprMem<R::ReadWriteGpr, R::ReadGpr>,
         size: Size,
     ) -> fmt::Result {
-        let reg = rm.to_string(size);
-        // XED always states the implicit shift count, and drops the AT&T size
-        // suffix when the operand is a register.
-        if f.alternate() {
-            let op = rm.to_string_xed(size);
-            let name = match rm {
-                GprMem::Gpr(_) => mnemonic
-                    .strip_suffix(['b', 'w', 'l', 'q'])
-                    .unwrap_or(mnemonic),
-                GprMem::Mem(_) => mnemonic,
-            };
-            return write!(f, "{name} $0x1, {op}");
-        }
-        match rm {
-            GprMem::Gpr(_) => write!(f, "{mnemonic} $1, {reg}"),
-            GprMem::Mem(_) => write!(f, "{mnemonic} {reg}"),
-        }
-    }
-
-    pub fn jmpq_m<R: Registers>(f: &mut fmt::Formatter<'_>, jmp: &inst::jmpq_m<R>) -> fmt::Result {
-        let inst::jmpq_m { rm64 } = jmp;
-        // XED writes the target plainly, without the indirect `*`, and names a
-        // register target `jmp` rather than `jmpq`.
-        if f.alternate() {
-            let op = rm64.to_string_xed(Size::Quadword);
-            let name = if rm64.is_memory() { "jmpq" } else { "jmp" };
-            return write!(f, "{name} {op}");
-        }
-        let op = rm64.to_string(Size::Quadword);
-        write!(f, "jmpq *{op}")
+        // XED always states the implicit shift count.
+        let op = rm.to_string(size, ptr(size));
+        write!(f, "{mnemonic} {op}, 0x1")
     }
 
     pub fn jmp_d8(f: &mut fmt::Formatter<'_>, jmp: &inst::jmp_d8) -> fmt::Result {
@@ -610,38 +340,36 @@ pub mod display {
     }
 
     macro_rules! jcc {
-        ($($mnemonic:tt = $j8:ident / $j32:ident;)*) => ($(
+        ($($j8:ident / $j32:ident;)*) => ($(
             pub fn $j8(f: &mut fmt::Formatter<'_>, jmp: &inst::$j8) -> fmt::Result {
                 let inst::$j8 { imm8 } = jmp;
-                let name = if f.alternate() { jmp.xed_mnemonic() } else { $mnemonic.into() };
-                display_displacement(f, &name, i64::from(imm8.value()) + 2)
+                display_displacement(f, &jmp.mnemonic(), i64::from(imm8.value()) + 2)
             }
 
             pub fn $j32(f: &mut fmt::Formatter<'_>, jmp: &inst::$j32) -> fmt::Result {
                 let inst::$j32 { imm32 } = jmp;
-                let name = if f.alternate() { jmp.xed_mnemonic() } else { $mnemonic.into() };
-                display_displacement(f, &name, i64::from(imm32.value()) + 6)
+                display_displacement(f, &jmp.mnemonic(), i64::from(imm32.value()) + 6)
             }
         )*)
     }
 
     jcc! {
-        "ja" = ja_d8 / ja_d32;
-        "jae" = jae_d8 / jae_d32;
-        "jb" = jb_d8 / jb_d32;
-        "jbe" = jbe_d8 / jbe_d32;
-        "je" = je_d8 / je_d32;
-        "jg" = jg_d8 / jg_d32;
-        "jge" = jge_d8 / jge_d32;
-        "jl" = jl_d8 / jl_d32;
-        "jle" = jle_d8 / jle_d32;
-        "jne" = jne_d8 / jne_d32;
-        "jno" = jno_d8 / jno_d32;
-        "jnp" = jnp_d8 / jnp_d32;
-        "jns" = jns_d8 / jns_d32;
-        "jo" = jo_d8 / jo_d32;
-        "jp" = jp_d8 / jp_d32;
-        "js" = js_d8 / js_d32;
+        jnbe_d8 / jnbe_d32;
+        jnb_d8 / jnb_d32;
+        jb_d8 / jb_d32;
+        jbe_d8 / jbe_d32;
+        jz_d8 / jz_d32;
+        jnle_d8 / jnle_d32;
+        jnl_d8 / jnl_d32;
+        jl_d8 / jl_d32;
+        jle_d8 / jle_d32;
+        jnz_d8 / jnz_d32;
+        jno_d8 / jno_d32;
+        jnp_d8 / jnp_d32;
+        jns_d8 / jns_d32;
+        jo_d8 / jo_d32;
+        jp_d8 / jp_d32;
+        js_d8 / js_d32;
     }
 
     fn display_displacement(
@@ -650,11 +378,7 @@ pub mod display {
         displacement: i64,
     ) -> fmt::Result {
         // XED always writes the target in hexadecimal.
-        if !f.alternate() && displacement >= 0 && displacement < 10 {
-            write!(f, "{mnemonic} {displacement}")
-        } else {
-            write!(f, "{mnemonic} {displacement:#x}")
-        }
+        write!(f, "{mnemonic} {displacement:#x}")
     }
 }
 
@@ -662,7 +386,10 @@ pub mod visit {
     use crate::inst::*;
     use crate::{Amode, Fixed, Gpr, GprMem, RegisterVisitor, Registers, gpr};
 
-    pub fn mulxl_rvm<R: Registers>(mulx: &mut mulxl_rvm<R>, visitor: &mut impl RegisterVisitor<R>) {
+    pub fn mulx_rvm32<R: Registers>(
+        mulx: &mut mulx_rvm32<R>,
+        visitor: &mut impl RegisterVisitor<R>,
+    ) {
         visit_mulx(
             &mut mulx.r32a,
             &mut mulx.r32b,
@@ -672,7 +399,10 @@ pub mod visit {
         )
     }
 
-    pub fn mulxq_rvm<R: Registers>(mulx: &mut mulxq_rvm<R>, visitor: &mut impl RegisterVisitor<R>) {
+    pub fn mulx_rvm64<R: Registers>(
+        mulx: &mut mulx_rvm64<R>,
+        visitor: &mut impl RegisterVisitor<R>,
+    ) {
         visit_mulx(
             &mut mulx.r64a,
             &mut mulx.r64b,
@@ -705,35 +435,35 @@ pub mod visit {
         visitor.fixed_read_gpr(&mut src2.0, enc);
     }
 
-    pub fn lock_xaddb_mr<R: Registers>(
-        lock_xadd: &mut lock_xaddb_mr<R>,
+    pub fn lock_xadd_mr8<R: Registers>(
+        lock_xadd: &mut lock_xadd_mr8<R>,
         visitor: &mut impl RegisterVisitor<R>,
     ) {
-        let lock_xaddb_mr { r8, m8 } = lock_xadd;
+        let lock_xadd_mr8 { r8, m8 } = lock_xadd;
         lock_xadd_mr(r8, m8, visitor)
     }
 
-    pub fn lock_xaddw_mr<R: Registers>(
-        lock_xadd: &mut lock_xaddw_mr<R>,
+    pub fn lock_xadd_mr16<R: Registers>(
+        lock_xadd: &mut lock_xadd_mr16<R>,
         visitor: &mut impl RegisterVisitor<R>,
     ) {
-        let lock_xaddw_mr { r16, m16 } = lock_xadd;
+        let lock_xadd_mr16 { r16, m16 } = lock_xadd;
         lock_xadd_mr(r16, m16, visitor)
     }
 
-    pub fn lock_xaddl_mr<R: Registers>(
-        lock_xadd: &mut lock_xaddl_mr<R>,
+    pub fn lock_xadd_mr32<R: Registers>(
+        lock_xadd: &mut lock_xadd_mr32<R>,
         visitor: &mut impl RegisterVisitor<R>,
     ) {
-        let lock_xaddl_mr { r32, m32 } = lock_xadd;
+        let lock_xadd_mr32 { r32, m32 } = lock_xadd;
         lock_xadd_mr(r32, m32, visitor)
     }
 
-    pub fn lock_xaddq_mr<R: Registers>(
-        lock_xadd: &mut lock_xaddq_mr<R>,
+    pub fn lock_xadd_mr64<R: Registers>(
+        lock_xadd: &mut lock_xadd_mr64<R>,
         visitor: &mut impl RegisterVisitor<R>,
     ) {
-        let lock_xaddq_mr { r64, m64 } = lock_xadd;
+        let lock_xadd_mr64 { r64, m64 } = lock_xadd;
         lock_xadd_mr(r64, m64, visitor)
     }
 

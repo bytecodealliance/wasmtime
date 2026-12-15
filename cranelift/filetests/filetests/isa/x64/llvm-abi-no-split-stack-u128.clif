@@ -8,14 +8,14 @@ block0(v0: i64, v1: i128, v2: i128, v3: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq <offset:0>+-0x10(%rbp), %rax
-;   movq <offset:0>+-8(%rbp), %rdx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, qword ptr [rbp+<offset:0>-0x10]
+;   mov rdx, qword ptr [rbp+<offset:0>-0x8]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

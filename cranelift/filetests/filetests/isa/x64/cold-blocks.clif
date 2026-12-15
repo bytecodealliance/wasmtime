@@ -15,21 +15,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jnz     label1; j label2
 ; block1:
-;   movq %rdi, %rax
+;   mov rax, rdi
 ;   jmp     label3
 ; block2:
-;   movl $0x61, %eax
+;   mov eax, 0x61
 ;   jmp     label3
 ; block3:
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -61,20 +61,20 @@ block2 cold:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jnz     label1; j label2
 ; block1:
-;   movq %rdi, %rax
+;   mov rax, rdi
 ;   jmp     label3
 ; block3:
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x61, %eax
+;   mov eax, 0x61
 ;   jmp     label3
 ;
 ; Disassembled:
@@ -93,7 +93,6 @@ block2 cold:
 ; block4: ; offset 0x14
 ;   movl $0x61, %eax
 ;   jmp 0xf
-
 
 ;; The edge `block1 -> block3` is a critical edge (`block1` has multiple
 ;; successors and `block3` has multiple predecessors) so it gets split into its
@@ -119,25 +118,25 @@ block4 cold:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jnz     label2; j label1
 ; block1:
-;   movq %rsi, %rax
-;   movq %rdx, %rsi
+;   mov rax, rsi
+;   mov rsi, rdx
 ;   jmp     label5
 ; block5:
-;   subl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   sub eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jnz     label3; j label4
 ; block3:
-;   movq %rdx, %rax
+;   mov rax, rdx
 ;   jmp     label5
 ; block4:
 ;   ud2

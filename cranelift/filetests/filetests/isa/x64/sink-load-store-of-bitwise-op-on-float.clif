@@ -10,14 +10,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   orl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   or dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -39,14 +39,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   orl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   or dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -68,14 +68,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   andl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   and dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -97,14 +97,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   andl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   and dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -126,14 +126,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   xorl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   xor dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -155,14 +155,14 @@ block0(v0: i64, v1: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movd %xmm0, %esi
-;   xorl %esi, (%rdi)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movd esi, xmm0
+;   xor dword ptr [rdi], esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

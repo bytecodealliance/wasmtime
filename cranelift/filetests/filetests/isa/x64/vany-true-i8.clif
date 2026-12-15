@@ -10,17 +10,17 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm5
-;   pxor %xmm5, %xmm5
-;   pinsrb $0x0, %edi, %xmm5
-;   ptest %xmm5, %xmm5
-;   setne %al
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm5
+;   pxor xmm5, xmm5
+;   pinsrb xmm5, edi, 0x0
+;   ptest xmm5, xmm5
+;   setnz al
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -34,3 +34,4 @@ block0(v0: i8):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+

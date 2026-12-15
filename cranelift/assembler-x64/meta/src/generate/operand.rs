@@ -25,7 +25,9 @@ impl dsl::Operand {
                 format!("Fixed<R::{mut_}Gpr, {enc}>")
             }
             r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b => format!("Gpr<R::{mut_}Gpr>"),
-            rm8 | rm16 | rm32 | rm64 => format!("GprMem<R::{mut_}Gpr, R::ReadGpr>"),
+            rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => {
+                format!("GprMem<R::{mut_}Gpr, R::ReadGpr>")
+            }
             xmm1 | xmm2 | xmm3 => {
                 format!("Xmm<R::{mut_}Xmm>")
             }
@@ -40,9 +42,14 @@ impl dsl::Operand {
 
 impl dsl::Location {
     /// `self.<operand>.to_string(...)`
+    ///
+    /// `ptr` is the instruction's Intel-syntax memory size prefix (e.g.,
+    /// `dword ptr`), used when this operand may be memory; see
+    /// [`dsl::Inst::intel_memory_ptr`].
     #[must_use]
-    pub fn generate_to_string(&self, extension: dsl::Extension) -> String {
+    pub fn generate_to_string(&self, extension: dsl::Extension, ptr: Option<&str>) -> String {
         use dsl::Location::*;
+        let ptr = || ptr.expect("memory operands have an Intel size prefix");
         match self {
             imm8 | imm16 | imm32 | imm64 => {
                 if extension.is_sign_extended() {
@@ -52,40 +59,27 @@ impl dsl::Location {
                     format!("self.{self}.to_string()")
                 }
             }
-            r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b | rm8 | rm16 | rm32 | rm64 => {
-                match self.generate_size() {
-                    Some(size) => format!("self.{self}.to_string({size})"),
-                    None => unreachable!(),
-                }
-            }
+            r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b => match self.generate_size() {
+                Some(size) => format!("self.{self}.to_string({size})"),
+                None => unreachable!(),
+            },
+            rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => match self.generate_size() {
+                Some(size) => format!("self.{self}.to_string({size}, \"{}\")", ptr()),
+                None => unreachable!(),
+            },
             al | ax | eax | rax | rbx | cl | rcx | dx | edx | rdx | xmm0 => {
                 match self.generate_size() {
                     Some(size) => format!("self.{self}.to_string(Some({size}))"),
                     None => format!("self.{self}.to_string(None)"),
                 }
             }
-            xmm1 | xmm2 | xmm3 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64 | xmm_m128 | m8 | m16
-            | m32 | m64 | m128 => {
-                format!("self.{self}.to_string()")
-            }
-        }
-    }
-
-    /// Like [`Self::generate_to_string`], but renders in XED's dialect;
-    /// `None` when the operand prints identically in both.
-    #[must_use]
-    pub fn generate_to_string_xed(&self, _extension: dsl::Extension) -> Option<String> {
-        use dsl::Location::*;
-        match self {
-            rm8 | rm16 | rm32 | rm64 => {
-                let size = self.generate_size().expect("r/m operands have a size");
-                Some(format!("self.{self}.to_string_xed({size})"))
-            }
+            xmm1 | xmm2 | xmm3 => format!("self.{self}.to_string()"),
             xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64 | xmm_m128 => {
-                Some(format!("self.{self}.to_string_xed()"))
+                format!("self.{self}.to_string(\"{}\")", ptr())
             }
-            m8 | m16 | m32 | m64 | m128 => Some(format!("alloc::format!(\"{{:#}}\", self.{self})")),
-            _ => None,
+            m8 | m16 | m32 | m64 | m128 => {
+                format!("alloc::format!(\"{} {{}}\", self.{self})", ptr())
+            }
         }
     }
 
@@ -97,7 +91,7 @@ impl dsl::Location {
             imm8 | imm16 | imm32 | imm64 => None,
             al | cl | r8 | rm8 => Some("Size::Byte"),
             ax | dx | r16 | rm16 => Some("Size::Word"),
-            eax | edx | r32 | r32a | r32b | rm32 => Some("Size::Doubleword"),
+            eax | edx | r32 | r32a | r32b | rm32 | r32m8 | r32m16 => Some("Size::Doubleword"),
             rax | rbx | rcx | rdx | r64 | r64a | r64b | rm64 => Some("Size::Quadword"),
             m8 | m16 | m32 | m64 | m128 => {
                 panic!("no need to generate a size for memory-only access")

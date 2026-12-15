@@ -47,10 +47,10 @@ pub fn inst(
 /// x64 _Instruction Set Reference_ or at least enough to generate code to emit
 /// the instruction.
 pub struct Inst {
-    /// The instruction name as represented in the x64 reference manual. This is
-    /// the pretty-printed name used for disassembly. Multiple instructions may
-    /// have the same mnemonic, though; the combination of this field and the
-    /// format name must be unique (see [`Inst::name`]).
+    /// The instruction's Intel-syntax mnemonic, exactly as Intel XED prints it
+    /// in disassembly (e.g., `add`, `cmovnb`, `lock add`). Multiple
+    /// instructions may have the same mnemonic, though; see [`Inst::name`]
+    /// for how they are told apart.
     pub mnemonic: String,
     /// The instruction operands, typically represented in the "Instruction"
     /// column of the x64 reference manual.
@@ -73,23 +73,20 @@ pub struct Inst {
 }
 
 impl Inst {
-    /// The unique name for this instruction.
-    ///
-    /// To avoid ambiguity, this name combines the instruction mnemonic and the
-    /// format name in snake case. This is used in generated code to name the
+    /// The unique name for this instruction: the mnemonic (spaces become
+    /// underscores) and the format name in snake case, e.g. `add_rm32` or
+    /// `lock_add_mi64_sxb`. This is used in generated code to name the
     /// instruction `struct` and builder functions.
     ///
-    /// In rare cases, this `<mnemonic>_<format>` scheme does not uniquely
-    /// identify an instruction in x64 ISA (e.g., some extended versions,
-    /// VEX/EVEX). In these cases, we append a minimal identifier to
-    /// the format name (e.g., `sx*`) to keep this unique.
+    /// Intel mnemonics do not distinguish operand sizes (`add` is used for
+    /// 8/16/32/64-bit addition), so the format name must: by convention it
+    /// carries the operand width (`RM32`, `MI64_SXB`, `M1_8`, or `RM32_8` for
+    /// `movzx` of `rm8` into `r32`).
     #[must_use]
     pub fn name(&self) -> String {
-        format!(
-            "{}_{}",
-            self.mnemonic.to_lowercase(),
-            self.format.name.to_lowercase()
-        )
+        let mnemonic = self.mnemonic.replace(' ', "_");
+        let format = self.format.name.to_lowercase();
+        format!("{mnemonic}_{format}")
     }
 
     /// Flags this instruction as being able to trap, so needs a `TrapCode` at
@@ -114,162 +111,28 @@ impl Inst {
         self
     }
 
-    /// The mnemonics XED prints for this encoding: `(register form, memory
-    /// form)`. XED picks a different spelling than we do in three systematic
-    /// ways, all handled here:
+    /// The Intel-syntax size prefix of this instruction's memory operand, if
+    /// it has one: e.g., `dword ptr` in `add dword ptr [rax], ecx`.
     ///
-    /// 1. it drops the AT&T operand-size suffix we carry (`addl` -> `add`);
-    /// 2. it prefers a different condition-code alias (`cmovae` -> `cmovnb`);
-    /// 3. it appends a width marker when an operand is *memory*, sized by that
-    ///    operand (`addsd` -> `addsdq`, `cmovnb` -> `cmovnbl`).
-    ///
-    /// The two forms differ only when (3) applies, which is why this returns a
-    /// pair: the choice is made at runtime from the `r/m` operand.
+    /// This is the width of the memory operand itself, except that `lea` names
+    /// an address rather than accessing it, so it has no size (`ptr`).
     #[must_use]
-    pub fn xed_mnemonics(&self) -> (String, String) {
-        // `lock_addb` is printed `lock addb`; see `custom::mnemonic`.
-        let mut base = match self.mnemonic.strip_prefix("lock_") {
-            Some(rest) => format!("lock {rest}"),
-            None => self.mnemonic.clone(),
-        };
-
-        // (1) Drop our size suffix when it matches the width of some operand.
-        // Mnemonics XED spells differently outright keep their suffix (it is
-        // part of the name), as do condition-code mnemonics whose trailing
-        // letter is the condition itself (`setb`) rather than a size.
-        if !is_exception(&base) && !is_condition_family(&base) && !keeps_suffix(&base, &self.format)
-        {
-            let widths: Vec<_> = self
-                .format
-                .locations()
-                .filter(|l| !matches!(l.kind(), OperandKind::Imm(_)))
-                .map(|l| width_marker(l.bits()))
-                .collect();
-            if base.len() > 2 && widths.iter().any(|w| base.ends_with(w)) {
-                base.truncate(base.len() - 1);
-            }
+    pub fn intel_memory_ptr(&self) -> Option<&'static str> {
+        let loc = self.format.uses_memory()?;
+        if self.mnemonic == "lea" {
+            return Some("ptr");
         }
-
-        // (2) XED's preferred spelling for the families that have aliases.
-        base = rename(&base);
-
-        // (3) A width marker is appended when the operand is memory, sized by
-        // that operand. `lea` names an address rather than accessing it, so
-        // never takes one; `push`/`pop` always do, even for registers; and for
-        // mnemonics that already name their width the marker repeats it
-        // (`pextrb` -> `pextrbb`).
-        if matches!(base.as_str(), "push" | "pop") {
-            let bits = self.format.locations().next().map_or(64, Location::bits);
-            let m = format!("{base}{}", width_marker(bits));
-            return (m.clone(), m);
-        }
-        let mem = match self.format.uses_memory() {
-            Some(_) if base == "lea" => base.clone(),
-            Some(_) if keeps_suffix(&base, &self.format) => {
-                // The mnemonic already names its width; XED repeats it using
-                // its own letter (`pextrd` is 32-bit, so `pextrdl`).
-                let named = match &base[base.len() - 1..] {
-                    "b" => 8,
-                    "w" => 16,
-                    "d" => 32,
-                    _ => 64,
-                };
-                format!("{base}{}", width_marker(named))
-            }
-            Some(loc) => format!("{base}{}", width_marker(loc.bits())),
-            None => base.clone(),
-        };
-        (base, mem)
+        Some(match loc.memory_bits() {
+            8 => "byte ptr",
+            16 => "word ptr",
+            32 => "dword ptr",
+            64 => "qword ptr",
+            128 => "xmmword ptr",
+            256 => "ymmword ptr",
+            512 => "zmmword ptr",
+            b => unreachable!("no Intel memory size for {b} bits"),
+        })
     }
-}
-
-/// XED's single-letter marker for an operand width.
-fn width_marker(bits: u16) -> &'static str {
-    match bits {
-        8 => "b",
-        16 => "w",
-        32 => "l",
-        64 => "q",
-        128 => "x",
-        256 => "y",
-        512 => "z",
-        b => unreachable!("no XED width marker for {b} bits"),
-    }
-}
-
-/// Mnemonics XED spells differently outright.
-const XED_RENAMES: &[(&str, &str)] = &[
-    ("cbtw", "data16 cbw"),
-    ("cltd", "cdq"),
-    ("cltq", "cdqe"),
-    ("cqto", "cqo"),
-    ("cwtd", "data16 cwd"),
-    ("cwtl", "cwde"),
-    ("movabsq", "mov"),
-    ("movslq", "movsxd"),
-];
-
-fn is_exception(m: &str) -> bool {
-    XED_RENAMES.iter().any(|(o, _)| *o == m)
-}
-
-/// The sixteen x64 condition codes, as spelled in our mnemonics.
-const CONDITIONS: &[&str] = &[
-    "a", "ae", "b", "be", "e", "g", "ge", "l", "le", "ne", "no", "np", "ns", "o", "p", "s",
-];
-
-/// Whether `m` is a `cmov`/`set`/`j` mnemonic carrying a valid condition code.
-fn is_condition_family(m: &str) -> bool {
-    ["cmov", "set", "j"]
-        .iter()
-        .filter_map(|p| m.strip_prefix(p))
-        .any(|cc| CONDITIONS.contains(&cc))
-}
-
-/// Mnemonics whose trailing size letter names the instruction (`pextrb`
-/// extracts a *byte*) rather than decorating it in the AT&T style.
-fn keeps_suffix(m: &str, format: &Format) -> bool {
-    const INTRINSIC: &str =
-        "pextr pinsr vpextr vpinsr vpbroadcast pmovsxd pmovzxd vpmovsxd vpmovzxd";
-    INTRINSIC.split(' ').any(|p| m.starts_with(p))
-        // `movq` is a GPR move (suffix) or an XMM move (name) by operand type.
-        || (matches!(m, "movq" | "vmovq") && format.locations().any(|l| l.bits() == 128))
-}
-
-/// Rewrite a suffix-stripped mnemonic into XED's preferred spelling.
-fn rename(base: &str) -> String {
-    if let Some((_, x)) = XED_RENAMES.iter().find(|(o, _)| *o == base) {
-        return (*x).to_string();
-    }
-
-    // `movzbl`/`movswq`/... collapse to plain `movzx`/`movsx`; after the size
-    // suffix is stripped a single source-width letter remains.
-    for (prefix, xed) in [("movz", "movzx"), ("movs", "movsx")] {
-        if let Some(rest) = base.strip_prefix(prefix) {
-            if rest.len() == 1 && "bwlq".contains(rest) {
-                return xed.to_string();
-            }
-        }
-    }
-
-    // Condition-code families: XED prefers the negated spelling for six of the
-    // sixteen conditions.
-    for prefix in ["cmov", "set", "j"] {
-        if let Some(cc) = base.strip_prefix(prefix) {
-            let renamed = match cc {
-                "a" => "nbe",
-                "ae" => "nb",
-                "e" => "z",
-                "g" => "nle",
-                "ge" => "nl",
-                "ne" => "nz",
-                _ => return base.to_string(),
-            };
-            return format!("{prefix}{renamed}");
-        }
-    }
-
-    base.to_string()
 }
 
 impl core::fmt::Display for Inst {

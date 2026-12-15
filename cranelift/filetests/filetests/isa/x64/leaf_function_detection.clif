@@ -21,13 +21,13 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   imull $0xa, %edi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   imul eax, edi, 0xa
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -60,23 +60,23 @@ block3(v6: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   testl %edi, %edi
+;   uninit  rax
+;   xor eax, eax
+;   test edi, edi
 ;   jnle    label2; j label1
 ; block1:
-;   subl %edi, %eax
+;   sub eax, edi
 ;   jmp     label3
 ; block2:
-;   imull $0x2, %edi, %eax
+;   imul eax, edi, 0x2
 ;   jmp     label3
 ; block3:
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -107,13 +107,13 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
 ;   call    TestCase(%simple_leaf)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -135,13 +135,13 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   call    *%rsi
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   call    *rsi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -164,15 +164,15 @@ block0(v0: i32, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl %edi, (%rsi)
-;   movl $0x1, %eax
-;   addl (%rsi), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov dword ptr [rsi], edi
+;   mov eax, 0x1
+;   add eax, dword ptr [rsi]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -199,18 +199,18 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   imull $0x2a, %edi, %eax
-;   movl $0x7, %r8d
-;   uninit  %rdx
-;   xorl %edx, %edx
-;   divl %r8d ;; implicit: %eax, %edx, trap=254
-;   andl $0x3, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   imul eax, edi, 0x2a
+;   mov r8d, 0x7
+;   uninit  rdx
+;   xor edx, edx
+;   div r8d ;; implicit: eax, edx, trap=254
+;   and eax, 0x3
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

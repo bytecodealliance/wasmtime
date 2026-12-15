@@ -11,14 +11,14 @@ block0(v0: i64, v1: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzbq (%rdi), %rdi
-;   andnl %edi, %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rdi, byte ptr [rdi]
+;   andn eax, esi, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -40,14 +40,14 @@ block0(v0: i64, v1: i16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzwq (%rdi), %rdi
-;   andnl %edi, %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rdi, word ptr [rdi]
+;   andn eax, esi, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -69,13 +69,13 @@ block0(v0: i64, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   andnl (%rdi), %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   andn eax, esi, dword ptr [rdi]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -96,13 +96,13 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   andnq (%rdi), %rsi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   andn rax, rsi, qword ptr [rdi]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -126,16 +126,16 @@ block0(v0: i32, v1: i64, v2: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzbq (%rsi), %rsi
-;   testl %edi, %edi
-;   movq %rdx, %rax
-;   cmovnel %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rsi, byte ptr [rsi]
+;   test edi, edi
+;   mov rax, rdx
+;   cmovnz eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -158,16 +158,16 @@ block0(v0: i32, v1: i64, v2: i16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzwq (%rsi), %rsi
-;   testl %edi, %edi
-;   movq %rdx, %rax
-;   cmovnel %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rsi, word ptr [rsi]
+;   test edi, edi
+;   mov rax, rdx
+;   cmovnz eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -190,15 +190,15 @@ block0(v0: i32, v1: i64, v2: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
-;   movq %rdx, %rax
-;   cmovnel (%rsi), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   test edi, edi
+;   mov rax, rdx
+;   cmovnz eax, dword ptr [rsi]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -220,15 +220,15 @@ block0(v0: i32, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
-;   movq %rdx, %rax
-;   cmovneq (%rsi), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   test edi, edi
+;   mov rax, rdx
+;   cmovnz rax, qword ptr [rsi]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

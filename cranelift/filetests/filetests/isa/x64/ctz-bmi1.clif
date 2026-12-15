@@ -10,19 +10,19 @@ block0(v0: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   tzcntq %rdi, %rax
-;   tzcntq %rsi, %rsi
-;   addq $0x40, %rsi
-;   cmpq $0x40, %rax
-;   cmoveq %rsi, %rax
-;   uninit  %rdx
-;   xorl %edx, %edx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   tzcnt rax, rdi
+;   tzcnt rsi, rsi
+;   add rsi, 0x40
+;   cmp rax, 0x40
+;   cmovz rax, rsi
+;   uninit  rdx
+;   xor edx, edx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -46,13 +46,13 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   tzcntq %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   tzcnt rax, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -71,13 +71,13 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   tzcntl %edi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   tzcnt eax, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -96,15 +96,15 @@ block0(v0: i16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzwl %di, %esi
-;   orl $0x10000, %esi
-;   tzcntl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx esi, di
+;   or esi, 0x10000
+;   tzcnt eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -125,15 +125,15 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzbl %dil, %esi
-;   orl $0x100, %esi
-;   tzcntl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx esi, dil
+;   or esi, 0x100
+;   tzcnt eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -155,13 +155,13 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   tzcntl 8(%rdi), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   tzcnt eax, dword ptr [rdi+0x8]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -181,13 +181,13 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   tzcntq 8(%rdi), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   tzcnt rax, qword ptr [rdi+0x8]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -198,3 +198,4 @@ block0(v0: i64):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+

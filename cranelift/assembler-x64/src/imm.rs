@@ -5,11 +5,11 @@ use alloc::{format, string::String};
 use core::fmt;
 
 /// This helper function prints the unsigned hexadecimal representation of the
-/// immediate value: e.g., this prints `$0xfe` to represent both the signed `-2`
+/// immediate value: e.g., this prints `0xfe` to represent both the signed `-2`
 /// and the unsigned `254`.
 macro_rules! hexify {
     ($n:expr) => {
-        format!("$0x{:x}", $n)
+        format!("0x{:x}", $n)
     };
 }
 
@@ -18,13 +18,13 @@ macro_rules! hexify_sign_extend {
     ($n:expr, $from:ty => $to:ty) => {{
         let from: $from = $n; // Assert the type we expect.
         let to = <$to>::from(from);
-        format!("$0x{:x}", to)
+        format!("0x{:x}", to)
     }};
 }
 
 /// An 8-bit immediate operand.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Imm8(u8);
 
 impl Imm8 {
@@ -58,13 +58,13 @@ impl TryFrom<i32> for Imm8 {
 
 impl fmt::Display for Imm8 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
 /// A _signed_ 8-bit immediate operand (suitable for sign extension).
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Simm8(i8);
 
 impl Simm8 {
@@ -109,7 +109,7 @@ impl TryFrom<i32> for Simm8 {
 
 /// A 16-bit immediate operand.
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Imm16(u16);
 
 impl Imm16 {
@@ -143,13 +143,13 @@ impl TryFrom<i32> for Imm16 {
 
 impl fmt::Display for Imm16 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
 /// A _signed_ 16-bit immediate operand (suitable for sign extension).
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Simm16(i16);
 
 impl Simm16 {
@@ -198,7 +198,7 @@ impl TryFrom<i32> for Simm16 {
 /// 32 bits. When the operand size is 64 bits, the processor sign-extends all
 /// immediates to 64 bits prior to their use" (Intel SDM Vol. 2, 2.2.1.5).
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Imm32(u32);
 
 impl Imm32 {
@@ -232,7 +232,7 @@ impl From<i32> for Imm32 {
 
 impl fmt::Display for Imm32 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 
@@ -242,7 +242,7 @@ impl fmt::Display for Imm32 {
 /// 32 bits. When the operand size is 64 bits, the processor sign-extends all
 /// immediates to 64 bits prior to their use" (Intel SDM Vol. 2, 2.2.1.5).
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Simm32(i32);
 
 impl Simm32 {
@@ -282,7 +282,7 @@ impl From<i32> for Simm32 {
 ///
 /// This form is quite rare; see certain `mov` instructions.
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub struct Imm64(u64);
 
 impl Imm64 {
@@ -309,7 +309,7 @@ impl From<u64> for Imm64 {
 
 impl fmt::Display for Imm64 {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "$0x{:x}", self.0)
+        write!(f, "0x{:x}", self.0)
     }
 }
 

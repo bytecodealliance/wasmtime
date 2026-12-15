@@ -101,7 +101,7 @@
 ;; to preserve either input.
 (rule iadd_apx_ndd 1 (lower (iadd $I64 x y))
       (if-let true (use_apx))
-      (x64_addq_rvm x y))
+      (x64_add_rvm64 x y))
 
 ;; Higher-priority cases than the previous two where a load can be sunk into
 ;; the add instruction itself. Note that both operands are tested for
@@ -391,7 +391,7 @@
 ;; ModRM.rm (the second argument here) and the subtrahend in ModRM.reg.
 (rule isub_apx_ndd 1 (lower (isub $I64 x y))
       (if-let true (use_apx))
-      (x64_subq_rvm (put_in_gpr y) x))
+      (x64_sub_rvm64 (put_in_gpr y) x))
 
 ;; Sub two registers.
 (rule -3 (lower (isub (fits_in_64 ty) x y))
@@ -494,7 +494,7 @@
 ;; 64-bit integer values.
 (rule band_apx_ndd 3 (lower (band $I64 x y))
       (if-let true (use_apx))
-      (x64_andq_rvm x y))
+      (x64_and_rvm64 x y))
 
 ;; And two registers.
 (rule 0 (lower (band ty x y))
@@ -648,7 +648,7 @@
 ;; 64-bit integer values.
 (rule bor_apx_ndd 3 (lower (bor $I64 x y))
       (if-let true (use_apx))
-      (x64_orq_rvm x y))
+      (x64_or_rvm64 x y))
 
 ;; Or two registers.
 (rule 0 (lower (bor ty x y))
@@ -727,7 +727,7 @@
 ;; 64-bit integer values.
 (rule bxor_apx_ndd 3 (lower (bxor $I64 x y))
       (if-let true (use_apx))
-      (x64_xorq_rvm x y))
+      (x64_xor_rvm64 x y))
 
 ;; Xor two registers.
 (rule 0 (lower (bxor ty x y))
@@ -807,7 +807,7 @@
                                  amt)))
             (zero Gpr (imm $I64 0))
             ;; Nullify the carry if we are shifting in by a multiple of 128.
-            (carry_ Gpr (with_flags_reg (x64_testq_mi amt 127)
+            (carry_ Gpr (with_flags_reg (x64_test_mi64 amt 127)
                                         (cmove $I64
                                                (CC.Z)
                                                zero
@@ -817,7 +817,7 @@
         ;; Combine the two shifted halves. However, if we are shifting by >= 64
         ;; (modulo 128), then the low bits are zero and the high bits are our
         ;; low bits.
-        (with_flags (x64_testq_mi amt 64)
+        (with_flags (x64_test_mi64 amt 64)
                     (consumes_flags_concat
                      (cmove $I64 (CC.Z) lo_shifted zero)
                      (cmove $I64 (CC.Z) hi_shifted_ lo_shifted)))))
@@ -867,8 +867,8 @@
 (extern constructor ishl_i8x16_mask_table ishl_i8x16_mask_table)
 (rule (ishl_i8x16_mask (RegMemImm.Reg amt))
       (let ((mask_table SyntheticAmode (ishl_i8x16_mask_table))
-            (base_mask_addr Gpr (x64_leaq_rm mask_table))
-            (mask_offset Gpr (x64_shlq_mi amt 4)))
+            (base_mask_addr Gpr (x64_lea_rm64 mask_table))
+            (mask_offset Gpr (x64_shl_mi64 amt 4)))
         (Amode.ImmRegRegShift 0
                               base_mask_addr
                               mask_offset
@@ -876,7 +876,7 @@
                               (mem_flags_trusted_data))))
 
 (rule (ishl_i8x16_mask (RegMemImm.Mem amt))
-      (ishl_i8x16_mask (RegMemImm.Reg (x64_movq_rm amt))))
+      (ishl_i8x16_mask (RegMemImm.Reg (x64_mov_rm64 amt))))
 
 ;; 16x8, 32x4, and 64x2 shifts can each use a single instruction, once the shift amount is masked.
 
@@ -918,14 +918,14 @@
             (zero Gpr (imm $I64 0))
 
             ;; Nullify the carry if we are shifting by a multiple of 128.
-            (carry_ Gpr (with_flags_reg (x64_testq_mi amt 127)
+            (carry_ Gpr (with_flags_reg (x64_test_mi64 amt 127)
                                         (cmove $I64 (CC.Z) zero carry)))
             ;; Add the carry bits into the lo.
             (lo_shifted_ Gpr (x64_or $I64 carry_ lo_shifted)))
         ;; Combine the two shifted halves. However, if we are shifting by >= 64
         ;; (modulo 128), then the hi bits are zero and the lo bits are what
         ;; would otherwise be our hi bits.
-        (with_flags (x64_testq_mi amt 64)
+        (with_flags (x64_test_mi64 amt 64)
                     (consumes_flags_concat
                      (cmove $I64 (CC.Z) lo_shifted_ hi_shifted)
                      (cmove $I64 (CC.Z) hi_shifted zero)))))
@@ -971,8 +971,8 @@
 (extern constructor ushr_i8x16_mask_table ushr_i8x16_mask_table)
 (rule (ushr_i8x16_mask (RegMemImm.Reg amt))
       (let ((mask_table SyntheticAmode (ushr_i8x16_mask_table))
-            (base_mask_addr Gpr (x64_leaq_rm mask_table))
-            (mask_offset Gpr (x64_shlq_mi amt 4)))
+            (base_mask_addr Gpr (x64_lea_rm64 mask_table))
+            (mask_offset Gpr (x64_shl_mi64 amt 4)))
         (Amode.ImmRegRegShift 0
                               base_mask_addr
                               mask_offset
@@ -980,7 +980,7 @@
                               (mem_flags_trusted_data))))
 
 (rule (ushr_i8x16_mask (RegMemImm.Mem amt))
-      (ushr_i8x16_mask (RegMemImm.Reg (x64_movq_rm amt))))
+      (ushr_i8x16_mask (RegMemImm.Reg (x64_mov_rm64 amt))))
 
 ;; 16x8, 32x4, and 64x2 shifts can each use a single instruction, once the shift amount is masked.
 
@@ -1026,16 +1026,16 @@
                                  (imm $I64 64)
                                  amt)))
             ;; Nullify the carry if we are shifting by a multiple of 128.
-            (carry_ Gpr (with_flags_reg (x64_testq_mi amt 127)
+            (carry_ Gpr (with_flags_reg (x64_test_mi64 amt 127)
                                         (cmove $I64 (CC.Z) (imm $I64 0) carry)))
             ;; Add the carry into the low half.
             (lo_shifted_ Gpr (x64_or $I64 lo_shifted carry_))
             ;; Get all sign bits.
-            (sign_bits Gpr (x64_sarq_mi src_hi 63)))
+            (sign_bits Gpr (x64_sar_mi64 src_hi 63)))
         ;; Combine the two shifted halves. However, if we are shifting by >= 64
         ;; (modulo 128), then the hi bits are all sign bits and the lo bits are
         ;; what would otherwise be our hi bits.
-        (with_flags (x64_testq_mi amt 64)
+        (with_flags (x64_test_mi64 amt 64)
                     (consumes_flags_concat
                      (cmove $I64 (CC.Z) lo_shifted_ hi_shifted)
                      (cmove $I64 (CC.Z) hi_shifted sign_bits)))))
@@ -1900,7 +1900,7 @@
 (rule (lower (insertlane _ vec @ (value_type $I8X16) val (u8_from_uimm8 n)))
       (let ((vec_with_hole Xmm (x64_pand vec (const_to_xmm_mem_128 (insert_i8x16_lane_hole n))))
             (val Gpr (x64_movzx (ExtMode.BL) val))
-            (val Gpr (x64_shll_mi val (u8_wrapping_shl (u8_and n 3) 3)))
+            (val Gpr (x64_shl_mi32 val (u8_wrapping_shl (u8_and n 3) 3)))
             (val Xmm (x64_movd_to_xmm val))
             (val_at_hole Xmm (x64_pshufd val (insert_i8x16_lane_pshufd_imm (u8_wrapping_shr n 2)))))
         (x64_por vec_with_hole val_at_hole)))
@@ -2246,35 +2246,35 @@
 
 ;; Peephole optimization for `x < 0`, when x is a signed 64 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedLessThan) x @ (value_type $I64) (u64_from_iconst 0)))
-      (x64_shrq_mi x 63))
+      (x64_shr_mi64 x 63))
 
 ;; Peephole optimization for `0 > x`, when x is a signed 64 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedGreaterThan) (u64_from_iconst 0) x @ (value_type $I64)))
-      (x64_shrq_mi x 63))
+      (x64_shr_mi64 x 63))
 
 ;; Peephole optimization for `0 <= x`, when x is a signed 64 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedLessThanOrEqual) (u64_from_iconst 0) x @ (value_type $I64)))
-      (x64_shrq_mi (x64_not $I64 x) 63))
+      (x64_shr_mi64 (x64_not $I64 x) 63))
 
 ;; Peephole optimization for `x >= 0`, when x is a signed 64 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedGreaterThanOrEqual) x @ (value_type $I64) (u64_from_iconst 0)))
-      (x64_shrq_mi (x64_not $I64 x) 63))
+      (x64_shr_mi64 (x64_not $I64 x) 63))
 
 ;; Peephole optimization for `x < 0`, when x is a signed 32 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedLessThan) x @ (value_type $I32) (u64_from_iconst 0)))
-      (x64_shrl_mi x 31))
+      (x64_shr_mi32 x 31))
 
 ;; Peephole optimization for `0 > x`, when x is a signed 32 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedGreaterThan) (u64_from_iconst 0) x @ (value_type $I32)))
-      (x64_shrl_mi x 31))
+      (x64_shr_mi32 x 31))
 
 ;; Peephole optimization for `0 <= x`, when x is a signed 32 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedLessThanOrEqual) (u64_from_iconst 0) x @ (value_type $I32)))
-      (x64_shrl_mi (x64_not $I32 x) 31))
+      (x64_shr_mi32 (x64_not $I32 x) 31))
 
 ;; Peephole optimization for `x >= 0`, when x is a signed 32 bit value
 (rule 2 (lower (icmp $I8 (IntCC.SignedGreaterThanOrEqual) x @ (value_type $I32) (u64_from_iconst 0)))
-      (x64_shrl_mi (x64_not $I32 x) 31))
+      (x64_shr_mi32 (x64_not $I32 x) 31))
 
 ;; For XMM-held values, we lower to `PCMP*` instructions, sometimes more than
 ;; one. To note: what is different here about the output values is that each
@@ -2598,7 +2598,7 @@
                             (RegMemImm.Imm 64)))
             (result_lo Gpr
               (with_flags_reg
-               (x64_cmpq_mi_sxb upper 64)
+               (x64_cmp_mi64_sxb upper 64)
                (cmove $I64 (CC.NZ) upper lower))))
         (value_regs result_lo (imm $I64 0))))
 
@@ -2636,7 +2636,7 @@
                             (RegMemImm.Imm 64)))
             (result_lo Gpr
               (with_flags_reg
-               (x64_cmpq_mi_sxb lower 64)
+               (x64_cmp_mi64_sxb lower 64)
                (cmove $I64 (CC.Z) upper lower))))
         (value_regs result_lo (imm $I64 0))))
 
@@ -2664,14 +2664,14 @@
 (rule 0 (lower
        (cls $I128 src))
       (let ((upper Gpr (do_cls $I64 (value_regs_get_gpr src 1)))
-            (sign_fill Gpr (x64_sarq_mi (value_regs_get_gpr src 1) 63))
+            (sign_fill Gpr (x64_sar_mi64 (value_regs_get_gpr src 1) 63))
             (xored Gpr (x64_xor $I64 (value_regs_get_gpr src 0) sign_fill))
             (lower Gpr (x64_add $I64
                             (do_clz $I64 $I64 xored)
                             (RegMemImm.Imm 63)))
             (result_lo Gpr
               (with_flags_reg
-               (x64_cmpq_mi_sxb upper 63)
+               (x64_cmp_mi64_sxb upper 63)
                (cmove $I64 (CC.NZ) upper lower))))
         (value_regs result_lo (imm $I64 0))))
 
@@ -2719,16 +2719,16 @@
 ;; instruction.
 (decl do_popcnt (Type Gpr) Gpr)
 (rule (do_popcnt $I64 src)
-      (let ((shifted1 Gpr (x64_shrq_mi src 1))
+      (let ((shifted1 Gpr (x64_shr_mi64 src 1))
             (sevens Gpr (imm $I64 0x7777777777777777))
             (masked1 Gpr (x64_and $I64 shifted1 sevens))
             ;; diff1 := src - ((src >> 1) & 0b0111_0111_0111...)
             (diff1 Gpr (x64_sub $I64 src masked1))
-            (shifted2 Gpr (x64_shrq_mi masked1 1))
+            (shifted2 Gpr (x64_shr_mi64 masked1 1))
             (masked2 Gpr (x64_and $I64 shifted2 sevens))
             ;; diff2 := diff1 - ((diff1 >> 1) & 0b0111_0111_0111...)
             (diff2 Gpr (x64_sub $I64 diff1 masked2))
-            (shifted3 Gpr (x64_shrq_mi masked2 1))
+            (shifted3 Gpr (x64_shr_mi64 masked2 1))
             (masked3 Gpr (x64_and $I64 shifted3 sevens))
             ;; diff3 := diff2 - ((diff2 >> 1) & 0b0111_0111_0111...)
             ;;
@@ -2741,7 +2741,7 @@
             ;; additions for the three other bits.
             (diff3 Gpr (x64_sub $I64 diff2 masked3))
             ;; Add the two nibbles of each byte together.
-            (sum1 Gpr (x64_add $I64 (x64_shrq_mi diff3 4) diff3))
+            (sum1 Gpr (x64_add $I64 (x64_shr_mi64 diff3 4) diff3))
             ;; Mask the above sum to have the popcount for each byte
             ;; in the lower nibble of that byte.
             (ofof Gpr (imm $I64 0x0f0f0f0f0f0f0f0f))
@@ -2754,26 +2754,26 @@
             ;; + ... + (masked4 >> 0).
             (mul Gpr (x64_imul $I64 masked4 ones))
             ;; Now take that top byte and return it as the popcount.
-            (final Gpr (x64_shrq_mi mul 56)))
+            (final Gpr (x64_shr_mi64 mul 56)))
         final))
 
 ;; This is the 32-bit version of the above; the steps for each nibble
 ;; are the same, we just use constants half as wide.
 (rule (do_popcnt $I32 src)
-      (let ((shifted1 Gpr (x64_shrl_mi src 1))
+      (let ((shifted1 Gpr (x64_shr_mi32 src 1))
             (sevens Gpr (imm $I32 0x77777777))
             (masked1 Gpr (x64_and $I32 shifted1 sevens))
             (diff1 Gpr (x64_sub $I32 src masked1))
-            (shifted2 Gpr (x64_shrl_mi masked1 1))
+            (shifted2 Gpr (x64_shr_mi32 masked1 1))
             (masked2 Gpr (x64_and $I32 shifted2 sevens))
             (diff2 Gpr (x64_sub $I32 diff1 masked2))
-            (shifted3 Gpr (x64_shrl_mi masked2 1))
+            (shifted3 Gpr (x64_shr_mi32 masked2 1))
             (masked3 Gpr (x64_and $I32 shifted3 sevens))
             (diff3 Gpr (x64_sub $I32 diff2 masked3))
-            (sum1 Gpr (x64_add $I32 (x64_shrl_mi diff3 4) diff3))
+            (sum1 Gpr (x64_add $I32 (x64_shr_mi32 diff3 4) diff3))
             (masked4 Gpr (x64_and $I32 sum1 (RegMemImm.Imm 0x0f0f0f0f)))
             (mul Gpr (x64_imul_imm $I32 masked4 0x01010101))
-            (final Gpr (x64_shrl_mi mul 24)))
+            (final Gpr (x64_shr_mi32 mul 24)))
         final))
 
 
@@ -2902,9 +2902,9 @@
       (let ((src_ Gpr (do_bitrev32 ty src))
             (mask32 Gpr (imm ty 0xffffffff))
             (lo32 Gpr (x64_and ty src_ mask32))
-            (hi32 Gpr (x64_shrq_mi src_ 32))
+            (hi32 Gpr (x64_shr_mi64 src_ 32))
             (swap32 Gpr (x64_or ty
-                            (x64_shlq_mi lo32 32)
+                            (x64_shl_mi64 lo32 32)
                             hi32)))
         swap32))
 
@@ -2913,7 +2913,7 @@
 ;; x64 bswap instruction is only for 32- or 64-bit swaps
 ;; implement the 16-bit swap as a rotl by 8
 (rule (lower (bswap $I16 src))
-      (x64_rolw_mi src 8))
+      (x64_rol_mi16 src 8))
 
 (rule (lower (bswap $I32 src))
       (x64_bswap $I32 src))
@@ -2949,7 +2949,7 @@
 ;; 63 bits to spread the sign bit across the result.
 (rule (lower (sextend $I128 src))
       (let ((lo Gpr (extend_to_gpr src $I64 (ExtendKind.Sign)))
-            (hi Gpr (x64_sarq_mi lo 63)))
+            (hi Gpr (x64_sar_mi64 lo 63)))
       (value_regs lo hi)))
 
 ;; I{8,16,32} -> I64.
@@ -3476,18 +3476,18 @@
 ;; Narrow stores of constants store the truncated constant as an immediate.
 (rule 1 (lower (istore8 (little_or_native_endian flags) (u64_from_iconst c) address offset))
       (side_effect
-       (x64_movb_mi_mem (to_amode flags address offset) (u64_truncate_into_u8 c))))
+       (x64_mov_mi8_mem (to_amode flags address offset) (u64_truncate_into_u8 c))))
 (rule 1 (lower (istore16 (little_or_native_endian flags) (u64_from_iconst c) address offset))
       (side_effect
-       (x64_movw_mi_mem (to_amode flags address offset) (u64_truncate_into_u16 c))))
+       (x64_mov_mi16_mem (to_amode flags address offset) (u64_truncate_into_u16 c))))
 (rule 1 (lower (istore32 (little_or_native_endian flags) (u64_from_iconst c) address offset))
       (side_effect
-       (x64_movl_mi_mem (to_amode flags address offset) (u64_truncate_into_u32 c))))
+       (x64_mov_mi32_mem (to_amode flags address offset) (u64_truncate_into_u32 c))))
 
 ;; Stores of float constants don't need to deal with XMM.
 (rule 5 (lower (store (little_or_native_endian flags) (f32const _ (u32_from_ieee32 bits)) address offset))
       (side_effect
-       (x64_movl_mi_mem (to_amode flags address offset) bits)))
+       (x64_mov_mi32_mem (to_amode flags address offset) bits)))
 (rule 5 (lower (store (little_or_native_endian flags) (f64const _ (u64_from_ieee64 bits)) address offset))
       (side_effect
        (store_imm64 (to_amode flags address offset) bits)))
@@ -3496,7 +3496,7 @@
 (decl store_imm64 (SyntheticAmode u64) SideEffectNoResult)
 (rule 1 (store_imm64 addr bits)
         (if-let imm (i64_try_into_i32 (u64_cast_signed bits)))
-        (x64_movq_mi_sxl_mem addr imm))
+        (x64_mov_mi64_sxl_mem addr imm))
 (rule 0 (store_imm64 addr bits)
         (x64_movrm $I64 addr (imm $I64 bits)))
 
@@ -3817,27 +3817,27 @@
         (x64_mem_alu_imm32 op addr (u64_truncate_into_u32 c)))
 
 (decl x64_mem_alu_imm8 (MemAluOp SyntheticAmode u8) SideEffectNoResult)
-(rule (x64_mem_alu_imm8 (MemAluOp.Add) addr c) (x64_addb_mi_mem addr c))
-(rule (x64_mem_alu_imm8 (MemAluOp.Sub) addr c) (x64_subb_mi_mem addr c))
-(rule (x64_mem_alu_imm8 (MemAluOp.And) addr c) (x64_andb_mi_mem addr c))
-(rule (x64_mem_alu_imm8 (MemAluOp.Or) addr c) (x64_orb_mi_mem addr c))
-(rule (x64_mem_alu_imm8 (MemAluOp.Xor) addr c) (x64_xorb_mi_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Add) addr c) (x64_add_mi8_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Sub) addr c) (x64_sub_mi8_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.And) addr c) (x64_and_mi8_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Or) addr c) (x64_or_mi8_mem addr c))
+(rule (x64_mem_alu_imm8 (MemAluOp.Xor) addr c) (x64_xor_mi8_mem addr c))
 
 (decl x64_mem_alu_imm16 (MemAluOp SyntheticAmode u16) SideEffectNoResult)
-(rule (x64_mem_alu_imm16 (MemAluOp.Add) addr c) (x64_addw_mi_mem addr c))
-(rule (x64_mem_alu_imm16 (MemAluOp.Sub) addr c) (x64_subw_mi_mem addr c))
-(rule (x64_mem_alu_imm16 (MemAluOp.And) addr c) (x64_andw_mi_mem addr c))
-(rule (x64_mem_alu_imm16 (MemAluOp.Or) addr c) (x64_orw_mi_mem addr c))
-(rule (x64_mem_alu_imm16 (MemAluOp.Xor) addr c) (x64_xorw_mi_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Add) addr c) (x64_add_mi16_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Sub) addr c) (x64_sub_mi16_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.And) addr c) (x64_and_mi16_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Or) addr c) (x64_or_mi16_mem addr c))
+(rule (x64_mem_alu_imm16 (MemAluOp.Xor) addr c) (x64_xor_mi16_mem addr c))
 
 (decl x64_mem_alu_imm32 (MemAluOp SyntheticAmode u32) SideEffectNoResult)
 
 ;; Base case: use a full 32-bit constant.
-(rule (x64_mem_alu_imm32 (MemAluOp.Add) addr c) (x64_addl_mi_mem addr c))
-(rule (x64_mem_alu_imm32 (MemAluOp.Sub) addr c) (x64_subl_mi_mem addr c))
-(rule (x64_mem_alu_imm32 (MemAluOp.And) addr c) (x64_andl_mi_mem addr c))
-(rule (x64_mem_alu_imm32 (MemAluOp.Or) addr c) (x64_orl_mi_mem addr c))
-(rule (x64_mem_alu_imm32 (MemAluOp.Xor) addr c) (x64_xorl_mi_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Add) addr c) (x64_add_mi32_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Sub) addr c) (x64_sub_mi32_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.And) addr c) (x64_and_mi32_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Or) addr c) (x64_or_mi32_mem addr c))
+(rule (x64_mem_alu_imm32 (MemAluOp.Xor) addr c) (x64_xor_mi32_mem addr c))
 
 ;; Special case for when the full 32-bit constant can be represented as an
 ;; 8-bit constant that's sign-extended.
@@ -3845,65 +3845,65 @@
         (if-let (i8_from_i32 c8) (u32_cast_signed c))
         (x64_mem_alu_imm32_sxb op addr c8))
 (decl x64_mem_alu_imm32_sxb (MemAluOp SyntheticAmode i8) SideEffectNoResult)
-(rule (x64_mem_alu_imm32_sxb (MemAluOp.Add) addr c) (x64_addl_mi_sxb_mem addr c))
-(rule (x64_mem_alu_imm32_sxb (MemAluOp.Sub) addr c) (x64_subl_mi_sxb_mem addr c))
-(rule (x64_mem_alu_imm32_sxb (MemAluOp.And) addr c) (x64_andl_mi_sxb_mem addr c))
-(rule (x64_mem_alu_imm32_sxb (MemAluOp.Or) addr c) (x64_orl_mi_sxb_mem addr c))
-(rule (x64_mem_alu_imm32_sxb (MemAluOp.Xor) addr c) (x64_xorl_mi_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Add) addr c) (x64_add_mi32_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Sub) addr c) (x64_sub_mi32_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.And) addr c) (x64_and_mi32_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Or) addr c) (x64_or_mi32_sxb_mem addr c))
+(rule (x64_mem_alu_imm32_sxb (MemAluOp.Xor) addr c) (x64_xor_mi32_sxb_mem addr c))
 
 (decl x64_mem_unary (MemUnaryOp Type SyntheticAmode) SideEffectNoResult)
-(rule (x64_mem_unary (MemUnaryOp.Not) $I8 addr) (x64_notb_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Not) $I16 addr) (x64_notw_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Not) $I32 addr) (x64_notl_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Not) $F32 addr) (x64_notl_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Not) $I64 addr) (x64_notq_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Not) $F64 addr) (x64_notq_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Neg) $I8 addr) (x64_negb_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Neg) $I16 addr) (x64_negw_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Neg) $I32 addr) (x64_negl_m_mem addr))
-(rule (x64_mem_unary (MemUnaryOp.Neg) $I64 addr) (x64_negq_m_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I8 addr) (x64_not_m8_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I16 addr) (x64_not_m16_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I32 addr) (x64_not_m32_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F32 addr) (x64_not_m32_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $I64 addr) (x64_not_m64_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Not) $F64 addr) (x64_not_m64_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I8 addr) (x64_neg_m8_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I16 addr) (x64_neg_m16_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I32 addr) (x64_neg_m32_mem addr))
+(rule (x64_mem_unary (MemUnaryOp.Neg) $I64 addr) (x64_neg_m64_mem addr))
 
 (decl x64_mem_shift (MemShiftOp Type SyntheticAmode u8) SideEffectNoResult)
-(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I8 addr 1) (x64_shlb_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I8 addr amt) (x64_shlb_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I16 addr 1) (x64_shlw_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I16 addr amt) (x64_shlw_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I32 addr 1) (x64_shll_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I32 addr amt) (x64_shll_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I64 addr 1) (x64_shlq_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I64 addr amt) (x64_shlq_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I8 addr 1) (x64_shrb_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I8 addr amt) (x64_shrb_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I16 addr 1) (x64_shrw_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I16 addr amt) (x64_shrw_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I32 addr 1) (x64_shrl_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I32 addr amt) (x64_shrl_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I64 addr 1) (x64_shrq_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I64 addr amt) (x64_shrq_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I8 addr 1) (x64_sarb_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I8 addr amt) (x64_sarb_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I16 addr 1) (x64_sarw_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I16 addr amt) (x64_sarw_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I32 addr 1) (x64_sarl_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I32 addr amt) (x64_sarl_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I64 addr 1) (x64_sarq_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I64 addr amt) (x64_sarq_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I8 addr 1) (x64_rolb_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I8 addr amt) (x64_rolb_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I16 addr 1) (x64_rolw_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I16 addr amt) (x64_rolw_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I32 addr 1) (x64_roll_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I32 addr amt) (x64_roll_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I64 addr 1) (x64_rolq_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I64 addr amt) (x64_rolq_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I8 addr 1) (x64_rorb_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I8 addr amt) (x64_rorb_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I16 addr 1) (x64_rorw_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I16 addr amt) (x64_rorw_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I32 addr 1) (x64_rorl_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I32 addr amt) (x64_rorl_mi_mem addr amt))
-(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I64 addr 1) (x64_rorq_m1_mem addr))
-(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I64 addr amt) (x64_rorq_mi_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I8 addr 1) (x64_shl_m1_8_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I8 addr amt) (x64_shl_mi8_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I16 addr 1) (x64_shl_m1_16_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I16 addr amt) (x64_shl_mi16_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I32 addr 1) (x64_shl_m1_32_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I32 addr amt) (x64_shl_mi32_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shl) $I64 addr 1) (x64_shl_m1_64_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shl) $I64 addr amt) (x64_shl_mi64_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I8 addr 1) (x64_shr_m1_8_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I8 addr amt) (x64_shr_mi8_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I16 addr 1) (x64_shr_m1_16_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I16 addr amt) (x64_shr_mi16_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I32 addr 1) (x64_shr_m1_32_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I32 addr amt) (x64_shr_mi32_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Shr) $I64 addr 1) (x64_shr_m1_64_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Shr) $I64 addr amt) (x64_shr_mi64_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I8 addr 1) (x64_sar_m1_8_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I8 addr amt) (x64_sar_mi8_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I16 addr 1) (x64_sar_m1_16_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I16 addr amt) (x64_sar_mi16_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I32 addr 1) (x64_sar_m1_32_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I32 addr amt) (x64_sar_mi32_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Sar) $I64 addr 1) (x64_sar_m1_64_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Sar) $I64 addr amt) (x64_sar_mi64_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I8 addr 1) (x64_rol_m1_8_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I8 addr amt) (x64_rol_mi8_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I16 addr 1) (x64_rol_m1_16_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I16 addr amt) (x64_rol_mi16_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I32 addr 1) (x64_rol_m1_32_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I32 addr amt) (x64_rol_mi32_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Rol) $I64 addr 1) (x64_rol_m1_64_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Rol) $I64 addr amt) (x64_rol_mi64_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I8 addr 1) (x64_ror_m1_8_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I8 addr amt) (x64_ror_mi8_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I16 addr 1) (x64_ror_m1_16_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I16 addr amt) (x64_ror_mi16_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I32 addr 1) (x64_ror_m1_32_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I32 addr amt) (x64_ror_mi32_mem addr amt))
+(rule 1 (x64_mem_shift (MemShiftOp.Ror) $I64 addr 1) (x64_ror_m1_64_mem addr))
+(rule 0 (x64_mem_shift (MemShiftOp.Ror) $I64 addr amt) (x64_ror_mi64_mem addr amt))
 
 ;; Rules for `fence` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -4128,7 +4128,7 @@
       (x64_rsp))
 
 (rule (lower (get_return_address _))
-      (x64_movq_rm (Amode.ImmReg 8 (x64_rbp) (mem_flags_trusted_data))))
+      (x64_mov_rm64 (Amode.ImmReg 8 (x64_rbp) (mem_flags_trusted_data))))
 
 ;; Rules for `jump` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -5124,7 +5124,7 @@
 ;; it needs a special case here since the instruction being crafted has a
 ;; different shape.
 (rule 2 (lower (udiv _ a @ (value_type $I8) b))
-        (x64_divb_m (extend_to_gpr a $I32 (ExtendKind.Zero))
+        (x64_div_m8 (extend_to_gpr a $I32 (ExtendKind.Zero))
                     (put_in_gpr b)
                     (TrapCode.INTEGER_DIVISION_BY_ZERO)))
 
@@ -5139,7 +5139,7 @@
 ;; Rules for `sdiv` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 2 (lower (sdiv _ a @ (value_type $I8) b))
-        (x64_idivb_m (x64_cbtw_zo a)
+        (x64_idiv_m8 (x64_data16_cbw_zo a)
                      (nonzero_sdiv_divisor $I8 b)
                      (TrapCode.INTEGER_OVERFLOW)))
 
@@ -5156,9 +5156,9 @@
 ;; left-hand-side (divisor? dividend? I always forget) is double-wide and
 ;; present across the rax/rdx registers (sized to the operation in question).
 (decl repeat_sign_bit (Type Gpr) Gpr)
-(rule (repeat_sign_bit $I16 src) (x64_cwtd_zo src))
-(rule (repeat_sign_bit $I32 src) (x64_cltd_zo src))
-(rule (repeat_sign_bit $I64 src) (x64_cqto_zo src))
+(rule (repeat_sign_bit $I16 src) (x64_data16_cwd_zo src))
+(rule (repeat_sign_bit $I32 src) (x64_cdq_zo src))
+(rule (repeat_sign_bit $I64 src) (x64_cqo_zo src))
 
 ;; Checks to make sure that the input `Value` is a non-zero value for `sdiv`.
 ;;
@@ -5183,11 +5183,11 @@
 ;; by 8.
 (rule 2 (lower (urem _ a @ (value_type $I8) b))
         (let (
-            (result Gpr (x64_divb_m (extend_to_gpr a $I32 (ExtendKind.Zero))
+            (result Gpr (x64_div_m8 (extend_to_gpr a $I32 (ExtendKind.Zero))
                                     (put_in_gpr b) ;; see `udiv` for why not `gpr_mem`
                                     (TrapCode.INTEGER_DIVISION_BY_ZERO)))
           )
-          (x64_shrq_mi result 8)))
+          (x64_shr_mi64 result 8)))
 
 (rule 1 (lower (urem _ a @ (value_type (fits_in_64 ty)) b))
   (value_regs_get
@@ -5204,10 +5204,10 @@
 (rule 3 (lower (srem _ a @ (value_type $I8) (iconst _ imm)))
         (if-let n (safe_divisor_from_imm64 $I8 imm))
         (let (
-            (a Gpr (x64_cbtw_zo a))
-            (result Gpr (x64_idivb_m a (imm $I8 n) (TrapCode.INTEGER_DIVISION_BY_ZERO)))
+            (a Gpr (x64_data16_cbw_zo a))
+            (result Gpr (x64_idiv_m8 a (imm $I8 n) (TrapCode.INTEGER_DIVISION_BY_ZERO)))
           )
-          (x64_shrq_mi result 8)))
+          (x64_shr_mi64 result 8)))
 
 ;; Same as the above rule but for 16-to-64 bit types.
 (rule 2 (lower (srem _ a @ (value_type (fits_in_64 ty)) (iconst _ imm)))
@@ -5221,7 +5221,7 @@
          1)))
 
 (rule 1 (lower (srem _ a @ (value_type $I8) b))
-  (x64_shrq_mi (x64_checked_srem_seq8 (x64_cbtw_zo a) b) 8))
+  (x64_shr_mi64 (x64_checked_srem_seq8 (x64_data16_cbw_zo a) b) 8))
 
 (rule (lower (srem _ a @ (value_type (fits_in_64 ty)) b))
       (let (
@@ -5235,7 +5235,7 @@
 ;; Rules for `umulhi` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 0 (lower (umulhi _ a @ (value_type $I8) b))
-        (x64_shrw_mi (x64_mul8 false a b) 8))
+        (x64_shr_mi16 (x64_mul8 false a b) 8))
 
 (rule 1 (lower (umulhi _ a @ (value_type (ty_int_ref_16_to_64 ty)) b))
         (value_regs_get_gpr (x64_mul ty false a b) 1))
@@ -5251,7 +5251,7 @@
 ;; Rules for `smulhi` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 0 (lower (smulhi _ a @ (value_type $I8) b))
-        (x64_sarw_mi (x64_mul8 true a b) 8))
+        (x64_sar_mi16 (x64_mul8 true a b) 8))
 
 (rule 1 (lower (smulhi _ a @ (value_type (ty_int_ref_16_to_64 ty)) b))
         (value_regs_get_gpr (x64_mul ty true a b) 1))
@@ -5580,7 +5580,7 @@
 ;; extracting an odd lane has an extra shift-right
 (rule 1 (lower (extractlane _ val @ (value_type ty @ $I8X16) (u8_from_uimm8 lane)))
         (if-let 1 (u8_and lane 1))
-        (x64_shrw_mi (x64_pextrw val (u8_wrapping_shr lane 1)) 8))
+        (x64_shr_mi16 (x64_pextrw val (u8_wrapping_shr lane 1)) 8))
 ;; Extracting an even lane already has the desired lane in the lower bits. Note
 ;; that having arbitrary upper bits in the returned register should be ok since
 ;; all operators on the resulting `i8` type should work correctly regardless of
@@ -5742,7 +5742,7 @@
           (any_byte_zero Xmm (x64_pcmpeqb val (xmm_zero $I8X16)))
           (mask Gpr (x64_pmovmskb any_byte_zero))
         )
-        (CondResult.CC (x64_cmpl_mi mask 0xffff) (CC.NZ))))
+        (CondResult.CC (x64_cmp_mi32 mask 0xffff) (CC.NZ))))
 
 ;; With `ptest` that'll set `ZF` based on whether `val & val` has any nonzero
 ;; bit, which is equivalent to saying that anything is true (or not equal to
@@ -5791,7 +5791,7 @@
 (rule (is_vall_true val @ (value_type ty))
       (let ((lanes_with_zero Xmm (x64_pcmpeq (vec_int_type ty) val (xmm_zero ty)))
             (mask Gpr (x64_pmovmskb lanes_with_zero)))
-        (CondResult.CC (x64_testl_mr mask mask) (CC.Z))))
+        (CondResult.CC (x64_test_mr32 mask mask) (CC.Z))))
 
 ;; With `ptest` this can be a bit smaller. Compare `val` to an all-zeros mask,
 ;; then `ptest` that comparison with itself. If any lane in `val` is zero then
@@ -5843,7 +5843,7 @@
       (let ((src Xmm val)
             (tmp Xmm (x64_packsswb src src))
             (tmp Gpr (x64_pmovmskb tmp)))
-        (x64_shrq_mi tmp 8)))
+        (x64_shr_mi64 tmp 8)))
 
 ;; Rules for `iconcat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

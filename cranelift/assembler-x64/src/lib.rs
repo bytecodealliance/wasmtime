@@ -23,7 +23,7 @@
 //! // implicit `AL` register with an immediate. We can collect a sequence of
 //! // instructions by converting to the `Inst` type.
 //! let rax: u8 = 0;
-//! let and = inst::andb_i::new(Fixed(rax), Imm8::new(0b10101010));
+//! let and = inst::and_i8::new(Fixed(rax), Imm8::new(0b10101010));
 //! let seq: Vec<Inst<Regs>> = vec![and.into()];
 //!
 //! // Now we can encode this sequence into a code buffer.
@@ -43,7 +43,7 @@
 )]
 #![no_std]
 extern crate alloc;
-#[cfg(any(test, feature = "fuzz"))]
+#[cfg(feature = "fuzz")]
 extern crate std;
 
 mod api;
@@ -59,7 +59,7 @@ mod rex;
 mod vex;
 pub mod xmm;
 
-#[cfg(any(test, feature = "fuzz"))]
+#[cfg(feature = "fuzz")]
 pub mod fuzz;
 
 /// An assembly instruction; contains all instructions known to the assembler.

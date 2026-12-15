@@ -22,9 +22,9 @@ fn emit_signed_cvt(
     // will do the right thing.
     let dst = WritableXmm::from_writable_reg(dst).unwrap();
     if to_f64 {
-        asm::inst::cvtsi2sdq_a::new(dst, src).emit(sink, info, state);
+        asm::inst::cvtsi2sd_aq::new(dst, src).emit(sink, info, state);
     } else {
-        asm::inst::cvtsi2ssq_a::new(dst, src).emit(sink, info, state);
+        asm::inst::cvtsi2ss_aq::new(dst, src).emit(sink, info, state);
     }
 }
 
@@ -57,19 +57,17 @@ fn cond_jmp(sink: &mut MachBuffers<Inst>, cc: CC, label: MachLabel) {
 }
 
 fn emit_jcc_no_offset(sink: &mut MachBuffers<Inst>, cc: CC) {
-    // Note that the disassembler matches Capstone which doesn't match the `CC`
-    // enum directly as Intel has multiple mnemonics use the same encoding.
     let inst: AsmInst = match cc {
-        CC::Z => asm::inst::je_d32::new(0).into(),   // jz == je
-        CC::NZ => asm::inst::jne_d32::new(0).into(), // jnz == jne
+        CC::Z => asm::inst::jz_d32::new(0).into(),
+        CC::NZ => asm::inst::jnz_d32::new(0).into(),
         CC::B => asm::inst::jb_d32::new(0).into(),
-        CC::NB => asm::inst::jae_d32::new(0).into(), // jnb == jae
+        CC::NB => asm::inst::jnb_d32::new(0).into(),
         CC::BE => asm::inst::jbe_d32::new(0).into(),
-        CC::NBE => asm::inst::ja_d32::new(0).into(), // jnbe == ja
+        CC::NBE => asm::inst::jnbe_d32::new(0).into(),
         CC::L => asm::inst::jl_d32::new(0).into(),
         CC::LE => asm::inst::jle_d32::new(0).into(),
-        CC::NL => asm::inst::jge_d32::new(0).into(), // jnl == jge
-        CC::NLE => asm::inst::jg_d32::new(0).into(), // jnle == jg
+        CC::NL => asm::inst::jnl_d32::new(0).into(),
+        CC::NLE => asm::inst::jnle_d32::new(0).into(),
         CC::O => asm::inst::jo_d32::new(0).into(),
         CC::NO => asm::inst::jno_d32::new(0).into(),
         CC::P => asm::inst::jp_d32::new(0).into(),
@@ -254,22 +252,14 @@ pub(crate) fn emit(
             let writable_rax = Writable::from_reg(rax);
             let writable_rdx = Writable::from_reg(rdx);
             let inst: AsmInst = match size {
-                OperandSize::Size8 => asm::inst::idivb_m::new(
+                OperandSize::Size8 => asm::inst::idiv_m8::new(
                     PairedGpr::from(writable_rax),
                     *divisor,
                     TrapCode::INTEGER_DIVISION_BY_ZERO,
                 )
                 .into(),
 
-                OperandSize::Size16 => asm::inst::idivw_m::new(
-                    PairedGpr::from(writable_rax),
-                    PairedGpr::from(writable_rdx),
-                    *divisor,
-                    TrapCode::INTEGER_DIVISION_BY_ZERO,
-                )
-                .into(),
-
-                OperandSize::Size32 => asm::inst::idivl_m::new(
+                OperandSize::Size16 => asm::inst::idiv_m16::new(
                     PairedGpr::from(writable_rax),
                     PairedGpr::from(writable_rdx),
                     *divisor,
@@ -277,7 +267,15 @@ pub(crate) fn emit(
                 )
                 .into(),
 
-                OperandSize::Size64 => asm::inst::idivq_m::new(
+                OperandSize::Size32 => asm::inst::idiv_m32::new(
+                    PairedGpr::from(writable_rax),
+                    PairedGpr::from(writable_rdx),
+                    *divisor,
+                    TrapCode::INTEGER_DIVISION_BY_ZERO,
+                )
+                .into(),
+
+                OperandSize::Size64 => asm::inst::idiv_m64::new(
                     PairedGpr::from(writable_rax),
                     PairedGpr::from(writable_rdx),
                     *divisor,
@@ -293,14 +291,14 @@ pub(crate) fn emit(
         Inst::MovFromPReg { src, dst } => {
             let src: Reg = (*src).into();
             debug_assert!([regs::rsp(), regs::rbp(), regs::pinned_reg()].contains(&src));
-            asm::inst::movq_mr::new(*dst, Gpr::unwrap_new(src)).emit(sink, info, state);
+            asm::inst::mov_mr64::new(*dst, Gpr::unwrap_new(src)).emit(sink, info, state);
         }
 
         Inst::MovToPReg { src, dst } => {
             let dst: Reg = (*dst).into();
             debug_assert!([regs::rsp(), regs::rbp(), regs::pinned_reg()].contains(&dst));
             let dst = WritableGpr::from_writable_reg(Writable::from_reg(dst)).unwrap();
-            asm::inst::movq_mr::new(dst, *src).emit(sink, info, state);
+            asm::inst::mov_mr64::new(dst, *src).emit(sink, info, state);
         }
 
         Inst::XmmCmove {
@@ -331,7 +329,7 @@ pub(crate) fn emit(
             // Generate the following code:
             //         cmp  limit, rsp
             //         ja   handler      ;; `limit > rsp`: overflow; tail call
-            asm::inst::cmpq_rm::new(Gpr::unwrap_new(*limit), Gpr::RSP).emit(sink, info, state);
+            asm::inst::cmp_rm64::new(Gpr::unwrap_new(*limit), Gpr::RSP).emit(sink, info, state);
             emit_jcc_no_offset(sink, CC::NBE);
             let offset = sink.cur_offset();
             sink.add_reloc_at_offset(offset - 4, Reloc::X86CallPCRel4, &**handler, -4);
@@ -395,13 +393,13 @@ pub(crate) fn emit(
 
             // Touch the current page by storing an immediate zero.
             // mov  [rsp], 0
-            asm::inst::movl_mi::new(Amode::imm_reg(0, regs::rsp()), 0i32.cast_unsigned())
+            asm::inst::mov_mi32::new(Amode::imm_reg(0, regs::rsp()), 0i32.cast_unsigned())
                 .emit(sink, info, state);
 
             // Compare and jump if we are not done yet
             // cmp  rsp, tmp_reg
             let tmp = Gpr::unwrap_new(tmp.to_reg());
-            asm::inst::cmpq_rm::new(tmp, Gpr::RSP).emit(sink, info, state);
+            asm::inst::cmp_rm64::new(tmp, Gpr::RSP).emit(sink, info, state);
 
             // jne  .loop_start
             // TODO: Encoding the conditional jump as a short jump
@@ -421,9 +419,9 @@ pub(crate) fn emit(
         Inst::CallKnown { info: call_info } => {
             let start = sink.cur_offset();
 
-            asm::inst::callq_d::new(0).emit(sink, info, state);
+            asm::inst::call_d::new(0).emit(sink, info, state);
 
-            // The last 4 bytes of `callq` is the relative displacement to where
+            // The last 4 bytes of `call` is the relative displacement to where
             // we're calling, so that's where the reloc is registered.
             //
             // The addend adjusts for the difference between the end of the
@@ -498,7 +496,7 @@ pub(crate) fn emit(
 
             emit_return_call_common_sequence(sink, info, state, &call_info);
 
-            asm::inst::jmpq_m::new(callee).emit(sink, info, state);
+            asm::inst::jmp_m64::new(callee).emit(sink, info, state);
             sink.add_call_site();
         }
 
@@ -510,7 +508,7 @@ pub(crate) fn emit(
                 RegMem::Mem { addr } => asm::GprMem::Mem(addr.into()),
             };
 
-            asm::inst::callq_m::new(dest).emit(sink, info, state);
+            asm::inst::call_m64::new(dest).emit(sink, info, state);
 
             if let Some(s) = state.stack_maps.take(sink) {
                 let offset = sink.cur_offset();
@@ -618,16 +616,16 @@ pub(crate) fn emit(
 
             let mut exchange = |offset, reg| {
                 let addr = SyntheticAmode::real(Amode::imm_reg(offset, **load_context_ptr));
-                asm::inst::movq_rm::new(tmp1, addr).emit(sink, info, state);
+                asm::inst::mov_rm64::new(tmp1, addr).emit(sink, info, state);
 
-                asm::inst::movq_mr::new(
+                asm::inst::mov_mr64::new(
                     Amode::imm_reg(offset, **store_context_ptr),
                     Gpr::new(reg).unwrap(),
                 )
                 .emit(sink, info, state);
 
                 let dst = Writable::from_reg(reg);
-                asm::inst::movq_mr::new(dst.map(Gpr::unwrap_new), tmp1.to_reg())
+                asm::inst::mov_mr64::new(dst.map(Gpr::unwrap_new), tmp1.to_reg())
                     .emit(sink, info, state);
             };
 
@@ -639,18 +637,18 @@ pub(crate) fn emit(
             //
 
             let addr = SyntheticAmode::real(Amode::imm_reg(pc_offset, **load_context_ptr));
-            asm::inst::movq_rm::new(tmp1, addr).emit(sink, info, state);
+            asm::inst::mov_rm64::new(tmp1, addr).emit(sink, info, state);
 
             let amode = Amode::RipRelative { target: resume };
-            asm::inst::leaq_rm::new(tmp2, amode).emit(sink, info, state);
+            asm::inst::lea_rm64::new(tmp2, amode).emit(sink, info, state);
 
-            asm::inst::movq_mr::new(
+            asm::inst::mov_mr64::new(
                 Amode::imm_reg(pc_offset, **store_context_ptr),
                 tmp2.to_reg(),
             )
             .emit(sink, info, state);
 
-            asm::inst::jmpq_m::new(tmp1.to_reg()).emit(sink, info, state);
+            asm::inst::jmp_m64::new(tmp1.to_reg()).emit(sink, info, state);
 
             sink.bind_label(resume, state.ctrl_plane_mut());
             if let Some(s) = state.stack_maps.take(sink) {
@@ -686,7 +684,7 @@ pub(crate) fn emit(
             // Since we're clobbering dst anyway to store the resume address,
             // also use it as a destination for the dead load rather than
             // sucking up another reg:
-            asm::inst::movq_rm::new(*dst, load_ptr_addr).emit(sink, info, state);
+            asm::inst::mov_rm64::new(*dst, load_ptr_addr).emit(sink, info, state);
         }
 
         Inst::JmpKnown { dst } => uncond_jmp(sink, *dst),
@@ -753,7 +751,7 @@ pub(crate) fn emit(
 
             // Load base address of jump table.
             let start_of_jumptable = sink.get_label();
-            asm::inst::leaq_rm::new(tmp1, Amode::rip_relative(start_of_jumptable))
+            asm::inst::lea_rm64::new(tmp1, Amode::rip_relative(start_of_jumptable))
                 .emit(sink, info, state);
 
             // Load value out of the jump table. It's a relative offset to the target block, so it
@@ -771,10 +769,10 @@ pub(crate) fn emit(
             inst.emit(sink, info, state);
 
             // Add base of jump table to jump-table-sourced block offset.
-            asm::inst::addq_rm::new(tmp1, tmp2).emit(sink, info, state);
+            asm::inst::add_rm64::new(tmp1, tmp2).emit(sink, info, state);
 
             // Branch to computed address.
-            asm::inst::jmpq_m::new(tmp1.to_reg()).emit(sink, info, state);
+            asm::inst::jmp_m64::new(tmp1.to_reg()).emit(sink, info, state);
 
             // Emit jump table (table of 32-bit offsets).
             sink.bind_label(start_of_jumptable, state.ctrl_plane_mut());
@@ -995,14 +993,14 @@ pub(crate) fn emit(
             inst.emit(sink, info, state);
 
             // tmp_gpr1 := src >> 1
-            asm::inst::shrq_mi::new(tmp_gpr1, 1).emit(sink, info, state);
+            asm::inst::shr_mi64::new(tmp_gpr1, 1).emit(sink, info, state);
 
             let inst = Inst::gen_move(tmp_gpr2, src, types::I64);
             inst.emit(sink, info, state);
 
-            asm::inst::andq_mi_sxb::new(tmp_gpr2, 1).emit(sink, info, state);
+            asm::inst::and_mi64_sxb::new(tmp_gpr2, 1).emit(sink, info, state);
 
-            asm::inst::orq_rm::new(tmp_gpr2, tmp_gpr1).emit(sink, info, state);
+            asm::inst::or_rm64::new(tmp_gpr2, tmp_gpr1).emit(sink, info, state);
 
             emit_signed_cvt(
                 sink,
@@ -1121,7 +1119,7 @@ pub(crate) fn emit(
 
                 // For NaN, emit 0.
                 // A 32-bit `xor` zeroes the whole register.
-                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
+                asm::inst::xor_rm32::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);
@@ -1281,8 +1279,8 @@ pub(crate) fn emit(
 
             let xor_op = |dst, src| Inst::External {
                 inst: match *dst_size {
-                    Size32 => asm::inst::xorl_rm::new(dst, src).into(),
-                    Size64 => asm::inst::xorq_rm::new(dst, src).into(),
+                    Size32 => asm::inst::xor_rm32::new(dst, src).into(),
+                    Size64 => asm::inst::xor_rm64::new(dst, src).into(),
                     _ => unreachable!(),
                 },
             };
@@ -1365,7 +1363,7 @@ pub(crate) fn emit(
                 // The input was "small" (< 2**(width -1)), so the only way to get an integer
                 // overflow is because the input was too small: saturate to the min value, i.e. 0.
                 // A 32-bit `xor` zeroes the whole register.
-                asm::inst::xorl_rm::new(dst, dst).emit(sink, info, state);
+                asm::inst::xor_rm32::new(dst, dst).emit(sink, info, state);
 
                 let inst = Inst::jmp_known(done);
                 inst.emit(sink, info, state);
@@ -1416,9 +1414,9 @@ pub(crate) fn emit(
                 let inst = Inst::imm(OperandSize::Size64, 1 << 63, tmp_gpr);
                 inst.emit(sink, info, state);
 
-                asm::inst::addq_rm::new(dst, tmp_gpr).emit(sink, info, state);
+                asm::inst::add_rm64::new(dst, tmp_gpr).emit(sink, info, state);
             } else {
-                asm::inst::addl_mi::new(dst, asm::Imm32::new(1 << 31)).emit(sink, info, state);
+                asm::inst::add_mi32::new(dst, asm::Imm32::new(1 << 31)).emit(sink, info, state);
             }
 
             sink.bind_label(done, state.ctrl_plane_mut());
@@ -1436,7 +1434,7 @@ pub(crate) fn emit(
             };
             if info.flags.is_pic() {
                 // Generates: movq symbol@GOTPCREL(%rip), %dst
-                asm::inst::movq_rm::new(*dst, riprel).emit(sink, info, state);
+                asm::inst::mov_rm64::new(*dst, riprel).emit(sink, info, state);
                 let cur = sink.cur_offset();
                 sink.add_reloc_at_offset(cur - 4, Reloc::X86GOTPCRel4, name, -4);
 
@@ -1445,7 +1443,7 @@ pub(crate) fn emit(
                 // add instruction if needed.
                 let offset = i32::try_from(*offset).unwrap();
                 if offset != 0 {
-                    asm::inst::addq_mi_sxl::new(PairedGpr::from(*dst), offset)
+                    asm::inst::add_mi64_sxl::new(PairedGpr::from(*dst), offset)
                         .emit(sink, info, state);
                 }
             } else if distance == &RelocDistance::Near {
@@ -1459,13 +1457,13 @@ pub(crate) fn emit(
                 // a veneer if the target turns out to be out of range. This `lea`
                 // computes the address of the symbol itself, so no such
                 // redirection is possible.
-                asm::inst::leaq_rm::new(*dst, riprel).emit(sink, info, state);
+                asm::inst::lea_rm64::new(*dst, riprel).emit(sink, info, state);
                 let cur = sink.cur_offset();
                 sink.add_reloc_at_offset(cur - 4, Reloc::X86PCRel4, name, *offset - 4);
             } else {
                 // The full address can be encoded in the register, with a
                 // relocation.
-                asm::inst::movabsq_oi::new(*dst, 0).emit(sink, info, state);
+                asm::inst::mov_oi64::new(*dst, 0).emit(sink, info, state);
                 let cur = sink.cur_offset();
                 sink.add_reloc_at_offset(cur - 8, Reloc::Abs8, name, *offset);
             }
@@ -1508,30 +1506,30 @@ pub(crate) fn emit(
             sink.bind_label(again_label, state.ctrl_plane_mut());
 
             // movq %rax, %r_temp
-            asm::inst::movq_mr::new(temp, dst_old.to_reg()).emit(sink, info, state);
+            asm::inst::mov_mr64::new(temp, dst_old.to_reg()).emit(sink, info, state);
 
             use AtomicRmwSeqOp as RmwOp;
             match op {
                 RmwOp::Nand => {
                     // andq %r_operand, %r_temp
-                    asm::inst::andq_rm::new(temp, operand).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp, operand).emit(sink, info, state);
 
                     // notq %r_temp
-                    asm::inst::notq_m::new(PairedGpr::from(temp)).emit(sink, info, state);
+                    asm::inst::not_m64::new(PairedGpr::from(temp)).emit(sink, info, state);
                 }
                 RmwOp::Umin | RmwOp::Umax | RmwOp::Smin | RmwOp::Smax => {
                     // cmp %r_temp, %r_operand
                     let temp = temp.to_reg();
                     match *ty {
-                        types::I8 => asm::inst::cmpb_mr::new(operand, temp).emit(sink, info, state),
+                        types::I8 => asm::inst::cmp_mr8::new(operand, temp).emit(sink, info, state),
                         types::I16 => {
-                            asm::inst::cmpw_mr::new(operand, temp).emit(sink, info, state)
+                            asm::inst::cmp_mr16::new(operand, temp).emit(sink, info, state)
                         }
                         types::I32 => {
-                            asm::inst::cmpl_mr::new(operand, temp).emit(sink, info, state)
+                            asm::inst::cmp_mr32::new(operand, temp).emit(sink, info, state)
                         }
                         types::I64 => {
-                            asm::inst::cmpq_mr::new(operand, temp).emit(sink, info, state)
+                            asm::inst::cmp_mr64::new(operand, temp).emit(sink, info, state)
                         }
                         _ => unreachable!(),
                     }
@@ -1539,31 +1537,31 @@ pub(crate) fn emit(
                     // cmovcc %r_operand, %r_temp
                     match op {
                         RmwOp::Umin => {
-                            asm::inst::cmovbeq_rm::new(temp_r, *operand).emit(sink, info, state)
+                            asm::inst::cmovbe_rm64::new(temp_r, *operand).emit(sink, info, state)
                         }
                         RmwOp::Umax => {
-                            asm::inst::cmovaeq_rm::new(temp_r, *operand).emit(sink, info, state)
+                            asm::inst::cmovnb_rm64::new(temp_r, *operand).emit(sink, info, state)
                         }
                         RmwOp::Smin => {
-                            asm::inst::cmovleq_rm::new(temp_r, *operand).emit(sink, info, state)
+                            asm::inst::cmovle_rm64::new(temp_r, *operand).emit(sink, info, state)
                         }
                         RmwOp::Smax => {
-                            asm::inst::cmovgeq_rm::new(temp_r, *operand).emit(sink, info, state)
+                            asm::inst::cmovnl_rm64::new(temp_r, *operand).emit(sink, info, state)
                         }
                         _ => unreachable!(),
                     }
                 }
                 RmwOp::And => {
                     // andq %r_operand, %r_temp
-                    asm::inst::andq_rm::new(temp, operand).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp, operand).emit(sink, info, state);
                 }
                 RmwOp::Or => {
                     // orq %r_operand, %r_temp
-                    asm::inst::orq_rm::new(temp, operand).emit(sink, info, state);
+                    asm::inst::or_rm64::new(temp, operand).emit(sink, info, state);
                 }
                 RmwOp::Xor => {
                     // xorq %r_operand, %r_temp
-                    asm::inst::xorq_rm::new(temp, operand).emit(sink, info, state);
+                    asm::inst::xor_rm64::new(temp, operand).emit(sink, info, state);
                 }
             }
 
@@ -1572,10 +1570,10 @@ pub(crate) fn emit(
             let temp = temp.to_reg();
             let dst_old = PairedGpr::from(dst_old);
             let inst: AsmInst = match *ty {
-                types::I8 => asm::inst::lock_cmpxchgb_mr::new(mem, temp, dst_old).into(),
-                types::I16 => asm::inst::lock_cmpxchgw_mr::new(mem, temp, dst_old).into(),
-                types::I32 => asm::inst::lock_cmpxchgl_mr::new(mem, temp, dst_old).into(),
-                types::I64 => asm::inst::lock_cmpxchgq_mr::new(mem, temp, dst_old).into(),
+                types::I8 => asm::inst::lock_cmpxchg_mr8::new(mem, temp, dst_old).into(),
+                types::I16 => asm::inst::lock_cmpxchg_mr16::new(mem, temp, dst_old).into(),
+                types::I32 => asm::inst::lock_cmpxchg_mr32::new(mem, temp, dst_old).into(),
+                types::I64 => asm::inst::lock_cmpxchg_mr64::new(mem, temp, dst_old).into(),
                 _ => unreachable!(),
             };
             inst.emit(sink, info, state);
@@ -1612,84 +1610,85 @@ pub(crate) fn emit(
             let again_label = sink.get_label();
 
             // Load the initial value.
-            asm::inst::movq_rm::new(dst_old_low, mem_low.clone()).emit(sink, info, state);
-            asm::inst::movq_rm::new(dst_old_high, mem_high).emit(sink, info, state);
+            asm::inst::mov_rm64::new(dst_old_low, mem_low.clone()).emit(sink, info, state);
+            asm::inst::mov_rm64::new(dst_old_high, mem_high).emit(sink, info, state);
 
             // again:
             sink.bind_label(again_label, state.ctrl_plane_mut());
 
             // Move old value to temp registers.
-            asm::inst::movq_mr::new(temp_low, dst_old_low.to_reg()).emit(sink, info, state);
-            asm::inst::movq_mr::new(temp_high, dst_old_high.to_reg()).emit(sink, info, state);
+            asm::inst::mov_mr64::new(temp_low, dst_old_low.to_reg()).emit(sink, info, state);
+            asm::inst::mov_mr64::new(temp_high, dst_old_high.to_reg()).emit(sink, info, state);
 
             // Perform the operation.
             use Atomic128RmwSeqOp as RmwOp;
             match op {
                 RmwOp::Nand => {
                     // temp &= operand
-                    asm::inst::andq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::andq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp_high, operand_high).emit(sink, info, state);
 
                     // temp = !temp
-                    asm::inst::notq_m::new(PairedGpr::from(temp_low)).emit(sink, info, state);
-                    asm::inst::notq_m::new(PairedGpr::from(temp_high)).emit(sink, info, state);
+                    asm::inst::not_m64::new(PairedGpr::from(temp_low)).emit(sink, info, state);
+                    asm::inst::not_m64::new(PairedGpr::from(temp_high)).emit(sink, info, state);
                 }
                 RmwOp::Umin | RmwOp::Umax | RmwOp::Smin | RmwOp::Smax => {
                     // Do a comparison with LHS temp and RHS operand.
                     // Note the opposite argument orders.
-                    asm::inst::cmpq_mr::new(temp_low.to_reg(), operand_low).emit(sink, info, state);
+                    asm::inst::cmp_mr64::new(temp_low.to_reg(), operand_low)
+                        .emit(sink, info, state);
                     // This will clobber `temp_high`
-                    asm::inst::sbbq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::sbb_rm64::new(temp_high, operand_high).emit(sink, info, state);
                     // Restore the clobbered value
-                    asm::inst::movq_mr::new(temp_high, dst_old_high.to_reg())
+                    asm::inst::mov_mr64::new(temp_high, dst_old_high.to_reg())
                         .emit(sink, info, state);
                     match op {
                         RmwOp::Umin => {
-                            asm::inst::cmovaeq_rm::new(temp_low, operand_low)
+                            asm::inst::cmovnb_rm64::new(temp_low, operand_low)
                                 .emit(sink, info, state);
-                            asm::inst::cmovaeq_rm::new(temp_high, operand_high)
+                            asm::inst::cmovnb_rm64::new(temp_high, operand_high)
                                 .emit(sink, info, state);
                         }
                         RmwOp::Umax => {
-                            asm::inst::cmovbq_rm::new(temp_low, operand_low)
+                            asm::inst::cmovb_rm64::new(temp_low, operand_low)
                                 .emit(sink, info, state);
-                            asm::inst::cmovbq_rm::new(temp_high, operand_high)
+                            asm::inst::cmovb_rm64::new(temp_high, operand_high)
                                 .emit(sink, info, state);
                         }
                         RmwOp::Smin => {
-                            asm::inst::cmovgeq_rm::new(temp_low, operand_low)
+                            asm::inst::cmovnl_rm64::new(temp_low, operand_low)
                                 .emit(sink, info, state);
-                            asm::inst::cmovgeq_rm::new(temp_high, operand_high)
+                            asm::inst::cmovnl_rm64::new(temp_high, operand_high)
                                 .emit(sink, info, state);
                         }
                         RmwOp::Smax => {
-                            asm::inst::cmovlq_rm::new(temp_low, operand_low)
+                            asm::inst::cmovl_rm64::new(temp_low, operand_low)
                                 .emit(sink, info, state);
-                            asm::inst::cmovlq_rm::new(temp_high, operand_high)
+                            asm::inst::cmovl_rm64::new(temp_high, operand_high)
                                 .emit(sink, info, state);
                         }
                         _ => unreachable!(),
                     }
                 }
                 RmwOp::Add => {
-                    asm::inst::addq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::adcq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::add_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::adc_rm64::new(temp_high, operand_high).emit(sink, info, state);
                 }
                 RmwOp::Sub => {
-                    asm::inst::subq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::sbbq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::sub_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::sbb_rm64::new(temp_high, operand_high).emit(sink, info, state);
                 }
                 RmwOp::And => {
-                    asm::inst::andq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::andq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::and_rm64::new(temp_high, operand_high).emit(sink, info, state);
                 }
                 RmwOp::Or => {
-                    asm::inst::orq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::orq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::or_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::or_rm64::new(temp_high, operand_high).emit(sink, info, state);
                 }
                 RmwOp::Xor => {
-                    asm::inst::xorq_rm::new(temp_low, operand_low).emit(sink, info, state);
-                    asm::inst::xorq_rm::new(temp_high, operand_high).emit(sink, info, state);
+                    asm::inst::xor_rm64::new(temp_low, operand_low).emit(sink, info, state);
+                    asm::inst::xor_rm64::new(temp_high, operand_high).emit(sink, info, state);
                 }
             }
 
@@ -1730,8 +1729,8 @@ pub(crate) fn emit(
             let again_label = sink.get_label();
 
             // Load the initial value.
-            asm::inst::movq_rm::new(dst_old_low, mem_low.clone()).emit(sink, info, state);
-            asm::inst::movq_rm::new(dst_old_high, mem_high).emit(sink, info, state);
+            asm::inst::mov_rm64::new(dst_old_low, mem_low.clone()).emit(sink, info, state);
+            asm::inst::mov_rm64::new(dst_old_high, mem_high).emit(sink, info, state);
 
             // again:
             sink.bind_label(again_label, state.ctrl_plane_mut());
@@ -1791,7 +1790,7 @@ pub(crate) fn emit(
             emit_reloc(sink, Reloc::MachOX86_64Tlv, symbol, -4);
             sink.put4(0); // offset
 
-            asm::inst::callq_m::new(asm::Amode::ImmReg {
+            asm::inst::call_m64::new(asm::Amode::ImmReg {
                 base: Gpr::RDI,
                 simm32: asm::AmodeOffsetPlusKnownOffset::ZERO,
                 trap: None,
@@ -1863,7 +1862,7 @@ pub(crate) fn emit(
 
         Inst::LabelAddress { dst, label } => {
             // Emit an LEA with a LabelUse given this label.
-            asm::inst::leaq_rm::new(*dst, Amode::rip_relative(*label)).emit(sink, info, state);
+            asm::inst::lea_rm64::new(*dst, Amode::rip_relative(*label)).emit(sink, info, state);
         }
 
         Inst::SequencePoint { .. } => {
@@ -1938,8 +1937,8 @@ fn emit_return_call_common_sequence<T>(
     if incoming_args_diff > 0 {
         // Move the saved return address up by `incoming_args_diff`.
         let addr = Amode::imm_reg(0, regs::rsp());
-        asm::inst::movq_rm::new(tmp, addr).emit(sink, info, state);
-        asm::inst::movq_mr::new(
+        asm::inst::mov_rm64::new(tmp, addr).emit(sink, info, state);
+        asm::inst::mov_mr64::new(
             Amode::imm_reg(i32::try_from(incoming_args_diff).unwrap(), regs::rsp()),
             Gpr::unwrap_new(tmp.to_reg()),
         )
@@ -1993,162 +1992,162 @@ fn emit_maybe_shrink(inst: &AsmInst, sink: &mut impl asm::CodeSink) {
 
     match *inst {
         // and
-        Inst::andb_mi(andb_mi { rm8: RAX_RM, imm8 }) => andb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::andw_mi(andw_mi {
+        Inst::and_mi8(and_mi8 { rm8: RAX_RM, imm8 }) => and_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::and_mi16(and_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => andw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::andl_mi(andl_mi {
+        }) => and_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::and_mi32(and_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => andl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::andq_mi_sxl(andq_mi_sxl {
+        }) => and_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::and_mi64_sxl(and_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => andq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => and_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // or
-        Inst::orb_mi(orb_mi { rm8: RAX_RM, imm8 }) => orb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::orw_mi(orw_mi {
+        Inst::or_mi8(or_mi8 { rm8: RAX_RM, imm8 }) => or_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::or_mi16(or_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => orw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::orl_mi(orl_mi {
+        }) => or_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::or_mi32(or_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => orl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::orq_mi_sxl(orq_mi_sxl {
+        }) => or_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::or_mi64_sxl(or_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => orq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => or_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // xor
-        Inst::xorb_mi(xorb_mi { rm8: RAX_RM, imm8 }) => xorb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::xorw_mi(xorw_mi {
+        Inst::xor_mi8(xor_mi8 { rm8: RAX_RM, imm8 }) => xor_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::xor_mi16(xor_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => xorw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::xorl_mi(xorl_mi {
+        }) => xor_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::xor_mi32(xor_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => xorl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::xorq_mi_sxl(xorq_mi_sxl {
+        }) => xor_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::xor_mi64_sxl(xor_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => xorq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => xor_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // add
-        Inst::addb_mi(addb_mi { rm8: RAX_RM, imm8 }) => addb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::addw_mi(addw_mi {
+        Inst::add_mi8(add_mi8 { rm8: RAX_RM, imm8 }) => add_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::add_mi16(add_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => addw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::addl_mi(addl_mi {
+        }) => add_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::add_mi32(add_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => addl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::addq_mi_sxl(addq_mi_sxl {
+        }) => add_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::add_mi64_sxl(add_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => addq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => add_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // adc
-        Inst::adcb_mi(adcb_mi { rm8: RAX_RM, imm8 }) => adcb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::adcw_mi(adcw_mi {
+        Inst::adc_mi8(adc_mi8 { rm8: RAX_RM, imm8 }) => adc_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::adc_mi16(adc_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => adcw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::adcl_mi(adcl_mi {
+        }) => adc_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::adc_mi32(adc_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => adcl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::adcq_mi_sxl(adcq_mi_sxl {
+        }) => adc_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::adc_mi64_sxl(adc_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => adcq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => adc_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // sub
-        Inst::subb_mi(subb_mi { rm8: RAX_RM, imm8 }) => subb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::subw_mi(subw_mi {
+        Inst::sub_mi8(sub_mi8 { rm8: RAX_RM, imm8 }) => sub_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::sub_mi16(sub_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => subw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::subl_mi(subl_mi {
+        }) => sub_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::sub_mi32(sub_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => subl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::subq_mi_sxl(subq_mi_sxl {
+        }) => sub_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::sub_mi64_sxl(sub_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => subq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => sub_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // sbb
-        Inst::sbbb_mi(sbbb_mi { rm8: RAX_RM, imm8 }) => sbbb_i::<R>::new(RAX, imm8).encode(sink),
-        Inst::sbbw_mi(sbbw_mi {
+        Inst::sbb_mi8(sbb_mi8 { rm8: RAX_RM, imm8 }) => sbb_i8::<R>::new(RAX, imm8).encode(sink),
+        Inst::sbb_mi16(sbb_mi16 {
             rm16: RAX_RM,
             imm16,
-        }) => sbbw_i::<R>::new(RAX, imm16).encode(sink),
-        Inst::sbbl_mi(sbbl_mi {
+        }) => sbb_i16::<R>::new(RAX, imm16).encode(sink),
+        Inst::sbb_mi32(sbb_mi32 {
             rm32: RAX_RM,
             imm32,
-        }) => sbbl_i::<R>::new(RAX, imm32).encode(sink),
-        Inst::sbbq_mi_sxl(sbbq_mi_sxl {
+        }) => sbb_i32::<R>::new(RAX, imm32).encode(sink),
+        Inst::sbb_mi64_sxl(sbb_mi64_sxl {
             rm64: RAX_RM,
             imm32,
-        }) => sbbq_i_sxl::<R>::new(RAX, imm32).encode(sink),
+        }) => sbb_i64_sxl::<R>::new(RAX, imm32).encode(sink),
 
         // cmp
-        Inst::cmpb_mi(cmpb_mi {
+        Inst::cmp_mi8(cmp_mi8 {
             rm8: GprMem::Gpr(Gpr::RAX),
             imm8,
-        }) => cmpb_i::<R>::new(Gpr::RAX, imm8).encode(sink),
-        Inst::cmpw_mi(cmpw_mi {
+        }) => cmp_i8::<R>::new(Gpr::RAX, imm8).encode(sink),
+        Inst::cmp_mi16(cmp_mi16 {
             rm16: GprMem::Gpr(Gpr::RAX),
             imm16,
-        }) => cmpw_i::<R>::new(Gpr::RAX, imm16).encode(sink),
-        Inst::cmpl_mi(cmpl_mi {
+        }) => cmp_i16::<R>::new(Gpr::RAX, imm16).encode(sink),
+        Inst::cmp_mi32(cmp_mi32 {
             rm32: GprMem::Gpr(Gpr::RAX),
             imm32,
-        }) => cmpl_i::<R>::new(Gpr::RAX, imm32).encode(sink),
-        Inst::cmpq_mi(cmpq_mi {
+        }) => cmp_i32::<R>::new(Gpr::RAX, imm32).encode(sink),
+        Inst::cmp_mi64(cmp_mi64 {
             rm64: GprMem::Gpr(Gpr::RAX),
             imm32,
-        }) => cmpq_i::<R>::new(Gpr::RAX, imm32).encode(sink),
+        }) => cmp_i64::<R>::new(Gpr::RAX, imm32).encode(sink),
 
         // test
-        Inst::testb_mi(testb_mi {
+        Inst::test_mi8(test_mi8 {
             rm8: GprMem::Gpr(Gpr::RAX),
             imm8,
-        }) => testb_i::<R>::new(Gpr::RAX, imm8).encode(sink),
-        Inst::testw_mi(testw_mi {
+        }) => test_i8::<R>::new(Gpr::RAX, imm8).encode(sink),
+        Inst::test_mi16(test_mi16 {
             rm16: GprMem::Gpr(Gpr::RAX),
             imm16,
-        }) => testw_i::<R>::new(Gpr::RAX, imm16).encode(sink),
-        Inst::testl_mi(testl_mi {
+        }) => test_i16::<R>::new(Gpr::RAX, imm16).encode(sink),
+        Inst::test_mi32(test_mi32 {
             rm32: GprMem::Gpr(Gpr::RAX),
             imm32,
-        }) => testl_i::<R>::new(Gpr::RAX, imm32).encode(sink),
-        Inst::testq_mi(testq_mi {
+        }) => test_i32::<R>::new(Gpr::RAX, imm32).encode(sink),
+        Inst::test_mi64(test_mi64 {
             rm64: GprMem::Gpr(Gpr::RAX),
             imm32,
-        }) => testq_i::<R>::new(Gpr::RAX, imm32).encode(sink),
+        }) => test_i64::<R>::new(Gpr::RAX, imm32).encode(sink),
 
         // lea
-        Inst::leal_rm(leal_rm { r32, m32 }) => emit_lea(
+        Inst::lea_rm32(lea_rm32 { r32, m32 }) => emit_lea(
             r32,
             m32,
             sink,
-            |dst, amode, s| leal_rm::<R>::new(dst, amode).encode(s),
-            |dst, simm32, s| addl_mi::<R>::new(dst, simm32.cast_unsigned()).encode(s),
-            |dst, reg, s| addl_rm::<R>::new(dst, reg).encode(s),
+            |dst, amode, s| lea_rm32::<R>::new(dst, amode).encode(s),
+            |dst, simm32, s| add_mi32::<R>::new(dst, simm32.cast_unsigned()).encode(s),
+            |dst, reg, s| add_rm32::<R>::new(dst, reg).encode(s),
         ),
-        Inst::leaq_rm(leaq_rm { r64, m64 }) => emit_lea(
+        Inst::lea_rm64(lea_rm64 { r64, m64 }) => emit_lea(
             r64,
             m64,
             sink,
-            |dst, amode, s| leaq_rm::<R>::new(dst, amode).encode(s),
-            |dst, simm32, s| addq_mi_sxl::<R>::new(dst, simm32).encode(s),
-            |dst, reg, s| addq_rm::<R>::new(dst, reg).encode(s),
+            |dst, amode, s| lea_rm64::<R>::new(dst, amode).encode(s),
+            |dst, simm32, s| add_mi64_sxl::<R>::new(dst, simm32).encode(s),
+            |dst, reg, s| add_rm64::<R>::new(dst, reg).encode(s),
         ),
 
         // All other instructions fall through to here and cannot be shrunk, so

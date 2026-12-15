@@ -1,6 +1,6 @@
 //! Memory operands to instructions.
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 
 use crate::api::{AsReg, CodeSink, Constant, KnownOffset, Label, TrapCode};
 use crate::gpr::{self, NonRspGpr, Size};
@@ -8,7 +8,7 @@ use crate::rex::{Disp, RexPrefix, encode_modrm, encode_sib};
 
 /// x64 memory addressing modes.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum Amode<R: AsReg> {
     ImmReg {
         base: R,
@@ -103,25 +103,15 @@ impl From<i32> for AmodeOffset {
 
 impl core::fmt::LowerHex for AmodeOffset {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        // This rather complex implementation is necessary to match how
-        // `capstone` pretty-prints memory immediates; XED (the alternate form)
-        // always uses hexadecimal.
+        // Match how XED pretty-prints memory displacements in Intel syntax,
+        // e.g. `[rax-0x10]`: omitted when zero, otherwise signed hexadecimal
+        // with an explicit sign so that it can directly follow a register.
         if self.0 == 0 {
             return Ok(());
         }
-        if self.0 < 0 {
-            write!(f, "-")?;
-        }
-        if f.alternate() || self.0 > 9 || self.0 < -9 {
-            write!(f, "0x")?;
-        }
-        let abs = match self.0.checked_abs() {
-            Some(i) => i,
-            None => -2_147_483_648,
-        };
-        // Not `LowerHex::fmt(&abs, f)`: `f` may carry the alternate flag, which
-        // would make the integer emit a second `0x`.
-        write!(f, "{abs:x}")
+        let sign = if self.0 < 0 { '-' } else { '+' };
+        let abs = self.0.unsigned_abs();
+        write!(f, "{sign}0x{abs:x}")
     }
 }
 
@@ -162,7 +152,7 @@ impl AmodeOffsetPlusKnownOffset {
 impl core::fmt::LowerHex for AmodeOffsetPlusKnownOffset {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         if let Some(offset) = self.offset {
-            write!(f, "<offset:{offset}>+")?;
+            write!(f, "+<offset:{offset}>")?;
         }
         core::fmt::LowerHex::fmt(&self.simm32, f)
     }
@@ -170,7 +160,7 @@ impl core::fmt::LowerHex for AmodeOffsetPlusKnownOffset {
 
 /// For RIP-relative addressing, keep track of the [`CodeSink`]-specific target.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum DeferredTarget {
     Label(Label),
     Constant(Constant),
@@ -180,18 +170,14 @@ pub enum DeferredTarget {
 impl<R: AsReg> core::fmt::Display for Amode<R> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let pointer_width = Size::Quadword;
-        // XED prints no space after the commas and always states the scale.
-        let xed = f.alternate();
+        // Like XED's Intel syntax: `[base+index*scale+disp]`, always stating
+        // the scale.
         match self {
             Amode::ImmReg { simm32, base, .. } => {
                 // Note: size is always 8; the address is 64 bits,
                 // even if the addressed operand is smaller.
                 let base = base.to_string(Some(pointer_width));
-                if xed {
-                    write!(f, "{simm32:#x}({base})")
-                } else {
-                    write!(f, "{simm32:x}({base})")
-                }
+                write!(f, "[{base}{simm32:x}]")
             }
             Amode::ImmRegRegShift {
                 simm32,
@@ -203,22 +189,16 @@ impl<R: AsReg> core::fmt::Display for Amode<R> {
                 let base = base.to_string(Some(pointer_width));
                 let index = index.to_string(pointer_width);
                 let shift = scale.shift();
-                if xed {
-                    write!(f, "{simm32:#x}({base},{index},{shift})")
-                } else if shift > 1 {
-                    write!(f, "{simm32:x}({base}, {index}, {shift})")
-                } else {
-                    write!(f, "{simm32:x}({base}, {index})")
-                }
+                write!(f, "[{base}+{index}*{shift}{simm32:x}]")
             }
-            Amode::RipRelative { .. } => write!(f, "(%rip)"),
+            Amode::RipRelative { .. } => write!(f, "[rip]"),
         }
     }
 }
 
 /// The scaling factor for the index register in certain [`Amode`]s.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum Scale {
     One,
     Two,
@@ -265,7 +245,7 @@ impl Scale {
 
 /// A general-purpose register or memory operand.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 #[allow(
     clippy::module_name_repetitions,
     reason = "'GprMem' indicates this has GPR and memory variants"
@@ -282,19 +262,12 @@ impl<R: AsReg, M: AsReg> GprMem<R, M> {
         matches!(self, GprMem::Mem(_))
     }
 
-    /// Pretty-print the operand.
-    pub fn to_string(&self, size: Size) -> String {
+    /// Pretty-print the operand in Intel syntax: a register of `size`, or a
+    /// memory reference prefixed by `ptr` (e.g., `dword ptr [rax]`).
+    pub fn to_string(&self, size: Size, ptr: &str) -> String {
         match self {
             GprMem::Gpr(gpr) => gpr.to_string(Some(size)),
-            GprMem::Mem(amode) => amode.to_string(),
-        }
-    }
-
-    /// Pretty-print the operand in XED's dialect; see [`Amode`]'s `Display`.
-    pub fn to_string_xed(&self, size: Size) -> String {
-        match self {
-            GprMem::Gpr(gpr) => gpr.to_string(Some(size)),
-            GprMem::Mem(amode) => alloc::format!("{amode:#}"),
+            GprMem::Mem(amode) => alloc::format!("{ptr} {amode}"),
         }
     }
 
@@ -348,7 +321,7 @@ impl<R: AsReg, M: AsReg> From<Amode<M>> for GprMem<R, M> {
 
 /// An XMM register or memory operand.
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 #[allow(
     clippy::module_name_repetitions,
     reason = "'XmmMem' indicates this has Xmm and memory variants"
@@ -365,19 +338,12 @@ impl<R: AsReg, M: AsReg> XmmMem<R, M> {
         matches!(self, XmmMem::Mem(_))
     }
 
-    /// Pretty-print the operand.
-    pub fn to_string(&self) -> String {
+    /// Pretty-print the operand in Intel syntax: a register, or a memory
+    /// reference prefixed by `ptr` (e.g., `xmmword ptr [rax]`).
+    pub fn to_string(&self, ptr: &str) -> String {
         match self {
             XmmMem::Xmm(xmm) => xmm.to_string(None),
-            XmmMem::Mem(amode) => amode.to_string(),
-        }
-    }
-
-    /// Pretty-print the operand in XED's dialect; see [`Amode`]'s `Display`.
-    pub fn to_string_xed(&self) -> String {
-        match self {
-            XmmMem::Xmm(xmm) => xmm.to_string(None),
-            XmmMem::Mem(amode) => alloc::format!("{amode:#}"),
+            XmmMem::Mem(amode) => alloc::format!("{ptr} {amode}"),
         }
     }
 

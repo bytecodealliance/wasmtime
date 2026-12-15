@@ -11,18 +11,18 @@ block0(v0: i32, v1: i128, v2: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl $0x2a, %edi
-;   movq %rcx, %rax
-;   cmoveq %rsi, %rax
-;   movq %rdx, %r10
-;   movq %r8, %rdx
-;   cmoveq %r10, %rdx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   cmp edi, 0x2a
+;   mov rax, rcx
+;   cmovz rax, rsi
+;   mov r10, rdx
+;   mov rdx, r8
+;   cmovz rdx, r10
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -47,19 +47,19 @@ block0(v0: f32, v1: i128, v2: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm0, %xmm0
-;   cmovpq %rdx, %rdi
-;   cmovpq %rcx, %rsi
-;   movq %rdi, %rax
-;   cmovneq %rdx, %rax
-;   movq %rsi, %rdx
-;   cmovneq %rcx, %rdx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   ucomiss xmm0, xmm0
+;   cmovp rdi, rdx
+;   cmovp rsi, rcx
+;   mov rax, rdi
+;   cmovnz rax, rdx
+;   mov rdx, rsi
+;   cmovnz rdx, rcx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

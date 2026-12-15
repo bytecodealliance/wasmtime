@@ -12,14 +12,14 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rsi, %rax
-;   shldl $0x14, %edi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rsi
+;   shld eax, edi, 0x14
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -43,14 +43,14 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %rax
-;   shldl $0x14, %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rdi
+;   shld eax, esi, 0x14
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -74,14 +74,14 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rsi, %rax
-;   shldl $0x1c, %edi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rsi
+;   shld eax, edi, 0x1c
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -105,14 +105,14 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %rax
-;   shldl $0x1c, %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rdi
+;   shld eax, esi, 0x1c
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -136,14 +136,14 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rsi, %rax
-;   shldq $0x34, %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rsi
+;   shld rax, rdi, 0x34
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -167,14 +167,14 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %rax
-;   shldq $0x34, %rsi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rdi
+;   shld rax, rsi, 0x34
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -198,14 +198,14 @@ block0(v0: i16, v1: i16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rsi, %rax
-;   shldw $0xd, %di, %ax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, rsi
+;   shld ax, di, 0xd
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -229,16 +229,16 @@ block0(v0: i8, v1: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   shrb $0x3, %dil
-;   shlb $0x5, %sil
-;   movq %rdi, %rax
-;   orl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   shr dil, 0x3
+;   shl sil, 0x5
+;   mov rax, rdi
+;   or eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -264,16 +264,16 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   shrl $0x0, %edi
-;   shll $0x0, %esi
-;   movq %rdi, %rax
-;   orl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   shr edi, 0x0
+;   shl esi, 0x0
+;   mov rax, rdi
+;   or eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -288,7 +288,6 @@ block0(v0: i32, v1: i32):
 ;   popq %rbp
 ;   retq
 
-
 function %x64_shld_i32_32_swap(i32, i32) -> i32 {
 block0(v0: i32, v1: i32):
     v5 = iconst.i32 0
@@ -300,16 +299,16 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   shll $0x0, %esi
-;   shrl $0x0, %edi
-;   movq %rsi, %rax
-;   orl %edi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   shl esi, 0x0
+;   shr edi, 0x0
+;   mov rax, rsi
+;   or eax, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

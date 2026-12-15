@@ -17,21 +17,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl %esi, %edi
+;   cmp edi, esi
 ;   jz      label2; j label1
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -66,21 +66,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl %esi, %edi
+;   cmp edi, esi
 ;   jz      label2; j label1
 ; block1:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -115,21 +115,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl %esi, %edi
+;   cmp edi, esi
 ;   jz      label2; j label1
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -164,21 +164,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -212,22 +212,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -261,22 +261,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label2; j label1
 ; block1:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -311,30 +311,30 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %r11
-;   movl $0x2, %edi
-;   movl %r11d, %r8d
-;   cmpl %edi, %r8d
-;   cmovbl %r8d, %edi
-;   br_table %rdi, %rcx, %rax
+;   mov r11, rdi
+;   mov edi, 0x2
+;   mov r8d, r11d
+;   cmp r8d, edi
+;   cmovb edi, r8d
+;   br_table rdi, rcx, rax
 ; block1:
 ;   jmp     label4
 ; block2:
 ;   jmp     label4
 ; block3:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block4:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -383,22 +383,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testq %rdi, %rdi
+;   test rdi, rdi
 ;   jl      label2; j label1
 ; block1:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -432,22 +432,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jl      label2; j label1
 ; block1:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -481,22 +481,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testq %rdi, %rdi
+;   test rdi, rdi
 ;   jz      label2; j label1
 ; block1:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -530,22 +530,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jz      label2; j label1
 ; block1:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -579,22 +579,22 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testq %rdi, %rdi
+;   test rdi, rdi
 ;   jnle    label2; j label1
 ; block1:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -635,21 +635,21 @@ block202:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss (%rip), %xmm0
+;   ucomiss xmm0, dword ptr [rip]
 ;   jp,nz   label2; j label1
 ; block1:
 ;   jmp     label3
 ; block2:
-;   ucomiss (%rip), %xmm0
+;   ucomiss xmm0, dword ptr [rip]
 ;   jnp #trap=heap_oob
 ;   jmp     label3
 ; block3:
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -702,21 +702,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl %esi, %edi
+;   cmp edi, esi
 ;   jz      label2; j label1
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -752,21 +752,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -803,21 +803,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   cmpl %esi, %edi
+;   cmp edi, esi
 ;   jz      label2; j label1
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -853,21 +853,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -907,20 +907,20 @@ block1:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   ucomiss %xmm1, %xmm0
+;   ucomiss xmm0, xmm1
 ;   jp,nz   label2; j label1
 ; block1:
 ;   jmp     label3
 ; block2:
 ;   jmp     label3
 ; block3:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -960,35 +960,35 @@ block5(v5: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl $0x4, %r10d
-;   movl %edi, %r11d
-;   cmpl %r10d, %r11d
-;   cmovbl %r11d, %r10d
-;   br_table %r10, %rcx, %rax
+;   mov r10d, 0x4
+;   mov r11d, edi
+;   cmp r11d, r10d
+;   cmovb r10d, r11d
+;   br_table r10, rcx, rax
 ; block1:
 ;   jmp     label4
 ; block2:
 ;   jmp     label4
 ; block3:
-;   movl $0x3, %r9d
+;   mov r9d, 0x3
 ;   jmp     label7
 ; block4:
-;   movl $0x2, %r9d
+;   mov r9d, 0x2
 ;   jmp     label7
 ; block5:
-;   movl $0x1, %r9d
+;   mov r9d, 0x1
 ;   jmp     label7
 ; block6:
-;   movl $0x4, %r9d
+;   mov r9d, 0x4
 ;   jmp     label7
 ; block7:
-;   leal (%rdi, %r9), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rdi+r9*1]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1038,36 +1038,36 @@ block1(v5: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl $0x4, %r11d
-;   movl $0x1, %edx
-;   movl $0x2, %ecx
-;   movl $0x3, %eax
-;   movl $0x4, %r9d
-;   movl %edi, %r10d
-;   cmpl %r9d, %r10d
-;   cmovbl %r10d, %r9d
-;   br_table %r9, %rdi, %rsi
+;   mov r11d, 0x4
+;   mov edx, 0x1
+;   mov ecx, 0x2
+;   mov eax, 0x3
+;   mov r9d, 0x4
+;   mov r10d, edi
+;   cmp r10d, r9d
+;   cmovb r9d, r10d
+;   br_table r9, rdi, rsi
 ; block1:
-;   movq %r11, %rax
+;   mov rax, r11
 ;   jmp     label6
 ; block2:
-;   movq %rdx, %rax
+;   mov rax, rdx
 ;   jmp     label6
 ; block3:
-;   movq %rcx, %rax
+;   mov rax, rcx
 ;   jmp     label6
 ; block4:
-;   movq %rcx, %rax
+;   mov rax, rcx
 ;   jmp     label6
 ; block5:
 ;   jmp     label6
 ; block6:
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1124,21 +1124,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl %edi, %esi
+;   test esi, edi
 ;   jnz     label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1158,7 +1158,6 @@ block2:
 ;   popq %rbp
 ;   retq
 
-
 function %br_and_immediate(i32) -> i32 {
 block0(v0: i32):
   v1 = iconst.i32 300
@@ -1176,21 +1175,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl $0x12c, %edi
+;   test edi, 0x12c
 ;   jnz     label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1209,7 +1208,6 @@ block2:
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-
 
 function %test_bit5(i32) -> i32 {
 block0(v0: i32):
@@ -1228,21 +1226,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl $0x20, %edi
+;   test edi, 0x20
 ;   jnz     label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1261,7 +1259,6 @@ block2:
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
-
 
 function %test_bit29(i32) -> i32 {
 block0(v0: i32):
@@ -1280,21 +1277,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testl $0x20000000, %edi
+;   test edi, 0x20000000
 ;   jnz     label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1314,7 +1311,6 @@ block2:
 ;   popq %rbp
 ;   retq
 
-
 function %test_bit32(i64) -> i32 {
 block0(v0: i64):
   v1 = iconst.i64 0x100000000
@@ -1332,21 +1328,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   btq $0x20, %rdi
+;   bt rdi, 0x20
 ;   jb      label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1366,7 +1362,6 @@ block2:
 ;   popq %rbp
 ;   retq
 
-
 function %test_bit55(i64) -> i32 {
 block0(v0: i64):
   v1 = iconst.i64 0x80000000000000
@@ -1384,21 +1379,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   btq $0x37, %rdi
+;   bt rdi, 0x37
 ;   jb      label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1436,21 +1431,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   btl %esi, %edi
+;   bt edi, esi
 ;   jb      label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -1470,7 +1465,6 @@ block2:
 ;   popq %rbp
 ;   retq
 
-
 function %test_variable_bit64(i64, i64) -> i32 {
 block0(v0: i64, v1: i64):
   v2 = iconst.i64 1
@@ -1489,21 +1483,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   btq %rsi, %rdi
+;   bt rdi, rsi
 ;   jb      label2; j label1
 ; block1:
-;   movl $0xc8, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0xc8
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x64, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x64
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

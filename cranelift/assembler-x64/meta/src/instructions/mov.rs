@@ -9,44 +9,39 @@ pub fn list() -> Vec<Inst> {
         // registers if a REX prefix is used: AH, BH, CH, DH. Only moves that
         // overwrite all 64 bits are considered "write-only"; smaller-width
         // moves indicate that upper bits are preserved by being "read-write."
-        inst("movb", fmt("MR", [w(rm8), r(r8)]), rex(0x88).r(), _64b | compat),
-        inst("movw", fmt("MR", [w(rm16), r(r16)]), rex([0x66, 0x89]).r(), _64b | compat),
-        inst("movl", fmt("MR", [w(rm32), r(r32)]), rex(0x89).r(), _64b | compat),
-        inst("movq", fmt("MR", [w(rm64), r(r64)]), rex(0x89).w().r(), _64b),
-        inst("movb", fmt("RM", [w(r8), r(rm8)]), rex(0x8A).r(), _64b | compat),
-        inst("movw", fmt("RM", [w(r16), r(rm16)]), rex([0x66, 0x8B]).r(), _64b | compat),
-        inst("movl", fmt("RM", [w(r32), r(rm32)]), rex(0x8B).r(), _64b | compat),
-        inst("movq", fmt("RM", [w(r64), r(rm64)]), rex(0x8B).w().r(), _64b),
-        inst("movb", fmt("OI", [w(r8), r(imm8)]), rex(0xB0).rb().ib(), _64b | compat),
-        inst("movw", fmt("OI", [w(r16), r(imm16)]), rex([0x66, 0xB8]).rw().iw(), _64b | compat),
-        inst("movl", fmt("OI", [w(r32), r(imm32)]), rex(0xB8).rd().id(), _64b | compat),
-        // Capstone disassembles this (and only this) slightly differently.
-        inst("movabsq", fmt("OI", [w(r64), r(imm64)]), rex(0xB8).w().ro().io(), _64b),
-        inst("movb", fmt("MI", [w(rm8), r(imm8)]), rex(0xC6).digit(0).ib(), _64b | compat),
-        inst("movw", fmt("MI", [w(rm16), r(imm16)]), rex([0x66, 0xC7]).digit(0).iw(), _64b | compat),
-        inst("movl", fmt("MI", [w(rm32), r(imm32)]), rex(0xC7).digit(0).id(), _64b | compat),
-        inst("movq", fmt("MI_SXL", [w(rm64), sxq(imm32)]), rex(0xC7).w().digit(0).id(), _64b),
+        inst("mov", fmt("MR8", [w(rm8), r(r8)]), rex(0x88).r(), _64b | compat),
+        inst("mov", fmt("MR16", [w(rm16), r(r16)]), rex([0x66, 0x89]).r(), _64b | compat),
+        inst("mov", fmt("MR32", [w(rm32), r(r32)]), rex(0x89).r(), _64b | compat),
+        inst("mov", fmt("MR64", [w(rm64), r(r64)]), rex(0x89).w().r(), _64b),
+        inst("mov", fmt("RM8", [w(r8), r(rm8)]), rex(0x8A).r(), _64b | compat),
+        inst("mov", fmt("RM16", [w(r16), r(rm16)]), rex([0x66, 0x8B]).r(), _64b | compat),
+        inst("mov", fmt("RM32", [w(r32), r(rm32)]), rex(0x8B).r(), _64b | compat),
+        inst("mov", fmt("RM64", [w(r64), r(rm64)]), rex(0x8B).w().r(), _64b),
+        inst("mov", fmt("OI8", [w(r8), r(imm8)]), rex(0xB0).rb().ib(), _64b | compat),
+        inst("mov", fmt("OI16", [w(r16), r(imm16)]), rex([0x66, 0xB8]).rw().iw(), _64b | compat),
+        inst("mov", fmt("OI32", [w(r32), r(imm32)]), rex(0xB8).rd().id(), _64b | compat),
+        inst("mov", fmt("OI64", [w(r64), r(imm64)]), rex(0xB8).w().ro().io(), _64b),
+        inst("mov", fmt("MI8", [w(rm8), r(imm8)]), rex(0xC6).digit(0).ib(), _64b | compat),
+        inst("mov", fmt("MI16", [w(rm16), r(imm16)]), rex([0x66, 0xC7]).digit(0).iw(), _64b | compat),
+        inst("mov", fmt("MI32", [w(rm32), r(imm32)]), rex(0xC7).digit(0).id(), _64b | compat),
+        inst("mov", fmt("MI64_SXL", [w(rm64), sxq(imm32)]), rex(0xC7).w().digit(0).id(), _64b),
 
-        // Move integers with sign extension. These are defined as `movsx` in
-        // the x64 reference manual but Capstone (and likely other tools)
-        // disassemble this as `movs{from}{to}`.
-        inst("movsbw", fmt("RM", [w(r16), sxw(rm8)]), rex([0x66, 0x0F, 0xBE]).r(), _64b | compat),
-        inst("movsbl", fmt("RM", [w(r32), sxl(rm8)]), rex([0x0F, 0xBE]).r(), _64b | compat),
-        inst("movsbq", fmt("RM", [w(r64), sxq(rm8)]), rex([0x0F, 0xBE]).w().r(), _64b),
-        inst("movsww", fmt("RM", [w(r16), sxl(rm16)]), rex([0x66, 0x0F, 0xBF]).r(), _64b | compat),
-        inst("movswl", fmt("RM", [w(r32), sxl(rm16)]), rex([0x0F, 0xBF]).r(), _64b | compat),
-        inst("movswq", fmt("RM", [w(r64), sxq(rm16)]), rex([0x0F, 0xBF]).w().r(), _64b),
-        inst("movslq", fmt("RM", [w(r64), sxl(rm32)]), rex(0x63).w().r(), _64b),
+        // Move integers with sign extension.
+        inst("movsx", fmt("RM16_8", [w(r16), sxw(rm8)]), rex([0x66, 0x0F, 0xBE]).r(), _64b | compat),
+        inst("movsx", fmt("RM32_8", [w(r32), sxl(rm8)]), rex([0x0F, 0xBE]).r(), _64b | compat),
+        inst("movsx", fmt("RM64_8", [w(r64), sxq(rm8)]), rex([0x0F, 0xBE]).w().r(), _64b),
+        inst("movsx", fmt("RM16_16", [w(r16), sxl(rm16)]), rex([0x66, 0x0F, 0xBF]).r(), _64b | compat),
+        inst("movsx", fmt("RM32_16", [w(r32), sxl(rm16)]), rex([0x0F, 0xBF]).r(), _64b | compat),
+        inst("movsx", fmt("RM64_16", [w(r64), sxq(rm16)]), rex([0x0F, 0xBF]).w().r(), _64b),
+        inst("movsxd", fmt("RM64", [w(r64), sxl(rm32)]), rex(0x63).w().r(), _64b),
 
-        // Move integers with zero extension. These are defined as `movzx` in
-        // the x64 reference manual but Capstone (and likely other tools)
-        // disassemble this as `movz{from}{to}`.
-        inst("movzbw", fmt("RM", [w(r16), sxw(rm8)]), rex([0x66, 0x0F, 0xB6]).r(), _64b | compat),
-        inst("movzbl", fmt("RM", [w(r32), sxl(rm8)]), rex([0x0F, 0xB6]).r(), _64b | compat),
-        inst("movzbq", fmt("RM", [w(r64), sxq(rm8)]), rex([0x0F, 0xB6]).w().r(), _64b),
-        inst("movzww", fmt("RM", [w(r16), sxl(rm16)]), rex([0x66, 0x0F, 0xB7]).r(), _64b | compat),
-        inst("movzwl", fmt("RM", [w(r32), sxl(rm16)]), rex([0x0F, 0xB7]).r(), _64b | compat),
-        inst("movzwq", fmt("RM", [w(r64), sxq(rm16)]), rex([0x0F, 0xB7]).w().r(), _64b),
+        // Move integers with zero extension.
+        inst("movzx", fmt("RM16_8", [w(r16), sxw(rm8)]), rex([0x66, 0x0F, 0xB6]).r(), _64b | compat),
+        inst("movzx", fmt("RM32_8", [w(r32), sxl(rm8)]), rex([0x0F, 0xB6]).r(), _64b | compat),
+        inst("movzx", fmt("RM64_8", [w(r64), sxq(rm8)]), rex([0x0F, 0xB6]).w().r(), _64b),
+        inst("movzx", fmt("RM16_16", [w(r16), sxl(rm16)]), rex([0x66, 0x0F, 0xB7]).r(), _64b | compat),
+        inst("movzx", fmt("RM32_16", [w(r32), sxl(rm16)]), rex([0x0F, 0xB7]).r(), _64b | compat),
+        inst("movzx", fmt("RM64_16", [w(r64), sxq(rm16)]), rex([0x0F, 0xB7]).w().r(), _64b),
 
         // Move integers between GPR and XMM locations. From the reference
         // manual: "when the destination operand is an XMM register, the source

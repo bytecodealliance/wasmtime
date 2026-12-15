@@ -9,16 +9,16 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdx, %rdi
-;   movq %rsi, %r11
-;   %r11 = interrupt_poll load_ptr=%r11, context=%rdi, scratch=%r10 #trap=user3
-;   movq %r11, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rdi, rdx
+;   mov r11, rsi
+;   r11 = interrupt_poll load_ptr=r11, context=rdi, scratch=r10 #trap=user3
+;   mov rax, r11
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

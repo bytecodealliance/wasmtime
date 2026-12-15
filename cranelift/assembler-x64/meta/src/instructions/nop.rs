@@ -7,7 +7,7 @@ pub fn list() -> Vec<Inst> {
         // Provide the manual-defined versions of `NOP`, though we skip the
         // `rm16` format since it has the same encoding as `rm32`.
         inst("nop", fmt("ZO", []), rex(0x90), _64b | compat),
-        inst("nopl", fmt("M", [r(rm32)]), rex([0x0F, 0x1F]).digit(0), _64b | compat),
+        inst("nop", fmt("M32", [r(rm32)]), rex([0x0F, 0x1F]).digit(0), _64b | compat),
         // Though the manual specifies limited encodings of `NOP` (above), it
         // recommends specific multi-byte sequenced got emitting `NOP`s between
         // 2 and 9 bytes long. The following "helper" instructions emit those

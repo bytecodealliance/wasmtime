@@ -53,7 +53,7 @@ include!(concat!(env!("OUT_DIR"), "/assembler.rs"));
 /// }
 ///
 /// let rax: u8 = 0;
-/// let and = inst::andb_i::<Regs>::new(Fixed(rax), Imm8::new(0b10101010));
+/// let and = inst::and_i8::<Regs>::new(Fixed(rax), Imm8::new(0b10101010));
 ///
 /// assert!(and.is_available(&AllFeatures));
 /// assert!(!and.is_available(&NoFeatures));

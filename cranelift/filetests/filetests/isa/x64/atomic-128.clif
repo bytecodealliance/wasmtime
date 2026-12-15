@@ -9,24 +9,24 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   uninit  %rax
-;   xorl %eax, %eax
-;   uninit  %rdx
-;   xorl %edx, %edx
-;   uninit  %rbx
-;   xorl %ebx, %ebx
-;   uninit  %rcx
-;   xorl %ecx, %ecx
-;   lock cmpxchg16b (%rdi) ;; implicit: %rax, %rdx, %rbx, %rcx
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  rax
+;   xor eax, eax
+;   uninit  rdx
+;   xor edx, edx
+;   uninit  rbx
+;   xor ebx, ebx
+;   uninit  rcx
+;   xor ecx, ecx
+;   lock cmpxchg16b xmmword ptr [rdi] ;; implicit: rax, rdx, rbx, rcx
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -52,19 +52,19 @@ block0(v0: i128, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rsi, %rcx
-;   movq %rdi, %rbx
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%r8):8(%r8); 0(%r8):8(%r8) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rcx, rsi
+;   mov rbx, rdi
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(r8):8(r8); 0(r8):8(r8) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -92,19 +92,19 @@ block0(v0: i64, v1: i128, v2: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rcx, %rbx
-;   movq %r8, %rcx
-;   movq %rsi, %rax
-;   lock cmpxchg16b (%rdi) ;; implicit: %rax, %rdx, %rbx, %rcx
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rbx, rcx
+;   mov rcx, r8
+;   mov rax, rsi
+;   lock cmpxchg16b xmmword ptr [rdi] ;; implicit: rax, rdx, rbx, rcx
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -129,17 +129,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Add %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Add r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -169,17 +169,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Sub %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Sub r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -209,17 +209,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax And %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax And r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -249,17 +249,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Nand %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Nand r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -291,17 +291,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Or %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Or r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -331,17 +331,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Xor %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Xor r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -371,18 +371,18 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %rcx
-;   movq %rsi, %rbx
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rcx, rdx
+;   mov rbx, rsi
+;   atomically { rdx:rax = 0(rdi):8(rdi); 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -409,17 +409,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Umin %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Umin r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -452,17 +452,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Umax %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Umax r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -495,17 +495,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Smin %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Smin r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -538,17 +538,17 @@ block0(v0: i64, v1: i128):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   movq %rdx, %r8
-;   atomically { %rdx:%rax = 0(%rdi):8(%rdi); %rcx:%rbx = %rdx:%rax Smax %r8:%rsi; 0(%rdi):8(%rdi) = %rcx:%rbx }
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r8, rdx
+;   atomically { rdx:rax = 0(rdi):8(rdi); rcx:rbx = rdx:rax Smax r8:rsi; 0(rdi):8(rdi) = rcx:rbx }
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

@@ -8,13 +8,13 @@ block0(v0: i32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vpternlogd xmm0, xmm0, xmm0, 0xf
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -33,14 +33,14 @@ block0(v0: i8x16, v1: i8x16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vpcmpeqb %xmm1, %xmm0, %xmm0
-;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vpcmpeqb xmm0, xmm0, xmm1
+;   vpternlogd xmm0, xmm0, xmm0, 0xf
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -60,15 +60,15 @@ block0(v0: i32x4, v1: i32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vpmaxud %xmm1, %xmm0, %xmm3
-;   vpcmpeqd %xmm1, %xmm3, %xmm0
-;   vpternlogd $0xf, %xmm0, %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vpmaxud xmm3, xmm0, xmm1
+;   vpcmpeqd xmm0, xmm3, xmm1
+;   vpternlogd xmm0, xmm0, xmm0, 0xf
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -82,7 +82,6 @@ block0(v0: i32x4, v1: i32x4):
 ;   popq %rbp
 ;   retq
 
-
 function %bitselect_i32x4(i32x4, i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4, v2: i32x4):
   v3 = bitselect v0, v1, v2
@@ -90,13 +89,13 @@ block0(v0: i32x4, v1: i32x4, v2: i32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vpternlogd $0xca, %xmm2, %xmm1, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vpternlogd xmm0, xmm1, xmm2, 0xca
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

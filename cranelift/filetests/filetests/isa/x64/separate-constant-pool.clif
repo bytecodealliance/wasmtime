@@ -9,13 +9,13 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movdqu (%rip), %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmm0, xmmword ptr [rip]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -39,15 +39,15 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movdqu (%rip), %xmm4
-;   paddb %xmm4, %xmm0
-;   pxor %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmm4, xmmword ptr [rip]
+;   paddb xmm0, xmm4
+;   pxor xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -74,16 +74,16 @@ block0(v0: i8x16):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movdqu (%rip), %xmm5
-;   movdqu (%rip), %xmm6
-;   paddb %xmm5, %xmm0
-;   pxor %xmm6, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmm5, xmmword ptr [rip]
+;   movdqu xmm6, xmmword ptr [rip]
+;   paddb xmm0, xmm5
+;   pxor xmm0, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
