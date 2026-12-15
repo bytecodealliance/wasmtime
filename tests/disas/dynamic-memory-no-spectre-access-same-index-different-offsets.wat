@@ -58,8 +58,8 @@
 ;; @004c                               v15 = iadd v7, v14  ; v14 = 4
 ;; @004c                               v16 = load.i32 little region4 v15
 ;; @0051                               v18 = iconst.i64 0x0010_0003
-;; @0051                               v19 = uadd_overflow_trap v3, v18, heap_oob  ; v18 = 0x0010_0003
-;; @0051                               v21 = icmp ugt v19, v4
+;;                                     v27 = iadd v3, v18  ; v18 = 0x0010_0003
+;; @0051                               v21 = icmp ugt v27, v4
 ;; @0051                               trapnz v21, heap_oob
 ;; @0051                               v24 = iconst.i64 0x000f_ffff
 ;; @0051                               v25 = iadd v7, v24  ; v24 = 0x000f_ffff
@@ -93,8 +93,8 @@
 ;; @0064                               v17 = iadd v10, v16  ; v16 = 4
 ;; @0064                               store little region4 v4, v17
 ;; @006b                               v19 = iconst.i64 0x0010_0003
-;; @006b                               v20 = uadd_overflow_trap v6, v19, heap_oob  ; v19 = 0x0010_0003
-;; @006b                               v22 = icmp ugt v20, v7
+;;                                     v27 = iadd v6, v19  ; v19 = 0x0010_0003
+;; @006b                               v22 = icmp ugt v27, v7
 ;; @006b                               trapnz v22, heap_oob
 ;; @006b                               v25 = iconst.i64 0x000f_ffff
 ;; @006b                               v26 = iadd v10, v25  ; v25 = 0x000f_ffff
