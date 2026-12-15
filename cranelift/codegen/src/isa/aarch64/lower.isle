@@ -1362,6 +1362,14 @@
       (let ((_ Unit (sink_inst inst)))
             (aarch64_uload in_ty (amode in_ty address offset) flags)))
 
+;; Narrow a single-use `notrap` load through a single-use `ireduce` into a
+;; zero-extending load.
+(rule (lower (uextend (fits_in_64 _) r @ (ireduce in_ty x @ (load _ (little_or_native_endian (mem_flags_notrap flags)) address offset))))
+      (if-let _ (is_sinkable_inst r))
+      (if-let inst (is_sinkable_inst x))
+      (let ((_ Unit (sink_inst inst)))
+            (aarch64_uload in_ty (amode in_ty address offset) flags)))
+
 (attr aarch64_uload (veri chain))
 (decl aarch64_uload (Type AMode MemFlagsData) Reg)
 (rule (aarch64_uload $I8 amode flags) (aarch64_uload8 amode flags))
@@ -1417,6 +1425,14 @@
 ;; Signed extensions from a load can be encoded in the load itself
 (attr rule sextend_load (tag slow))
 (rule sextend_load (lower (sextend (fits_in_64 _) x @ (load in_ty (little_or_native_endian flags) address offset)))
+      (if-let inst (is_sinkable_inst x))
+      (let ((_ Unit (sink_inst inst)))
+            (aarch64_sload in_ty (amode in_ty address offset) flags)))
+
+;; Narrow a single-use `notrap` load through a single-use `ireduce` into a
+;; sign-extending load.
+(rule (lower (sextend (fits_in_64 _) r @ (ireduce in_ty x @ (load _ (little_or_native_endian (mem_flags_notrap flags)) address offset))))
+      (if-let _ (is_sinkable_inst r))
       (if-let inst (is_sinkable_inst x))
       (let ((_ Unit (sink_inst inst)))
             (aarch64_sload in_ty (amode in_ty address offset) flags)))
@@ -2238,6 +2254,18 @@
 (rule (lower (ireduce ty src))
     (if (ty_int_ref_scalar_64 ty))
     (value_regs_get src 0))
+
+;; Narrow a single-use `notrap` load directly instead of loading the wider type
+;; and discarding the upper bits.
+(rule 1 (lower (ireduce (fits_in_32 ty) x @ (load _ (little_or_native_endian (mem_flags_notrap flags)) address offset)))
+      (if-let inst (is_sinkable_inst x))
+      (let ((_ Unit (sink_inst inst)))
+            (aarch64_uload ty (amode ty address offset) flags)))
+
+(rule 2 (lower (ireduce $I64 x @ (load $I128 (little_or_native_endian (mem_flags_notrap flags)) address offset)))
+      (if-let inst (is_sinkable_inst x))
+      (let ((_ Unit (sink_inst inst)))
+            (aarch64_uload64 (amode $I64 address offset) flags)))
 
 ;;;; Rules for `fcmp` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
