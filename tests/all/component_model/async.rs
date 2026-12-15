@@ -2507,6 +2507,8 @@ async fn lower_stream_payload_type_mismatch() -> wasmtime::Result<()> {
 #[tokio::test]
 #[cfg_attr(miri, ignore)]
 async fn call_between_start_and_finish() -> wasmtime::Result<()> {
+    _ = env_logger::try_init();
+
     let mut config = Config::new();
     config.wasm_component_model_async(true);
     let engine = Engine::new(&config)?;
@@ -2522,8 +2524,8 @@ async fn call_between_start_and_finish() -> wasmtime::Result<()> {
     ;; sync-typed export which yields
     (func (export "s") (drop (call $thread.yield)))
     ;; async-typed, callback-lifted export
-    (func (export "f") (result i32) (call $task.return) (i32.const 1)) ;; YIELD
-    (func (export "f-cb") (param i32 i32 i32) (result i32) (i32.const 0))
+    (func (export "f") (result i32) (i32.const 1)) ;; YIELD
+    (func (export "f-cb") (param i32 i32 i32) (result i32) (i32.const 1)) ;; YIELD
   )
   (core instance $i (instantiate $m
     (with "" (instance
@@ -2546,12 +2548,19 @@ async fn call_between_start_and_finish() -> wasmtime::Result<()> {
             // Queue a call to `f`; its start is now a queued work item for the
             // instance.
             let call = accessor.with(|s| f.start_call_concurrent(s, ()))?;
+            let mut finish = Box::pin(f.finish_call_concurrent(accessor, call));
+            // Give it a chance to actually start, since Wasmtime won't promote
+            // a `StartImplicit` item when suspending a sync call, per the spec.
+            for _ in 0..5 {
+                tokio::task::yield_now().await;
+                assert!(PollOnce::new(&mut finish).await.is_err());
+            }
             // Synchronously call `s`, which yields. Since `s` is sync-typed and
             // there's a queued work item for its instance, Wasmtime promotes it
             // and tries to suspend, but we're not on a fiber.
             let _r = accessor.with(|mut st| s.call(&mut st, ()));
             // Now keep driving the event loop.
-            f.finish_call_concurrent(accessor, call).await?;
+            finish.await?;
             wasmtime::Result::<()>::Ok(())
         })
         .await
@@ -4508,5 +4517,65 @@ fn no_guest_code_after_inline_producer_swallows_trap() -> Result<()> {
     let reader = StreamReader::new(&mut store, Producer)?;
     let err = read.call(&mut store, (reader,)).unwrap_err();
     assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn concurrent_sync_typed_calls_with_yield() -> Result<()> {
+    _ = env_logger::try_init();
+
+    let engine = Engine::default();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (core func $thread.yield (canon thread.yield))
+  (core func $task.return (canon task.return))
+  (core module $m
+    (import "" "thread.yield" (func $yield (result i32)))
+    (import "" "task.return" (func $task.return))
+    (global $s1-running (mut i32) (i32.const 0))
+    (func (export "s1")
+      (global.set $s1-running (i32.const 1))
+      (drop (call $yield))
+      (global.set $s1-running (i32.const 0)))
+    (func (export "s2")
+      (if (global.get $s1-running) (then unreachable))
+      (drop (call $yield)))
+    (func (export "noop") (result i32) (call $task.return) (i32.const 0)) ;; EXIT
+    (func (export "cb") (param i32 i32 i32) (result i32) unreachable))
+  (core instance $i (instantiate $m (with "" (instance
+    (export "thread.yield" (func $thread.yield))
+    (export "task.return" (func $task.return))))))
+  (func (export "s1") (canon lift (core func $i "s1")))
+  (func (export "s2") (canon lift (core func $i "s2")))
+  (func (export "noop") async
+    (canon lift (core func $i "noop") async (callback (core func $i "cb"))))
+)
+        "#,
+    )?;
+    let mut store = Store::new(&engine, ());
+    let instance = Linker::new(&engine)
+        .instantiate_async(&mut store, &component)
+        .await?;
+    let s1 = instance.get_typed_func::<(), ()>(&mut store, "s1")?;
+    let s2 = instance.get_typed_func::<(), ()>(&mut store, "s2")?;
+    let noop = instance.get_typed_func::<(), ()>(&mut store, "noop")?;
+
+    store
+        .run_concurrent(async |accessor| {
+            futures::future::try_join(
+                s1.call_concurrent(accessor, ()),
+                s2.call_concurrent(accessor, ()),
+            )
+            .await
+        })
+        .await??;
+
+    store
+        .run_concurrent(async |accessor| noop.call_concurrent(accessor, ()).await)
+        .await??;
+
     Ok(())
 }

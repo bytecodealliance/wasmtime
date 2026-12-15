@@ -1032,7 +1032,7 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
             }) as HostTaskFuture;
 
             let caller_instance = store.concurrent_state_mut()?.get_mut(caller.task)?.instance;
-            store.switch_or_trap_if_may_not_suspend(caller_instance)?;
+            store.switch_or_trap_if_may_not_suspend(caller_instance, Some(caller.task))?;
 
             let state = store.concurrent_state_mut()?;
             state.push_future(Some(task), future);
@@ -1217,7 +1217,6 @@ impl<T> StoreContextMut<'_, T> {
         assert!(state.next_switch_item.is_none());
         assert!(state.high_priority.is_empty());
         assert!(state.low_priority.is_empty());
-        assert!(state.saved_next_switch_items.is_empty());
         assert!(state.unforced_current_thread.is_none());
         assert!(state.deferred_host_call_context.is_none());
         assert!(state.futures_mut().unwrap().is_empty());
@@ -1543,8 +1542,26 @@ impl<T> StoreContextMut<'_, T> {
                 // - `low_priority`: Work items such as resuming a fiber after
                 // it yields, in which case the point is to let other items run
                 // first.
+
                 let state = reset.store.0.concurrent_state_mut()?;
+
                 let mut ready = state.switch_item.take();
+
+                if ready.is_none() {
+                    // If a sync-typed task has suspended, we can only run items for that
+                    // task's instance.
+                    if let Some(instance) = state.switch_loop_instance {
+                        log::trace!("use `switch_loop_instance` {instance:?}");
+                        reset
+                            .store
+                            .0
+                            .switch_or_trap_if_may_not_suspend(instance, None)?;
+                        ready = reset.store.0.concurrent_state_mut()?.switch_item.take();
+                    }
+                }
+
+                let state = reset.store.0.concurrent_state_mut()?;
+
                 let mut low_priority = false;
                 if ready.is_none() {
                     ready = state.high_priority.pop_back();
@@ -1553,6 +1570,7 @@ impl<T> StoreContextMut<'_, T> {
                         low_priority = true;
                     }
                 }
+
                 if ready.is_some() {
                     return Poll::Ready(Ok(PollResult::ProcessWork {
                         ready,
@@ -2145,32 +2163,35 @@ impl StoreOpaque {
             .materialize_current_host_task_id()?)
     }
 
-    fn enter_sync_call(&mut self, callee: RuntimeInstance) -> Result<()> {
-        log::trace!("enter sync-typed call {callee:?}");
-        let state = self.instance_state(callee).concurrent_state();
-        let old_do_not_suspend = state.do_not_suspend;
-        state.do_not_suspend = true;
-
-        let thread = self.current_guest_thread()?;
-        let thread = self.concurrent_state_mut()?.get_mut(thread.thread)?;
-        if thread.old_do_not_suspend.is_some() {
-            bail_bug!("current thread already has `old_do_not_suspend` value");
-        }
-
-        thread.old_do_not_suspend = Some(old_do_not_suspend);
-
-        Ok(())
+    fn enter_sync_call(&mut self, callee: RuntimeInstance) {
+        let count = &mut self
+            .instance_state(callee)
+            .concurrent_state()
+            .sync_call_count;
+        *count += 1;
+        log::trace!("enter sync-typed call {callee:?}; sync call count incremented to {count}");
     }
 
     fn exit_sync_call(&mut self, callee: RuntimeInstance) -> Result<()> {
-        log::trace!("exit sync-typed call {callee:?}");
-        let thread = self.current_guest_thread()?;
-        let thread = self.concurrent_state_mut()?.get_mut(thread.thread)?;
-        let Some(old_do_not_suspend) = thread.old_do_not_suspend.take() else {
-            bail_bug!("current thread missing `old_do_not_suspend` value");
+        let count = {
+            let count = &mut self
+                .instance_state(callee)
+                .concurrent_state()
+                .sync_call_count;
+            *count -= 1;
+            *count
         };
-        let state = self.instance_state(callee).concurrent_state();
-        state.do_not_suspend = old_do_not_suspend;
+
+        if count == 0 {
+            let state = self.concurrent_state_mut()?;
+            if Some(callee) == state.switch_loop_instance {
+                log::trace!("clear `switch_loop_instance`; previously {callee:?}");
+                state.switch_loop_instance = None;
+            }
+        }
+
+        log::trace!("exit sync-typed call {callee:?}; sync call count decremented to {count}");
+
         Ok(())
     }
 
@@ -2190,17 +2211,9 @@ impl StoreOpaque {
         callee_async_typed: bool,
         callee: RuntimeInstance,
     ) -> Result<()> {
-        log::trace!("enter sync-lifted call {callee:?}");
         if !self.concurrency_support() {
             return self.enter_call_not_concurrent();
         }
-
-        // Stash the next switch item (if any) for the duration of this call
-        // since it's for the caller's caller, not for us.  We'll restore this
-        // in `exit_guest_sync_call`.
-        let state = self.concurrent_state_mut()?;
-        let item = state.next_switch_item.take();
-        state.saved_next_switch_items.push(item);
 
         let thread = self.current_thread()?;
         let caller = if let Some(thread) = thread.guest() {
@@ -2229,6 +2242,17 @@ impl StoreOpaque {
             false,
         )?;
 
+        log::trace!("enter sync-lifted call {callee:?} {guest_thread:?}");
+
+        // Stash the next switch item and switch loop instance (if any) for the
+        // duration of this call since they're for the caller, not for us.
+        // We'll restore these in `exit_guest_sync_call`.
+        let item = state.next_switch_item.take();
+        let switch_loop_instance = state.switch_loop_instance.take();
+        let task = state.get_mut(guest_thread.task)?;
+        task.old_next_switch_item = item;
+        task.old_switch_loop_instance = switch_loop_instance;
+
         Instance::from_wasmtime(self, callee.instance).add_guest_thread_to_instance_table(
             guest_thread.thread,
             self,
@@ -2237,7 +2261,7 @@ impl StoreOpaque {
         self.set_thread(guest_thread)?;
 
         if !callee_async_typed {
-            self.enter_sync_call(callee)?;
+            self.enter_sync_call(callee);
         }
 
         Ok(())
@@ -2257,7 +2281,7 @@ impl StoreOpaque {
 
         let thread = match self.current_thread()?.guest() {
             Some(t) => *t,
-            None => bail_bug!("expected task when exiting"),
+            None => bail_bug!("expected guest thread when exiting"),
         };
         let task = self.concurrent_state_mut()?.get_mut(thread.task)?;
         let instance = task.instance;
@@ -2280,29 +2304,26 @@ impl StoreOpaque {
 
         log::trace!("exit sync-lifted call {instance:?}");
 
-        if async_typed {
-            // If we're async-typed, returning control to our caller won't help
-            // resolve any outstanding sync-typed call which might be in
-            // progress, so we may need to switch or trap before exiting this
-            // thread:
-            self.switch_or_trap_if_may_not_suspend(instance)?;
-        }
-
-        self.cleanup_thread(thread, instance)?;
-
-        self.concurrent_state_mut()?
-            .decrement_task_ref_count(thread.task)?;
-
         let state = self.concurrent_state_mut()?;
-        let Some(item) = state.saved_next_switch_items.pop() else {
-            bail_bug!("unable to pop from `saved_next_switch_items`");
-        };
+
+        let task = state.get_mut(thread.task)?;
+        let switch_loop_instance = task.old_switch_loop_instance.take();
+        let item = task.old_next_switch_item.take();
         if let Some(item) = mem::replace(&mut state.next_switch_item, item) {
             // Stash it back in the store to ensure it's cleaned up on store
             // drop:
             state.push_high_priority(item);
             bail_bug!("`next_switch_item` unexpectedly already set");
         }
+
+        let item = state.save_next_switch_item()?;
+
+        self.cleanup_thread(thread, instance)?;
+
+        let state = self.concurrent_state_mut()?;
+        state.decrement_task_ref_count(thread.task)?;
+        state.restore_next_switch_item(item)?;
+        state.switch_loop_instance = switch_loop_instance;
 
         Ok(())
     }
@@ -2444,8 +2465,12 @@ impl StoreOpaque {
     }
 
     /// Call `switch_if_may_not_suspend` and trap if it returns `false`.
-    fn switch_or_trap_if_may_not_suspend(&mut self, instance: RuntimeInstance) -> Result<()> {
-        if self.switch_if_may_not_suspend(instance)? {
+    fn switch_or_trap_if_may_not_suspend(
+        &mut self,
+        instance: RuntimeInstance,
+        task: Option<TableId<GuestTask>>,
+    ) -> Result<()> {
+        if self.switch_if_may_not_suspend(instance, task)? {
             Ok(())
         } else {
             Err(Trap::CannotBlockSyncTask.into())
@@ -2455,20 +2480,68 @@ impl StoreOpaque {
     /// Check if the specified instance has a sync-typed call in progress; if so
     /// attempt to switch to another ready thread for that instance, and if no
     /// such thread exists, return false.
-    fn switch_if_may_not_suspend(&mut self, instance: RuntimeInstance) -> Result<bool> {
-        // Call this for the side effect of forcing any deferred task creation,
-        // which may influence the value of `ConcurrentState::do_not_suspend`
-        // below:
-        self.concurrent_state_mut()?;
-
-        Ok(!self.concurrency_support()
-            || !self
+    fn switch_if_may_not_suspend(
+        &mut self,
+        instance: RuntimeInstance,
+        task: Option<TableId<GuestTask>>,
+    ) -> Result<bool> {
+        if log::log_enabled!(log::Level::Trace) {
+            let sync_call_count = self
                 .instance_state(instance)
                 .concurrent_state()
-                .do_not_suspend
-            || self
+                .sync_call_count;
+            let suspends_to_caller = if let Some(task) = task {
+                self.concurrent_state_mut()?
+                    .get_mut(task)?
+                    .suspends_to_caller
+            } else {
+                false
+            };
+            log::trace!(
+                "switch_if_may_not_suspend: {instance:?} (sync call count {sync_call_count}) \
+                 {task:?} (suspends to caller {suspends_to_caller}); switch_item {:?}",
+                self.concurrent_state_mut()?.switch_item
+            );
+        }
+
+        Ok(if !self.concurrency_support() {
+            true
+        } else if let Some(task) = task
+            && self
                 .concurrent_state_mut()?
-                .promote_instance_local_thread_work_item(instance)?)
+                .get_mut(task)?
+                .suspends_to_caller
+        {
+            true
+        } else if self
+            .instance_state(instance)
+            .concurrent_state()
+            .sync_call_count
+            == 0
+        {
+            true
+        } else {
+            let state = self.concurrent_state_mut()?;
+            let promoted = state.promote_instance_local_thread_work_item(instance)?;
+
+            if promoted {
+                // Remember that we can't run work items for any other instance
+                // until the current sync call has finished.
+                if let Some(that_instance) = state.switch_loop_instance {
+                    if that_instance != instance {
+                        bail_bug!(
+                            "`switch_loop_instance` already set to different instance {that_instance:?}; \
+                             can't set it to {instance:?}"
+                        );
+                    }
+                } else {
+                    log::trace!("set `switch_loop_instance` to {instance:?}");
+                    state.switch_loop_instance = Some(instance);
+                }
+            }
+
+            promoted
+        })
     }
 
     /// Record that we're about to enter a (sub-)component instance which does
@@ -2625,7 +2698,7 @@ impl StoreOpaque {
                             // in `Self::suspend`.
                             bail_bug!(
                                 "`ConcurrentState::next_switch_item` was already `Some(_)` when \
-                             a thread wanted to wait on a subtask"
+                                 a thread wanted to wait on a subtask"
                             );
                         }
                         let item = state.next_switch_item.insert(WorkItem::ResumeFiber {
@@ -2752,7 +2825,7 @@ impl StoreOpaque {
         let set = state.get_mut(caller.thread)?.sync_call_set;
         waitable.join(state, Some(set))?;
 
-        self.switch_or_trap_if_may_not_suspend(caller_instance)?;
+        self.switch_or_trap_if_may_not_suspend(caller_instance, Some(caller.task))?;
 
         self.suspend(SuspendReason::Waiting {
             set,
@@ -3026,7 +3099,9 @@ impl StoreOpaque {
             .get_mut()
             .iter_mut()
             .filter_map(|(_, entry)| {
-                if let Some(task) = entry.entry().downcast_ref::<GuestTask>() {
+                if let Some(task) = entry.entry().downcast_ref::<GuestTask>()
+                    && !task.suspends_to_caller
+                {
                     Some(task.instance)
                 } else {
                     None
@@ -3037,7 +3112,8 @@ impl StoreOpaque {
             .any(|instance| {
                 self.instance_state(instance)
                     .concurrent_state()
-                    .do_not_suspend
+                    .sync_call_count
+                    > 0
             }))
     }
 }
@@ -3168,12 +3244,6 @@ impl Instance {
                 task.exited = true;
                 task.callback = None;
 
-                // Since we're async-typed, returning control to our caller
-                // won't help resolve any outstanding sync-typed call which
-                // might be in progress, so we may need to switch or trap before
-                // exiting this thread:
-                store.switch_or_trap_if_may_not_suspend(runtime_instance)?;
-
                 store.cleanup_thread(guest_thread, runtime_instance)?;
             }
             callback_code::YIELD => {
@@ -3260,7 +3330,7 @@ impl Instance {
             .concurrent_state_mut()?
             .get_mut(guest_thread.task)?
             .instance;
-        store.switch_or_trap_if_may_not_suspend(instance)?;
+        store.switch_or_trap_if_may_not_suspend(instance, Some(guest_thread.task))?;
 
         // Register to be woken up when an event is published for this waitable
         // set.
@@ -3427,7 +3497,7 @@ impl Instance {
                 }
 
                 if !callee_async_typed {
-                    store.enter_sync_call(callee_instance)?;
+                    store.enter_sync_call(callee_instance);
                 }
 
                 // SAFETY: See the documentation for `make_call` to review the
@@ -3502,14 +3572,6 @@ impl Instance {
                 log::trace!(
                     "clean up thread; async lifted? {async_} async typed? {callee_async_typed}"
                 );
-
-                if callee_async_typed {
-                    // If we're async-typed, returning control to our caller
-                    // won't help resolve any outstanding sync-typed call which
-                    // might be in progress, so we may need to switch or trap
-                    // before exiting this thread:
-                    store.switch_or_trap_if_may_not_suspend(callee_instance)?;
-                }
 
                 // This is a callback-less call, so the implicit thread has now completed
                 store.cleanup_thread(guest_thread, callee_instance)?;
@@ -3821,7 +3883,6 @@ impl Instance {
 
         let task = state.get_mut(guest_thread.task)?;
         let callee_async_typed = task.async_typed;
-        let callee_instance = task.instance;
 
         task.async_lifted = (flags & START_FLAG_ASYNC_CALLEE) != 0;
 
@@ -3859,22 +3920,14 @@ impl Instance {
             )?;
         }
 
-        let old_do_not_suspend = if callee_async_typed {
+        let state = store.0.concurrent_state_mut()?;
+
+        if callee_async_typed {
             // If we're starting an async-typed call, it is permitted to suspend
             // since that will just return control back to the caller, which may
             // be able to avoid blocking if needed.
-            //
-            // We'll restore the old value after the call either returns or
-            // suspends.
-            let state = store.0.instance_state(callee_instance).concurrent_state();
-            let old_do_not_suspend = state.do_not_suspend;
-            state.do_not_suspend = false;
-            Some(old_do_not_suspend)
-        } else {
-            None
-        };
-
-        let state = store.0.concurrent_state_mut()?;
+            state.get_mut(guest_thread.task)?.suspends_to_caller = true;
+        }
 
         // Use the caller's `GuestThread::sync_call_set` to register interest in
         // the subtask...
@@ -3912,15 +3965,11 @@ impl Instance {
                 SuspendReason::YieldingToGuestSubtask { thread: caller }
             })?;
 
-            if let Some(old_do_not_suspend) = old_do_not_suspend {
-                store
-                    .0
-                    .instance_state(callee_instance)
-                    .concurrent_state()
-                    .do_not_suspend = old_do_not_suspend;
-            }
-
             let state = store.0.concurrent_state_mut()?;
+
+            if callee_async_typed {
+                state.get_mut(guest_thread.task)?.suspends_to_caller = false;
+            }
 
             log::trace!("taking event for {:?}", guest_thread.task);
             let event = guest_waitable.take_event(state)?;
@@ -3952,7 +4001,9 @@ impl Instance {
                 // The callee hasn't returned yet, and the caller is calling via
                 // a sync-lowered import, so we loop and keep waiting until the
                 // callee returns.
-                store.0.switch_or_trap_if_may_not_suspend(caller_instance)?;
+                store
+                    .0
+                    .switch_or_trap_if_may_not_suspend(caller_instance, Some(caller.task))?;
             }
         };
 
@@ -4540,7 +4591,7 @@ impl Instance {
                 // or trap if the instance has an outstanding sync-typed call:
                 store
                     .0
-                    .switch_or_trap_if_may_not_suspend(runtime_instance)?;
+                    .switch_or_trap_if_may_not_suspend(runtime_instance, None)?;
 
                 store.0.cleanup_thread(guest_thread, runtime_instance)?;
 
@@ -4713,15 +4764,18 @@ impl Instance {
             SuspensionTarget::None => true,
         };
 
-        if check_suspend && !store.switch_if_may_not_suspend(self.runtime_instance(caller))? {
+        let guest_thread = store.current_guest_thread()?;
+
+        if check_suspend
+            && !store
+                .switch_if_may_not_suspend(self.runtime_instance(caller), Some(guest_thread.task))?
+        {
             return if yielding {
                 Ok(WaitResult::Completed)
             } else {
                 Err(Trap::CannotBlockSyncTask.into())
             };
         }
-
-        let guest_thread = store.current_guest_thread()?;
 
         let reason = if yielding {
             SuspendReason::Yielding {
@@ -4769,7 +4823,7 @@ impl Instance {
                         break;
                     }
 
-                    store.switch_or_trap_if_may_not_suspend(caller)?;
+                    store.switch_or_trap_if_may_not_suspend(caller, Some(guest_thread.task))?;
 
                     store.suspend(SuspendReason::Waiting {
                         set,
@@ -4967,13 +5021,10 @@ impl Instance {
                     let thread_mut = concurrent_state.get_mut(thread.thread)?;
 
                     let yield_ = |store: &mut StoreOpaque| {
-                        // While we're yielding, temporarily set
-                        // `do_not_suspend` to false on the subtask's instance
-                        // since we'll be getting control back if it does
-                        // suspend.
-                        let state = store.instance_state(runtime_instance).concurrent_state();
-                        let old_do_not_suspend = state.do_not_suspend;
-                        state.do_not_suspend = false;
+                        store
+                            .concurrent_state_mut()?
+                            .get_mut(guest_task)?
+                            .suspends_to_caller = true;
 
                         let caller = store.current_guest_thread()?;
                         yield_with_reason(
@@ -4982,9 +5033,9 @@ impl Instance {
                         )?;
 
                         store
-                            .instance_state(runtime_instance)
-                            .concurrent_state()
-                            .do_not_suspend = old_do_not_suspend;
+                            .concurrent_state_mut()?
+                            .get_mut(guest_task)?
+                            .suspends_to_caller = false;
 
                         Ok::<(), crate::Error>(())
                     };
@@ -5794,9 +5845,6 @@ pub struct GuestThread {
     instance_rep: Option<u32>,
     /// Scratch waitable set used to watch subtasks during synchronous calls.
     sync_call_set: TableId<WaitableSet>,
-    /// The old value of `do_not_suspend` prior to the sync-typed task for which
-    /// this thread was created, if relevant.
-    old_do_not_suspend: Option<bool>,
 }
 
 impl GuestThread {
@@ -5825,7 +5873,6 @@ impl GuestThread {
             state: GuestThreadState::NotStartedImplicit,
             instance_rep: None,
             sync_call_set,
-            old_do_not_suspend: None,
         })
     }
 
@@ -5848,7 +5895,6 @@ impl GuestThread {
             state: GuestThreadState::NotStartedExplicit(start_func),
             instance_rep: None,
             sync_call_set,
-            old_do_not_suspend: None,
         })
     }
 }
@@ -5942,6 +5988,15 @@ pub(crate) struct GuestTask {
     /// When this goes to zero, the task will be removed from
     /// `ConcurrentState::table`.
     ref_count: usize,
+    /// Whether this task will suspend or return to its caller or canceller the
+    /// next time it suspends or exits.
+    suspends_to_caller: bool,
+    /// Saved `ConcurrentState::next_switch_item` for the caller of this task,
+    /// to be restored when this task exits.
+    old_next_switch_item: Option<WorkItem>,
+    /// Saved `ConcurrentState::switch_loop_instnace` for the caller of this
+    /// task, to be restored when this task exits.
+    old_switch_loop_instance: Option<RuntimeInstance>,
 }
 
 impl GuestTask {
@@ -5997,6 +6052,9 @@ impl GuestTask {
             // One for the caller and one for the implicit guest thread we're
             // about to create:
             ref_count: 2,
+            suspends_to_caller: false,
+            old_next_switch_item: None,
+            old_switch_loop_instance: None,
         })?;
         let new_thread = GuestThread::new_implicit(state, task)?;
         let thread = state.push(new_thread)?;
@@ -6243,9 +6301,8 @@ pub struct ConcurrentInstanceState {
     backpressure: u16,
     /// Whether this instance can be entered
     do_not_enter: bool,
-    /// Whether this instance may suspend (i.e. whether this instance is
-    /// currently running a sync-typed function).
-    do_not_suspend: bool,
+    /// How many sync calls are currently in progress for this instance.
+    sync_call_count: usize,
     /// Pending calls for this instance which require `Self::backpressure` to be
     /// zero and/or `Self::do_not_enter` to be false before they can proceed.
     pending: BTreeMap<QualifiedThreadId, GuestCallKind>,
@@ -6422,9 +6479,7 @@ pub struct ConcurrentState {
     /// Whether the `StoreContextMut::poll_until` event loop is running.
     event_loop_running: bool,
 
-    /// Stack of switch items to push to and pop from when entering and exiting
-    /// sync-to-sync calls.
-    saved_next_switch_items: Vec<Option<WorkItem>>,
+    switch_loop_instance: Option<RuntimeInstance>,
 
     /// See [TaskGroupHook].
     #[cfg(feature = "task-group-hook")]
@@ -6452,7 +6507,7 @@ impl Default for ConcurrentState {
             backpressure_waker: None,
             idle_waker: None,
             event_loop_running: false,
-            saved_next_switch_items: Vec::new(),
+            switch_loop_instance: None,
             #[cfg(feature = "task-group-hook")]
             task_group_hook: None,
         }
@@ -6488,7 +6543,6 @@ impl ConcurrentState {
             next_switch_item,
             high_priority,
             low_priority,
-            saved_next_switch_items,
             futures: pending_futures,
             worker_item: _,
             trapped: _,
@@ -6501,6 +6555,7 @@ impl ConcurrentState {
             idle_waker: _,
             backpressure_waker: _,
             event_loop_running: _,
+            switch_loop_instance: _,
             #[cfg(feature = "task-group-hook")]
                 task_group_hook: _,
         } = self;
@@ -6529,6 +6584,10 @@ impl ConcurrentState {
                 }
             } else if let Some(item) = entry.downcast_mut::<Option<WorkItem>>() {
                 if let Some(item) = item.take() {
+                    items.push(item);
+                }
+            } else if let Some(task) = entry.downcast_mut::<GuestTask>() {
+                if let Some(item) = task.old_next_switch_item.take() {
                     items.push(item);
                 }
             } else if let Some(task) = entry.downcast_mut::<HostTask>() {
@@ -6581,12 +6640,6 @@ impl ConcurrentState {
         for item in mem::take(low_priority) {
             handle_item(item);
         }
-        for item in mem::take(saved_next_switch_items)
-            .into_iter()
-            .filter_map(|v| v)
-        {
-            handle_item(item);
-        }
 
         if let Some(them) = pending_futures.get_mut().take() {
             futures.push(them);
@@ -6607,7 +6660,6 @@ impl ConcurrentState {
             next_switch_item,
             high_priority,
             low_priority,
-            saved_next_switch_items,
 
             // TODO(cm-gc): This field contains `ValRaw`s, but they are never GC
             // references because the component model doesn't support GC yet. We
@@ -6626,6 +6678,7 @@ impl ConcurrentState {
             idle_waker: _,
             backpressure_waker: _,
             event_loop_running: _,
+            switch_loop_instance: _,
             #[cfg(feature = "task-group-hook")]
                 task_group_hook: _,
         } = self;
@@ -6655,6 +6708,21 @@ impl ConcurrentState {
                 entry.downcast_mut::<Option<WorkItem>>()
             {
                 fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+            } else if let Some(task) = entry.downcast_mut::<GuestTask>() {
+                if let Some(WorkItem::ResumeFiber { fiber, .. }) = &mut task.old_next_switch_item {
+                    fiber.trace_gc_roots(modules, unwind, gc_roots_list);
+                }
+            } else if let Some(task) = entry.downcast_mut::<HostTask>() {
+                match &mut task.state {
+                    HostTaskState::CalleeCancelling(Some(WorkItem::ResumeFiber {
+                        fiber, ..
+                    })) => fiber.trace_gc_roots(modules, unwind, gc_roots_list),
+                    HostTaskState::CalleeStarted
+                    | HostTaskState::CalleeRunning(_)
+                    | HostTaskState::CalleeCancelling(_)
+                    | HostTaskState::CalleeFinished(_)
+                    | HostTaskState::CalleeDone { .. } => {}
+                }
             }
         }
 
@@ -6685,12 +6753,6 @@ impl ConcurrentState {
             handle_item(item);
         }
         for item in low_priority {
-            handle_item(item);
-        }
-        for item in saved_next_switch_items
-            .iter_mut()
-            .filter_map(|v| v.as_mut())
-        {
             handle_item(item);
         }
     }
@@ -6903,16 +6965,25 @@ impl ConcurrentState {
         log::trace!("promote thread work items for {current_instance:?}");
 
         self.promote_work_item_matching(|item: &WorkItem| {
-            let result = match item {
-                WorkItem::ResumeThread { instance, .. }
-                | WorkItem::ResumeFiber { instance, .. }
-                | WorkItem::GuestCall { instance, .. } => *instance == current_instance,
-                _ => false,
-            };
+                let result = match item {
+                    WorkItem::ResumeThread { instance, .. }
+                    | WorkItem::ResumeFiber { instance, .. }
+                    | WorkItem::GuestCall {
+                        instance,
+                        call:
+                            GuestCall {
+                                kind:
+                                    GuestCallKind::DeliverEvent { .. }
+                                    | GuestCallKind::StartExplicit { .. },
+                                ..
+                            },
+                    } => *instance == current_instance,
+                    _ => false,
+                };
 
-            log::trace!("candidate {item:?}: {result}");
-            result
-        })
+                log::trace!("candidate {item:?}: {result}");
+                result
+            })
     }
 
     fn promote_thread_work_item(&mut self, thread: QualifiedThreadId) -> Result<bool> {
@@ -6947,6 +7018,15 @@ impl ConcurrentState {
     where
         F: FnMut(&WorkItem) -> bool,
     {
+        // If the switch item is already set, but not a match, there's nothing
+        // we can do but return false immediately since there's no room to
+        // promote a matching item.
+        if let Some(item) = &self.switch_item
+            && !predicate(item)
+        {
+            return Ok(false);
+        }
+
         // Scan from the back to preserve the ordering of items
         // are popped from the back of the `VecDeque`s by `poll_until` and
         // pushed to the front by `push_{high,low}_priority`.
