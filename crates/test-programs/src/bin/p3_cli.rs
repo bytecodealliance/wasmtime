@@ -4,13 +4,9 @@ use wasip3::cli::{
 use wasip3::wit_stream;
 use wit_bindgen::StreamResult;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        assert_eq!(environment::get_arguments(), ["p3_cli.component", "."]);
+fn main() {
+    wit_bindgen::block_on(async {
+        assert_eq!(environment::get_arguments(), ["p3_cli", "."]);
         assert_ne!(environment::get_environment(), []);
         assert_eq!(environment::get_initial_cwd(), None);
 
@@ -50,8 +46,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         drop(stdin);
         result.await.unwrap();
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

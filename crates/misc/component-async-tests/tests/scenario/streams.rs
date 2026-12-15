@@ -123,7 +123,7 @@ pub async fn async_closed_streams() -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let component = make_component(
         &engine,
@@ -277,7 +277,7 @@ pub async fn async_closed_stream() -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,
@@ -320,7 +320,7 @@ pub async fn async_cross_instance_source() -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,
@@ -474,7 +474,7 @@ async fn test_async_short_reads(delay: bool) -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,

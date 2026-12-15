@@ -6,10 +6,6 @@ use wasip3::http::client;
 use wasip3::http::types::{ErrorCode, Headers, Method, Request, Scheme};
 use wasip3::{wit_future, wit_stream};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 /// Sends a request and returns the results of sending the request and of
 /// transmitting it.
 async fn send(
@@ -53,8 +49,8 @@ async fn send(
     (sent, transmitted)
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let cases: [(Option<&[u8]>, _, _); 5] = [
             // No contents stream
             (None, 1, Some(0)),
@@ -83,8 +79,7 @@ impl wasip3::exports::cli::run::Guest for Component {
                 "transmission result for {contents:?}"
             );
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

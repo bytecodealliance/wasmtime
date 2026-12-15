@@ -26,12 +26,8 @@ mod b {
     });
 }
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let a = a::a::Fields::new();
         assert!(a.append("a", b"0").is_err());
         assert!(a.append("b", b"0").is_ok());
@@ -43,8 +39,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         let c = wasip3::http::types::Fields::new();
         assert!(c.append("a", b"0").is_ok());
         assert!(c.append("b", b"0").is_ok());
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

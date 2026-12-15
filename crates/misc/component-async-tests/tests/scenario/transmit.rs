@@ -340,7 +340,7 @@ pub async fn async_readiness() -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,
@@ -469,7 +469,7 @@ async fn test_cancel(mode: Mode) -> Result<()> {
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     yield_::local::local::yield_::add_to_linker::<_, Ctx>(&mut linker, |ctx| ctx)?;
 
     let mut store = Store::new(
@@ -713,7 +713,7 @@ async fn test_transmit_with<Test: TransmitTest + 'static>(component: &str) -> Re
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,
@@ -914,7 +914,7 @@ async fn test_synchronous_transmit(component: &str, procrastinate: bool) -> Resu
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
 
     let mut store = Store::new(
         &engine,

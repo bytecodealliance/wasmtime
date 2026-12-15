@@ -1,6 +1,6 @@
 (module
   (memory (export "memory") 1)
-  (func (export "_start")
+  (func $start (export "_start")
     (block $exit
       (loop $loop
         (br_if $exit (i32.load8_u (i32.const 0)))
@@ -8,4 +8,7 @@
       )
     )
   )
+  (func (export "wasi:cli/run@0.2.12#run") (result i32)
+    call $start
+    i32.const 0)
 )

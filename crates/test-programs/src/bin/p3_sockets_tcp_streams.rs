@@ -7,10 +7,6 @@ use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddr
 use wasip3::wit_stream;
 use wit_bindgen::{FutureReader, StreamReader, StreamResult, StreamWriter};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 /// Test basic functionality.
 async fn test_tcp_ping_pong(family: IpAddressFamily) {
     setup(family, |mut server, mut client| async move {
@@ -268,36 +264,6 @@ async fn test_tcp_read_cancellation(family: IpAddressFamily) {
     .await;
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        test_tcp_ping_pong(IpAddressFamily::Ipv4).await;
-        test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv4).await;
-        test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
-        test_tcp_send_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
-        test_tcp_send_drops_stream_when_remote_shutdown(IpAddressFamily::Ipv4).await;
-        test_tcp_receive_once(IpAddressFamily::Ipv4).await;
-        test_tcp_send_once(IpAddressFamily::Ipv4).await;
-        test_tcp_stream_lifetimes(IpAddressFamily::Ipv4).await;
-        test_tcp_read_cancellation(IpAddressFamily::Ipv4).await;
-
-        if supports_ipv6() {
-            test_tcp_ping_pong(IpAddressFamily::Ipv6).await;
-            test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv6)
-                .await;
-            test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv6).await;
-            test_tcp_send_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv6).await;
-            test_tcp_send_drops_stream_when_remote_shutdown(IpAddressFamily::Ipv6).await;
-            test_tcp_receive_once(IpAddressFamily::Ipv6).await;
-            test_tcp_send_once(IpAddressFamily::Ipv6).await;
-            test_tcp_stream_lifetimes(IpAddressFamily::Ipv6).await;
-            test_tcp_read_cancellation(IpAddressFamily::Ipv6).await;
-        }
-        Ok(())
-    }
-}
-
-fn main() {}
-
 struct Connection {
     socket: TcpSocket,
     receive_stream: StreamReader<u8>,
@@ -343,4 +309,33 @@ async fn setup<Fut: Future<Output = ()>>(
         Connection::new(client_socket),
     )
     .await;
+}
+
+fn main() {
+    wit_bindgen::block_on(async {
+        test_tcp_ping_pong(IpAddressFamily::Ipv4).await;
+        test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv4).await;
+        test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
+        test_tcp_send_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv4).await;
+        test_tcp_send_drops_stream_when_remote_shutdown(IpAddressFamily::Ipv4).await;
+        test_tcp_receive_once(IpAddressFamily::Ipv4).await;
+        test_tcp_send_once(IpAddressFamily::Ipv4).await;
+        test_tcp_stream_lifetimes(IpAddressFamily::Ipv4).await;
+        test_tcp_read_cancellation(IpAddressFamily::Ipv4).await;
+
+        if supports_ipv6() {
+            test_tcp_ping_pong(IpAddressFamily::Ipv6).await;
+            test_tcp_receive_stream_should_be_dropped_by_remote_shutdown(IpAddressFamily::Ipv6)
+                .await;
+            test_tcp_receive_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv6).await;
+            test_tcp_send_future_should_resolve_when_stream_dropped(IpAddressFamily::Ipv6).await;
+            test_tcp_send_drops_stream_when_remote_shutdown(IpAddressFamily::Ipv6).await;
+            test_tcp_receive_once(IpAddressFamily::Ipv6).await;
+            test_tcp_send_once(IpAddressFamily::Ipv6).await;
+            test_tcp_stream_lifetimes(IpAddressFamily::Ipv6).await;
+            test_tcp_read_cancellation(IpAddressFamily::Ipv6).await;
+        }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

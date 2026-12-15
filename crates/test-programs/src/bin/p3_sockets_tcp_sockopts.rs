@@ -3,10 +3,6 @@ use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 const SECOND: u64 = 1_000_000_000;
 
 fn test_tcp_sockopt_defaults(family: IpAddressFamily) {
@@ -215,8 +211,8 @@ async fn test_tcp_sockopt_after_listen(family: IpAddressFamily) {
     }
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         test_tcp_sockopt_defaults(IpAddressFamily::Ipv4);
         test_tcp_sockopt_input_ranges(IpAddressFamily::Ipv4);
         test_tcp_sockopt_readback(IpAddressFamily::Ipv4);
@@ -230,8 +226,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             test_tcp_sockopt_inheritance(IpAddressFamily::Ipv6).await;
             test_tcp_sockopt_after_listen(IpAddressFamily::Ipv6).await;
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

@@ -4,12 +4,8 @@ use wasip3::http::client;
 use wasip3::http::types::{Headers, Method, Request, RequestOptions, Response, Scheme};
 use wasip3::{wit_future, wit_stream};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         const LEN: usize = 1 << 20;
         let body = vec![1; LEN];
 
@@ -53,8 +49,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             LEN,
             "response body was truncated after dropping the transmit future"
         );
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

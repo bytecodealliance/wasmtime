@@ -3,10 +3,6 @@ use test_programs::p3::sockets::*;
 use test_programs::sockets::supports_ipv6;
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 const SOME_PORT: u16 = 47; // If the tests pass, this will never actually be connected to.
 
 /// `0.0.0.0` / `::` is not a valid remote address in WASI.
@@ -169,8 +165,8 @@ async fn test_tcp_connect_local_address_change(family: IpAddressFamily) {
     );
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         test_tcp_connect_unspec(IpAddressFamily::Ipv4).await;
         test_tcp_connect_port_0(IpAddressFamily::Ipv4).await;
         test_tcp_connect_wrong_family(IpAddressFamily::Ipv4).await;
@@ -186,8 +182,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             test_tcp_connect_explicit_bind(IpAddressFamily::Ipv6).await;
             test_tcp_connect_local_address_change(IpAddressFamily::Ipv6).await;
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

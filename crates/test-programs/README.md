@@ -87,13 +87,9 @@ which should all provide identical functionality:
 * The Wasm Component created by composing the Module with the
   `wasi-preview1-component-adapter`, which provides a pure WebAssembly
   implementation of the Wasi 0.1 import functions in terms of the Wasi 0.2
-  import functions. When run in the host implementation of Wasi 0.2 provided
-  by the `wasmtime-wasi` crate, this mode of execution exercises the Wasi 0.2
-  interfaces, and ensures that a faithful implementation of Wasi 0.1 can be
-  provided in terms of them, without needing any support for Wasi 0.1 in the
-  host. The test programs are executed in
-  `crates/wasi/tests/all/{sync,async_}.rs` against the synchronous and async
-  Rust interfaces of the `wasmtime` and `wasmtime-wasi` crates.
+  import functions. Each `p1_<name>` module is adapted into a component
+  exposed as `P2ADAPTED_<NAME>_COMPONENT`, and executed as part of the
+  p2adapted suite described below.
 
 ### preview2
 
@@ -103,23 +99,47 @@ in the preview1 suite above.
 
 These test programs use `wit-bindgen` to generate bindings to Wasi 0.2
 (invoked at the root of the `test-programs` crate), and then invoke those
-bindings directly in each test. The modules created from these test programs
-still have imports of Wasi 0.1 thanks to the Rust `std` library, so those
-imports are implemented by the same `wasi-preview1-component-adapter` as in
-the preview1 suite. (When Rust stabilizes the `wasm32-wasip2` target, this
-will finally get to be removed!) However, the tests themselves should be
-exercising the Wasi 0.2 interfaces directly - in some cases, such as the
-socket tests, its exercising functionality that Wasi 0.1 lacked.
+bindings directly in each test - in some cases, such as the socket tests,
+exercising functionality that Wasi 0.1 lacked.
 
-These tests are executed much like the component adapted preview1 test suite
-is, in `crates/wasi/tests/all/{sync,async_}.rs`.
+Test programs named `p2_*` are built with the `wasm32-wasip2` target, which
+produces a component directly.
+
+These tests are executed in `crates/wasi/tests/all/{sync,async_}.rs`.
+
+### p2adapted
+
+The p2adapted suite exercises the `wasi-preview1-component-adapter` running
+on the host's Wasi 0.2 implementation. It is the only place the adapter is
+used to build test programs. Its components come from two sources:
+* every `p1_<name>` test program, adapted into a `p2adapted_<name>` component.
+* `p2adapted_*` test programs, which call Wasi 0.1 functions directly in the
+  test source (for example `wasip1::random_get`) or call functions only the
+  adapter provides (such as `adapter_open_badfd`). These are built only as
+  components.
+
+`p2adapted_cli_*` components belong to the cli suite and are executed in
+`/tests/all/cli_tests.rs`; the rest are executed in
+`crates/wasi/tests/all/p2/{sync,async_}.rs`.
 
 ## Building and executing these test programs
 
 These tests are built and consumed by way of the `test-programs-artifacts`
 crate. `test-programs-artifacts` has a `build.rs` which compiles this crate
-and translates some of the resulting Wasm Modules to Wasm Components. It then
-exposes the filesystem paths of these binaries as string constants, and as
+for the Rust target matching each test program:
+* `wasm32-wasip1`, producing a Wasm Module, for `p1_*` and `p2adapted_*`
+  programs, and for some `dwarf_*` programs.
+* `wasm32-wasip3`, producing a Wasm Component, for `p3_*` and `async_*`
+  programs.
+* `wasm32-wasip2`, producing a Wasm Component, for everything else.
+  `dwarf_simple`, `dwarf_multiple_codegen_units`, and `wizer_regex` are built
+  with both `wasm32-wasip1` and `wasm32-wasip2`.
+
+`.wat` programs are used as Wasm Modules, except `debugger_debuggee_*`, which
+export `wasi:cli/run` and are turned into Wasm Components without the
+adapter.
+
+It then exposes the filesystem paths of these binaries as string constants, and as
 macros which iterate over the complete set of binary paths in a given test
 suite.
 

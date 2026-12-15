@@ -1,12 +1,8 @@
 use anyhow::Context;
 use wasip3::http::types::{Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let addr = wasip3::cli::environment::get_environment()
             .into_iter()
             .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
@@ -36,8 +32,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             format!("/get?some=arg&goes=here")
         );
         assert_eq!(res.body, b"");
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

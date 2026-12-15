@@ -2,25 +2,6 @@ use wasip3::filesystem::types::{
     Descriptor, DescriptorFlags, DescriptorType, DirectoryEntry, OpenFlags, PathFlags,
 };
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        let preopens = wasip3::filesystem::preopens::get_directories();
-        let (dir, _) = &preopens[0];
-
-        test_readdir(dir).await;
-        test_readdir_lots(dir).await;
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!()
-}
-
 async fn read_dir(dir: &Descriptor) -> Vec<DirectoryEntry> {
     let (dirs, result) = dir.read_directory();
     let mut dirs = dirs.collect().await;
@@ -91,4 +72,16 @@ async fn test_readdir_lots(dir: &Descriptor) {
             .await
             .expect("removing a file");
     }
+}
+
+fn main() {
+    wit_bindgen::block_on(async {
+        let preopens = wasip3::filesystem::preopens::get_directories();
+        let (dir, _) = &preopens[0];
+
+        test_readdir(dir).await;
+        test_readdir_lots(dir).await;
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

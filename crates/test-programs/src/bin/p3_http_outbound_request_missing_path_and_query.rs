@@ -2,12 +2,8 @@ use wasip3::http::client::send;
 use wasip3::http::types::{Fields, Method, Request, Scheme};
 use wasip3::wit_future;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let fields = Fields::new();
         let (_, rx) = wit_future::new(|| Ok(None));
         let (req, _) = Request::new(fields, None, rx, None);
@@ -20,8 +16,7 @@ impl wasip3::exports::cli::run::Guest for Component {
 
         let res = send(req).await;
         assert!(res.is_err());
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

@@ -554,7 +554,12 @@ jobs:
         # ci/build-wasi-preview1-component-adapter.sh against
         # wasm32-unknown-unknown, not user-facing on the host toolchain,
         # so MSRV doesn't apply.
-        cargo check --workspace --all-targets --all-features --locked \
+        # FIXME when wasip3 was needed for test-programs-artifacts and 
+        # MSRV was still 1.98, we downgraded from --all-targets to --lib
+        # --bins here in order to keep CI satisfied. Once MSRV hits 1.100
+        # (around Feb 4, 2027) we should revert this to enforce --all-targets
+        # again
+        cargo check --workspace --lib --bins --all-features --locked \
           --exclude test-programs \
           --exclude test-programs-artifacts \
           --exclude wasmtime-wasi-tls \
@@ -741,8 +746,11 @@ jobs:
       env:
         RUSTFLAGS: "--cfg arc_try_new"
 
-    # Smoke test the coverage script.
-    - run: rustup target add wasm32-unknown-unknown
+    # Smoke test the coverage script. This builds test-programs, which needs
+    # `wasm32-wasip3`, absent from the OSS-Fuzz pin above.
+    - uses: $/.github/actions/install-rust
+      with:
+        toolchain: wasmtime-ci-pinned-nightly
     - run: rustup component add llvm-tools
     - run: ./scripts/coverage.rs --test wast gc
     - run: test -d report/
@@ -867,7 +875,7 @@ jobs:
         toolchain: ${{ matrix.rust }}
 
     # Install targets in order to build various tests throughout the repo
-    - run: rustup target add wasm32-wasip1 wasm32-unknown-unknown wasm32-wasip2 ${{ matrix.target }}
+    - run: rustup target add wasm32-wasip1 wasm32-unknown-unknown wasm32-wasip2 wasm32-wasip3 ${{ matrix.target }}
     - run: echo CARGO_BUILD_TARGET=${{ matrix.target }} >> $GITHUB_ENV
       if: matrix.target != ''
 
@@ -1055,7 +1063,7 @@ jobs:
         submodules: true
     - uses: $/.github/actions/install-rust
     - run: |
-        rustup target add wasm32-wasip2 wasm32-wasip1 wasm32-unknown-unknown
+        rustup target add wasm32-wasip2 wasm32-wasip3 wasm32-wasip1 wasm32-unknown-unknown
         cd /tmp
         curl --retry 5 --retry-all-errors -OL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-30/wasi-sdk-30.0-x86_64-linux.tar.gz
         tar -xzf wasi-sdk-30.0-x86_64-linux.tar.gz
@@ -1086,7 +1094,7 @@ jobs:
         submodules: true
     - uses: $/.github/actions/install-rust
     - run: |
-        rustup target add wasm32-wasip2 wasm32-wasip1 wasm32-unknown-unknown
+        rustup target add wasm32-wasip2 wasm32-wasip3 wasm32-wasip1 wasm32-unknown-unknown
         cd /tmp
         curl --retry 5 --retry-all-errors -OL https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-32/wasi-sdk-32.0-x86_64-linux.tar.gz
         tar -xzf wasi-sdk-32.0-x86_64-linux.tar.gz
@@ -1193,7 +1201,7 @@ jobs:
       with:
         submodules: true
     - uses: $/.github/actions/install-rust
-    - run: rustup target add wasm32-wasip2 wasm32-wasip1
+    - run: rustup target add wasm32-wasip2 wasm32-wasip3 wasm32-wasip1
     - run: cargo test --benches --release
 
   # Verify that cranelift's code generation is deterministic

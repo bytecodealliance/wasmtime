@@ -1,11 +1,7 @@
 use wasip3::http::types::{Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let res = test_programs::p3::http::request(
             Method::Get,
             Scheme::Http,
@@ -20,8 +16,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         .await;
 
         assert!(res.is_err());
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

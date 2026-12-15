@@ -1,9 +1,5 @@
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let (mut stream, result) = wasip3::cli::stdin::read_via_stream();
         let (sresult, buf) = stream.read(Vec::with_capacity(100)).await;
         assert_eq!(buf, b"hello!".to_vec());
@@ -14,10 +10,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         assert_eq!(sresult, wit_bindgen::StreamResult::Dropped);
 
         result.await.unwrap();
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!();
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

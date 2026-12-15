@@ -282,7 +282,7 @@ async fn test_round_trip_recurse(component: &str, same_instance: bool) -> Result
 
     let mut linker = Linker::new(&engine);
 
-    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     component_async_tests::round_trip::bindings::local::local::baz::add_to_linker::<_, MyCtx>(
         &mut linker,
         |ctx| ctx,
@@ -347,7 +347,7 @@ pub async fn test_round_trip(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         component_async_tests::round_trip::bindings::local::local::baz::add_to_linker::<_, Ctx>(
             &mut linker,
             |ctx| ctx,
@@ -463,7 +463,7 @@ pub async fn test_round_trip(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         linker
             .root()
             .instance("local:local/baz")?

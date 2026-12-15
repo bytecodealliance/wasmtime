@@ -47,7 +47,7 @@ async fn test_round_trip_direct(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         component_async_tests::round_trip_direct::bindings::RoundTripDirect::add_to_linker_imports::<
             _,
             Ctx,
@@ -86,7 +86,7 @@ async fn test_round_trip_direct(
     {
         let mut linker = Linker::new(&engine);
 
-        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+        wasmtime_wasi::p3::add_to_linker(&mut linker)?;
         linker
             .root()
             .func_new_concurrent("foo", |_, _, params, results| {

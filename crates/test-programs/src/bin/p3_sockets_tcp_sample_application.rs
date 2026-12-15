@@ -6,10 +6,6 @@ use wasip3::sockets::types::{
 use wasip3::wit_stream;
 use wit_bindgen::StreamResult;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 async fn test_tcp_sample_application(family: IpAddressFamily, bind_address: IpSocketAddress) {
     let first_message = b"Hello, world!";
     let second_message = b"Greetings, planet!";
@@ -90,8 +86,8 @@ async fn test_tcp_sample_application(family: IpAddressFamily, bind_address: IpSo
     );
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         test_tcp_sample_application(
             IpAddressFamily::Ipv4,
             IpSocketAddress::Ipv4(Ipv4SocketAddress {
@@ -112,8 +108,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             )
             .await;
         }
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

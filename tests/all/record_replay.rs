@@ -2889,7 +2889,7 @@ mod wasi {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn p1_stdout_and_stderr() -> Result<()> {
-        let recorded = record_p1(P2_CLI_HELLO_STDOUT, &["hello"]).await?;
+        let recorded = record_p1(P1_CLI_HELLO_STDOUT, &["hello"]).await?;
         assert_eq!(recorded.stdout, b"hello, world\n");
         assert_eq!(recorded.stderr, b"hello, world\n");
         let writes = check_replay(&recorded).await?;
@@ -2930,8 +2930,12 @@ mod wasi {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn p2_many_writes() -> Result<()> {
-        let recorded =
-            record_p2(P1_CLI_MUCH_STDOUT_COMPONENT, &["much", "abc", "50"], false).await?;
+        let recorded = record_p2(
+            P2ADAPTED_CLI_MUCH_STDOUT_COMPONENT,
+            &["much", "abc", "50"],
+            false,
+        )
+        .await?;
         assert_eq!(recorded.stdout, "abc".repeat(50).as_bytes());
         let writes = check_replay(&recorded).await?;
         assert_eq!(writes, vec![output(STDOUT, "abc"); 50]);

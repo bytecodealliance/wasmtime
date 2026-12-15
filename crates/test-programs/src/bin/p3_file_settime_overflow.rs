@@ -2,12 +2,8 @@ use wasip3::filesystem::types::{
     DescriptorFlags, ErrorCode, Instant, NewTimestamp, OpenFlags, PathFlags,
 };
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let preopens = wasip3::filesystem::preopens::get_directories();
         let (dir, _) = &preopens[0];
 
@@ -135,10 +131,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             assert_eq!(actual.seconds, expected.seconds);
             assert_eq!(actual.nanoseconds, expected.nanoseconds);
         }
-        Ok(())
-    }
-}
-
-fn main() {
-    unreachable!()
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

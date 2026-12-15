@@ -2,12 +2,8 @@ use anyhow::Context;
 use std::io::{self, Read};
 use wasip3::http::types::{Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         // Make sure the final body is larger than 1024*1024, but we cannot allocate
         // so much memory directly in the wasm program, so we use the `repeat`
         // method to increase the body size.
@@ -39,8 +35,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         let method = res.header("x-wasmtime-test-method").unwrap();
         assert_eq!(std::str::from_utf8(method).unwrap(), "POST");
         assert_eq!(res.body.len(), LEN * REPEAT);
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

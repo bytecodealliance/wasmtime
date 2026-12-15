@@ -26,20 +26,15 @@ mod b {
     });
 }
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         let a = a::a::get_environment();
         let b = b::b::get_environment();
         let c = wasip3::cli::environment::get_environment();
         assert_ne!(a, b);
         assert_ne!(a, c);
         assert_ne!(b, c);
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

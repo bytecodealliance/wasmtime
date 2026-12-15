@@ -2,12 +2,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use wasip3::http::types::{ErrorCode, Method, Scheme};
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         // This address inside the TEST-NET-3 address block is expected to time out.
         let addr = SocketAddr::from(([203, 0, 113, 12], 80)).to_string();
         let timeout = Duration::from_millis(200);
@@ -81,8 +77,7 @@ impl wasip3::exports::cli::run::Guest for Component {
         )
         .await;
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}

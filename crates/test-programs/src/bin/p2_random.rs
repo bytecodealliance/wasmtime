@@ -1,17 +1,6 @@
-use std::mem::MaybeUninit;
 use test_programs::wasi::random;
 
 fn main() {
-    let p1_random_size: usize = std::env::var("TEST_P1_RANDOM_LEN")
-        .map(|v| v.parse().expect("TEST_P1_RANDOM_LEN should be a usize"))
-        .unwrap_or(256);
-    let mut bytes: Box<[MaybeUninit<u8>]> = Box::new_uninit_slice(p1_random_size);
-    unsafe {
-        wasip1::random_get(bytes.as_mut_ptr() as *mut u8, bytes.len()).unwrap();
-    }
-
-    assert!(bytes.iter().any(|x| unsafe { x.assume_init() } != 0));
-
     let p2_random_size: u64 = std::env::var("TEST_P2_RANDOM_LEN")
         .map(|v| v.parse().expect("TEST_P2_RANDOM_LEN should be a u64"))
         .unwrap_or(256);

@@ -3,10 +3,6 @@ use wasip3::sockets::types::{
     ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, Ipv4Address, Ipv6Address, UdpSocket,
 };
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 // If the tests work as expected, these will never actually be connected to:
 const SOME_PORT: u16 = 47;
 const SOME_PUBLIC_IPV4: Ipv4Address = (123, 234, 12, 34);
@@ -225,8 +221,21 @@ async fn test_udp_connect_and_send(family: IpAddressFamily) {
     client.send(b"hello".into(), None).await.unwrap();
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn some_public_ip(family: IpAddressFamily) -> IpAddress {
+    match family {
+        IpAddressFamily::Ipv4 => IpAddress::Ipv4(SOME_PUBLIC_IPV4),
+        IpAddressFamily::Ipv6 => IpAddress::Ipv6(SOME_PUBLIC_IPV6),
+    }
+}
+
+fn has_public_interface(family: IpAddressFamily) -> bool {
+    let sock = UdpSocket::create(family).unwrap();
+    sock.connect(IpSocketAddress::new(some_public_ip(family), SOME_PORT))
+        .is_ok()
+}
+
+fn main() {
+    wit_bindgen::block_on(async {
         let supports_ipv6 = supports_ipv6();
 
         test_udp_connect_disconnect_reconnect(IpAddressFamily::Ipv4);
@@ -252,21 +261,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             test_udp_connect_dual_stack();
         }
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn some_public_ip(family: IpAddressFamily) -> IpAddress {
-    match family {
-        IpAddressFamily::Ipv4 => IpAddress::Ipv4(SOME_PUBLIC_IPV4),
-        IpAddressFamily::Ipv6 => IpAddress::Ipv6(SOME_PUBLIC_IPV6),
-    }
-}
-
-fn has_public_interface(family: IpAddressFamily) -> bool {
-    let sock = UdpSocket::create(family).unwrap();
-    sock.connect(IpSocketAddress::new(some_public_ip(family), SOME_PORT))
-        .is_ok()
-}
-
-fn main() {}

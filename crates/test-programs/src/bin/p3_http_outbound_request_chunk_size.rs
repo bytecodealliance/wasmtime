@@ -4,10 +4,6 @@ use wasip3::http::types::{Headers, Method, Request, Response, Scheme};
 use wasip3::{wit_future, wit_stream};
 use wit_bindgen::StreamResult;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 fn bytes(offset: &mut usize, len: usize) -> Vec<u8> {
     const PATTERN_LEN: usize = 251;
     let pattern: [u8; PATTERN_LEN] = core::array::from_fn(|i| i as u8);
@@ -27,13 +23,6 @@ fn addr() -> String {
         .into_iter()
         .find_map(|(k, v)| k.eq("HTTP_SERVER").then_some(v))
         .unwrap()
-}
-
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
-        test_chunked_write().await;
-        Ok(())
-    }
 }
 
 async fn test_chunked_write() {
@@ -87,5 +76,9 @@ async fn send_and_collect(request: Request) -> Vec<u8> {
 }
 
 fn main() {
-    unreachable!()
+    wit_bindgen::block_on(async {
+        test_chunked_write().await;
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }

@@ -4,10 +4,6 @@ use test_programs::sockets::supports_ipv6;
 use wasip3::sockets::types::{ErrorCode, IpAddress, IpAddressFamily, IpSocketAddress, TcpSocket};
 use wasip3::wit_stream;
 
-struct Component;
-
-wasip3::cli::command::export!(Component);
-
 /// Bind a socket and let the system determine a port.
 fn test_tcp_bind_ephemeral_port(ip: IpAddress) {
     let bind_addr = IpSocketAddress::new(ip, 0);
@@ -162,8 +158,8 @@ fn test_tcp_bind_dual_stack() {
     assert!(matches!(sock.bind(addr), Err(ErrorCode::InvalidArgument)));
 }
 
-impl wasip3::exports::cli::run::Guest for Component {
-    async fn run() -> Result<(), ()> {
+fn main() {
+    wit_bindgen::block_on(async {
         const RESERVED_IPV4_ADDRESS: IpAddress = IpAddress::Ipv4((192, 0, 2, 0)); // Reserved for documentation and examples.
         const RESERVED_IPV6_ADDRESS: IpAddress =
             IpAddress::Ipv6((0x2001, 0x0db8, 0, 0, 0, 0, 0, 0)); // Reserved for documentation and examples.
@@ -192,8 +188,7 @@ impl wasip3::exports::cli::run::Guest for Component {
             test_tcp_bind_dual_stack();
         }
 
-        Ok(())
-    }
+        Ok::<(), ()>(())
+    })
+    .unwrap()
 }
-
-fn main() {}
