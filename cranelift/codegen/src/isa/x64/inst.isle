@@ -2048,6 +2048,15 @@
 ;; Helper for creating raw `add` instructions.
 (decl x64_add_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
+;; APX: the NDD (new data destination) forms write a separate destination
+;; register, so neither source is overwritten. They set the same flags as the
+;; legacy forms of the same width. There are no NDD immediate forms here yet,
+;; so immediates fall through to the legacy rules below.
+(rule 3 (x64_add_raw ty @ $I8  src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_add_rvm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 3 (x64_add_raw ty @ $I16 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_add_rvm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 3 (x64_add_raw ty @ $I32 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_add_rvm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 3 (x64_add_raw ty @ $I64 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_add_rvm64_raw src1 (gpr_mem_64_for_ty ty src2)))
+
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
 (rule 2 (x64_add_raw $I32 src1 (is_simm8 src2))   (x64_add_mi32_sxb_raw src1 src2))
 (rule 2 (x64_add_raw $I64 src1 (is_simm8 src2))   (x64_add_mi64_sxb_raw src1 src2))
@@ -2068,6 +2077,9 @@
 ;; necessary for 8/16-bit register-to-register operations to avoid CPU false
 ;; dependencies.
 (decl x64_add_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
+;; APX: the 8/16-bit NDD forms zero the upper bits of the destination, so
+;; there is no false dependency to break and no need to widen.
+(rule 2 (x64_add_break_deps ty   src1 src2) (if-let true (use_apx)) (x64_add_raw ty src1 src2))
 (rule 1 (x64_add_break_deps $I8  src1 (is_gpr src2)) (x64_add_rm32_raw src1 src2))
 (rule 1 (x64_add_break_deps $I16 src1 (is_gpr src2)) (x64_add_rm32_raw src1 src2))
 (rule 0 (x64_add_break_deps ty   src1 src2)          (x64_add_raw ty src1 src2))
@@ -2116,6 +2128,14 @@
 ;; Helper for emitting raw `sub` instructions.
 (decl x64_sub_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
+;; APX: see `x64_add_raw`. The NDD form here computes `rm - reg`, so the
+;; subtrahend must be a register; a memory `src2` falls through to the legacy
+;; rules below.
+(rule 4 (x64_sub_raw $I8  src1 (is_gpr src2)) (if-let true (use_apx)) (x64_sub_rvm8_raw src2 src1))
+(rule 4 (x64_sub_raw $I16 src1 (is_gpr src2)) (if-let true (use_apx)) (x64_sub_rvm16_raw src2 src1))
+(rule 4 (x64_sub_raw $I32 src1 (is_gpr src2)) (if-let true (use_apx)) (x64_sub_rvm32_raw src2 src1))
+(rule 4 (x64_sub_raw $I64 src1 (is_gpr src2)) (if-let true (use_apx)) (x64_sub_rvm64_raw src2 src1))
+
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
 (rule 3 (x64_sub_raw $I32 src1 (is_simm8 src2))   (x64_sub_mi32_sxb_raw src1 src2))
 (rule 3 (x64_sub_raw $I64 src1 (is_simm8 src2))   (x64_sub_mi64_sxb_raw src1 src2))
@@ -2136,6 +2156,8 @@
 ;; necessary for 8/16-bit register-to-register operations to avoid CPU false
 ;; dependencies.
 (decl x64_sub_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
+;; APX: see `x64_add_break_deps`.
+(rule 2 (x64_sub_break_deps ty   src1 src2) (if-let true (use_apx)) (x64_sub_raw ty src1 src2))
 (rule 1 (x64_sub_break_deps $I8  src1 (is_gpr src2)) (x64_sub_rm32_raw src1 src2))
 (rule 1 (x64_sub_break_deps $I16 src1 (is_gpr src2)) (x64_sub_rm32_raw src1 src2))
 (rule 0 (x64_sub_break_deps ty   src1 src2)          (x64_sub_raw ty src1 src2))
@@ -2274,6 +2296,13 @@
 ;; Helper for emitting `and` instructions.
 (decl x64_and (Type Gpr GprMemImm) Gpr)
 
+;; APX: see `x64_add_raw`. This also takes the place of the widening rules
+;; below; see `x64_add_break_deps`.
+(rule 4 (x64_and ty @ $I8  src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_and_rvm8 src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 4 (x64_and ty @ $I16 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_and_rvm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule 4 (x64_and ty @ $I32 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_and_rvm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule 4 (x64_and ty @ $I64 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_and_rvm64 src1 (gpr_mem_64_for_ty ty src2)))
+
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
 (rule 3 (x64_and $I32 src1 (is_simm8 src2))   (x64_and_mi32_sxb src1 src2))
 (rule 3 (x64_and $I64 src1 (is_simm8 src2))   (x64_and_mi64_sxb src1 src2))
@@ -2298,6 +2327,12 @@
 ;; Helper for emitting raw `or` instructions.
 (decl x64_or_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
+;; APX: see `x64_add_raw`.
+(rule 3 (x64_or_raw ty @ $I8  src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_or_rvm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 3 (x64_or_raw ty @ $I16 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_or_rvm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 3 (x64_or_raw ty @ $I32 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_or_rvm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 3 (x64_or_raw ty @ $I64 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_or_rvm64_raw src1 (gpr_mem_64_for_ty ty src2)))
+
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
 (rule 2 (x64_or_raw $I32 src1 (is_simm8 src2))   (x64_or_mi32_sxb_raw src1 src2))
 (rule 2 (x64_or_raw $I64 src1 (is_simm8 src2))   (x64_or_mi64_sxb_raw src1 src2))
@@ -2317,6 +2352,8 @@
 ;; When flags are not considered, we can use wider instructions than necessary
 ;; for 8/16-bit register-to-register operations to avoid CPU false dependencies.
 (decl x64_or_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
+;; APX: see `x64_add_break_deps`.
+(rule 2 (x64_or_break_deps ty   src1 src2) (if-let true (use_apx)) (x64_or_raw ty src1 src2))
 (rule 1 (x64_or_break_deps $I8  src1 (is_gpr src2)) (x64_or_rm32_raw src1 src2))
 (rule 1 (x64_or_break_deps $I16 src1 (is_gpr src2)) (x64_or_rm32_raw src1 src2))
 (rule 0 (x64_or_break_deps ty   src1 src2)          (x64_or_raw ty src1 src2))
@@ -2340,6 +2377,12 @@
 
 ;; Helper for emitting `xor` instructions.
 (decl x64_xor (Type Gpr GprMemImm) Gpr)
+
+;; APX: see `x64_and`.
+(rule 4 (x64_xor ty @ $I8  src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_xor_rvm8 src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 4 (x64_xor ty @ $I16 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_xor_rvm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule 4 (x64_xor ty @ $I32 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_xor_rvm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule 4 (x64_xor ty @ $I64 src1 (is_gpr_mem src2)) (if-let true (use_apx)) (x64_xor_rvm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
 (rule 3 (x64_xor $I32 src1 (is_simm8 src2))   (x64_xor_mi32_sxb src1 src2))
@@ -2365,6 +2408,12 @@
 ;; When using a 32- or 64-bit `xor` for its flags (SF, ZF, PF) and its result,
 ;; we track that the flags are changed. The encodings match those of `x64_xor`.
 (decl x64_xor_with_flags_paired (Type Gpr GprMemImm) ProducesFlags)
+(rule 3 (x64_xor_with_flags_paired ty @ $I32 src1 (is_gpr_mem src2))
+      (if-let true (use_apx))
+      (asm_produce_flags (x64_xor_rvm32_raw src1 (gpr_mem_32_for_ty ty src2))))
+(rule 3 (x64_xor_with_flags_paired ty @ $I64 src1 (is_gpr_mem src2))
+      (if-let true (use_apx))
+      (asm_produce_flags (x64_xor_rvm64_raw src1 (gpr_mem_64_for_ty ty src2))))
 (rule 2 (x64_xor_with_flags_paired $I32 src1 (is_simm8 src2))
       (asm_produce_flags (x64_xor_mi32_sxb_raw src1 src2)))
 (rule 2 (x64_xor_with_flags_paired $I64 src1 (is_simm8 src2))
@@ -3338,6 +3387,11 @@
 (rule (x64_not $I16 src) (x64_not_m16 src))
 (rule (x64_not $I32 src) (x64_not_m32 src))
 (rule (x64_not $I64 src) (x64_not_m64 src))
+;; APX: see `x64_add_raw`.
+(rule 1 (x64_not $I8 src)  (if-let true (use_apx)) (x64_not_vm8 src))
+(rule 1 (x64_not $I16 src) (if-let true (use_apx)) (x64_not_vm16 src))
+(rule 1 (x64_not $I32 src) (if-let true (use_apx)) (x64_not_vm32 src))
+(rule 1 (x64_not $I64 src) (if-let true (use_apx)) (x64_not_vm64 src))
 
 ;; Helpers for creating `neg` instructions.
 (decl x64_neg_raw (Type Gpr) AssemblerOutputs)
@@ -3345,6 +3399,11 @@
 (rule (x64_neg_raw $I16 src) (x64_neg_m16_raw src))
 (rule (x64_neg_raw $I32 src) (x64_neg_m32_raw src))
 (rule (x64_neg_raw $I64 src) (x64_neg_m64_raw src))
+;; APX: see `x64_add_raw`.
+(rule 1 (x64_neg_raw $I8 src)  (if-let true (use_apx)) (x64_neg_vm8_raw src))
+(rule 1 (x64_neg_raw $I16 src) (if-let true (use_apx)) (x64_neg_vm16_raw src))
+(rule 1 (x64_neg_raw $I32 src) (if-let true (use_apx)) (x64_neg_vm32_raw src))
+(rule 1 (x64_neg_raw $I64 src) (if-let true (use_apx)) (x64_neg_vm64_raw src))
 
 (decl x64_neg (Type Gpr) Gpr)
 (rule (x64_neg ty src)

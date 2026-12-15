@@ -30,6 +30,8 @@ pub fn list() -> Vec<Inst> {
         inst("and", fmt("RM32", [rw(r32), r(rm32)]), rex(0x23).r(), _64b | compat),
         inst("and", fmt("RM64", [rw(r64), r(rm64)]), rex(0x23).w().r(), _64b),
         // APX: NDD form of `AND`, promoted into EVEX map 4.
+        inst("and", fmt("RVM8", [r(r8b), w(r8a), r(rm8)]), evex(L128, Full).map4().w0().nd().op(0x20).r(), _64b & apx),
+        inst("and", fmt("RVM16", [r(r16b), w(r16a), r(rm16)]), evex(L128, Full)._66().map4().w0().nd().op(0x21).r(), _64b & apx),
         inst("and", fmt("RVM64", [r(r64b), w(r64a), r(rm64)]), evex(L128, Full).map4().w1().nd().op(0x21).r(), _64b & apx),
         inst("and", fmt("RVM32", [r(r32b), w(r32a), r(rm32)]), evex(L128, Full).map4().w0().nd().op(0x21).r(), _64b & apx),
         // BMI1 andn

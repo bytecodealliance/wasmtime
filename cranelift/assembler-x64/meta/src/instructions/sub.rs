@@ -28,6 +28,8 @@ pub fn list() -> Vec<Inst> {
         // placed in the `V` slot (the middle operand of the `RVM` format) while
         // the two sources occupy ModRM.reg and ModRM.rm. `subq` is 64-bit so
         // the `W` bit is set (`.w1()`); use `.w0()` for the 32-bit `subl` form.
+        inst("sub", fmt("RVM8", [r(r8b), w(r8a), r(rm8)]), evex(L128, Full).map4().w0().nd().op(0x28).r(), _64b & apx),
+        inst("sub", fmt("RVM16", [r(r16b), w(r16a), r(rm16)]), evex(L128, Full)._66().map4().w0().nd().op(0x29).r(), _64b & apx),
         inst("sub", fmt("RVM64", [r(r64b), w(r64a), r(rm64)]), evex(L128, Full).map4().w1().nd().op(0x29).r(), _64b & apx),
         inst("sub", fmt("RVM32", [r(r32b), w(r32a), r(rm32)]), evex(L128, Full).map4().w0().nd().op(0x29).r(), _64b & apx),
         // Subtract with borrow.

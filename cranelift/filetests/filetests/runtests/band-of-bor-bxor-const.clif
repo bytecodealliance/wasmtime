@@ -4,6 +4,7 @@ set opt_level=speed
 target aarch64
 target s390x
 target x86_64
+target x86_64 has_apx
 target riscv64
 target pulley32
 target pulley64

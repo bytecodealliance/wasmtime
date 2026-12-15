@@ -14,6 +14,8 @@ pub fn list() -> Vec<Inst> {
         // destination is the `vvvv`-encoded register, so the written operand is
         // placed in the `V` slot while the single source stays in ModRM.rm; the
         // ModRM.reg field continues to hold the `/3` opcode extension.
+        inst("neg", fmt("VM8", [w(r8a), r(rm8)]), evex(L128, Full).map4().w0().nd().op(0xF6).digit(3), _64b & apx),
+        inst("neg", fmt("VM16", [w(r16a), r(rm16)]), evex(L128, Full)._66().map4().w0().nd().op(0xF7).digit(3), _64b & apx),
         inst("neg", fmt("VM64", [w(r64a), r(rm64)]), evex(L128, Full).map4().w1().nd().op(0xF7).digit(3), _64b & apx),
         inst("neg", fmt("VM32", [w(r32a), r(rm32)]), evex(L128, Full).map4().w0().nd().op(0xF7).digit(3), _64b & apx),
         // One's complement negation.
@@ -22,6 +24,8 @@ pub fn list() -> Vec<Inst> {
         inst("not", fmt("M32", [rw(rm32)]), rex(0xF7).digit(2), _64b | compat),
         inst("not", fmt("M64", [rw(rm64)]), rex(0xF7).w().digit(2), _64b),
         // APX: NDD form of `NOT`, promoted into EVEX "map 4"; see `neg` above.
+        inst("not", fmt("VM8", [w(r8a), r(rm8)]), evex(L128, Full).map4().w0().nd().op(0xF6).digit(2), _64b & apx),
+        inst("not", fmt("VM16", [w(r16a), r(rm16)]), evex(L128, Full)._66().map4().w0().nd().op(0xF7).digit(2), _64b & apx),
         inst("not", fmt("VM64", [w(r64a), r(rm64)]), evex(L128, Full).map4().w1().nd().op(0xF7).digit(2), _64b & apx),
         inst("not", fmt("VM32", [w(r32a), r(rm32)]), evex(L128, Full).map4().w0().nd().op(0xF7).digit(2), _64b & apx),
     ]

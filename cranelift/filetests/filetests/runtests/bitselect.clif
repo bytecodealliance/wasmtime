@@ -6,6 +6,7 @@ target s390x has_mie3
 target riscv64
 target riscv64 has_c has_zcb
 target x86_64
+target x86_64 has_apx
 
 set opt_level=speed
 target aarch64
@@ -13,6 +14,7 @@ target s390x
 target s390x has_mie3
 target riscv64
 target x86_64
+target x86_64 has_apx
 
 function %bitselect_i8(i8, i8, i8) -> i8 {
 block0(v0: i8, v1: i8, v2: i8):

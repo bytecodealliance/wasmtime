@@ -11,7 +11,7 @@ block0(v0: i64, v1: i64):
 ;   push rbp
 ;   mov rbp, rsp
 ; block0:
-;   add rax, rsi, rdi
+;   lea rax, ptr [rdi+rsi*1]
 ;   mov rsp, rbp
 ;   pop rbp
 ;   ret
@@ -21,6 +21,8 @@ block0(v0: i64, v1: i64):
 ;   pushq %rbp
 ;   movq %rsp, %rbp
 ; block1: ; offset 0x4
-;   .byte 0x62, 0xf4, 0xfc, 0x18, 0x01, 0xfe, 0x48, 0x89
-;   .byte 0xec, 0x5d, 0xc3
+;   leaq (%rdi, %rsi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
 

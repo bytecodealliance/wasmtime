@@ -1,0 +1,339 @@
+test compile precise-output
+set enable_llvm_abi_extensions=true
+target x86_64 has_apx
+
+;; Immediates have no NDD form yet and fall through to the legacy encodings.
+function %band_i64_imm(i64) -> i64 {
+block0(v0: i64):
+    v1 = iconst.i64 0xf0
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov rax, rdi
+;   and rax, 0xf0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq %rdi, %rax
+;   andq $0xf0, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %bor_i8_imm(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 3
+    v2 = bor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov rax, rdi
+;   or al, 0x3
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq %rdi, %rax
+;   orb $3, %al
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+;; A load at a non-zero offset folds into the NDD form.
+function %band_i64_load(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v1+80
+    v3 = band v0, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   and rax, qword ptr [rsi+0x50], rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0xfc, 0x18, 0x21, 0x7e, 0x50, 0x48 ; trap: heap_oob
+;   .byte 0x89, 0xec, 0x5d, 0xc3
+
+function %iadd_i32_load(i32, i64) -> i32 {
+block0(v0: i32, v1: i64):
+    v2 = load.i32 v1+80
+    v3 = iadd v0, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   add eax, dword ptr [rsi+0x50], edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x01, 0x7e, 0x50, 0x48 ; trap: heap_oob
+;   .byte 0x89, 0xec, 0x5d, 0xc3
+
+function %bxor_i16_load(i16, i64) -> i16 {
+block0(v0: i16, v1: i64):
+    v2 = load.i16 v1+80
+    v3 = bxor v0, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   movzx rsi, word ptr [rsi+0x50]
+;   xor ax, si, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq 0x50(%rsi), %rsi ; trap: heap_oob
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x31, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+;; `sub` only has the `rm - reg` NDD form, so a loaded subtrahend uses the
+;; legacy encoding.
+function %isub_i64_load(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = load.i64 v1+80
+    v3 = isub v0, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov rax, rdi
+;   sub rax, qword ptr [rsi+0x50]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq %rdi, %rax
+;   subq 0x50(%rsi), %rax ; trap: heap_oob
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+;; Other callers of the `not`, `and`, `or`, `xor` and `neg` helpers.
+function %bnot_i128(i128) -> i128 {
+block0(v0: i128):
+    v1 = bnot v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   not rax, rdi
+;   not rdx, rsi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0xfc, 0x18, 0xf7, 0xd7, 0x62, 0xf4
+;   .byte 0xec, 0x18, 0xf7, 0xd6, 0x48, 0x89, 0xec, 0x5d
+;   .byte 0xc3
+
+function %bitselect_i64(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = bitselect v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   and rsi, rsi, rdi
+;   not rdi, rdi
+;   and r8, rdx, rdi
+;   or rax, r8, rsi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0xcc, 0x18, 0x21, 0xfe, 0x62, 0xf4
+;   .byte 0xc4, 0x18, 0xf7, 0xd7, 0x62, 0xf4, 0xbc, 0x18
+;   .byte 0x21, 0xfa, 0x62, 0xd4, 0xfc, 0x18, 0x09, 0xf0
+;   .byte 0x48, 0x89, 0xec, 0x5d, 0xc3
+
+function %bitselect_i128(i128, i128, i128) -> i128 {
+block0(v0: i128, v1: i128, v2: i128):
+    v3 = bitselect v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], r15
+; block0:
+;   mov r15, r9
+;   and r10, rdx, rdi
+;   and r9, rcx, rsi
+;   not r11, rdi
+;   not rcx, rsi
+;   and rax, r8, r11
+;   mov rdx, r15
+;   and rcx, rdx, rcx
+;   or rax, rax, r10
+;   or rdx, rcx, r9
+;   mov r15, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+;   subq $0x10, %rsp
+;   movq %r15, (%rsp)
+; block1: ; offset 0xc
+;   movq %r9, %r15
+;   .byte 0x62, 0xf4, 0xac, 0x18, 0x21, 0xfa, 0x62, 0xf4
+;   .byte 0xb4, 0x18, 0x21, 0xf1, 0x62, 0xf4, 0xa4, 0x18
+;   .byte 0xf7, 0xd7, 0x62, 0xf4, 0xf4, 0x18, 0xf7, 0xd6
+;   .byte 0x62, 0x54, 0xfc, 0x18, 0x21, 0xd8, 0x4c, 0x89
+;   .byte 0xfa, 0x62, 0xf4, 0xf4, 0x18, 0x21, 0xca, 0x62
+;   .byte 0x74, 0xfc, 0x18, 0x09, 0xd0, 0x62, 0x74, 0xec
+;   .byte 0x18, 0x09, 0xc9, 0x4c, 0x8b, 0x3c, 0x24, 0x48
+;   .byte 0x89, 0xec, 0x5d, 0xc3
+
+function %icmp_sge_zero_i32(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 0
+    v2 = icmp sge v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   not eax, edi
+;   shr eax, 0x1f
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0xf7, 0xd7, 0xc1, 0xe8
+;   .byte 0x1f, 0x48, 0x89, 0xec, 0x5d, 0xc3
+
+function %bmask_i64(i64) -> i64 {
+block0(v0: i64):
+    v1 = bmask.i64 v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   neg rdx, rdi
+;   mov rax, rdi
+;   sbb rax, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0xec, 0x18, 0xf7, 0xdf, 0x48, 0x89
+;   .byte 0xf8, 0x48, 0x1b, 0xc7, 0x48, 0x89, 0xec, 0x5d
+;   .byte 0xc3
+
+function %uadd_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = uadd_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   add eax, esi, edi
+;   setb dl
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x01, 0xfe, 0x0f, 0x92
+;   .byte 0xc2, 0x48, 0x89, 0xec, 0x5d, 0xc3
+
