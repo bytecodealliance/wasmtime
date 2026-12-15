@@ -479,10 +479,10 @@ fn concurrent_type_registry_modifications(config: &mut Config) -> Result<()> {
         Test::Func(|engine| FuncType::new(engine, [ValType::I32], [])),
         Test::Struct(|engine| StructType::new(engine, []).unwrap()),
         Test::Array(|engine| {
-            ArrayType::new(engine, FieldType::new(Mutability::Const, StorageType::I8))
+            ArrayType::new(engine, FieldType::new(Mutability::Const, StorageType::I8)).unwrap()
         }),
         Test::Array(|engine| {
-            ArrayType::new(engine, FieldType::new(Mutability::Var, StorageType::I8))
+            ArrayType::new(engine, FieldType::new(Mutability::Var, StorageType::I8)).unwrap()
         }),
         Test::Module(
             r#"

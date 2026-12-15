@@ -21,7 +21,7 @@ fn main() -> Result<()> {
 
     println!("Creating new `anyref` from i31...");
     let i31 = I31::wrapping_u32(1234);
-    let anyref = AnyRef::from_i31(&mut store, i31);
+    let anyref = AnyRef::from_i31(&mut store, i31).to_rooted(&mut store)?;
     assert!(anyref.is_i31(&store)?);
     assert_eq!(anyref.as_i31(&store)?, Some(i31));
 

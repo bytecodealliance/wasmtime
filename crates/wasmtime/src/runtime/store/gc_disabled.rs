@@ -30,4 +30,12 @@ impl StoreOpaque {
 
     #[inline]
     pub(crate) fn exit_gc_lifo_scope(&mut self, _scope: usize) {}
+
+    #[inline]
+    pub(crate) fn reserve_gc_lifo_roots(
+        &mut self,
+        _additional: usize,
+    ) -> Result<(), crate::OutOfMemory> {
+        Ok(())
+    }
 }

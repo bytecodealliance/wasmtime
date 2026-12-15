@@ -86,7 +86,7 @@ macro_rules! foreach_builtin_function {
             // Intern a `funcref` into the GC heap, returning its
             // `FuncRefTableId`.
             //
-            // This libcall may not GC.
+            // This libcall may not GC. It may trap on allocation failure.
             #[cfg(feature = "gc")]
             intern_func_ref_for_gc_heap(
                 vmctx: vmctx,
@@ -438,13 +438,15 @@ impl BuiltinFunctionIndex {
 
             // Failure here indicates GC heap corruption.
             (@get get_interned_func_ref pointer) => (TrapSentinel::NegativeOne);
+            // Interning a `funcref` can fail due to allocation failure; the
+            // result is otherwise a zero-extended `u32`.
+            (@get intern_func_ref_for_gc_heap u64) => (TrapSentinel::NegativeOne);
 
             // Call IDs are 32-bit, so a 64-bit -1 indicates a failed recording.
             (@get rr_enter u64) => (TrapSentinel::NegativeOne);
 
             // These libcalls can't trap
             (@get table_get_lazy_init_func_ref pointer) => (return None);
-            (@get intern_func_ref_for_gc_heap u64) => (return None);
             (@get intern_contref_for_gc_heap u64) => (return None);
             (@get is_subtype u32) => (return None);
             (@get ceil_f32 f32) => (return None);

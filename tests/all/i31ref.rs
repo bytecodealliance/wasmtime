@@ -55,7 +55,7 @@ fn always_pop_i31ref_lifo_roots() -> Result<()> {
 
     let anyref = {
         let mut scope = RootScope::new(&mut store);
-        AnyRef::from_i31(&mut scope, I31::wrapping_u32(42))
+        AnyRef::from_i31(&mut scope, I31::wrapping_u32(42)).to_rooted(&mut scope)?
     };
 
     // The anyref has left its rooting scope and been unrooted.
@@ -76,10 +76,10 @@ fn i31ref_to_raw_round_trip() -> Result<()> {
     // Should be able to round trip an `i31ref` to its raw representation and
     // back again even though we have not forced the allocation of the `GcStore`
     // yet.
-    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(42));
+    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(42)).to_rooted(&mut store)?;
     let raw = anyref.to_raw(&mut store)?;
     let anyref = AnyRef::from_raw(&mut store, raw).expect("should be non-null");
-    assert!(anyref.is_i31(&store)?);
+    assert!(anyref.as_i31(&store)?.is_some());
     assert_eq!(anyref.as_i31(&store)?.unwrap().get_u32(), 42);
 
     Ok(())
@@ -108,12 +108,12 @@ fn owned_rooted_i31ref_through_typed_wasm_func() -> Result<()> {
     )?;
 
     // No GC heap objects created; the store has no GcStore allocated yet.
-    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(42));
+    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(42)).to_rooted(&mut store)?;
     let owned = anyref.to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, Some(owned))?.unwrap();
     assert_eq!(
         result
-            .to_rooted(&mut store)
+            .to_rooted(&mut store)?
             .as_i31(&store)?
             .unwrap()
             .get_u32(),

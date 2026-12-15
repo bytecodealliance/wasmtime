@@ -20,9 +20,8 @@ use smallvec::{SmallVec, smallvec};
 use std::mem;
 use wasmtime_environ::{
     Collector, GcArrayLayout, GcLayout, GcStructLayout, GcTypeLayouts, I31_DISCRIMINANT,
-    ModuleInternedTypeIndex, PtrSize, TagIndex, TypeIndex, VMGcKind, WasmCompositeInnerType,
-    WasmHeapTopType, WasmHeapType, WasmRefType, WasmResult, WasmStorageType, WasmValType,
-    wasm_unsupported,
+    ModuleInternedTypeIndex, PtrSize, TagIndex, TypeIndex, VMGcKind, WasmHeapTopType, WasmHeapType,
+    WasmRefType, WasmResult, WasmStorageType, WasmValType, wasm_unsupported,
 };
 
 /// A trait for different collectors to emit any GC barriers they might require.
@@ -420,6 +419,42 @@ pub fn intern_func_ref(
     Ok(builder.ins().ireduce(ir::types::I32, func_ref_id))
 }
 
+/// Prepare `val`, of storage type `ty`, to be written into a field of a new,
+/// uninitialized GC object, with `write_field_at_addr(.., Initialized::No)`.
+///
+/// This performs any fallible conversion of the value up front, before the
+/// object is allocated, so that nothing between allocating the object and
+/// fully initializing it can trap. (If something did, the partially
+/// initialized object would already be in the GC heap.) Currently that means
+/// interning `funcref`s, which may fail on allocation failure; the resulting
+/// `FuncRefTableId` is what is written into the object.
+pub fn prepare_init_value(
+    func_env: &mut FuncEnvironment<'_>,
+    builder: &mut FunctionBuilder<'_>,
+    ty: &WasmStorageType,
+    val: ir::Value,
+) -> WasmResult<ir::Value> {
+    match ty {
+        WasmStorageType::Val(WasmValType::Ref(r)) if r.heap_type.top() == WasmHeapTopType::Func => {
+            intern_func_ref(func_env, builder, *r, val)
+        }
+        _ => Ok(val),
+    }
+}
+
+/// Like `prepare_init_value`, for each of `vals` with types `tys`.
+fn prepare_init_values<'a>(
+    func_env: &mut FuncEnvironment<'_>,
+    builder: &mut FunctionBuilder<'_>,
+    tys: impl ExactSizeIterator<Item = &'a WasmStorageType>,
+    vals: &[ir::Value],
+) -> WasmResult<StructFieldsVec> {
+    assert_eq!(tys.len(), vals.len());
+    tys.zip(vals)
+        .map(|(ty, val)| prepare_init_value(func_env, builder, ty, *val))
+        .collect()
+}
+
 fn intern_cont_ref(
     func_env: &mut FuncEnvironment<'_>,
     builder: &mut FunctionBuilder<'_>,
@@ -502,6 +537,10 @@ pub(crate) enum Initialized {
 
 /// Stores `new_val` into the field at `field_addr`, using the write barrier
 /// that `initialized` calls for.
+///
+/// When initializing a new object (`Initialized::No`), `new_val` must have
+/// been prepared with `prepare_init_value` before the object was allocated:
+/// initializing a field never traps.
 pub fn write_field_at_addr(
     func_env: &mut FuncEnvironment<'_>,
     builder: &mut FunctionBuilder<'_>,
@@ -528,8 +567,16 @@ pub fn write_field_at_addr(
         WasmStorageType::Val(WasmValType::Ref(r)) => match r.heap_type.top() {
             WasmHeapTopType::Func => {
                 // Convert the raw `funcref` into a `FuncRefTableId` for use in
-                // the GC heap and store the id in the field.
-                let func_ref_id = intern_func_ref(func_env, builder, r, new_val)?;
+                // the GC heap, unless this is initialization, in which case
+                // that was already done by `prepare_init_value`, and store the
+                // id in the field.
+                let func_ref_id = match initialized {
+                    Initialized::Yes => intern_func_ref(func_env, builder, r, new_val)?,
+                    Initialized::No => {
+                        assert_eq!(builder.func.dfg.value_type(new_val), ir::types::I32);
+                        new_val
+                    }
+                };
                 builder.ins().store(flags, func_ref_id, field_addr, 0);
             }
             WasmHeapTopType::Extern | WasmHeapTopType::Any | WasmHeapTopType::Exn => {
@@ -604,7 +651,7 @@ pub fn translate_struct_new_default(
         .iter()
         .map(|f| default_value(&mut builder.cursor(), func_env, &f.element_type))
         .collect::<StructFieldsVec>();
-    gc_compiler(func_env)?.alloc_struct(func_env, builder, struct_type_index, &fields)
+    translate_struct_new(func_env, builder, struct_type_index, &fields)
 }
 
 pub fn translate_struct_get(
@@ -803,15 +850,45 @@ pub fn translate_exn_new(
     tag_index: TagIndex,
     args: &[ir::Value],
 ) -> WasmResult<ir::Value> {
+    let interned_ty = func_env.module.tags[tag_index]
+        .exception
+        .unwrap_module_type_index();
+    let field_tys: SmallVec<[_; 8]> = func_env.types[interned_ty]
+        .composite_type
+        .inner
+        .struct_or_exn_fields()
+        .expect("exception type")
+        .map(|f| f.element_type)
+        .collect();
+    let args = prepare_init_values(func_env, builder, field_tys.iter(), args)?;
     let (instance_id, defined_tag_id) = func_env.get_instance_and_tag(builder, tag_index);
     gc_compiler(func_env)?.alloc_exn(
         func_env,
         builder,
         tag_index,
-        args,
+        &args,
         instance_id,
         defined_tag_id,
     )
+}
+
+/// Allocate and initialize a new struct with the given field values.
+pub fn translate_struct_new(
+    func_env: &mut FuncEnvironment<'_>,
+    builder: &mut FunctionBuilder<'_>,
+    struct_type_index: TypeIndex,
+    fields: &[ir::Value],
+) -> WasmResult<ir::Value> {
+    let interned_ty = func_env.module.types[struct_type_index].unwrap_module_type_index();
+    let field_tys: SmallVec<[_; 8]> = func_env.types[interned_ty]
+        .composite_type
+        .inner
+        .struct_or_exn_fields()
+        .expect("struct type")
+        .map(|f| f.element_type)
+        .collect();
+    let fields = prepare_init_values(func_env, builder, field_tys.iter(), fields)?;
+    gc_compiler(func_env)?.alloc_struct(func_env, builder, struct_type_index, &fields)
 }
 
 pub fn translate_exn_throw_ref(
@@ -903,10 +980,12 @@ pub fn translate_array_new(
         .array_new_per_element;
     let fuel = func_env.pre_translate_bulk_op(builder, len, cost);
 
+    let ty = func_env.module.types[array_type_index].unwrap_module_type_index();
+    let elem_ty = func_env.types.unwrap_array(ty)?.0.element_type;
+    let elem = prepare_init_value(func_env, builder, &elem_ty, elem)?;
     let result =
         gc_compiler(func_env)?.alloc_uninit_array(func_env, builder, array_type_index, len)?;
     let zero = builder.ins().iconst(ir::types::I32, 0);
-    let ty = func_env.module.types[array_type_index].unwrap_module_type_index();
     func_env.translate_entity_fill(
         builder,
         CheckedEntity::Array {
@@ -938,11 +1017,22 @@ pub fn translate_array_new_default(
     let fuel = func_env.pre_translate_bulk_op(builder, len, cost);
 
     let interned_ty = func_env.module.types[array_type_index].unwrap_module_type_index();
-    let array_ty = func_env.types.unwrap_array(interned_ty)?;
+    let elem_ty = func_env.types.unwrap_array(interned_ty)?.0.element_type;
+    // Prepare `funcref`s before allocating; see `prepare_init_value`.
+    let prepared_func_ref = match elem_ty {
+        WasmStorageType::Val(WasmValType::Ref(r)) if r.heap_type.top() == WasmHeapTopType::Func => {
+            let null = default_value(&mut builder.cursor(), func_env, &elem_ty);
+            Some(prepare_init_value(func_env, builder, &elem_ty, null)?)
+        }
+        _ => None,
+    };
     let result =
         gc_compiler(func_env)?.alloc_uninit_array(func_env, builder, array_type_index, len)?;
     log::trace!("translate_array_new_default(..) -> {result:?}");
-    let elem = default_value(&mut builder.cursor(), func_env, &array_ty.0.element_type);
+    let elem = match prepared_func_ref {
+        Some(elem) => elem,
+        None => default_value(&mut builder.cursor(), func_env, &elem_ty),
+    };
     let zero = builder.ins().iconst(ir::types::I32, 0);
     func_env.translate_entity_fill(
         builder,
@@ -969,11 +1059,17 @@ pub fn translate_array_new_fixed(
     let len = builder
         .ins()
         .iconst(ir::types::I32, i64::try_from(elems.len()).unwrap());
+    let ty = func_env.module.types[array_type_index].unwrap_module_type_index();
+    let array_ty = *func_env.types.unwrap_array(ty)?;
+    let elems = prepare_init_values(
+        func_env,
+        builder,
+        core::iter::repeat_n(&array_ty.0.element_type, elems.len()),
+        elems,
+    )?;
     let result =
         gc_compiler(func_env)?.alloc_uninit_array(func_env, builder, array_type_index, len)?;
     log::trace!("translate_array_new_fixed(..) -> {result:?}");
-    let ty = func_env.module.types[array_type_index].unwrap_module_type_index();
-    let array_ty = func_env.types.unwrap_array(ty)?;
 
     for (i, elem) in elems.iter().enumerate() {
         let index = builder
@@ -1554,14 +1650,14 @@ fn initialize_struct_fields(
     assert_eq!(field_offsets.len(), field_values.len());
 
     assert!(!func_env.types[struct_ty].composite_type.shared);
+    let inner = &func_env.types[struct_ty].composite_type.inner;
     // Struct and exception payloads use different alias region keys.
-    let (fields, is_exn) = match &func_env.types[struct_ty].composite_type.inner {
-        WasmCompositeInnerType::Struct(s) => (&s.fields, false),
-        WasmCompositeInnerType::Exn(e) => (&e.fields, true),
-        _ => panic!("Not a struct or exception type"),
-    };
-
-    let field_types: SmallVec<[_; 8]> = fields.iter().cloned().collect();
+    let is_exn = inner.is_exn();
+    let field_types: SmallVec<[_; 8]> = inner
+        .struct_or_exn_fields()
+        .expect("struct or exception type")
+        .cloned()
+        .collect();
     assert_eq!(field_types.len(), field_values.len());
 
     for (i, ((ty, val), offset)) in field_types
@@ -1968,14 +2064,47 @@ pub fn translate_array_new_entity(
     let interned_type_index = env.module.types[array_type_index].unwrap_module_type_index();
     env.translate_entity_bounds_check(builder, entity, entity_offset, len)?;
 
+    // Copying `funcref`s into an array interns each of them, which may trap,
+    // so we can't do that while initializing the array (see
+    // `prepare_init_value`). Instead, initialize the array with null
+    // `funcref`s, and then copy into the initialized array.
+    let elem_ty = env.types.unwrap_array(interned_type_index)?.0.element_type;
+    let is_func_ref_array = matches!(
+        elem_ty,
+        WasmStorageType::Val(WasmValType::Ref(r)) if r.heap_type.top() == WasmHeapTopType::Func
+    );
+    let null_func_ref = if is_func_ref_array {
+        let null = default_value(&mut builder.cursor(), env, &elem_ty);
+        Some(prepare_init_value(env, builder, &elem_ty, null)?)
+    } else {
+        None
+    };
+
     let array = gc_compiler(env)?.alloc_uninit_array(env, builder, array_type_index, len)?;
     let dst = builder.ins().iconst(ir::types::I32, 0);
+    let initialized = match null_func_ref {
+        Some(null) => {
+            env.translate_entity_fill(
+                builder,
+                CheckedEntity::Array {
+                    array,
+                    ty: interned_type_index,
+                    initialized: Initialized::No,
+                },
+                dst,
+                null,
+                len,
+            )?;
+            Initialized::Yes
+        }
+        None => Initialized::No,
+    };
     env.translate_entity_copy(
         builder,
         CheckedEntity::Array {
             array,
             ty: interned_type_index,
-            initialized: Initialized::No,
+            initialized,
         },
         entity,
         dst,

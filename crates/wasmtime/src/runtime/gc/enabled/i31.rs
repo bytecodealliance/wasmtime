@@ -59,7 +59,7 @@ use core::mem::MaybeUninit;
 /// // pack our `I31` argument into an `AnyRef` that is packed into a `Val`, and
 /// // then we need to do the opposite unpacking to extract the result.
 /// let i31 = I31::wrapping_u32(0x1234);
-/// let anyref = AnyRef::from_i31(&mut store, i31);
+/// let anyref = AnyRef::from_i31(&store, i31);
 /// let val = Val::from(anyref);
 /// let mut results = [Val::null_any_ref()];
 /// inc_i31.call(&mut store, &[val], &mut results)?;

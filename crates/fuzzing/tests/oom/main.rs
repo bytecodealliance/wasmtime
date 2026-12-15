@@ -1,3 +1,20 @@
+#[cfg(arc_try_new)]
+macro_rules! collector_tests {
+    ($($name:ident),* $(,)?) => {$(
+        mod $name {
+            use super::*;
+            #[test]
+            fn null() -> Result<()> {
+                super::$name(Collector::Null)
+            }
+            #[test]
+            fn copying() -> Result<()> {
+                super::$name(Collector::Copying)
+            }
+        }
+    )*};
+}
+
 mod arc;
 mod bforest_map;
 mod bforest_set;
@@ -14,10 +31,12 @@ mod config;
 mod engine;
 mod entity_set;
 mod error;
+mod exnref;
 mod fiber_stack;
 mod func;
 mod func_type;
 mod fuzz;
+mod gc;
 mod global;
 mod hash_map;
 mod hash_set;

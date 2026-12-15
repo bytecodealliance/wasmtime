@@ -1002,9 +1002,6 @@ impl CallThreadState {
         if store.has_debug_handler()
             && let Some(UnwindReason::Trap(Ok(trap))) = &unwind
         {
-            #[cfg(feature = "gc")]
-            use wasmtime_core::alloc::PanicOnOom;
-
             let result = match &trap.reason {
                 TrapReason::User(err) => {
                     let mut event = crate::DebugEvent::HostcallError(err);
@@ -1021,10 +1018,11 @@ impl CallThreadState {
                     // there, and if so then that's a different debug event than the
                     // `HostcallError`.
                     //
-                    // TODO(#12069): handle allocation failure here
+                    // If rooting the exception fails due to allocation failure,
+                    // then we fall back to reporting a `HostcallError` event.
                     #[cfg(feature = "gc")]
                     if err.is::<ThrownException>()
-                        && let Some(exn) = store.pending_exception_owned_rooted().panic_on_oom()
+                        && let Ok(Some(exn)) = store.pending_exception_owned_rooted()
                     {
                         event = crate::DebugEvent::Exception(exn.clone());
                     }
@@ -1586,7 +1584,7 @@ pub(crate) mod tls {
             modules: &ModuleRegistry,
             unwind: &dyn Unwind,
             gc_roots_list: &mut crate::vm::GcRootsList,
-        ) {
+        ) -> Result<(), crate::OutOfMemory> {
             let mut ptr = self.state;
             unsafe {
                 while let Some(state) = ptr.as_ref() {
@@ -1597,18 +1595,26 @@ pub(crate) mod tls {
                         continue;
                     }
 
-                    let _ = wasmtime_unwinder::visit_frames::<()>(
+                    let result = wasmtime_unwinder::visit_frames(
                         unwind,
                         state.old_last_wasm_exit_pc(),
                         state.old_last_wasm_exit_fp(),
                         state.old_last_wasm_entry_fp(),
-                        |frame| {
-                            StoreOpaque::trace_wasm_stack_frame(modules, gc_roots_list, frame);
-                            core::ops::ControlFlow::Continue(())
+                        |frame| match StoreOpaque::trace_wasm_stack_frame(
+                            modules,
+                            gc_roots_list,
+                            frame,
+                        ) {
+                            Ok(()) => core::ops::ControlFlow::Continue(()),
+                            Err(oom) => core::ops::ControlFlow::Break(oom),
                         },
                     );
+                    if let core::ops::ControlFlow::Break(oom) = result {
+                        return Err(oom);
+                    }
                 }
             }
+            Ok(())
         }
     }
 

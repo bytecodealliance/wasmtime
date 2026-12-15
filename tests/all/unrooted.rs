@@ -10,7 +10,7 @@ fn struct_pre(store: impl AsContextMut, fields: &[StorageType]) -> Result<Struct
             .iter()
             .map(|ty| FieldType::new(Mutability::Var, ty.clone())),
     )?;
-    Ok(StructRefPre::new(store, ty))
+    Ok(StructRefPre::new(store, ty)?)
 }
 
 fn anyref_field() -> StorageType {
@@ -110,8 +110,8 @@ fn read_gc_heap_graph_with_shared_store() -> Result<()> {
     let array_ty = ArrayType::new(
         store_mut.engine(),
         FieldType::new(Mutability::Var, anyref_field()),
-    );
-    let array_pre = ArrayRefPre::new(&mut store_mut, array_ty);
+    )?;
+    let array_pre = ArrayRefPre::new(&mut store_mut, array_ty)?;
     let array = ArrayRef::new(&mut store_mut, &array_pre, &outer.into(), 2)?;
     let store: &Store<()> = &store_mut;
     assert_eq!(array.elems(store)?.len(), 2);
@@ -273,7 +273,9 @@ fn unrooted_is_invalidated_when_its_root_is_dropped() -> Result<()> {
 #[test]
 fn unrooted_i31_is_always_valid() -> Result<()> {
     let mut store = gc_store()?;
-    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_u32(7)).to_unrooted(&store)?;
+    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_u32(7))
+        .to_rooted(&mut store)?
+        .to_unrooted(&store)?;
     new_struct(&mut store, 1)?;
     store.gc(None)?;
     assert!(i31.is_valid(&store));
@@ -347,8 +349,8 @@ fn getters_return_unrooted_references() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Var, anyref_field()),
-    );
-    let array_pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let array_pre = ArrayRefPre::new(&mut store, array_ty)?;
     let array = ArrayRef::new(&mut store, &array_pre, &inner.into(), 2)?;
     let elem = array.get(&mut store, 1)?;
     assert_unrooted_ref_to(&mut store, elem.unwrap_anyref(), inner)?;
@@ -379,8 +381,8 @@ fn mutating_apis_reject_unrooted_values() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Var, anyref_field()),
-    );
-    let array_pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let array_pre = ArrayRefPre::new(&mut store, array_ty)?;
     ArrayRef::new(&mut store, &array_pre, &unrooted, 3)
         .unwrap_err()
         .assert_contains("unrooted element value");

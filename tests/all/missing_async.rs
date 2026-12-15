@@ -228,8 +228,8 @@ async fn async_disallows_array_ref_new() -> Result<()> {
     let ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Var, StorageType::I8),
-    );
-    let pre = ArrayRefPre::new(&mut store, ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, ty)?;
     assert!(ArrayRef::new(&mut store, &pre, &Val::I32(0), 10).is_err());
     ArrayRef::new_async(&mut store, &pre, &Val::I32(0), 10).await?;
     Ok(())
@@ -241,8 +241,8 @@ async fn async_disallows_array_ref_new_fixed() -> Result<()> {
     let ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Var, StorageType::I8),
-    );
-    let pre = ArrayRefPre::new(&mut store, ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, ty)?;
     assert!(ArrayRef::new_fixed(&mut store, &pre, &[Val::I32(0)]).is_err());
     ArrayRef::new_fixed_async(&mut store, &pre, &[Val::I32(0)]).await?;
     Ok(())
@@ -252,7 +252,7 @@ async fn async_disallows_array_ref_new_fixed() -> Result<()> {
 async fn async_disallows_exnref_new() -> Result<()> {
     let mut store = async_limiter_store();
     let ty = ExnType::new(store.engine(), [])?;
-    let pre = ExnRefPre::new(&mut store, ty);
+    let pre = ExnRefPre::new(&mut store, ty)?;
     let fty = FuncType::new(store.engine(), [], []);
     let tag = Tag::new(&mut store, &TagType::new(fty))?;
     assert!(ExnRef::new(&mut store, &pre, &tag, &[]).is_err());
@@ -275,7 +275,7 @@ async fn async_disallows_structref_new() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Var, StorageType::I8)],
     )?;
-    let pre = StructRefPre::new(&mut store, ty);
+    let pre = StructRefPre::new(&mut store, ty)?;
     assert!(StructRef::new(&mut store, &pre, &[Val::I32(0)]).is_err());
     StructRef::new_async(&mut store, &pre, &[Val::I32(0)]).await?;
     Ok(())

@@ -16,10 +16,7 @@
 use crate::bail_bug;
 use crate::prelude::*;
 use core::any::Any;
-use wasmtime_core::{
-    alloc::PanicOnOom,
-    slab::{Id, Slab},
-};
+use wasmtime_core::slab::{Id, Slab};
 
 /// Side table for each `externref`'s host data value.
 #[derive(Default)]
@@ -63,12 +60,20 @@ fn deref_box_mut<T: ?Sized>(b: &mut Box<T>) -> &mut T {
 
 impl ExternRefHostDataTable {
     /// Allocate a new `externref` host data value.
-    pub fn alloc(&mut self, value: Box<dyn Any + Send + Sync>) -> ExternRefHostDataId {
-        // TODO(#12069): handle allocation failure here
-        let id = self.slab.alloc(value).panic_on_oom();
+    ///
+    /// On allocation failure, returns `value` back to the caller along with the
+    /// error.
+    pub fn alloc(
+        &mut self,
+        value: Box<dyn Any + Send + Sync>,
+    ) -> Result<ExternRefHostDataId, (Box<dyn Any + Send + Sync>, OutOfMemory)> {
+        if let Err(oom) = self.slab.reserve(1) {
+            return Err((value, oom));
+        }
+        let id = self.slab.alloc(value).expect("reserved capacity");
         let id = ExternRefHostDataId(id);
         log::trace!("allocated new externref host data: {id:?}");
-        id
+        Ok(id)
     }
 
     /// Deallocate an `externref` host data value.
@@ -107,7 +112,7 @@ mod tests {
         let mut table = ExternRefHostDataTable::default();
 
         let x = 42_u32;
-        let id = table.alloc(Box::new(x));
+        let id = table.alloc(Box::new(x)).ok().unwrap();
         assert!(table.get(id).unwrap().is::<u32>());
         assert_eq!(*table.get(id).unwrap().downcast_ref::<u32>().unwrap(), 42);
         assert!(table.get_mut(id).unwrap().is::<u32>());

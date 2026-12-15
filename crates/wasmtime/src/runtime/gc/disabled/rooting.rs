@@ -147,7 +147,7 @@ impl<C> RootScope<C>
 where
     C: AsContextMut,
 {
-    pub fn reserve(&mut self, _additional: usize) {
+    pub fn reserve(&mut self, _additional: usize) -> Result<()> {
         match self.inner {}
     }
 }
@@ -204,7 +204,7 @@ where
         match self.inner {}
     }
 
-    pub fn to_rooted(&self, _context: impl AsContextMut) -> Rooted<T> {
+    pub fn to_rooted(&self, _context: impl AsContextMut) -> Result<Rooted<T>> {
         match self.inner {}
     }
 

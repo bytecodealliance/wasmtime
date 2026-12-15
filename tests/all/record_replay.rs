@@ -2353,7 +2353,7 @@ async fn guest_exceptions_are_replayed() -> Result<()> {
         // second one pending.
         let err = throw.call(&mut store, 7).unwrap_err();
         assert!(err.is::<ThrownException>());
-        let exn = store.take_pending_exception().unwrap();
+        let exn = store.take_pending_exception()?.unwrap();
         assert_eq!(exn.field(&store, 0)?.unwrap_i32(), 7);
         assert!(
             throw
@@ -2517,7 +2517,7 @@ fn host_allocation_of_gc_objects_poisons_the_recording() -> Result<()> {
             StorageType::ValType(ValType::I32),
         )],
     )?;
-    let pre = StructRefPre::new(&mut store, ty);
+    let pre = StructRefPre::new(&mut store, ty)?;
     assert!(StructRef::new(&mut store, &pre, &[Val::I32(1)]).is_err());
     let err = store.finish_recording().err().unwrap().to_string();
     assert!(err.contains("host allocation of GC objects"), "{err}");

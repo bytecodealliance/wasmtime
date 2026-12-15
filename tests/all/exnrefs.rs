@@ -54,7 +54,7 @@ fn exn_objects() -> Result<()> {
     let tag = Tag::new(&mut store, &exntype.tag_type()).unwrap();
 
     // Create an allocator for the exn type.
-    let allocator = ExnRefPre::new(&mut store, exntype);
+    let allocator = ExnRefPre::new(&mut store, exntype)?;
 
     {
         let mut scope = RootScope::new(&mut store);
@@ -111,7 +111,7 @@ fn host_exnref_has_trace_info_for_gc() -> Result<()> {
         // Allocate a host exnref object in a nested scope and put it into the
         // module that was just allocated.
         let exn_ty = ExnType::new(&engine, [ValType::I32])?;
-        let exnpre = ExnRefPre::new(&mut store, exn_ty.clone());
+        let exnpre = ExnRefPre::new(&mut store, exn_ty.clone())?;
         let tag = Tag::new(&mut store, &exn_ty.tag_type())?;
         {
             let mut scope = RootScope::new(&mut store);

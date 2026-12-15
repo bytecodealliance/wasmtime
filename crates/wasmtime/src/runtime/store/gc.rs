@@ -13,7 +13,7 @@ use crate::vm::{
     StoreGcHostAllocTypes, TraceInfo, VMGcRef,
 };
 use crate::{
-    Engine, ExnRef, GcHeapOutOfMemory, Result, Rooted, Store, StoreContextMut, Tag,
+    Engine, ExnRef, GcHeapOutOfMemory, OutOfMemory, Result, Rooted, Store, StoreContextMut, Tag,
     ThrownException, bail,
 };
 use core::fmt;
@@ -155,7 +155,14 @@ impl<T> Store<T> {
     /// This method is useful to implement ad-hoc exception plumbing
     /// in various ways, but for the most idiomatic handling, see
     /// [`StoreContextMut::throw`].
-    pub fn take_pending_exception(&mut self) -> Option<Rooted<ExnRef>> {
+    ///
+    /// # Errors
+    ///
+    /// This function will return an [`OutOfMemory`](crate::OutOfMemory)
+    /// error when memory allocation fails, in which case the exception
+    /// remains pending. See the `OutOfMemory` type's documentation for
+    /// details on Wasmtime's out-of-memory handling.
+    pub fn take_pending_exception(&mut self) -> Result<Option<Rooted<ExnRef>>> {
         self.inner.take_pending_exception_rooted()
     }
 }
@@ -197,7 +204,7 @@ impl<'a, T> StoreContextMut<'a, T> {
     ///
     /// See [`Store::take_pending_exception`] for more details.
     #[cfg(feature = "gc")]
-    pub fn take_pending_exception(&mut self) -> Option<Rooted<ExnRef>> {
+    pub fn take_pending_exception(&mut self) -> Result<Option<Rooted<ExnRef>>> {
         self.0.inner.take_pending_exception_rooted()
     }
 }
@@ -234,7 +241,18 @@ impl StoreOpaque {
         let mut scope = crate::OpaqueRootScope::new(self);
         scope.trim_gc_liveness_flags(true);
         let store_id = scope.id();
-        let root = root.map(|r| scope.gc_roots_mut().push_lifo_root(store_id, r));
+        let root = match root {
+            None => None,
+            Some(r) => match scope.gc_roots_mut().push_lifo_root(store_id, r) {
+                Ok(index) => Some(index),
+                Err((r, oom)) => {
+                    if let Some(gc_store) = scope.optional_gc_store_mut() {
+                        gc_store.drop_gc_ref(r);
+                    }
+                    return Err(oom.into());
+                }
+            },
+        };
 
         scope
             .collect_and_maybe_grow_gc_heap(limiter, bytes_needed, asyncness)
@@ -489,11 +507,27 @@ impl StoreOpaque {
 
     /// Takes the pending exception of the store, yielding ownership of its
     /// reference to the `Rooted` that's returned.
-    fn take_pending_exception_rooted(&mut self) -> Option<Rooted<ExnRef>> {
-        let vmexnref = self.gc_data.pending_exception.take()?;
+    ///
+    /// On allocation failure, the exception remains pending.
+    fn take_pending_exception_rooted(&mut self) -> Result<Option<Rooted<ExnRef>>> {
+        if self.gc_data.pending_exception.is_none() {
+            return Ok(None);
+        }
+        // Reserve space for the new root before taking the exception, so that
+        // rooting it can't fail after we've taken it.
+        self.gc_data.gc_roots.reserve_lifo_roots(1)?;
+        let vmexnref = self.gc_data.pending_exception.take().unwrap();
         debug_assert!(vmexnref.is_exnref(&**self.unwrap_gc_store().gc_heap.get()));
         let mut nogc = AutoAssertNoGc::new(self);
-        Some(Rooted::new(&mut nogc, vmexnref))
+        Ok(Some(Rooted::new(&mut nogc, vmexnref)?))
+    }
+
+    /// Drops the pending exception, if any.
+    #[cfg(feature = "rr")]
+    pub(crate) fn clear_pending_exception(&mut self) {
+        if let Some(exn) = self.gc_data.pending_exception.take() {
+            self.unwrap_gc_store_mut().drop_gc_ref(exn);
+        }
     }
 
     /// Returns the (instance,tag) pair that the pending exception in this
@@ -605,26 +639,30 @@ impl StoreOpaque {
         // call mutable methods on `self`.
         let mut roots = core::mem::take(&mut self.gc_data.gc_roots_list);
 
-        self.trace_roots(&mut roots, asyncness).await;
-        self.gc_store
-            .as_mut()
-            .unwrap()
-            .gc(
-                asyncness,
-                unsafe { roots.iter() },
-                &self.modules,
-                &self.gc_data.gc_host_alloc_types,
-                // TODO: Once `Config` has an optional `AsyncFn` field for
-                // yielding to the current async runtime
-                // (e.g. `tokio::task::yield_now`), use that if set; otherwise
-                // fall back to the runtime-agnostic code.
-                yield_now,
-            )
-            .await?;
+        let result = async {
+            self.trace_roots(&mut roots, asyncness).await?;
+            self.gc_store
+                .as_mut()
+                .unwrap()
+                .gc(
+                    asyncness,
+                    unsafe { roots.iter() },
+                    &self.modules,
+                    &self.gc_data.gc_host_alloc_types,
+                    // TODO: Once `Config` has an optional `AsyncFn` field for
+                    // yielding to the current async runtime
+                    // (e.g. `tokio::task::yield_now`), use that if set;
+                    // otherwise fall back to the runtime-agnostic code.
+                    yield_now,
+                )
+                .await
+        }
+        .await;
 
         // Restore the GC roots for the next GC.
         roots.clear();
         self.gc_data.gc_roots_list = roots;
+        result?;
 
         if log::log_enabled!(log::Level::Trace) {
             let gc_store = self.gc_store.as_ref().unwrap();
@@ -641,50 +679,55 @@ impl StoreOpaque {
         Ok(())
     }
 
-    async fn trace_roots(&mut self, gc_roots_list: &mut GcRootsList, asyncness: Asyncness) {
+    async fn trace_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+        asyncness: Asyncness,
+    ) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots");
 
         // We shouldn't have any leftover, stale GC roots.
         assert!(gc_roots_list.is_empty());
 
-        self.trace_wasm_stack_roots(gc_roots_list);
+        self.trace_wasm_stack_roots(gc_roots_list)?;
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
 
         #[cfg(feature = "stack-switching")]
         {
-            self.trace_wasm_continuation_roots(gc_roots_list);
+            self.trace_wasm_continuation_roots(gc_roots_list)?;
             if asyncness != Asyncness::No {
                 self.yield_now().await;
             }
         }
 
-        self.trace_vmctx_roots(gc_roots_list);
+        self.trace_vmctx_roots(gc_roots_list)?;
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
 
-        self.trace_instance_roots(gc_roots_list);
+        self.trace_instance_roots(gc_roots_list)?;
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
 
-        self.trace_user_roots(gc_roots_list);
+        self.trace_user_roots(gc_roots_list)?;
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
 
-        self.trace_pending_exception_roots(gc_roots_list);
+        self.trace_pending_exception_roots(gc_roots_list)?;
 
-        log::trace!("End trace GC roots")
+        log::trace!("End trace GC roots");
+        Ok(())
     }
 
     pub(crate) fn trace_wasm_stack_frame(
         modules: &ModuleRegistry,
         gc_roots_list: &mut GcRootsList,
         frame: Frame,
-    ) {
+    ) -> Result<(), OutOfMemory> {
         let pc = frame.pc();
         debug_assert!(pc != 0, "we should always get a valid PC for Wasm frames");
 
@@ -713,7 +756,7 @@ impl StoreOpaque {
             let sp = unsafe { stack_map.sp(fp) };
             for stack_slot in unsafe { stack_map.live_gc_refs(sp) } {
                 unsafe {
-                    Self::trace_wasm_stack_slot(gc_roots_list, stack_slot);
+                    Self::trace_wasm_stack_slot(gc_roots_list, stack_slot)?;
                 }
             }
         }
@@ -722,13 +765,18 @@ impl StoreOpaque {
         if let Some(frame_table) = code.frame_table() {
             for stack_slot in crate::debug::gc_refs_in_frame(frame_table, offset, fp) {
                 unsafe {
-                    Self::trace_wasm_stack_slot(gc_roots_list, stack_slot);
+                    Self::trace_wasm_stack_slot(gc_roots_list, stack_slot)?;
                 }
             }
         }
+
+        Ok(())
     }
 
-    unsafe fn trace_wasm_stack_slot(gc_roots_list: &mut GcRootsList, stack_slot: *mut u32) {
+    unsafe fn trace_wasm_stack_slot(
+        gc_roots_list: &mut GcRootsList,
+        stack_slot: *mut u32,
+    ) -> Result<(), OutOfMemory> {
         let raw: u32 = unsafe { core::ptr::read(stack_slot) };
         log::trace!("Stack slot @ {stack_slot:p} = {raw:#x}");
 
@@ -736,18 +784,29 @@ impl StoreOpaque {
         if gc_ref.is_some() {
             unsafe {
                 gc_roots_list
-                    .add_wasm_stack_root(SendSyncPtr::new(NonNull::new(stack_slot).unwrap()));
+                    .add_wasm_stack_root(SendSyncPtr::new(NonNull::new(stack_slot).unwrap()))?;
             }
         }
+        Ok(())
     }
 
-    fn trace_wasm_stack_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_wasm_stack_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+    ) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: Wasm stack");
 
+        let mut result = Ok(());
         Backtrace::trace(self, |frame| {
-            Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame);
-            core::ops::ControlFlow::Continue(())
+            match Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame) {
+                Ok(()) => core::ops::ControlFlow::Continue(()),
+                Err(oom) => {
+                    result = Err(oom);
+                    core::ops::ControlFlow::Break(())
+                }
+            }
         });
+        result?;
 
         #[cfg(feature = "component-model-async")]
         if self.concurrency_support() {
@@ -761,24 +820,31 @@ impl StoreOpaque {
                 .components
                 .task_state_mut()
                 .concurrent_state_mut()
-                .trace_fiber_roots(modules, unwind, gc_roots_list);
+                .trace_fiber_roots(modules, unwind, gc_roots_list)?;
         }
 
-        self.rr_trace_parked_roots(gc_roots_list);
+        self.rr_trace_parked_roots(gc_roots_list)?;
 
         log::trace!("End trace GC roots :: Wasm stack");
+        Ok(())
     }
 
     #[cfg(feature = "stack-switching")]
-    fn trace_wasm_continuation_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_wasm_continuation_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+    ) -> Result<(), OutOfMemory> {
         use crate::vm::{VMPayloads, VMStackState, ValRaw};
 
-        unsafe fn trace_payload_roots(gc_roots_list: &mut GcRootsList, payloads: &VMPayloads) {
+        unsafe fn trace_payload_roots(
+            gc_roots_list: &mut GcRootsList,
+            payloads: &VMPayloads,
+        ) -> Result<(), OutOfMemory> {
             let gc_ref_data = payloads.gc_ref_data;
             let payloads = &payloads.buffer;
             assert!(payloads.length <= payloads.capacity);
             let Some(gc_ref_data) = gc_ref_data else {
-                return;
+                return Ok(());
             };
             let gc_ref_data = gc_ref_data.as_ptr();
             let data = payloads
@@ -791,10 +857,11 @@ impl StoreOpaque {
                 if marker == wasmtime_environ::CONTINUATION_PAYLOAD_GC_REF {
                     let slot = unsafe { data.cast::<ValRaw>().add(index).cast::<u32>() };
                     unsafe {
-                        StoreOpaque::trace_wasm_stack_slot(gc_roots_list, slot);
+                        StoreOpaque::trace_wasm_stack_slot(gc_roots_list, slot)?;
                     }
                 }
             }
+            Ok(())
         }
 
         log::trace!("Begin trace GC roots :: continuations");
@@ -805,12 +872,19 @@ impl StoreOpaque {
             match state {
                 VMStackState::Suspended => {
                     unsafe {
-                        trace_payload_roots(gc_roots_list, &continuation.values);
+                        trace_payload_roots(gc_roots_list, &continuation.values)?;
                     }
+                    let mut result = Ok(());
                     Backtrace::trace_suspended_continuation(self, continuation.deref(), |frame| {
-                        Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame);
-                        core::ops::ControlFlow::Continue(())
+                        match Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame) {
+                            Ok(()) => core::ops::ControlFlow::Continue(()),
+                            Err(oom) => {
+                                result = Err(oom);
+                                core::ops::ControlFlow::Break(())
+                            }
+                        }
                     });
+                    result?;
                 }
                 VMStackState::Running => {
                     // Handled by `trace_wasm_stack_roots`.
@@ -821,7 +895,7 @@ impl StoreOpaque {
                     // further along in the chain, nothing required at this point.
                 }
                 VMStackState::Fresh => unsafe {
-                    trace_payload_roots(gc_roots_list, &continuation.args);
+                    trace_payload_roots(gc_roots_list, &continuation.args)?;
                 },
                 VMStackState::Returned | VMStackState::Trapped => {
                     // Terminal continuations have no live GC values.
@@ -830,16 +904,18 @@ impl StoreOpaque {
         }
 
         log::trace!("End trace GC roots :: continuations");
+        Ok(())
     }
 
-    fn trace_vmctx_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_vmctx_roots(&mut self, gc_roots_list: &mut GcRootsList) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: vmctx");
-        self.for_each_global(|store, global| global.trace_root(store, gc_roots_list));
-        self.for_each_table(|store, table| table.trace_roots(store, gc_roots_list));
+        self.try_for_each_global(|store, global| global.trace_root(store, gc_roots_list))?;
+        self.try_for_each_table(|store, table| table.trace_roots(store, gc_roots_list))?;
         log::trace!("End trace GC roots :: vmctx");
+        Ok(())
     }
 
-    fn trace_instance_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_instance_roots(&mut self, gc_roots_list: &mut GcRootsList) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: instance");
         for (_id, instance) in &mut self.instances {
             // SAFETY: the instance's GC roots will remain valid for the
@@ -848,26 +924,32 @@ impl StoreOpaque {
                 instance
                     .handle
                     .get_mut()
-                    .trace_element_segment_roots(gc_roots_list);
+                    .trace_element_segment_roots(gc_roots_list)?;
             }
         }
         log::trace!("End trace GC roots :: instance");
+        Ok(())
     }
 
-    fn trace_user_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_user_roots(&mut self, gc_roots_list: &mut GcRootsList) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: user");
-        self.gc_data.gc_roots.trace_roots(gc_roots_list);
+        self.gc_data.gc_roots.trace_roots(gc_roots_list)?;
         log::trace!("End trace GC roots :: user");
+        Ok(())
     }
 
-    fn trace_pending_exception_roots(&mut self, gc_roots_list: &mut GcRootsList) {
+    fn trace_pending_exception_roots(
+        &mut self,
+        gc_roots_list: &mut GcRootsList,
+    ) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: pending exception");
         if let Some(pending_exception) = self.gc_data.pending_exception.as_mut() {
             unsafe {
-                gc_roots_list.add_vmgcref_root(pending_exception.into(), "Pending exception");
+                gc_roots_list.add_vmgcref_root(pending_exception.into(), "Pending exception")?;
             }
         }
         log::trace!("End trace GC roots :: pending exception");
+        Ok(())
     }
 
     /// Insert a host-allocated GC type into this store.
@@ -882,15 +964,22 @@ impl StoreOpaque {
     /// Panics if `ty` was not registered with this store's engine. The types
     /// here are keyed by their `VMSharedTypeIndex`, which only means anything
     /// within the engine that assigned it.
-    pub(crate) fn insert_gc_host_alloc_type(&mut self, ty: RegisteredType) {
+    pub(crate) fn insert_gc_host_alloc_type(
+        &mut self,
+        ty: RegisteredType,
+    ) -> Result<(), crate::OutOfMemory> {
         assert!(
             Engine::same(self.engine(), ty.engine()),
             "type used with wrong engine"
         );
-        let trace_info = ty.layout().map(TraceInfo::new);
+        if self.gc_data.gc_host_alloc_types.contains_key(&ty.index()) {
+            return Ok(());
+        }
+        let trace_info = ty.layout().map(TraceInfo::new).transpose()?;
         self.gc_data
             .gc_host_alloc_types
-            .insert(ty.index(), (ty, trace_info));
+            .insert(ty.index(), (ty, trace_info))?;
+        Ok(())
     }
 
     /// Performs a lazy allocation of the `GcStore` within this store, returning
@@ -1001,6 +1090,14 @@ impl StoreOpaque {
     #[inline]
     pub(crate) fn gc_roots_mut(&mut self) -> &mut RootSet {
         &mut self.gc_data.gc_roots
+    }
+
+    /// Reserve capacity for `additional` more LIFO GC roots.
+    pub(crate) fn reserve_gc_lifo_roots(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), crate::OutOfMemory> {
+        self.gc_data.gc_roots.reserve_lifo_roots(additional)
     }
 
     #[inline]

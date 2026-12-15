@@ -243,7 +243,7 @@ fn i31ref_table_grow() -> Result<()> {
             assert!(table.get(&mut store, i).is_none());
         }
         let expected = I31::wrapping_u32(42);
-        let grow_val = AnyRef::from_i31(&mut store, expected);
+        let grow_val = AnyRef::from_i31(&mut store, expected).to_rooted(&mut store)?;
         table.grow(&mut store, 10, grow_val.into())?;
         for i in 10..20 {
             let actual = table.get(&mut store, i).unwrap();
@@ -279,7 +279,7 @@ fn i31ref_table_fill() -> Result<()> {
     let table = Table::new(&mut store, table_ty, Ref::Any(None))?;
 
     let expected = I31::wrapping_u32(42);
-    let fill_val = AnyRef::from_i31(&mut store, expected);
+    let fill_val = AnyRef::from_i31(&mut store, expected).to_rooted(&mut store)?;
     let dst = 3;
     let len = 4;
     table.fill(&mut store, dst, fill_val.into(), len)?;
@@ -324,7 +324,7 @@ fn i31ref_table_copy() -> Result<()> {
     let dst_table = Table::new(&mut store, table_ty.clone(), Ref::Any(None))?;
 
     let expected = I31::wrapping_u32(42);
-    let init_val = AnyRef::from_i31(&mut store, expected);
+    let init_val = AnyRef::from_i31(&mut store, expected).to_rooted(&mut store)?;
     let src_table = Table::new(&mut store, table_ty, init_val.into())?;
 
     let dst_index = 1;

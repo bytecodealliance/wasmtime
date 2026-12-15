@@ -406,7 +406,7 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
         &'a mut self,
         roots: GcRootsIter<'a>,
         trace_state: &'a mut GcStoreTraceState<'b>,
-    ) -> Box<dyn GarbageCollection + 'a>
+    ) -> Result<Box<dyn GarbageCollection + 'a>, OutOfMemory>
     where
         'b: 'a;
 
@@ -584,7 +584,7 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
 /// This is effectively a builder for a `GcRootsIter` that will be given to a GC
 /// heap when it is time to perform garbage collection.
 #[derive(Default)]
-pub struct GcRootsList(Vec<RawGcRoot>);
+pub struct GcRootsList(TryVec<RawGcRoot>);
 
 // Ideally these `*mut`s would be `&mut`s and we wouldn't need as much of this
 // machinery around `GcRootsList`, `RawGcRoot`, `GcRoot`, and `GcRootIter` but
@@ -623,7 +623,10 @@ impl GcRootsList {
     /// The pointer must be to a valid stack-map slot on the Wasm stack and must
     /// remain valid while registered within this `GcRootsList`.
     #[inline]
-    pub unsafe fn add_wasm_stack_root(&mut self, ptr_to_root: SendSyncPtr<u32>) {
+    pub unsafe fn add_wasm_stack_root(
+        &mut self,
+        ptr_to_root: SendSyncPtr<u32>,
+    ) -> Result<(), OutOfMemory> {
         unsafe {
             log::trace!(
                 "Adding Wasm stack root: {:#p} -> {:#p}",
@@ -632,7 +635,7 @@ impl GcRootsList {
             );
             debug_assert!(VMGcRef::from_raw_u32(*ptr_to_root.as_ref()).is_some());
         }
-        self.0.push(RawGcRoot::Stack(ptr_to_root));
+        self.0.push(RawGcRoot::Stack(ptr_to_root))
     }
 
     /// Add a GC root to this list.
@@ -642,7 +645,11 @@ impl GcRootsList {
     /// The pointer must be to a valid `VMGcRef` and must remain valid while
     /// registered within this `GcRootsList`.
     #[inline]
-    pub unsafe fn add_vmgcref_root(&mut self, ptr_to_root: SendSyncPtr<VMGcRef>, why: &str) {
+    pub unsafe fn add_vmgcref_root(
+        &mut self,
+        ptr_to_root: SendSyncPtr<VMGcRef>,
+        why: &str,
+    ) -> Result<(), OutOfMemory> {
         unsafe {
             log::trace!(
                 "Adding VMGcRef root: {why}: {:#p}",
@@ -659,7 +666,11 @@ impl GcRootsList {
     /// The pointer must be to a valid `ValRaw` that is a GC reference and must
     /// remain valid while registered within this `GcRootsList`.
     #[inline]
-    pub unsafe fn add_val_raw_root(&mut self, ptr_to_root: SendSyncPtr<ValRaw>, why: &str) {
+    pub unsafe fn add_val_raw_root(
+        &mut self,
+        ptr_to_root: SendSyncPtr<ValRaw>,
+        why: &str,
+    ) -> Result<(), OutOfMemory> {
         unsafe {
             log::trace!(
                 "Adding ValRaw root: {why}: {:#x}",

@@ -801,6 +801,11 @@ impl TypeRegistryInner {
                 iter_entity_range(module_group.clone()).map(|ty| types[ty].try_clone()),
             )?;
 
+            // Push the entry right away, so that our caller cleans it up if we
+            // fail below.
+            entries.push(entry).expect("reserved capacity");
+            let entry = entries.last().unwrap();
+
             // Update the module-to-engine map with this rec group's
             // newly-registered types.
             for (module_ty, engine_ty) in
@@ -813,12 +818,11 @@ impl TypeRegistryInner {
                     .type_to_gc_layout
                     .get(*engine_ty)
                     .and_then(|l| l.as_ref())
-                    .map(TraceInfo::new);
+                    .map(TraceInfo::new)
+                    .transpose()?;
                 let module_ty3 = trace_info.push(info).expect("reserved capacity");
                 assert_eq!(module_ty, module_ty3);
             }
-
-            entries.push(entry).expect("reserved capacity");
         }
 
         Ok(())

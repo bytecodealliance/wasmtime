@@ -312,10 +312,14 @@ impl<T: GcRef> MaybeRooted<T> {
     /// checked that it is valid (with `try_gc_ref`), as part of rooting several
     /// references at once; see `Unrooted::unchecked_gc_ref` for the
     /// conditions.
-    pub(crate) fn ensure_rooted_unchecked(&mut self, store: &mut AutoAssertNoGc<'_>) {
+    pub(crate) fn ensure_rooted_unchecked(
+        &mut self,
+        store: &mut AutoAssertNoGc<'_>,
+    ) -> Result<(), OutOfMemory> {
         if let MaybeRooted::Unrooted(r) = self {
-            *self = MaybeRooted::Rooted(r.to_rooted_unchecked(store));
+            *self = MaybeRooted::Rooted(r.to_rooted_unchecked(store)?);
         }
+        Ok(())
     }
 
     /// The referenced object, cloned for storing it somewhere, if this
@@ -328,7 +332,22 @@ impl<T: GcRef> MaybeRooted<T> {
     ///
     /// Panics if this reference is associated with a different store.
     pub(crate) fn try_clone_gc_ref(&self, store: &mut AutoAssertNoGc<'_>) -> Result<VMGcRef> {
-        self.validate_rooted()?.try_clone_gc_ref(store)
+        match self {
+            // An `i31` isn't an object in the GC heap, and so it can be stored
+            // without being rooted.
+            MaybeRooted::Unrooted(r) if r.is_i31() => Ok(r.gc_ref(store)?.unchecked_copy()),
+            _ => self.validate_rooted()?.try_clone_gc_ref(store),
+        }
+    }
+
+    /// Return an error if this reference cannot be stored or passed along:
+    /// if it is unrooted, unless it is an `i31`, which isn't an object in the
+    /// GC heap, and so is always valid, rooted or not.
+    pub(crate) fn validate_storable(&self) -> Result<()> {
+        match self {
+            MaybeRooted::Unrooted(r) if r.is_i31() => Ok(()),
+            _ => self.validate_rooted().map(|_| ()),
+        }
     }
 
     /// The raw bits of this reference, exposed to Wasm, if this reference is

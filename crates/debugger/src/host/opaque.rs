@@ -654,7 +654,8 @@ impl<T: Send + 'static> OpaqueDebugger for crate::Debuggee<T> {
         self.with_store(move |mut store| -> Result<OwnedRooted<ExnRef>> {
             let exn_ty =
                 ExnType::from_tag_type(&tag.ty(&store)).expect("tag type is already validated");
-            let allocator = ExnRefPre::new(&mut store, exn_ty);
+            let allocator =
+                ExnRefPre::new(&mut store, exn_ty).map_err(|_| wit::Error::AllocFailure)?;
             let field_vals = fields
                 .into_iter()
                 .map(|v| v.into_val(&mut store))

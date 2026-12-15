@@ -41,10 +41,10 @@ use wasmtime_environ::{GcArrayLayout, VMGcKind, VMSharedTypeIndex};
 /// let array_ty = ArrayType::new(
 ///    store.engine(),
 ///    FieldType::new(Mutability::Var, ValType::I32.into()),
-/// );
+/// )?;
 ///
 /// // Create an allocator for the array type.
-/// let allocator = ArrayRefPre::new(&mut store, array_ty);
+/// let allocator = ArrayRefPre::new(&mut store, array_ty)?;
 ///
 /// {
 ///     let mut scope = RootScope::new(&mut store);
@@ -71,18 +71,24 @@ impl ArrayRefPre {
     /// Create a new `ArrayRefPre` that is associated with the given store
     /// and type.
     ///
+    /// # Errors
+    ///
+    /// This function will return an [`OutOfMemory`](crate::OutOfMemory) error
+    /// when memory allocation fails. See the `OutOfMemory` type's
+    /// documentation for details on Wasmtime's out-of-memory handling.
+    ///
     /// # Panics
     ///
     /// Panics if `ty` was not created with the same
     /// [`Engine`](crate::Engine) as `store`.
-    pub fn new(mut store: impl AsContextMut, ty: ArrayType) -> Self {
-        Self::_new(store.as_context_mut().0, ty)
+    pub fn new(mut store: impl AsContextMut, ty: ArrayType) -> Result<Self> {
+        Ok(Self::_new(store.as_context_mut().0, ty)?)
     }
 
-    pub(crate) fn _new(store: &mut StoreOpaque, ty: ArrayType) -> Self {
-        store.insert_gc_host_alloc_type(ty.registered_type().clone());
+    pub(crate) fn _new(store: &mut StoreOpaque, ty: ArrayType) -> Result<Self, OutOfMemory> {
+        store.insert_gc_host_alloc_type(ty.registered_type().clone())?;
         let store_id = store.id();
-        ArrayRefPre { store_id, ty }
+        Ok(ArrayRefPre { store_id, ty })
     }
 
     pub(crate) fn layout(&self) -> &GcArrayLayout {
@@ -136,10 +142,10 @@ impl ArrayRefPre {
 /// let array_ty = ArrayType::new(
 ///    store.engine(),
 ///    FieldType::new(Mutability::Var, ValType::I32.into()),
-/// );
+/// )?;
 ///
 /// // Create an allocator for the array type.
-/// let allocator = ArrayRefPre::new(&mut store, array_ty);
+/// let allocator = ArrayRefPre::new(&mut store, array_ty)?;
 ///
 /// {
 ///     let mut scope = RootScope::new(&mut store);
@@ -426,10 +432,14 @@ impl ArrayRef {
         let mut store = AutoAssertNoGc::new(store);
         match (|| {
             // Type check the elements here, rather than before allocating, so
-            // that oversized arrays fail without visiting every element.
+            // that oversized arrays fail without visiting every element. Also
+            // do any other fallible preparation of the elements, such as
+            // interning `funcref`s, before writing any of them, so that we
+            // never fail with only some of them written.
             for elem in elems.clone() {
                 elem.ensure_matches_ty(&store, allocator.ty.element_type().unpack())
                     .context("element type mismatch")?;
+                VMGcRef::prepare_to_initialize_val(&mut store, elem)?;
             }
 
             let elem_ty = allocator.ty.element_type();
@@ -440,7 +450,7 @@ impl ArrayRef {
             }
             Ok(())
         })() {
-            Ok(()) => Ok(Rooted::new(&mut store, arrayref.into())),
+            Ok(()) => Ok(Rooted::new(&mut store, arrayref.into())?),
             Err(e) => {
                 store
                     .require_gc_store_mut()?
@@ -717,7 +727,7 @@ impl ArrayRef {
                 .gc_object_data_mut(arrayref.as_gc_ref())?
                 .copy_from_slice(layout.base_size, elems)
         })() {
-            Ok(()) => Ok(Rooted::new(&mut store, arrayref.into())),
+            Ok(()) => Ok(Rooted::new(&mut store, arrayref.into())?),
             Err(e) => {
                 store
                     .require_gc_store_mut()?
@@ -1086,7 +1096,7 @@ impl ArrayRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         debug_assert!(gc_ref.is_arrayref(&**store.unwrap_gc_store().gc_heap.get()));
         Rooted::new(store, gc_ref)
     }

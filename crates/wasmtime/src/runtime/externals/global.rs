@@ -352,18 +352,23 @@ impl Global {
     }
 
     #[cfg(feature = "gc")]
-    pub(crate) fn trace_root(&self, store: &mut StoreOpaque, gc_roots_list: &mut vm::GcRootsList) {
+    pub(crate) fn trace_root(
+        &self,
+        store: &mut StoreOpaque,
+        gc_roots_list: &mut vm::GcRootsList,
+    ) -> Result<(), OutOfMemory> {
         if let Some(ref_ty) = self._ty(store).content().as_ref() {
             if !ref_ty.is_vmgcref_type_and_points_to_object() {
-                return;
+                return Ok(());
             }
 
             if let Some(gc_ref) = unsafe { self.definition(store).as_mut().as_gc_ref_mut() } {
                 unsafe {
-                    gc_roots_list.add_vmgcref_root(gc_ref.into(), "Wasm global");
+                    gc_roots_list.add_vmgcref_root(gc_ref.into(), "Wasm global")?;
                 }
             }
         }
+        Ok(())
     }
 
     pub(crate) fn from_host(store: StoreId, index: DefinedGlobalIndex) -> Global {

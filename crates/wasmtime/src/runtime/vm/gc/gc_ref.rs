@@ -464,6 +464,26 @@ impl VMGcRef {
         })
     }
 
+    /// Do any fallible preparation needed to later `initialize_val` with
+    /// `val`, so that initializing a new object's fields can't fail partway
+    /// through due to allocation failure.
+    ///
+    /// Currently this interns `funcref`s.
+    pub fn prepare_to_initialize_val(store: &mut AutoAssertNoGc, val: &Val) -> Result<()> {
+        if let Val::FuncRef(f) = val {
+            let f = f.map(|f| SendSyncPtr::new(f.vm_func_ref(store)));
+            let gcstore = store.require_gc_store_mut()?;
+            // SAFETY: `f` is a valid `VMFuncRef` from this store, and so lives
+            // as long as the store's `FuncRefTable`.
+            unsafe { gcstore.func_ref_table.intern(f)? };
+        }
+        Ok(())
+    }
+
+    /// Initialize the field at `offset` of this new object with `val`.
+    ///
+    /// The caller must have already called `prepare_to_initialize_val` with
+    /// `val`.
     pub fn initialize_val(
         &self,
         store: &mut AutoAssertNoGc,
@@ -522,7 +542,9 @@ impl VMGcRef {
             Val::FuncRef(f) => {
                 let f = f.map(|f| SendSyncPtr::new(f.vm_func_ref(store)));
                 let gcstore = store.require_gc_store_mut()?;
-                let id = unsafe { gcstore.func_ref_table.intern(f) };
+                let Some(id) = gcstore.func_ref_table.lookup(f) else {
+                    bail_bug!("`funcref` was not prepared before initializing a GC object with it");
+                };
                 gcstore
                     .gc_object_data_mut(self)?
                     .write_u32(offset, id.into_raw())
@@ -606,7 +628,7 @@ impl VMGcRef {
             Val::FuncRef(f) => {
                 let f = f.map(|f| SendSyncPtr::new(f.vm_func_ref(store)));
                 let gcstore = store.require_gc_store_mut()?;
-                let id = unsafe { gcstore.func_ref_table.intern(f) };
+                let id = unsafe { gcstore.func_ref_table.intern(f)? };
                 gcstore
                     .gc_object_data_mut(self)?
                     .write_u32(offset, id.into_raw())

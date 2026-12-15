@@ -972,16 +972,16 @@ fn ref_matches() -> Result<()> {
     let func_ref_ty = RefType::new(true, HeapType::ConcreteFunc(func_ty.clone()));
     let f = Func::new(&mut store, func_ty, |_, _, _| Ok(()));
 
-    let pre = StructRefPre::new(&mut store, StructType::new(&engine, [])?);
+    let pre = StructRefPre::new(&mut store, StructType::new(&engine, [])?)?;
     let s = StructRef::new(&mut store, &pre, &[])?.to_anyref();
 
     let pre = ArrayRefPre::new(
         &mut store,
-        ArrayType::new(&engine, FieldType::new(Mutability::Const, StorageType::I8)),
-    );
+        ArrayType::new(&engine, FieldType::new(Mutability::Const, StorageType::I8))?,
+    )?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 0)?.to_anyref();
 
-    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_i32(1234));
+    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_i32(1234)).to_rooted(&mut store)?;
 
     let e = ExternRef::new(&mut store, "hello")?;
 
@@ -1122,7 +1122,7 @@ fn drc_transitive_drop_cons_list() -> Result<()> {
 
     let mut store = Store::new(&engine, ());
 
-    let pre = StructRefPre::new(&mut store, struct_ty.clone());
+    let pre = StructRefPre::new(&mut store, struct_ty.clone())?;
     let num_refs_dropped = Arc::new(AtomicUsize::new(0));
 
     let len = if cfg!(miri) { 2 } else { 100 };
@@ -1165,10 +1165,10 @@ fn drc_transitive_drop_nested_arrays_tree() -> Result<()> {
             Mutability::Var,
             StorageType::ValType(ValType::Ref(RefType::ANYREF)),
         ),
-    );
+    )?;
 
     let mut store = Store::new(&engine, ());
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let num_refs_dropped = Arc::new(AtomicUsize::new(0));
     let mut expected = 0;
 
@@ -1232,8 +1232,8 @@ fn drc_traces_the_correct_number_of_gc_refs_in_arrays() -> Result<()> {
     // tries to follow them outside the bounds of the GC heap, which (before
     // this bug was fixed) would lead to a panic.
 
-    let array_i8_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8));
-    let array_i8_pre = ArrayRefPre::new(&mut store, array_i8_ty);
+    let array_i8_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8))?;
+    let array_i8_pre = ArrayRefPre::new(&mut store, array_i8_ty)?;
 
     {
         let mut store = RootScope::new(&mut store);
@@ -1376,7 +1376,7 @@ fn issue_10772() -> Result<()> {
 
     let instance = linker.instantiate(&mut store, &module)?;
     let abstract_ = instance.get_func(&mut store, "abstract").unwrap();
-    let empty_pre = StructRefPre::new(&mut store, StructType::new(&engine, [])?);
+    let empty_pre = StructRefPre::new(&mut store, StructType::new(&engine, [])?)?;
     let empty_struct = StructRef::new(&mut store, &empty_pre, &[])?;
     let tuple_pre = StructRefPre::new(
         &mut store,
@@ -1387,7 +1387,7 @@ fn issue_10772() -> Result<()> {
                 StorageType::ValType(ValType::Ref(RefType::new(false, HeapType::Struct))),
             )],
         )?,
-    );
+    )?;
     let tuple_struct = StructRef::new(&mut store, &tuple_pre, &[empty_struct.into()])?;
     let tuple_any = Val::from(tuple_struct);
 
@@ -1494,7 +1494,7 @@ fn owned_rooted_lots_of_root_creation() -> Result<()> {
         let mut scope = RootScope::new(&mut store);
         // Go through a LIFO root then back to an owned root to create
         // a distinct root.
-        let r2 = r.to_rooted(&mut scope);
+        let r2 = r.to_rooted(&mut scope)?;
         let r3 = r2.to_owned_rooted(&mut scope);
         drop(r3);
     }
@@ -2128,7 +2128,7 @@ fn copying_collector_gc_zeal_counter_stress() -> Result<()> {
 #[test]
 fn anyref_from_eqref_rooted() -> Result<()> {
     let mut store = gc_store()?;
-    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(7));
+    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(7)).to_rooted(&mut store)?;
     // From<Rooted<EqRef>> for Rooted<AnyRef>
     let any: Rooted<AnyRef> = eq.into();
     assert!(any.is_i31(&store)?);
@@ -2138,11 +2138,11 @@ fn anyref_from_eqref_rooted() -> Result<()> {
 #[test]
 fn anyref_from_owned_eqref() -> Result<()> {
     let mut store = gc_store()?;
-    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(3));
+    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(3)).to_rooted(&mut store)?;
     let owned: OwnedRooted<EqRef> = eq.to_owned_rooted(&mut store)?;
     // From<OwnedRooted<EqRef>> for OwnedRooted<AnyRef>
     let any_owned: OwnedRooted<AnyRef> = owned.into();
-    let any = any_owned.to_rooted(&mut store);
+    let any = any_owned.to_rooted(&mut store)?;
     assert!(any.is_i31(&store)?);
     Ok(())
 }
@@ -2154,7 +2154,7 @@ fn anyref_from_structref_rooted() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Const, ValType::I32.into())],
     )?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[Val::I32(42)])?;
     // From<Rooted<StructRef>> for Rooted<AnyRef>
     let any: Rooted<AnyRef> = s.into();
@@ -2169,12 +2169,12 @@ fn anyref_from_owned_structref() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Const, ValType::I32.into())],
     )?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[Val::I32(1)])?;
     let owned = s.to_owned_rooted(&mut store)?;
     // From<OwnedRooted<StructRef>> for OwnedRooted<AnyRef>
     let any_owned: OwnedRooted<AnyRef> = owned.into();
-    let any = any_owned.to_rooted(&mut store);
+    let any = any_owned.to_rooted(&mut store)?;
     assert!(any.is_struct(&store)?);
     Ok(())
 }
@@ -2185,8 +2185,8 @@ fn anyref_from_arrayref_rooted() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 2)?;
     // From<Rooted<ArrayRef>> for Rooted<AnyRef>
     let any: Rooted<AnyRef> = a.into();
@@ -2200,13 +2200,13 @@ fn anyref_from_owned_arrayref() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 1)?;
     let owned = a.to_owned_rooted(&mut store)?;
     // From<OwnedRooted<ArrayRef>> for OwnedRooted<AnyRef>
     let any_owned: OwnedRooted<AnyRef> = owned.into();
-    let any = any_owned.to_rooted(&mut store);
+    let any = any_owned.to_rooted(&mut store)?;
     assert!(any.is_array(&store)?);
     Ok(())
 }
@@ -2218,7 +2218,7 @@ fn anyref_ty_struct() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Const, ValType::I32.into())],
     )?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[Val::I32(0)])?;
     let any: Rooted<AnyRef> = s.into();
     let ty = any.ty(&store)?;
@@ -2262,7 +2262,7 @@ fn anyref_to_raw_struct() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Const, ValType::I32.into())],
     )?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[Val::I32(99)])?;
     let any: Rooted<AnyRef> = s.into();
     // to_raw on a non-i31 anyref exercises the else-branch in to_raw
@@ -2297,7 +2297,7 @@ fn externref_data_mut_some() -> Result<()> {
 #[test]
 fn externref_data_none_when_converted_from_anyref() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_rooted(&mut store)?;
     // ExternRef wrapping an anyref has no host data
     let ext = ExternRef::convert_any(&mut store, any)?;
     let data = ext.data(&store)?;
@@ -2308,7 +2308,7 @@ fn externref_data_none_when_converted_from_anyref() -> Result<()> {
 #[test]
 fn externref_data_mut_none_when_converted_from_anyref() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_rooted(&mut store)?;
     let ext = ExternRef::convert_any(&mut store, any)?;
     let data = ext.data_mut(&mut store)?;
     assert!(data.is_none());
@@ -2322,8 +2322,8 @@ fn owned_rooted_clone() -> Result<()> {
     let owned = ext.to_owned_rooted(&mut store)?;
     let clone = owned.clone();
     // Both owned and clone should refer to the same ExternRef
-    let r1 = owned.to_rooted(&mut store);
-    let r2 = clone.to_rooted(&mut store);
+    let r1 = owned.to_rooted(&mut store)?;
+    let r2 = clone.to_rooted(&mut store)?;
     assert!(Rooted::ref_eq(&store, &r1, &r2)?);
     Ok(())
 }
@@ -2331,10 +2331,10 @@ fn owned_rooted_clone() -> Result<()> {
 #[test]
 fn anyref_gc_is_eqref() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(3));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(3)).to_rooted(&mut store)?;
     assert!(any.is_eqref(&store)?);
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     assert!(any.is_eqref(&store)?);
@@ -2348,7 +2348,7 @@ fn anyref_gc_is_eqref() -> Result<()> {
 #[test]
 fn anyref_gc_as_eqref() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(99));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(99)).to_rooted(&mut store)?;
     assert!(any.as_eqref(&mut store)?.is_some());
     let ext = ExternRef::new(&mut store, 42u32)?;
     let any = AnyRef::convert_extern(&mut store, ext)?;
@@ -2359,7 +2359,7 @@ fn anyref_gc_as_eqref() -> Result<()> {
 #[test]
 fn anyref_unwrap_eqref() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_rooted(&mut store)?;
     let _eq = any.unwrap_eqref(&mut store)?;
     Ok(())
 }
@@ -2367,10 +2367,10 @@ fn anyref_unwrap_eqref() -> Result<()> {
 #[test]
 fn anyref_gc_is_i31() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(10));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(10)).to_rooted(&mut store)?;
     assert!(any.is_i31(&store)?);
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     assert!(!any.is_i31(&store)?);
@@ -2380,10 +2380,10 @@ fn anyref_gc_is_i31() -> Result<()> {
 #[test]
 fn anyref_gc_as_i31() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(55));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(55)).to_rooted(&mut store)?;
     assert_eq!(any.as_i31(&store)?.unwrap().get_u32(), 55);
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     assert!(any.as_i31(&store)?.is_none());
@@ -2393,7 +2393,7 @@ fn anyref_gc_as_i31() -> Result<()> {
 #[test]
 fn anyref_unwrap_i31() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(9));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(9)).to_rooted(&mut store)?;
     let i31 = any.unwrap_i31(&store)?;
     assert_eq!(i31.get_u32(), 9);
     Ok(())
@@ -2403,11 +2403,11 @@ fn anyref_unwrap_i31() -> Result<()> {
 fn anyref_gc_is_struct() -> Result<()> {
     let mut store = gc_store()?;
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     assert!(any.is_struct(&store)?);
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0)).to_rooted(&mut store)?;
     assert!(!any.is_struct(&store)?);
     Ok(())
 }
@@ -2416,11 +2416,11 @@ fn anyref_gc_is_struct() -> Result<()> {
 fn anyref_gc_as_struct() -> Result<()> {
     let mut store = gc_store()?;
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     assert!(any.as_struct(&store)?.is_some());
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0)).to_rooted(&mut store)?;
     assert!(any.as_struct(&store)?.is_none());
     Ok(())
 }
@@ -2429,7 +2429,7 @@ fn anyref_gc_as_struct() -> Result<()> {
 fn anyref_unwrap_struct() -> Result<()> {
     let mut store = gc_store()?;
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let s = StructRef::new(&mut store, &pre, &[])?;
     let any: Rooted<AnyRef> = s.into();
     let _s2 = any.unwrap_struct(&store)?;
@@ -2442,12 +2442,12 @@ fn anyref_gc_is_array() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 1)?;
     let any: Rooted<AnyRef> = a.into();
     assert!(any.is_array(&store)?);
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0)).to_rooted(&mut store)?;
     assert!(!any.is_array(&store)?);
     Ok(())
 }
@@ -2458,12 +2458,12 @@ fn anyref_gc_as_array() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 1)?;
     let any: Rooted<AnyRef> = a.into();
     assert!(any.as_array(&store)?.is_some());
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(0)).to_rooted(&mut store)?;
     assert!(any.as_array(&store)?.is_none());
     Ok(())
 }
@@ -2474,8 +2474,8 @@ fn anyref_unwrap_array() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 1)?;
     let any: Rooted<AnyRef> = a.into();
     let _a2 = any.unwrap_array(&store)?;
@@ -2485,7 +2485,7 @@ fn anyref_unwrap_array() -> Result<()> {
 #[test]
 fn anyref_matches_ty_any_and_eq() -> Result<()> {
     let mut store = gc_store()?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(1));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(1)).to_rooted(&mut store)?;
     assert!(any.matches_ty(&store, &HeapType::Any)?);
     assert!(any.matches_ty(&store, &HeapType::Eq)?);
     assert!(!any.matches_ty(&store, &HeapType::Extern)?);
@@ -2529,7 +2529,7 @@ fn typed_func_takes_anyref() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let f = instance.get_typed_func::<Option<Rooted<AnyRef>>, i32>(&mut store, "take_any")?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_rooted(&mut store)?;
     let result = f.call(&mut store, Some(any))?;
     assert_eq!(result, 1);
     Ok(())
@@ -2572,7 +2572,7 @@ fn typed_func_takes_eqref() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let f = instance.get_typed_func::<Option<Rooted<EqRef>>, i32>(&mut store, "take_eq")?;
-    let any = EqRef::from_i31(&mut store, I31::wrapping_u32(3));
+    let any = EqRef::from_i31(&mut store, I31::wrapping_u32(3)).to_rooted(&mut store)?;
     let result = f.call(&mut store, Some(any))?;
     assert_eq!(result, 1);
     Ok(())
@@ -2624,8 +2624,8 @@ fn anyref_ty_array() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let a = ArrayRef::new(&mut store, &pre, &Val::I32(0), 1)?;
     let any: Rooted<AnyRef> = a.into();
     let ty = any.ty(&store)?;
@@ -2636,7 +2636,7 @@ fn anyref_ty_array() -> Result<()> {
 #[test]
 fn eqref_ty_i31() -> Result<()> {
     let mut store = gc_store()?;
-    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(10));
+    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(10)).to_rooted(&mut store)?;
     let ty = eq.ty(&store)?;
     assert!(matches!(ty, HeapType::I31));
     Ok(())
@@ -2677,7 +2677,7 @@ fn typed_func_nonnull_takes_anyref() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let f = instance.get_typed_func::<Rooted<AnyRef>, i32>(&mut store, "take")?;
-    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5));
+    let any = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_rooted(&mut store)?;
     let r = f.call(&mut store, any)?;
     assert_eq!(r, 1);
     Ok(())
@@ -2718,7 +2718,7 @@ fn typed_func_nonnull_takes_eqref() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let f = instance.get_typed_func::<Rooted<EqRef>, i32>(&mut store, "take")?;
-    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(3));
+    let eq = EqRef::from_i31(&mut store, I31::wrapping_u32(3)).to_rooted(&mut store)?;
     let r = f.call(&mut store, eq)?;
     assert_eq!(r, 1);
     Ok(())
@@ -2839,7 +2839,7 @@ fn typed_owned_anyref_roundtrip() -> Result<()> {
         .get_typed_func::<OwnedRooted<AnyRef>, OwnedRooted<AnyRef>>(&mut store, "nonnull")?;
     let owned = AnyRef::from_i31(&mut store, I31::wrapping_u32(7)).to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, owned)?;
-    assert!(result.to_rooted(&mut store).is_i31(&store)?);
+    assert!(result.to_rooted(&mut store)?.is_i31(&store)?);
     let f2 = instance.get_typed_func::<Option<OwnedRooted<AnyRef>>, Option<OwnedRooted<AnyRef>>>(
         &mut store, "nullable",
     )?;
@@ -2867,7 +2867,7 @@ fn typed_owned_eqref_roundtrip() -> Result<()> {
         instance.get_typed_func::<OwnedRooted<EqRef>, OwnedRooted<EqRef>>(&mut store, "nonnull")?;
     let owned = EqRef::from_i31(&mut store, I31::wrapping_u32(5)).to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, owned)?;
-    assert!(result.to_rooted(&mut store).is_i31(&store)?);
+    assert!(result.to_rooted(&mut store)?.is_i31(&store)?);
     let f2 = instance.get_typed_func::<Option<OwnedRooted<EqRef>>, Option<OwnedRooted<EqRef>>>(
         &mut store, "nullable",
     )?;
@@ -2895,7 +2895,7 @@ fn typed_owned_externref_roundtrip() -> Result<()> {
         .get_typed_func::<OwnedRooted<ExternRef>, OwnedRooted<ExternRef>>(&mut store, "nonnull")?;
     let owned = ExternRef::new(&mut store, 42u32)?.to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, owned)?;
-    let rooted = result.to_rooted(&mut store);
+    let rooted = result.to_rooted(&mut store)?;
     assert_eq!(
         *rooted.data(&store)?.unwrap().downcast_ref::<u32>().unwrap(),
         42u32
@@ -2925,12 +2925,12 @@ fn typed_owned_structref_roundtrip() -> Result<()> {
     )?;
     let instance = Instance::new(&mut store, &module, &[])?;
     let struct_ty = StructType::new(store.engine(), [])?;
-    let pre = StructRefPre::new(&mut store, struct_ty);
+    let pre = StructRefPre::new(&mut store, struct_ty)?;
     let f = instance
         .get_typed_func::<OwnedRooted<StructRef>, OwnedRooted<StructRef>>(&mut store, "nonnull")?;
     let owned = StructRef::new(&mut store, &pre, &[])?.to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, owned)?;
-    let _ = result.to_rooted(&mut store);
+    let _ = result.to_rooted(&mut store)?;
     let f2 = instance
         .get_typed_func::<Option<OwnedRooted<StructRef>>, Option<OwnedRooted<StructRef>>>(
             &mut store, "nullable",
@@ -2958,13 +2958,13 @@ fn typed_owned_arrayref_roundtrip() -> Result<()> {
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
     let f = instance
         .get_typed_func::<OwnedRooted<ArrayRef>, OwnedRooted<ArrayRef>>(&mut store, "nonnull")?;
     let owned = ArrayRef::new(&mut store, &pre, &Val::I32(0), 3)?.to_owned_rooted(&mut store)?;
     let result = f.call(&mut store, owned)?;
-    assert_eq!(result.to_rooted(&mut store).len(&store)?, 3);
+    assert_eq!(result.to_rooted(&mut store)?.len(&store)?, 3);
     let f2 = instance
         .get_typed_func::<Option<OwnedRooted<ArrayRef>>, Option<OwnedRooted<ArrayRef>>>(
             &mut store, "nullable",
@@ -2999,8 +2999,8 @@ fn array_i8_slice_roundtrip() -> Result<()> {
     let mut store = gc_store()?;
     let engine = store.engine().clone();
 
-    let array_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8));
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    let array_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8))?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
 
     // Bytes 0x80 and 0xFF are `i8` -128 and -1, or `u8` 128 and 255.
     let src: [u8; 5] = [0x80, 0xFF, 0x00, 0x01, 0x7F];
@@ -3041,8 +3041,8 @@ fn array_i8_slice_roundtrip() -> Result<()> {
     let i32_ty = ArrayType::new(
         &engine,
         FieldType::new(Mutability::Var, ValType::I32.into()),
-    );
-    let i32_pre = ArrayRefPre::new(&mut store, i32_ty);
+    )?;
+    let i32_pre = ArrayRefPre::new(&mut store, i32_ty)?;
     assert!(ArrayRef::new_from_i8_slice(&mut store, &i32_pre, &[1, 2, 3]).is_err());
     let i32_array = ArrayRef::new(&mut store, &i32_pre, &Val::I32(0), 3)?;
     assert!(
@@ -3125,7 +3125,7 @@ fn miri_gc_smoke_test() -> Result<()> {
 
         let mut store = Store::new(&engine, ());
 
-        let pre = StructRefPre::new(&mut store, struct_ty);
+        let pre = StructRefPre::new(&mut store, struct_ty)?;
         let instance = Instance::new(&mut store, &module, &[])?;
 
         // Host table root.
@@ -3156,7 +3156,7 @@ fn miri_gc_smoke_test() -> Result<()> {
         // Pending exception root.
         {
             let mut store = RootScope::new(&mut store);
-            let pre = ExnRefPre::new(&mut store, exn_ty);
+            let pre = ExnRefPre::new(&mut store, exn_ty)?;
             let tag = Tag::new(&mut store, &tag_ty)?;
             let e = ExnRef::new(&mut store, &pre, &tag, &[Val::I32(7)])?;
             let _ = store.as_context_mut().throw::<()>(e);
@@ -3203,11 +3203,11 @@ fn miri_gc_smoke_test() -> Result<()> {
         assert_field_value(&mut store, rooted.into(), 5)?;
 
         // OwnedRooted<T>.
-        let owned_rooted = owned_rooted.to_rooted(&mut store);
+        let owned_rooted = owned_rooted.to_rooted(&mut store)?;
         assert_field_value(&mut store, owned_rooted.into(), 6)?;
 
         // Pending exception.
-        let e = store.take_pending_exception().unwrap();
+        let e = store.take_pending_exception()?.unwrap();
         let e_val = e.field(&mut store, 0)?;
         assert_eq!(e_val.unwrap_i32(), 7);
     }
@@ -3226,8 +3226,8 @@ async fn array_i8_slice_async() -> Result<()> {
     let engine = Engine::new(&config)?;
     let mut store = Store::new(&engine, ());
 
-    let array_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8));
-    let pre = ArrayRefPre::new(&mut store, array_ty);
+    let array_ty = ArrayType::new(&engine, FieldType::new(Mutability::Var, StorageType::I8))?;
+    let pre = ArrayRefPre::new(&mut store, array_ty)?;
 
     let src = [0x80, 0xFF, 0x00, 0x01, 0x7F];
     let array = ArrayRef::new_from_i8_slice_async(&mut store, &pre, &src).await?;
@@ -3759,7 +3759,7 @@ fn winch_drc_i31_wrapped_as_externref_skips_global_barriers() -> Result<()> {
     let set = instance.get_func(&mut store, "set").unwrap();
     let get = instance.get_func(&mut store, "get").unwrap();
 
-    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(0x1234));
+    let anyref = AnyRef::from_i31(&mut store, I31::wrapping_u32(0x1234)).to_rooted(&mut store)?;
     let externref = ExternRef::convert_any(&mut store, anyref)?;
     set.call(
         &mut store,
@@ -3968,12 +3968,12 @@ fn downcast_owned_rooted_does_not_outlive_owned_root() -> Result<()> {
         store.engine(),
         [FieldType::new(Mutability::Const, ValType::I32.into())],
     )?;
-    let struct_pre = StructRefPre::new(&mut store, struct_ty);
+    let struct_pre = StructRefPre::new(&mut store, struct_ty)?;
     let array_ty = ArrayType::new(
         store.engine(),
         FieldType::new(Mutability::Const, ValType::I32.into()),
-    );
-    let array_pre = ArrayRefPre::new(&mut store, array_ty);
+    )?;
+    let array_pre = ArrayRefPre::new(&mut store, array_ty)?;
 
     let mut scope = RootScope::new(&mut store);
 
@@ -4025,7 +4025,7 @@ fn downcast_owned_rooted_does_not_outlive_owned_root() -> Result<()> {
     scope.as_context_mut().gc(None)?;
     let mut fillers = vec![];
     for i in 0..16 {
-        let i31 = AnyRef::from_i31(&mut scope, I31::wrapping_u32(i));
+        let i31 = AnyRef::from_i31(&mut scope, I31::wrapping_u32(i)).to_rooted(&mut scope)?;
         fillers.push(i31.to_owned_rooted(&mut scope)?);
     }
 
@@ -4063,9 +4063,11 @@ fn downcast_owned_rooted_does_not_outlive_owned_root() -> Result<()> {
 fn unrooted_anyref_as_eqref() -> Result<()> {
     let mut store = gc_store()?;
     let struct_ty = StructType::new(store.engine(), [])?;
-    let struct_pre = StructRefPre::new(&mut store, struct_ty);
+    let struct_pre = StructRefPre::new(&mut store, struct_ty)?;
 
-    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_u32(5)).to_unrooted(&store)?;
+    let i31 = AnyRef::from_i31(&mut store, I31::wrapping_u32(5))
+        .to_rooted(&mut store)?
+        .to_unrooted(&store)?;
     let e = i31.as_eqref(&store)?.unwrap();
     assert_eq!(
         Unrooted::<AnyRef>::from(e).as_i31(&store)?,

@@ -34,7 +34,8 @@ unsafe impl GcRuntime for NullCollector {
 
     fn new_gc_heap(&self, _: &Engine) -> Result<Box<dyn GcHeap>> {
         let heap = NullHeap::new()?;
-        Ok(Box::new(heap) as _)
+        let heap = try_new::<Box<NullHeap>>(heap)?;
+        Ok(heap as _)
     }
 }
 
@@ -377,12 +378,12 @@ unsafe impl GcHeap for NullHeap {
         &'a mut self,
         _roots: GcRootsIter<'a>,
         _trace_state: &'a mut GcStoreTraceState<'b>,
-    ) -> Box<dyn GarbageCollection + 'a>
+    ) -> Result<Box<dyn GarbageCollection + 'a>, OutOfMemory>
     where
         'b: 'a,
     {
         assert_eq!(self.no_gc_count, 0, "Cannot GC inside a no-GC scope!");
-        Box::new(NullCollection {})
+        Ok(try_new::<Box<NullCollection>>(NullCollection {})?)
     }
 
     unsafe fn vmctx_gc_heap_data(&self) -> NonNull<u8> {

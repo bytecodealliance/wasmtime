@@ -1924,6 +1924,21 @@ impl StoreOpaque {
 
     /// Iterate over all tables (host- or Wasm-defined) within this store.
     pub fn for_each_table(&mut self, mut f: impl FnMut(&mut Self, Table)) {
+        let result = self.try_for_each_table(|store, table| {
+            f(store, table);
+            Ok::<(), core::convert::Infallible>(())
+        });
+        match result {
+            Ok(()) => {}
+        }
+    }
+
+    /// Like `for_each_table`, but stops at, and returns, the first error
+    /// returned by `f`.
+    pub fn try_for_each_table<E>(
+        &mut self,
+        mut f: impl FnMut(&mut Self, Table) -> Result<(), E>,
+    ) -> Result<(), E> {
         // NB: Host-created tables have dummy instances. Therefore, we can get
         // all tables in the store by iterating over all instances (including
         // dummy instances) and getting each of their defined memories.
@@ -1931,17 +1946,33 @@ impl StoreOpaque {
             let instance = StoreInstanceId::new(self.id(), id);
             for table in 0..self.instance(id).env_module().num_defined_tables() {
                 let table = DefinedTableIndex::new(table);
-                f(self, Table::from_raw(instance, table));
+                f(self, Table::from_raw(instance, table))?;
             }
         }
+        Ok(())
     }
 
     /// Iterate over all globals (host- or Wasm-defined) within this store.
     pub fn for_each_global(&mut self, mut f: impl FnMut(&mut Self, Global)) {
+        let result = self.try_for_each_global(|store, global| {
+            f(store, global);
+            Ok::<(), core::convert::Infallible>(())
+        });
+        match result {
+            Ok(()) => {}
+        }
+    }
+
+    /// Like `for_each_global`, but stops at, and returns, the first error
+    /// returned by `f`.
+    pub fn try_for_each_global<E>(
+        &mut self,
+        mut f: impl FnMut(&mut Self, Global) -> Result<(), E>,
+    ) -> Result<(), E> {
         // First enumerate all the host-created globals.
         for global in self.host_globals.keys() {
             let global = Global::new_host(self, global);
-            f(self, global);
+            f(self, global)?;
         }
 
         // Then enumerate all instances' defined globals.
@@ -1949,9 +1980,10 @@ impl StoreOpaque {
             for index in 0..self.instance(id).env_module().num_defined_globals() {
                 let index = DefinedGlobalIndex::new(index);
                 let global = Global::new_instance(self, id, index);
-                f(self, global);
+                f(self, global)?;
             }
         }
+        Ok(())
     }
 
     #[cfg(all(feature = "std", any(unix, windows)))]

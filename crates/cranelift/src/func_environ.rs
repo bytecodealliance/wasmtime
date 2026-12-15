@@ -3344,7 +3344,7 @@ impl FuncEnvironment<'_> {
         struct_type_index: TypeIndex,
         fields: StructFieldsVec,
     ) -> WasmResult<ir::Value> {
-        gc::gc_compiler(self)?.alloc_struct(self, builder, struct_type_index, &fields)
+        gc::translate_struct_new(self, builder, struct_type_index, &fields)
     }
 
     pub fn translate_struct_new_default(
@@ -4409,13 +4409,20 @@ impl FuncEnvironment<'_> {
 
         // Funcref values are intern'd when stored on the GC heap, and the
         // interning can be an expensive operation. Do it once up-front instead
-        // of each iteration in this case.
+        // of each iteration in this case. Note that when initializing a new
+        // array, the caller already did this, with `gc::prepare_init_value`,
+        // before allocating the array.
         let (is_pre_interned_funcref, value) = match (entity, elem_ty) {
-            (CheckedEntity::Array { .. }, WasmStorageType::Val(WasmValType::Ref(r)))
-                if r.heap_type.top() == WasmHeapTopType::Func =>
-            {
-                (true, gc::intern_func_ref(self, builder, r, value)?)
-            }
+            (
+                CheckedEntity::Array { initialized, .. },
+                WasmStorageType::Val(WasmValType::Ref(r)),
+            ) if r.heap_type.top() == WasmHeapTopType::Func => match initialized {
+                Initialized::Yes => (true, gc::intern_func_ref(self, builder, r, value)?),
+                Initialized::No => {
+                    assert_eq!(builder.func.dfg.value_type(value), I32);
+                    (true, value)
+                }
+            },
             _ => (false, value),
         };
 

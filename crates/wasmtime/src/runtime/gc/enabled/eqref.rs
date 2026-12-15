@@ -1,9 +1,8 @@
 //! Working with GC `eqref`s.
 #![cfg(feature = "gc")]
 use crate::{
-    AnyRef, ArrayRef, ArrayType, AsContext, AsContextMut, GcRefImpl, GcRootIndex, HeapType, I31,
-    OwnedRooted, RefType, Rooted, StructRef, StructType, Unrooted, ValRaw, ValType, WasmTy,
-    bail_bug,
+    AnyRef, ArrayRef, ArrayType, AsContext, GcRefImpl, GcRootIndex, HeapType, I31, OwnedRooted,
+    RefType, Rooted, StructRef, StructType, Unrooted, ValRaw, ValType, WasmTy, bail_bug,
     prelude::*,
     runtime::vm::VMGcRef,
     store::{AutoAssertNoGc, StoreOpaque},
@@ -163,7 +162,7 @@ impl EqRef {
     pub(crate) fn from_cloned_gc_ref(
         store: &mut AutoAssertNoGc<'_>,
         gc_ref: VMGcRef,
-    ) -> Rooted<Self> {
+    ) -> Result<Rooted<Self>, OutOfMemory> {
         debug_assert!(
             gc_ref.is_i31()
                 || store
@@ -260,6 +259,10 @@ impl EqRef {
 
     /// Construct an `eqref` from an `i31`.
     ///
+    /// The result is an [`Unrooted`] reference, which, since `i31`s are not
+    /// objects in the GC heap, is always valid. Use [`Unrooted::to_rooted`] or
+    /// [`Unrooted::to_owned_rooted`] if you need a rooted reference.
+    ///
     /// # Example
     ///
     /// ```
@@ -271,18 +274,17 @@ impl EqRef {
     /// let i31 = I31::wrapping_u32(999);
     ///
     /// // Convert it into an `eqref`.
-    /// let eqref = EqRef::from_i31(&mut store, i31);
+    /// let eqref = EqRef::from_i31(&store, i31);
     /// # Ok(())
     /// # }
     /// ```
-    pub fn from_i31(mut store: impl AsContextMut, value: I31) -> Rooted<Self> {
-        let mut store = AutoAssertNoGc::new(store.as_context_mut().0);
-        Self::_from_i31(&mut store, value)
+    pub fn from_i31(store: impl AsContext, value: I31) -> Unrooted<Self> {
+        Self::_from_i31(store.as_context().0, value)
     }
 
-    pub(crate) fn _from_i31(store: &mut AutoAssertNoGc<'_>, value: I31) -> Rooted<Self> {
+    pub(crate) fn _from_i31(store: &StoreOpaque, value: I31) -> Unrooted<Self> {
         let gc_ref = VMGcRef::from_i31(value.runtime_i31());
-        Rooted::new(store, gc_ref)
+        Unrooted::new(store, &gc_ref)
     }
 
     /// Is this `eqref` an `i31`?

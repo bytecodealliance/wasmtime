@@ -222,8 +222,9 @@ pub unsafe extern "C" fn wasmtime_anyref_as_eqref(
 ) -> bool {
     if let Some(anyref) = anyref.and_then(|a| a.as_wasmtime()) {
         let mut scope = RootScope::new(&mut cx);
-        let rooted = anyref.to_rooted(&mut scope);
-        if let Ok(Some(eqref)) = rooted.as_eqref(&mut scope) {
+        if let Ok(rooted) = anyref.to_rooted(&mut scope)
+            && let Ok(Some(eqref)) = rooted.as_eqref(&mut scope)
+        {
             let owned = eqref.to_owned_rooted(&mut scope).expect("in scope");
             out.write(Some(owned).into());
             return true;
@@ -252,8 +253,9 @@ pub unsafe extern "C" fn wasmtime_anyref_as_struct(
 ) -> bool {
     if let Some(anyref) = anyref.and_then(|a| a.as_wasmtime()) {
         let mut scope = RootScope::new(&mut cx);
-        let rooted = anyref.to_rooted(&mut scope);
-        if let Ok(Some(structref)) = rooted.as_struct(&scope) {
+        if let Ok(rooted) = anyref.to_rooted(&mut scope)
+            && let Ok(Some(structref)) = rooted.as_struct(&scope)
+        {
             let owned = structref.to_owned_rooted(&mut scope).expect("in scope");
             out.write(Some(owned).into());
             return true;
@@ -282,8 +284,9 @@ pub unsafe extern "C" fn wasmtime_anyref_as_array(
 ) -> bool {
     if let Some(anyref) = anyref.and_then(|a| a.as_wasmtime()) {
         let mut scope = RootScope::new(&mut cx);
-        let rooted = anyref.to_rooted(&mut scope);
-        if let Ok(Some(arrayref)) = rooted.as_array(&scope) {
+        if let Ok(rooted) = anyref.to_rooted(&mut scope)
+            && let Ok(Some(arrayref)) = rooted.as_array(&scope)
+        {
             let owned = arrayref.to_owned_rooted(&mut scope).expect("in scope");
             out.write(Some(owned).into());
             return true;

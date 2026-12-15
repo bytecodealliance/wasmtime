@@ -57,7 +57,8 @@ use core::{fmt, mem, ptr::NonNull};
 /// | &emsp;`wasmtime::Func::call`                      | Yes                             |
 /// | &emsp;Wasm execution                              | Yes                             |
 /// | &emsp;Wasm backtrace capture[^backtraces]         | Not yet                         |
-/// | &emsp;Garbage collector and related APIs          | Not yet                         |
+/// | &emsp;Garbage collector and related APIs          | Yes[^drc]                       |
+/// | &emsp;Exceptions                                  | Yes[^drc]                       |
 /// | &emsp;Component Model with `concurrency_support`  | Not yet                         |
 /// | &emsp;Other instantiation and execution APIs...   | Yes                             |
 /// | **WASI Implementations and Host APIs**            | **Depends**                     |
@@ -73,6 +74,11 @@ use core::{fmt, mem, ptr::NonNull};
 /// backtrace. Disable Wasm backtraces with
 /// `Config::wasm_backtrace_max_frames(None)` if you need OOM handling on these
 /// paths.
+///
+/// [^drc]: Except with the deferred reference-counting collector
+/// (`wasmtime::Collector::DeferredReferenceCounting`), which does not handle
+/// OOM. The copying collector (currently the default) and the null collector
+/// do.
 ///
 /// If you encounter an unhandled OOM inside Wasmtime, and it is within a
 /// portion of code where it should be handled, then please [file an

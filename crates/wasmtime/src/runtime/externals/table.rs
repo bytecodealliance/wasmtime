@@ -566,23 +566,28 @@ impl Table {
     }
 
     #[cfg(feature = "gc")]
-    pub(crate) fn trace_roots(&self, store: &mut StoreOpaque, gc_roots_list: &mut vm::GcRootsList) {
+    pub(crate) fn trace_roots(
+        &self,
+        store: &mut StoreOpaque,
+        gc_roots_list: &mut vm::GcRootsList,
+    ) -> Result<(), OutOfMemory> {
         if !self
             .ty_(store)
             .element()
             .is_vmgcref_type_and_points_to_object()
         {
-            return;
+            return Ok(());
         }
 
         let (table, _) = self.wasmtime_table(store, iter::empty());
         for gc_ref in table.gc_refs_mut() {
             if let Some(gc_ref) = gc_ref {
                 unsafe {
-                    gc_roots_list.add_vmgcref_root(gc_ref.into(), "Wasm table element");
+                    gc_roots_list.add_vmgcref_root(gc_ref.into(), "Wasm table element")?;
                 }
             }
         }
+        Ok(())
     }
 
     pub(crate) fn from_raw(instance: StoreInstanceId, index: DefinedTableIndex) -> Table {

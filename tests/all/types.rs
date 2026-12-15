@@ -63,7 +63,7 @@ fn basic_array_types() -> Result<()> {
             assert_eq!(field_ty.mutability(), mutability);
             assert!(StorageType::eq(field_ty.element_type(), &storage_ty));
 
-            let array_ty = ArrayType::new(&engine, field_ty.clone());
+            let array_ty = ArrayType::new(&engine, field_ty.clone())?;
             assert!(Engine::same(array_ty.engine(), &engine));
             assert!(FieldType::eq(&array_ty.field_type(), &field_ty));
             assert_eq!(array_ty.mutability(), mutability);

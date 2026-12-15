@@ -1090,14 +1090,14 @@ async fn async_gc_with_func_new_and_func_wrap() -> Result<()> {
             let externref = ExternRef::new_async(&mut cx, 100).await?;
 
             let struct_ty = StructType::new(cx.engine(), [])?;
-            let struct_pre = StructRefPre::new(&mut cx, struct_ty);
+            let struct_pre = StructRefPre::new(&mut cx, struct_ty)?;
             let structref = StructRef::new_async(&mut cx, &struct_pre, &[]).await?;
 
             let array_ty = ArrayType::new(
                 cx.engine(),
                 FieldType::new(Mutability::Var, ValType::I32.into()),
-            );
-            let array_pre = ArrayRefPre::new(&mut cx, array_ty);
+            )?;
+            let array_pre = ArrayRefPre::new(&mut cx, array_ty)?;
             let arrayref = ArrayRef::new_fixed_async(&mut cx, &array_pre, &[]).await?;
 
             Ok((Some(externref), Some(structref), Some(arrayref)))
@@ -1113,7 +1113,7 @@ async fn async_gc_with_func_new_and_func_wrap() -> Result<()> {
             results[0] = ExternRef::new_async(&mut cx, 100).await?.into();
 
             let struct_ty = StructType::new(cx.engine(), [])?;
-            let struct_pre = StructRefPre::new(&mut cx, struct_ty);
+            let struct_pre = StructRefPre::new(&mut cx, struct_ty)?;
             results[1] = StructRef::new_async(&mut cx, &struct_pre, &[])
                 .await?
                 .into();
@@ -1121,8 +1121,8 @@ async fn async_gc_with_func_new_and_func_wrap() -> Result<()> {
             let array_ty = ArrayType::new(
                 cx.engine(),
                 FieldType::new(Mutability::Var, ValType::I32.into()),
-            );
-            let array_pre = ArrayRefPre::new(&mut cx, array_ty);
+            )?;
+            let array_pre = ArrayRefPre::new(&mut cx, array_ty)?;
             results[2] = ArrayRef::new_fixed_async(&mut cx, &array_pre, &[])
                 .await?
                 .into();

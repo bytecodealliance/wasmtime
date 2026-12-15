@@ -537,9 +537,7 @@ impl Replayer {
         // only shows it until guest code runs again. Otherwise, we
         // would present a stale pending exception upon the next
         // return.
-        crate::RootScope::new(&mut self.store)
-            .as_context_mut()
-            .take_pending_exception();
+        self.store.as_context_mut().0.clear_pending_exception();
 
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
@@ -635,27 +633,35 @@ impl StoreOpaque {
     /// Traces the GC roots in the frames of suspended activations, which are on
     /// other fibers than the running one, as `Replayer::publish_parked` last
     /// published them.
-    pub(crate) fn rr_trace_parked_roots(&self, roots: &mut crate::vm::GcRootsList) {
+    pub(crate) fn rr_trace_parked_roots(
+        &self,
+        roots: &mut crate::vm::GcRootsList,
+    ) -> Result<(), crate::OutOfMemory> {
         let Some(Mode::Replaying(replaying)) = self.rr.session.as_deref().map(|s| &s.mode) else {
-            return;
+            return Ok(());
         };
         for exit in &replaying.parked {
             // SAFETY: the stacks of suspended activations are intact, and their
             // exit state describes their Wasm frames.
-            let _ = unsafe {
+            let result = unsafe {
                 let fp =
                     crate::vm::VMStoreContext::wasm_exit_fp_from_trampoline_fp(exit.trampoline_fp);
-                wasmtime_unwinder::visit_frames::<()>(
+                wasmtime_unwinder::visit_frames(
                     self.unwinder(),
                     exit.pc,
                     fp,
                     exit.entry_fp,
-                    |frame| {
-                        StoreOpaque::trace_wasm_stack_frame(self.modules(), roots, frame);
-                        core::ops::ControlFlow::Continue(())
+                    |frame| match StoreOpaque::trace_wasm_stack_frame(self.modules(), roots, frame)
+                    {
+                        Ok(()) => core::ops::ControlFlow::Continue(()),
+                        Err(oom) => core::ops::ControlFlow::Break(oom),
                     },
                 )
             };
+            if let core::ops::ControlFlow::Break(oom) = result {
+                return Err(oom);
+            }
         }
+        Ok(())
     }
 }
