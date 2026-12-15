@@ -2,8 +2,8 @@
 // constants in Rust, deal with bindgen, etc. We're already building XED anyway
 // so building a small C shim shouldn't be too harmful.
 
-#include <stddef.h>
 #include "xed-interface.h"
+#include <stddef.h>
 
 void cranelift_xed_tables_init(void) { xed_tables_init(); }
 
