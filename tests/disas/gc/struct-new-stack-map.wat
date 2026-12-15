@@ -18,7 +18,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x40, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0xcf
+;;       ja      0xce
 ;;   19: subq    $0x30, %rsp
 ;;       movq    %rbx, 0x20(%rsp)
 ;;       movq    %r12, 0x28(%rsp)
@@ -29,7 +29,7 @@
 ;;       leaq    0x20(%rcx), %r8
 ;;       movl    4(%rsi), %r9d
 ;;       cmpq    %r9, %r8
-;;       ja      0x90
+;;       ja      0x8f
 ;;   43: leal    0x20(%rax), %r8d
 ;;       movl    %r8d, (%rsi)
 ;;       movq    8(%rdi), %rsi
@@ -39,8 +39,7 @@
 ;;       movq    0x28(%rdi), %rdi
 ;;       movl    (%rdi), %edi
 ;;       movl    %edi, 4(%r8, %rcx)
-;;       movl    $0x20, %edi
-;;       movl    %edi, 8(%r8, %rcx)
+;;       movl    $0x20, 8(%r8, %rcx)
 ;;       movss   %xmm0, 0x10(%rsi)
 ;;       movb    %dl, 0x14(%rsi)
 ;;       movl    (%rsp), %ecx
@@ -50,20 +49,20 @@
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   90: movq    %rdi, %rbx
-;;   93: movq    %rdx, %r12
-;;   96: movdqu  %xmm0, 8(%rsp)
-;;   9c: movl    $0xb0000022, %esi
-;;   a1: movq    0x28(%rbx), %rax
-;;   a5: movl    (%rax), %edx
-;;   a7: movl    $0x20, %ecx
-;;   ac: movl    $0x10, %r8d
-;;   b2: callq   0x141
-;;   b7: movq    8(%rbx), %rcx
+;;   8f: movq    %rdi, %rbx
+;;   92: movq    %rdx, %r12
+;;   95: movdqu  %xmm0, 8(%rsp)
+;;   9b: movl    $0xb0000022, %esi
+;;   a0: movq    0x28(%rbx), %rax
+;;   a4: movl    (%rax), %edx
+;;   a6: movl    $0x20, %ecx
+;;   ab: movl    $0x10, %r8d
+;;   b1: callq   0x140
+;;   b6: movq    8(%rbx), %rcx
 ;;       ╰─╼ stack_map: frame_size=48, frame_offsets=[0]
-;;   bb: movl    %eax, %esi
-;;   bd: addq    0x18(%rcx), %rsi
-;;   c1: movq    %r12, %rdx
-;;   c4: movdqu  8(%rsp), %xmm0
-;;   ca: jmp     0x73
-;;   cf: ud2
+;;   ba: movl    %eax, %esi
+;;   bc: addq    0x18(%rcx), %rsi
+;;   c0: movq    %r12, %rdx
+;;   c3: movdqu  8(%rsp), %xmm0
+;;   c9: jmp     0x72
+;;   ce: ud2

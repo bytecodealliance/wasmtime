@@ -22,7 +22,7 @@
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movq    0x40(%rdi), %r9
-;;       xorq    %r8, %r8
+;;       xorl    %r8d, %r8d
 ;;       movq    %rdx, %r10
 ;;       addq    0x38(%rdi), %r10
 ;;       cmpq    %r9, %rdx
@@ -36,7 +36,7 @@
 ;;       pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       movq    0x40(%rdi), %r9
-;;       xorq    %r8, %r8
+;;       xorl    %r8d, %r8d
 ;;       movq    %rdx, %r10
 ;;       addq    0x38(%rdi), %r10
 ;;       cmpq    %r9, %rdx

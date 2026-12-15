@@ -23,7 +23,7 @@ block0(v0: i128):
 ;   cmp rax, 0x40
 ;   cmovz rax, rcx
 ;   uninit  rdx
-;   xor rdx, rdx
+;   xor edx, edx
 ;   mov rsp, rbp
 ;   pop rbp
 ;   ret
@@ -42,7 +42,7 @@ block0(v0: i128):
 ;   addq $0x40, %rcx
 ;   cmpq $0x40, %rax
 ;   cmoveq %rcx, %rax
-;   xorq %rdx, %rdx
+;   xorl %edx, %edx
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
@@ -167,6 +167,66 @@ block0(v0: i8):
 ;   movl $8, %esi
 ;   bsfl %edi, %eax
 ;   cmovel %esi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %ctz_load_i32(i64) -> i32 {
+block0(v0: i64):
+    v1 = load.i32 v0+8
+    v2 = ctz v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov edx, 0x20
+;   bsf eax, dword ptr [rdi+0x8]
+;   cmovz eax, edx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x20, %edx
+;   bsfl 8(%rdi), %eax ; trap: heap_oob
+;   cmovel %edx, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %ctz_load_i64(i64) -> i64 {
+block0(v0: i64):
+    v1 = load.i64 v0+8
+    v2 = ctz v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov edx, 0x40
+;   bsf rax, qword ptr [rdi+0x8]
+;   cmovz rax, rdx
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x40, %edx
+;   bsfq 8(%rdi), %rax ; trap: heap_oob
+;   cmoveq %rdx, %rax
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
