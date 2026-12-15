@@ -1683,7 +1683,7 @@
 (decl extend_to_gpr (Value Type ExtendKind) Gpr)
 
 ;; If the value is already of the requested type, no extending is necessary.
-(rule 3 (extend_to_gpr val @ (value_type ty) ty _kind)
+(rule 4 (extend_to_gpr val @ (value_type ty) ty _kind)
       val)
 
 ;; I32 -> I64 with op that produces a zero-extended value in a register.
@@ -1691,14 +1691,23 @@
 ;; As a particular x64 extra-pattern matching opportunity, all the ALU
 ;; opcodes on 32-bits will zero-extend the upper 32-bits, so we can
 ;; even not generate a zero-extended move in this case.
-(rule 2 (extend_to_gpr src @ (value_type $I32) $I64 (ExtendKind.Zero))
+(rule 3 (extend_to_gpr src @ (value_type $I32) $I64 (ExtendKind.Zero))
         (if-let true (value32_zeros_upper32 src))
         src)
 
 ;; Both extend instructions are guaranteed to load exactly the source type's size.
 ;; So we can use `sinkable_load_exact` here to sink loads for small types (<= 16 bits).
-(rule 1 (extend_to_gpr (and (sinkable_load_exact val) (value_type from_ty)) to_ty kind)
+(rule 2 (extend_to_gpr (and (sinkable_load_exact val) (value_type from_ty)) to_ty kind)
       (extend_to_gpr_types val from_ty to_ty kind))
+
+;; Narrow a single-use `notrap` load through a single-use `ireduce` directly
+;; into a memory-operand extending load (e.g. `movzx`/`movsx`).
+(rule 1 (extend_to_gpr (and (value_type from_ty)
+                            val @ (ireduce _ (and (load _ (little_or_native_endian (mem_flags_notrap _)) _ _)
+                                                  (sinkable_load_exact load))))
+                       to_ty kind)
+      (if-let _ (is_sinkable_inst val))
+      (extend_to_gpr_types load from_ty to_ty kind))
 
 ;; Otherwise emit the extend from a Gpr to a Gpr.
 (rule (extend_to_gpr (and val (value_type from_ty)) to_ty kind)

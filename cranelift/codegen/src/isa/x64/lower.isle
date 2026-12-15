@@ -2973,6 +2973,18 @@
 (rule 1 (lower (ireduce (fits_in_64 ty) src))
       (value_regs_get_gpr src 0))
 
+;; Narrow a single-use `notrap` load directly instead of loading the wider type
+;; and discarding the upper bits.
+(rule 2 (lower (ireduce (and (fits_in_32 ty) (is_gpr_type _))
+                        (and (load _ (little_or_native_endian (mem_flags_notrap _)) _ _)
+                             (sinkable_load_exact load))))
+      (x64_movzx (ext_mode (ty_bits_u16 ty) 64) (sink_load load)))
+
+(rule 3 (lower (ireduce $I64
+                        (and (load $I128 (little_or_native_endian (mem_flags_notrap _)) _ _)
+                             (sinkable_load_exact load))))
+      (x64_mov (sink_load load)))
+
 ;; Rules for `debugtrap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (debugtrap))
