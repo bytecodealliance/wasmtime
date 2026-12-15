@@ -107,8 +107,8 @@ fn test_x64_emit() {
         Inst::call_unknown(Box::new(CallInfo::empty(rm, CallConv::SystemV)))
     }
 
-    insns.push((call_unknown(RegMem::reg(rbp)), "FFD5", "call    *%rbp"));
-    insns.push((call_unknown(RegMem::reg(r11)), "41FFD3", "call    *%r11"));
+    insns.push((call_unknown(RegMem::reg(rbp)), "FFD5", "call    *rbp"));
+    insns.push((call_unknown(RegMem::reg(r11)), "41FFD3", "call    *r11"));
     insns.push((
         call_unknown(RegMem::mem(Amode::imm_reg_reg_shift(
             321,
@@ -117,7 +117,7 @@ fn test_x64_emit() {
             3,
         ))),
         "FF94CE41010000",
-        "call    *321(%rsi,%rcx,8)",
+        "call    *321(rsi,rcx,8)",
     ));
     insns.push((
         call_unknown(RegMem::mem(Amode::imm_reg_reg_shift(
@@ -127,7 +127,7 @@ fn test_x64_emit() {
             2,
         ))),
         "41FF949241010000",
-        "call    *321(%r10,%rdx,4)",
+        "call    *321(r10,rdx,4)",
     ));
 
     // ========================================================
@@ -141,7 +141,7 @@ fn test_x64_emit() {
             distance: RelocDistance::Far,
         },
         "4C8B1D00000000",
-        "load_ext_name userextname0+0, %r11",
+        "load_ext_name userextname0+0, r11",
     ));
     insns.push((
         Inst::LoadExtName {
@@ -151,7 +151,7 @@ fn test_x64_emit() {
             distance: RelocDistance::Far,
         },
         "4C8B1D000000004981C378563412",
-        "load_ext_name userextname0+305419896, %r11",
+        "load_ext_name userextname0+305419896, r11",
     ));
     insns.push((
         Inst::LoadExtName {
@@ -161,7 +161,7 @@ fn test_x64_emit() {
             distance: RelocDistance::Far,
         },
         "4C8B1D000000004981C388A9CBED",
-        "load_ext_name userextname0+-305419896, %r11",
+        "load_ext_name userextname0+-305419896, r11",
     ));
 
     // ========================================================
@@ -263,7 +263,7 @@ fn test_x64_emit() {
             }),
         },
         "498B01498B51084889C34889D1490BDA490BCBF0490FC7090F85E9FFFFFF",
-        "atomically { %rdx:%rax = 0(%r9):8(%r9); %rcx:%rbx = %rdx:%rax Or %r11:%r10; 0(%r9):8(%r9) = %rcx:%rbx }"
+        "atomically { rdx:rax = 0(r9):8(r9); rcx:rbx = rdx:rax Or r11:r10; 0(r9):8(r9) = rcx:rbx }",
     ));
     insns.push((
         Inst::Atomic128RmwSeq {
@@ -273,7 +273,7 @@ fn test_x64_emit() {
             }),
         },
         "498B01498B51084889C34889D14923DA4923CBF0490FC7090F85E9FFFFFF",
-        "atomically { %rdx:%rax = 0(%r9):8(%r9); %rcx:%rbx = %rdx:%rax And %r11:%r10; 0(%r9):8(%r9) = %rcx:%rbx }"
+        "atomically { rdx:rax = 0(r9):8(r9); rcx:rbx = rdx:rax And r11:r10; 0(r9):8(r9) = rcx:rbx }"
     ));
     insns.push((
         Inst::Atomic128RmwSeq {
@@ -283,7 +283,7 @@ fn test_x64_emit() {
             }),
         },
         "498B01498B51084889C34889D14C39D3491BCB4889D1490F43DA490F43CBF0490FC7090F85DEFFFFFF",
-        "atomically { %rdx:%rax = 0(%r9):8(%r9); %rcx:%rbx = %rdx:%rax Umin %r11:%r10; 0(%r9):8(%r9) = %rcx:%rbx }"
+        "atomically { rdx:rax = 0(r9):8(r9); rcx:rbx = rdx:rax Umin r11:r10; 0(r9):8(r9) = rcx:rbx }"
     ));
     insns.push((
         Inst::Atomic128RmwSeq {
@@ -293,7 +293,7 @@ fn test_x64_emit() {
             }),
         },
         "498B01498B51084889C34889D14903DA4913CBF0490FC7090F85E9FFFFFF",
-        "atomically { %rdx:%rax = 0(%r9):8(%r9); %rcx:%rbx = %rdx:%rax Add %r11:%r10; 0(%r9):8(%r9) = %rcx:%rbx }",
+        "atomically { rdx:rax = 0(r9):8(r9); rcx:rbx = rdx:rax Add r11:r10; 0(r9):8(r9) = rcx:rbx }",
     ));
     insns.push((
         Inst::Atomic128XchgSeq {
@@ -307,7 +307,7 @@ fn test_x64_emit() {
             }),
         },
         "498B01498B5108F0490FC7090F85F5FFFFFF",
-        "atomically { %rdx:%rax = 0(%r9):8(%r9); 0(%r9):8(%r9) = %rcx:%rbx }",
+        "atomically { rdx:rax = 0(r9):8(r9); 0(r9):8(r9) = rcx:rbx }",
     ));
 
     // ========================================================
@@ -319,7 +319,7 @@ fn test_x64_emit() {
             dst: WritableGpr::from_writable_reg(w_rax).unwrap(),
         },
         "66488D3D00000000666648E800000000",
-        "%rax = elf_tls_get_addr User(userextname0)",
+        "rax = elf_tls_get_addr User(userextname0)",
     ));
 
     insns.push((
@@ -328,7 +328,7 @@ fn test_x64_emit() {
             dst: WritableGpr::from_writable_reg(w_rax).unwrap(),
         },
         "488B3D00000000FF17",
-        "%rax = macho_tls_get_addr User(userextname0)",
+        "rax = macho_tls_get_addr User(userextname0)",
     ));
 
     insns.push((
@@ -338,7 +338,7 @@ fn test_x64_emit() {
             tmp: WritableGpr::from_writable_reg(w_rcx).unwrap(),
         },
         "8B050000000065488B0C2558000000488B04C1488D8000000000",
-        "%rax = coff_tls_get_addr User(userextname0)",
+        "rax = coff_tls_get_addr User(userextname0)",
     ));
 
     // ========================================================
