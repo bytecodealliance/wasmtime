@@ -43,7 +43,7 @@
 )]
 #![no_std]
 extern crate alloc;
-#[cfg(any(test, feature = "fuzz"))]
+#[cfg(feature = "fuzz")]
 extern crate std;
 
 mod api;
@@ -59,7 +59,7 @@ mod rex;
 mod vex;
 pub mod xmm;
 
-#[cfg(any(test, feature = "fuzz"))]
+#[cfg(feature = "fuzz")]
 pub mod fuzz;
 
 /// An assembly instruction; contains all instructions known to the assembler.

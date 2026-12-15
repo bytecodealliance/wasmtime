@@ -96,7 +96,7 @@ fn generate_derive(f: &mut Formatter) {
     fmtln!(f, "#[derive(Copy, Clone, Debug)]");
     fmtln!(
         f,
-        "#[cfg_attr(any(test, feature = \"fuzz\"), derive(arbitrary::Arbitrary))]"
+        "#[cfg_attr(feature = \"fuzz\", derive(arbitrary::Arbitrary))]"
     );
 }
 
@@ -105,6 +105,6 @@ fn generate_derive(f: &mut Formatter) {
 fn generate_derive_arbitrary_bounds(f: &mut Formatter) {
     fmtln!(
         f,
-        "#[cfg_attr(any(test, feature = \"fuzz\"), arbitrary(bound = \"R: crate::fuzz::RegistersArbitrary\"))]"
+        "#[cfg_attr(feature = \"fuzz\", arbitrary(bound = \"R: crate::fuzz::RegistersArbitrary\"))]"
     );
 }

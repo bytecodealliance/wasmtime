@@ -604,8 +604,9 @@ version = "0.140.0-dev"
 dependencies = [
  "arbitrary",
  "arbtest",
+ "cc",
  "cranelift-assembler-x64-meta",
- "xed-sys",
+ "sha2",
 ]
 
 [[package]]
@@ -674,7 +675,7 @@ dependencies = [
  "similar",
  "smallvec",
  "souper-ir",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmtime-internal-core",
 ]
 
@@ -733,7 +734,7 @@ dependencies = [
  "pulley-interpreter",
  "similar",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "thiserror 2.0.17",
  "wasmtime-internal-unwinder",
 ]
@@ -748,7 +749,7 @@ dependencies = [
  "log",
  "similar",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -760,7 +761,7 @@ dependencies = [
  "cranelift",
  "cranelift-native",
  "rand 0.10.1",
- "target-lexicon 0.13.5",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -874,7 +875,7 @@ dependencies = [
  "cranelift-native",
  "libc",
  "log",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmtime-internal-core",
  "wasmtime-internal-jit-icache-coherence",
  "wasmtime-internal-unwinder",
@@ -900,7 +901,7 @@ dependencies = [
  "cranelift-codegen",
  "libc",
  "mach2",
- "target-lexicon 0.13.5",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -916,7 +917,7 @@ dependencies = [
  "gimli",
  "log",
  "object 0.41.1",
- "target-lexicon 0.13.5",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -926,7 +927,7 @@ dependencies = [
  "anyhow",
  "cranelift-codegen",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
 ]
 
 [[package]]
@@ -970,7 +971,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "similar",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "thiserror 2.0.17",
  "walkdir 3.1.0",
 ]
@@ -3312,12 +3313,6 @@ dependencies = [
 
 [[package]]
 name = "target-lexicon"
-version = "0.12.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
-
-[[package]]
-name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
@@ -4136,7 +4131,7 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "tempfile",
  "tokio",
  "wasm-compose",
@@ -4169,7 +4164,7 @@ dependencies = [
  "clap",
  "libc",
  "shuffling-allocator",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmtime",
  "wasmtime-cli-flags",
  "wasmtime-wasi",
@@ -4254,7 +4249,7 @@ dependencies = [
  "serde_json",
  "similar",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "tempfile",
  "termcolor",
  "test-programs-artifacts",
@@ -4331,7 +4326,7 @@ dependencies = [
  "serde_derive",
  "sha2",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasm-encoder 0.264.0",
  "wasmparser 0.264.0",
  "wasmprinter",
@@ -4378,7 +4373,7 @@ dependencies = [
  "quote",
  "rand 0.10.1",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmparser 0.264.0",
  "wasmtime",
  "wasmtime-fuzzing",
@@ -4401,7 +4396,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "tempfile",
  "tokio",
  "v8",
@@ -4499,7 +4494,7 @@ dependencies = [
  "object 0.41.1",
  "pulley-interpreter",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmparser 0.264.0",
  "wasmtime-environ",
  "wasmtime-internal-core",
@@ -4528,7 +4523,7 @@ dependencies = [
  "serde",
  "serde_derive",
  "serde_json",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "tempfile",
  "wasmprinter",
  "wasmtime",
@@ -4618,7 +4613,7 @@ dependencies = [
  "gimli",
  "log",
  "object 0.41.1",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "wasmparser 0.264.0",
  "wasmtime-environ",
  "wasmtime-internal-cranelift",
@@ -4677,7 +4672,7 @@ dependencies = [
  "rand 0.10.1",
  "serde",
  "serde_derive",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "toml",
  "wasmparser 0.264.0",
  "wasmprinter",
@@ -4977,7 +4972,7 @@ dependencies = [
  "gimli",
  "regalloc2",
  "smallvec",
- "target-lexicon 0.13.5",
+ "target-lexicon",
  "thiserror 2.0.17",
  "wasmparser 0.264.0",
  "wasmtime-environ",
@@ -5359,16 +5354,6 @@ checksum = "d6a9df01a7fb39fbe7e9b5ef76f586f06425dd6f2be350de4781936f72f9899d"
 dependencies = [
  "quote",
  "syn 2.0.106",
-]
-
-[[package]]
-name = "xed-sys"
-version = "0.6.0+xed-2024.05.20"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "078a73fb5587d5b3bb21262d2b38cf6a1e821ece8f7cbf9f82e61ca6f8a8df0e"
-dependencies = [
- "cc",
- "target-lexicon 0.12.16",
 ]
 
 [[package]]

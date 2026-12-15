@@ -117,7 +117,7 @@ impl CodeSink for TestCodeSink {
 /// Disassemble a single instruction with Intel XED, returning its Intel-syntax
 /// string.
 fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
-    match xed::Inst::decode_one(assembled).and_then(|i| i.format_intel()) {
+    match xed::decode_intel(assembled) {
         Ok(s) => s,
         Err(e) => {
             println!("> {original}");
@@ -129,83 +129,47 @@ fn disassemble_xed(assembled: &[u8], original: &Inst<FuzzRegs>) -> String {
 }
 
 mod xed {
-    use core::ffi::c_void;
+    use core::ffi::{CStr, c_char, c_int, c_uint};
     use std::format;
-    use std::mem::MaybeUninit;
     use std::string::{String, ToString};
     use std::sync::Once;
-    use xed_sys::*;
 
-    /// XED requires a one-time global table initialization before any decode.
-    fn init() {
+    // Defined in `src/xed-shim.c`.
+    unsafe extern "C" {
+        fn cranelift_xed_tables_init();
+        fn cranelift_xed_decode_intel(
+            bytes: *const u8,
+            len: c_uint,
+            buf: *mut c_char,
+            buf_len: c_int,
+        ) -> *const c_char;
+    }
+
+    /// Decode exactly one instruction and format it in Intel syntax.
+    pub fn decode_intel(inst: &[u8]) -> Result<String, String> {
+        // XED requires a one-time global table initialization before any
+        // decode.
         static INIT: Once = Once::new();
-        // SAFETY: `xed_tables_init` is safe to call; `Once` guarantees it runs
-        // exactly once even across threads.
-        INIT.call_once(|| unsafe { xed_tables_init() });
-    }
+        INIT.call_once(|| unsafe { cranelift_xed_tables_init() });
 
-    pub struct Inst {
-        raw: xed_decoded_inst_t,
-    }
-
-    impl Inst {
-        pub fn decode_one(inst: &[u8]) -> Result<Self, String> {
-            init();
-            let mut xed = MaybeUninit::<xed_decoded_inst_t>::uninit();
-            unsafe {
-                xed_decoded_inst_zero(xed.as_mut_ptr());
-                xed_decoded_inst_set_mode(
-                    xed.as_mut_ptr(),
-                    XED_MACHINE_MODE_LONG_64,
-                    XED_ADDRESS_WIDTH_64b,
-                );
-                let error = xed_decode(
-                    xed.as_mut_ptr(),
-                    inst.as_ptr(),
-                    inst.len().try_into().unwrap(),
-                );
-                if error != XED_ERROR_NONE {
-                    let name = core::ffi::CStr::from_ptr(xed_error_enum_t2str(error));
-                    return Err(format!("xed failed to decode: {}", name.to_string_lossy()));
-                }
-
-                // XED must consume exactly this one instruction; a shorter
-                // length means trailing bytes were not part of the
-                // instruction.
-                let decoded_len = xed_decoded_inst_get_length(xed.as_ptr()) as usize;
-                if decoded_len != inst.len() {
-                    return Err(format!("xed did not consume all bytes"));
-                }
-
-                Ok(Self {
-                    raw: xed.assume_init(),
-                })
+        let mut buf = [0u8; 256];
+        unsafe {
+            let error = cranelift_xed_decode_intel(
+                inst.as_ptr(),
+                inst.len().try_into().unwrap(),
+                buf.as_mut_ptr().cast(),
+                buf.len().try_into().unwrap(),
+            );
+            if !error.is_null() {
+                let error = CStr::from_ptr(error).to_string_lossy();
+                return Err(format!("xed failed to decode: {error}"));
             }
         }
-
-        /// Format in Intel syntax
-        pub fn format_intel(&self) -> Result<String, String> {
-            let mut buf: [u8; 256] = [0; 256];
-            let ok = unsafe {
-                xed_format_context(
-                    XED_SYNTAX_INTEL,
-                    &self.raw,
-                    buf.as_mut_ptr().cast(),
-                    buf.len() as core::ffi::c_int,
-                    0,
-                    core::ptr::null_mut::<c_void>(),
-                    None,
-                )
-            };
-            if ok == 0 {
-                return Err(format!("xed failed to format instruction"));
-            }
-            Ok(core::ffi::CStr::from_bytes_until_nul(&buf)
-                .map_err(|e| e.to_string())?
-                .to_str()
-                .map_err(|e| format!("xed returned invalid UTF-8: {e}"))?
-                .to_string())
-        }
+        Ok(CStr::from_bytes_until_nul(&buf)
+            .map_err(|e| e.to_string())?
+            .to_str()
+            .map_err(|e| format!("xed returned invalid UTF-8: {e}"))?
+            .to_string())
     }
 }
 

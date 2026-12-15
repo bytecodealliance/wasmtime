@@ -8,7 +8,7 @@ use crate::rex::{Disp, RexPrefix, encode_modrm, encode_sib};
 
 /// x64 memory addressing modes.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum Amode<R: AsReg> {
     ImmReg {
         base: R,
@@ -160,7 +160,7 @@ impl core::fmt::LowerHex for AmodeOffsetPlusKnownOffset {
 
 /// For RIP-relative addressing, keep track of the [`CodeSink`]-specific target.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum DeferredTarget {
     Label(Label),
     Constant(Constant),
@@ -198,7 +198,7 @@ impl<R: AsReg> core::fmt::Display for Amode<R> {
 
 /// The scaling factor for the index register in certain [`Amode`]s.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 pub enum Scale {
     One,
     Two,
@@ -245,7 +245,7 @@ impl Scale {
 
 /// A general-purpose register or memory operand.
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 #[allow(
     clippy::module_name_repetitions,
     reason = "'GprMem' indicates this has GPR and memory variants"
@@ -321,7 +321,7 @@ impl<R: AsReg, M: AsReg> From<Amode<M>> for GprMem<R, M> {
 
 /// An XMM register or memory operand.
 #[derive(Copy, Clone, Debug)]
-#[cfg_attr(any(test, feature = "fuzz"), derive(arbitrary::Arbitrary))]
+#[cfg_attr(feature = "fuzz", derive(arbitrary::Arbitrary))]
 #[allow(
     clippy::module_name_repetitions,
     reason = "'XmmMem' indicates this has Xmm and memory variants"

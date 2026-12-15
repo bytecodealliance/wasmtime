@@ -8,20 +8,20 @@ rust-version.workspace = true
 
 [dependencies]
 arbitrary = { workspace = true, features = ["derive"], optional = true }
-xed-sys = { workspace = true, optional = true }
 
 [dev-dependencies]
-arbitrary = { workspace = true, features = ["derive"] }
 arbtest = { workspace = true }
-xed-sys = { workspace = true }
 
 [build-dependencies]
 cranelift-assembler-x64-meta = { path = "meta", version = "0.140.0-dev" }
+cc = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true, features = ["std"] }
 
 [lints]
 workspace = true
 
 [features]
 # Enables the roundtrip fuzzer, which uses Intel XED as its disassembler
-# oracle. Note that building XED requires Python 3.9+ and a C compiler.
-fuzz = ['dep:arbitrary', 'dep:xed-sys']
+# oracle. XED is downloaded and built by `build.rs`, which requires `curl`,
+# `tar`, Python 3.8+, and a C compiler for the target.
+fuzz = ['dep:arbitrary', 'dep:cc', 'dep:sha2']
