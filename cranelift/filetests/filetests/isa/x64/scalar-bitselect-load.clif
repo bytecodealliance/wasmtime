@@ -11,22 +11,22 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movss (%rdi), %xmm3
-;   movss (%rsi), %xmm2
-;   movss (%rdx), %xmm1
-;   movdqa %xmm3, %xmm0
-;   andps %xmm2, %xmm0
-;   uninit  %xmm2
-;   pcmpeqd %xmm2, %xmm2
-;   xorps %xmm2, %xmm3
-;   andps %xmm1, %xmm3
-;   orps %xmm3, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movss xmm3, dword ptr [rdi]
+;   movss xmm2, dword ptr [rsi]
+;   movss xmm1, dword ptr [rdx]
+;   movdqa xmm0, xmm3
+;   andps xmm0, xmm2
+;   uninit  xmm2
+;   pcmpeqd xmm2, xmm2
+;   xorps xmm3, xmm2
+;   andps xmm3, xmm1
+;   orps xmm0, xmm3
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -56,22 +56,22 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movsd (%rdi), %xmm3
-;   movsd (%rsi), %xmm2
-;   movsd (%rdx), %xmm1
-;   movdqa %xmm3, %xmm0
-;   andpd %xmm2, %xmm0
-;   uninit  %xmm2
-;   pcmpeqd %xmm2, %xmm2
-;   xorpd %xmm2, %xmm3
-;   andpd %xmm1, %xmm3
-;   orpd %xmm3, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movsd xmm3, qword ptr [rdi]
+;   movsd xmm2, qword ptr [rsi]
+;   movsd xmm1, qword ptr [rdx]
+;   movdqa xmm0, xmm3
+;   andpd xmm0, xmm2
+;   uninit  xmm2
+;   pcmpeqd xmm2, xmm2
+;   xorpd xmm3, xmm2
+;   andpd xmm3, xmm1
+;   orpd xmm0, xmm3
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

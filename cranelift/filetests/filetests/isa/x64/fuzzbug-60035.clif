@@ -13,18 +13,18 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10, %rsp
-;   movq %rbx, (%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10
+;   mov qword ptr [rsp], rbx
 ; block0:
-;   load_ext_name userextname0+0, %rbx
-;   call    *%rbx
-;   call    *%rbx
-;   movq (%rsp), %rbx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   load_ext_name userextname0+0, rbx
+;   call    *rbx
+;   call    *rbx
+;   mov rbx, qword ptr [rsp]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

@@ -396,7 +396,7 @@
 (extern constructor intcc_without_eq intcc_without_eq)
 
 ;; Swap args of a FloatCC flag.
-(decl floatcc_swap_args (FloatCC) FloatCC)
+(decl pure floatcc_swap_args (FloatCC) FloatCC)
 (extern constructor floatcc_swap_args floatcc_swap_args)
 
 ;; Complement a FloatCC flag.

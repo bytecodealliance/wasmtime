@@ -17,14 +17,14 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x2000, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x2000
 ; block0:
-;   leaq <offset:1>+(%rsp), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rsp+<offset:1>]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -46,21 +46,21 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x10000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x10000, %rsp
-;   movl $0x0, (%rsp)
-;   subq $0x10000, %rsp
-;   movl $0x0, (%rsp)
-;   addq $0x30000, %rsp
-;   subq $0x30000, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x10000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x10000
+;   mov dword ptr [rsp], 0x0
+;   sub rsp, 0x10000
+;   mov dword ptr [rsp], 0x0
+;   add rsp, 0x30000
+;   sub rsp, 0x30000
 ; block0:
-;   leaq <offset:1>+(%rsp), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rsp+<offset:1>]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -89,15 +89,15 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   stack_probe_loop %r11, frame_size=2097152, guard_size=65536
-;   subq $0x200000, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   stack_probe_loop r11, frame_size=2097152, guard_size=65536
+;   sub rsp, 0x200000
 ; block0:
-;   leaq <offset:1>+(%rsp), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rsp+<offset:1>]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

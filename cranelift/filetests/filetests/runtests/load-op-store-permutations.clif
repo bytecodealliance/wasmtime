@@ -1,0 +1,1062 @@
+test interpret
+test run
+target x86_64
+target aarch64
+target riscv64
+target s390x
+target pulley64
+target pulley64be
+
+;; Every combination of store and load of the same value type. Memory is
+;; filled with 0xa5 bytes so results do not depend on endianness. Returns
+;; the stored value and whether the bytes around it were left untouched.
+
+function %store_load_i8(i8) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i8):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i8 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_load_i8(0xef) == [0x94, 1]
+
+function %store_load_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i16 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_load_i16(0xcdef) == [0x7394, 1]
+
+function %store_uload8_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i16 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload8_i16(0xcdef) == [0xce94, 1]
+
+function %store_sload8_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i16 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload8_i16(0xcdef) == [0xcd94, 1]
+
+function %istore8_load_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i16 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_load_i16(0xcdef) == [0x94, 1]
+
+function %istore8_uload8_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i16 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload8_i16(0xcdef) == [0x94, 1]
+
+function %istore8_sload8_i16(i16) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i16):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i16 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload8_i16(0xcdef) == [0x94, 1]
+
+function %store_load_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i32 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_load_i32(0x89abcdef) == [0x2f517394, 1]
+
+function %store_uload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i32 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload8_i32(0x89abcdef) == [0x89abce94, 1]
+
+function %store_sload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i32 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload8_i32(0x89abcdef) == [0x89abcd94, 1]
+
+function %store_uload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i32 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload16_i32(0x89abcdef) == [0x89ac7394, 1]
+
+function %store_sload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i32 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload16_i32(0x89abcdef) == [0x89ab7394, 1]
+
+function %istore8_load_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i32 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_load_i32(0x89abcdef) == [0x94, 1]
+
+function %istore8_uload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i32 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload8_i32(0x89abcdef) == [0x94, 1]
+
+function %istore8_sload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i32 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload8_i32(0x89abcdef) == [0x94, 1]
+
+function %istore8_uload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i32 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload16_i32(0x89abcdef) == [0x94, 1]
+
+function %istore8_sload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i32 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload16_i32(0x89abcdef) == [0x94, 1]
+
+function %istore16_load_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i32 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_load_i32(0x89abcdef) == [0x7394, 1]
+
+function %istore16_uload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i32 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_uload8_i32(0x89abcdef) == [0xce94, 1]
+
+function %istore16_sload8_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i32 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_sload8_i32(0x89abcdef) == [0xcd94, 1]
+
+function %istore16_uload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i32 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_uload16_i32(0x89abcdef) == [0x7394, 1]
+
+function %istore16_sload16_i32(i32) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i32):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i32 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_sload16_i32(0x89abcdef) == [0x7394, 1]
+
+function %store_load_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_load_i64(0x123456789abcdef) == [0xa6c8eb0d2f517394, 1]
+
+function %store_uload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload8_i64(0x123456789abcdef) == [0x123456789abce94, 1]
+
+function %store_sload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload8_i64(0x123456789abcdef) == [0x123456789abcd94, 1]
+
+function %store_uload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload16_i64(0x123456789abcdef) == [0x123456789ac7394, 1]
+
+function %store_sload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload16_i64(0x123456789abcdef) == [0x123456789ab7394, 1]
+
+function %store_uload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload32.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_uload32_i64(0x123456789abcdef) == [0x12345682f517394, 1]
+
+function %store_sload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload32.i64 v0+4
+    v4 = iadd v3, v1
+    store v4, v0+4
+    v5 = load.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+12
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %store_sload32_i64(0x123456789abcdef) == [0x12345672f517394, 1]
+
+function %istore8_load_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_load_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_uload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload8_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_sload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload8_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_uload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload16_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_sload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload16_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_uload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_uload32_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore8_sload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore8 v4, v0+4
+    v5 = uload8.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+5
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore8_sload32_i64(0x123456789abcdef) == [0x94, 1]
+
+function %istore16_load_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_load_i64(0x123456789abcdef) == [0x7394, 1]
+
+function %istore16_uload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_uload8_i64(0x123456789abcdef) == [0xce94, 1]
+
+function %istore16_sload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_sload8_i64(0x123456789abcdef) == [0xcd94, 1]
+
+function %istore16_uload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_uload16_i64(0x123456789abcdef) == [0x7394, 1]
+
+function %istore16_sload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_sload16_i64(0x123456789abcdef) == [0x7394, 1]
+
+function %istore16_uload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_uload32_i64(0x123456789abcdef) == [0x7394, 1]
+
+function %istore16_sload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore16 v4, v0+4
+    v5 = uload16.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+6
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore16_sload32_i64(0x123456789abcdef) == [0x7394, 1]
+
+function %istore32_load_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = load.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_load_i64(0x123456789abcdef) == [0x2f517394, 1]
+
+function %istore32_uload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_uload8_i64(0x123456789abcdef) == [0x89abce94, 1]
+
+function %istore32_sload8_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload8.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_sload8_i64(0x123456789abcdef) == [0x89abcd94, 1]
+
+function %istore32_uload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_uload16_i64(0x123456789abcdef) == [0x89ac7394, 1]
+
+function %istore32_sload16_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload16.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_sload16_i64(0x123456789abcdef) == [0x89ab7394, 1]
+
+function %istore32_uload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = uload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_uload32_i64(0x123456789abcdef) == [0x2f517394, 1]
+
+function %istore32_sload32_i64(i64) -> i64, i8 {
+    ss0 = explicit_slot 16
+block0(v1: i64):
+    v0 = stack_addr.i64 ss0
+    v2 = iconst.i64 0xa5a5a5a5a5a5a5a5
+    store v2, v0
+    store v2, v0+8
+    v3 = sload32.i64 v0+4
+    v4 = iadd v3, v1
+    istore32 v4, v0+4
+    v5 = uload32.i64 v0+4
+    v6 = iconst.i32 0xa5
+    v7 = uload8.i32 v0+3
+    v8 = icmp eq v7, v6
+    v9 = uload8.i32 v0+8
+    v10 = icmp eq v9, v6
+    v11 = band v8, v10
+    return v5, v11
+}
+; run: %istore32_sload32_i64(0x123456789abcdef) == [0x2f517394, 1]

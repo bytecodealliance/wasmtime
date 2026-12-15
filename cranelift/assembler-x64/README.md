@@ -13,9 +13,9 @@ convenience, a `main.rs` script prints the path to this generated code:
 $ cat $(cargo run) | head
 ...
 pub enum Inst<R:Registers> {
-    andb_i(andb_i),
-    andw_i(andw_i),
-    andl_i(andl_i),
+    and_i8(and_i8),
+    and_i16(and_i16),
+    and_i32(and_i32),
     ...
 ```
 

@@ -21,37 +21,31 @@
 ;; wasm[0]::function[0]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       mov     w10, w4
-;;       mov     w11, #-0xffff
-;;       adds    x10, x10, x11
-;;       b.hs    #0x3c
-;;   18: ldr     x11, [x2, #0x40]
-;;       cmp     x10, x11
-;;       b.hi    #0x40
-;;   24: ldr     x13, [x2, #0x38]
-;;       add     x13, x13, w4, uxtw
-;;       mov     x14, #0xffff0000
-;;       strb    w5, [x13, x14]
+;;       ldr     x9, [x2, #0x40]
+;;       mov     w10, #-0xffff
+;;       add     x10, x10, w4, uxtw
+;;       cmp     x10, x9
+;;       b.hi    #0x34
+;;   1c: ldr     x11, [x2, #0x38]
+;;       add     x11, x11, w4, uxtw
+;;       mov     x12, #0xffff0000
+;;       strb    w5, [x11, x12]
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
-;;   3c: udf     #0xc11f
-;;   40: udf     #0xc11f
+;;   34: udf     #0xc11f
 ;;
 ;; wasm[0]::function[1]:
 ;;       stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       mov     w10, w4
-;;       mov     w11, #-0xffff
-;;       adds    x10, x10, x11
-;;       b.hs    #0x9c
-;;   78: ldr     x11, [x2, #0x40]
-;;       cmp     x10, x11
-;;       b.hi    #0xa0
-;;   84: ldr     x13, [x2, #0x38]
-;;       add     x13, x13, w4, uxtw
-;;       mov     x14, #0xffff0000
-;;       ldrb    w2, [x13, x14]
+;;       ldr     x9, [x2, #0x40]
+;;       mov     w10, #-0xffff
+;;       add     x10, x10, w4, uxtw
+;;       cmp     x10, x9
+;;       b.hi    #0x74
+;;   5c: ldr     x11, [x2, #0x38]
+;;       add     x11, x11, w4, uxtw
+;;       mov     x12, #0xffff0000
+;;       ldrb    w2, [x11, x12]
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
-;;   9c: udf     #0xc11f
-;;   a0: udf     #0xc11f
+;;   74: udf     #0xc11f

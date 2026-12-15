@@ -1717,12 +1717,14 @@ impl CSR {
     pub(crate) fn bits(self) -> Imm12 {
         Imm12::from_i16(match self {
             CSR::Frm => 0x0002,
+            CSR::Vxrm => 0x000a,
         })
     }
 
     pub(crate) fn name(self) -> &'static str {
         match self {
             CSR::Frm => "frm",
+            CSR::Vxrm => "vxrm",
         }
     }
 }

@@ -24,7 +24,7 @@
 ;;       movq    0x40(%rdi), %r10
 ;;       movq    0x38(%rdi), %rax
 ;;       movl    %edx, %edx
-;;       xorq    %r11, %r11
+;;       xorl    %r11d, %r11d
 ;;       leaq    0x1000(%rax, %rdx), %r9
 ;;       cmpq    %r10, %rdx
 ;;       cmovaq  %r11, %r9
@@ -39,7 +39,7 @@
 ;;       movq    0x40(%rdi), %r10
 ;;       movq    0x38(%rdi), %rax
 ;;       movl    %edx, %ecx
-;;       xorq    %r11, %r11
+;;       xorl    %r11d, %r11d
 ;;       leaq    0x1000(%rax, %rcx), %r9
 ;;       cmpq    %r10, %rcx
 ;;       cmovaq  %r11, %r9

@@ -12,13 +12,13 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   leaq 0xa(%rdi), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rdi+0xa]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -40,11 +40,11 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   load_ext_name %callee_i64+0, %r10
-;   return_call_unknown %r10 (0) tmp=%r11 %rdi=%rdi
+;   load_ext_name %callee_i64+0, r10
+;   return_call_unknown r10 (0) tmp=r11 rdi=rdi
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -68,11 +68,11 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   load_ext_name %callee_i64+0, %r10
-;   return_call_unknown %r10 (0) tmp=%r11 %rdi=%rdi
+;   load_ext_name %callee_i64+0, r10
+;   return_call_unknown r10 (0) tmp=r11 rdi=rdi
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -94,13 +94,13 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addsd (%rip), %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   addsd xmm0, qword ptr [rip]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -137,11 +137,11 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   load_ext_name %callee_f64+0, %r10
-;   return_call_unknown %r10 (0) tmp=%r11 %xmm0=%xmm0
+;   load_ext_name %callee_f64+0, r10
+;   return_call_unknown r10 (0) tmp=r11 xmm0=xmm0
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -163,14 +163,14 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   testb %dil, %dil
-;   sete %al
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   test dil, dil
+;   setz al
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -193,11 +193,11 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   load_ext_name %callee_i8+0, %r10
-;   return_call_unknown %r10 (0) tmp=%r11 %rdi=%rdi
+;   load_ext_name %callee_i8+0, r10
+;   return_call_unknown r10 (0) tmp=r11 rdi=rdi
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -246,97 +246,97 @@ block0:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0xa0, %rsp
-;   movq 0xa0(%rsp), %r11
-;   movq %r11, (%rsp)
-;   movq 0xa8(%rsp), %r11
-;   movq %r11, 8(%rsp)
-;   movq %rsp, %rbp
-;   subq $0xa0, %rsp
-;   movq %rbx, 0x70(%rsp)
-;   movq %r12, 0x78(%rsp)
-;   movq %r13, 0x80(%rsp)
-;   movq %r14, 0x88(%rsp)
-;   movq %r15, 0x90(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0xa0
+;   mov r11, qword ptr [rsp+0xa0]
+;   mov qword ptr [rsp], r11
+;   mov r11, qword ptr [rsp+0xa8]
+;   mov qword ptr [rsp+0x8], r11
+;   mov rbp, rsp
+;   sub rsp, 0xa0
+;   mov qword ptr [rsp+0x70], rbx
+;   mov qword ptr [rsp+0x78], r12
+;   mov qword ptr [rsp+0x80], r13
+;   mov qword ptr [rsp+0x88], r14
+;   mov qword ptr [rsp+0x90], r15
 ; block0:
-;   movl $0xa, %esi
-;   movq %rsi, <offset:1>+0x68(%rsp)
-;   movl $0xf, %edx
-;   movq %rdx, <offset:1>+0x60(%rsp)
-;   movl $0x14, %ecx
-;   movq %rcx, <offset:1>+0x58(%rsp)
-;   movl $0x19, %r8d
-;   movq %r8, <offset:1>+0x50(%rsp)
-;   movl $0x1e, %r9d
-;   movq %r9, <offset:1>+0x48(%rsp)
-;   movl $0x23, %r9d
-;   movq %r9, <offset:1>+0x40(%rsp)
-;   movl $0x28, %ecx
-;   movq %rcx, <offset:1>+0x38(%rsp)
-;   movl $0x2d, %r10d
-;   movl $0x32, %r11d
-;   movl $0x37, %ebx
-;   movl $0x3c, %r12d
-;   movl $0x41, %r13d
-;   movl $0x46, %r14d
-;   movl $0x4b, %r15d
-;   movl $0x50, %edi
-;   movl $0x55, %esi
-;   movl $0x5a, %edx
-;   movl $0x5f, %ecx
-;   movl $0x64, %r8d
-;   movl $0x69, %r9d
-;   movl $0x6e, %eax
-;   movq %rax, <offset:1>+0x30(%rsp)
-;   movl $0x73, %eax
-;   movq %rax, <offset:1>+0x28(%rsp)
-;   movl $0x78, %eax
-;   movq %rax, <offset:1>+0x20(%rsp)
-;   movl $0x7d, %eax
-;   movq %rax, <offset:1>+0x18(%rsp)
-;   movl $0x82, %eax
-;   movq %rax, <offset:1>+0x10(%rsp)
-;   movl $0x87, %eax
-;   movq %rax, <offset:1>+8(%rsp)
-;   load_ext_name %tail_callee_stack_args+0, %rax
-;   movq %rax, <offset:1>+(%rsp)
-;   movq <offset:1>+0x38(%rsp), %rax
-;   movq %rax, <offset:0>+-0xa0(%rbp)
-;   movq %r10, <offset:0>+-0x98(%rbp)
-;   movq %r11, <offset:0>+-0x90(%rbp)
-;   movq %rbx, <offset:0>+-0x88(%rbp)
-;   movq %r12, <offset:0>+-0x80(%rbp)
-;   movq %r13, <offset:0>+-0x78(%rbp)
-;   movq %r14, <offset:0>+-0x70(%rbp)
-;   movq %r15, <offset:0>+-0x68(%rbp)
-;   movq %rdi, <offset:0>+-0x60(%rbp)
-;   movq %rsi, <offset:0>+-0x58(%rbp)
-;   movq %rdx, <offset:0>+-0x50(%rbp)
-;   movq %rcx, <offset:0>+-0x48(%rbp)
-;   movq %r8, <offset:0>+-0x40(%rbp)
-;   movq %r9, <offset:0>+-0x38(%rbp)
-;   movq <offset:1>+0x30(%rsp), %rax
-;   movq %rax, <offset:0>+-0x30(%rbp)
-;   movq <offset:1>+0x28(%rsp), %rax
-;   movq %rax, <offset:0>+-0x28(%rbp)
-;   movq <offset:1>+0x20(%rsp), %rax
-;   movq %rax, <offset:0>+-0x20(%rbp)
-;   movq <offset:1>+0x18(%rsp), %rax
-;   movq %rax, <offset:0>+-0x18(%rbp)
-;   movq <offset:1>+0x10(%rsp), %rax
-;   movq %rax, <offset:0>+-0x10(%rbp)
-;   movq <offset:1>+8(%rsp), %rax
-;   movq %rax, <offset:0>+-8(%rbp)
-;   movq <offset:1>+0x50(%rsp), %rcx
-;   movq <offset:1>+0x58(%rsp), %rdx
-;   movq <offset:1>+0x60(%rsp), %rsi
-;   movq <offset:1>+0x68(%rsp), %rdi
-;   movq <offset:1>+0x48(%rsp), %r8
-;   movq <offset:1>+0x40(%rsp), %r9
-;   movq <offset:1>+(%rsp), %r10
-;   return_call_unknown %r10 (160) tmp=%r11 %rdi=%rdi %rsi=%rsi %rdx=%rdx %rcx=%rcx %r8=%r8 %r9=%r9
+;   mov esi, 0xa
+;   mov qword ptr [rsp+<offset:1>+0x68], rsi
+;   mov edx, 0xf
+;   mov qword ptr [rsp+<offset:1>+0x60], rdx
+;   mov ecx, 0x14
+;   mov qword ptr [rsp+<offset:1>+0x58], rcx
+;   mov r8d, 0x19
+;   mov qword ptr [rsp+<offset:1>+0x50], r8
+;   mov r9d, 0x1e
+;   mov qword ptr [rsp+<offset:1>+0x48], r9
+;   mov r9d, 0x23
+;   mov qword ptr [rsp+<offset:1>+0x40], r9
+;   mov ecx, 0x28
+;   mov qword ptr [rsp+<offset:1>+0x38], rcx
+;   mov r10d, 0x2d
+;   mov r11d, 0x32
+;   mov ebx, 0x37
+;   mov r12d, 0x3c
+;   mov r13d, 0x41
+;   mov r14d, 0x46
+;   mov r15d, 0x4b
+;   mov edi, 0x50
+;   mov esi, 0x55
+;   mov edx, 0x5a
+;   mov ecx, 0x5f
+;   mov r8d, 0x64
+;   mov r9d, 0x69
+;   mov eax, 0x6e
+;   mov qword ptr [rsp+<offset:1>+0x30], rax
+;   mov eax, 0x73
+;   mov qword ptr [rsp+<offset:1>+0x28], rax
+;   mov eax, 0x78
+;   mov qword ptr [rsp+<offset:1>+0x20], rax
+;   mov eax, 0x7d
+;   mov qword ptr [rsp+<offset:1>+0x18], rax
+;   mov eax, 0x82
+;   mov qword ptr [rsp+<offset:1>+0x10], rax
+;   mov eax, 0x87
+;   mov qword ptr [rsp+<offset:1>+0x8], rax
+;   load_ext_name %tail_callee_stack_args+0, rax
+;   mov qword ptr [rsp+<offset:1>], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x38]
+;   mov qword ptr [rbp+<offset:0>-0xa0], rax
+;   mov qword ptr [rbp+<offset:0>-0x98], r10
+;   mov qword ptr [rbp+<offset:0>-0x90], r11
+;   mov qword ptr [rbp+<offset:0>-0x88], rbx
+;   mov qword ptr [rbp+<offset:0>-0x80], r12
+;   mov qword ptr [rbp+<offset:0>-0x78], r13
+;   mov qword ptr [rbp+<offset:0>-0x70], r14
+;   mov qword ptr [rbp+<offset:0>-0x68], r15
+;   mov qword ptr [rbp+<offset:0>-0x60], rdi
+;   mov qword ptr [rbp+<offset:0>-0x58], rsi
+;   mov qword ptr [rbp+<offset:0>-0x50], rdx
+;   mov qword ptr [rbp+<offset:0>-0x48], rcx
+;   mov qword ptr [rbp+<offset:0>-0x40], r8
+;   mov qword ptr [rbp+<offset:0>-0x38], r9
+;   mov rax, qword ptr [rsp+<offset:1>+0x30]
+;   mov qword ptr [rbp+<offset:0>-0x30], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x28]
+;   mov qword ptr [rbp+<offset:0>-0x28], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x20]
+;   mov qword ptr [rbp+<offset:0>-0x20], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x18]
+;   mov qword ptr [rbp+<offset:0>-0x18], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x10]
+;   mov qword ptr [rbp+<offset:0>-0x10], rax
+;   mov rax, qword ptr [rsp+<offset:1>+0x8]
+;   mov qword ptr [rbp+<offset:0>-0x8], rax
+;   mov rcx, qword ptr [rsp+<offset:1>+0x50]
+;   mov rdx, qword ptr [rsp+<offset:1>+0x58]
+;   mov rsi, qword ptr [rsp+<offset:1>+0x60]
+;   mov rdi, qword ptr [rsp+<offset:1>+0x68]
+;   mov r8, qword ptr [rsp+<offset:1>+0x48]
+;   mov r9, qword ptr [rsp+<offset:1>+0x40]
+;   mov r10, qword ptr [rsp+<offset:1>]
+;   return_call_unknown r10 (160) tmp=r11 rdi=rdi rsi=rsi rdx=rdx rcx=rcx r8=r8 r9=r9
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

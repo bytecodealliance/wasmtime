@@ -34,59 +34,59 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x130, %rsp
-;   movq %rbx, 0x100(%rsp)
-;   movq %r12, 0x108(%rsp)
-;   movq %r13, 0x110(%rsp)
-;   movq %r14, 0x118(%rsp)
-;   movq %r15, 0x120(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x130
+;   mov qword ptr [rsp+0x100], rbx
+;   mov qword ptr [rsp+0x108], r12
+;   mov qword ptr [rsp+0x110], r13
+;   mov qword ptr [rsp+0x118], r14
+;   mov qword ptr [rsp+0x120], r15
 ; block0:
-;   movq %rdi, %rsi
-;   leaq (%rsp), %rdi
-;   load_ext_name %ext+0, %rax
-;   call    *%rax
-;   leaq (%rax, %rdx), %rcx
-;   leaq (%r12, %rbx), %rsi
-;   leaq (%r13, %r15), %rdi
-;   movq <offset:1>+(%rsp), %rax
-;   leaq (%rax, %r14), %r8
-;   movq <offset:1>+8(%rsp), %rax
-;   movq <offset:1>+0x10(%rsp), %r10
-;   leaq (%rax, %r10), %r9
-;   movq <offset:1>+0x18(%rsp), %r10
-;   movq <offset:1>+0x20(%rsp), %r11
-;   leaq (%r10, %r11), %r10
-;   movq <offset:1>+0x28(%rsp), %rdx
-;   movq <offset:1>+0x30(%rsp), %r11
-;   leaq (%rdx, %r11), %rax
-;   movq <offset:1>+0x38(%rsp), %rdx
-;   movq <offset:1>+0x40(%rsp), %r11
-;   leaq (%rdx, %r11), %rdx
-;   movq <offset:1>+0x50(%rsp), %rbx
-;   movq <offset:1>+0x48(%rsp), %r11
-;   leaq (%r11, %rbx), %r11
-;   movq <offset:1>+0x58(%rsp), %rbx
-;   movq <offset:1>+0x60(%rsp), %r12
-;   leaq (%rbx, %r12), %rbx
-;   leaq (%rcx, %rsi), %rcx
-;   leaq (%rdi, %r8), %rsi
-;   leaq (%r9, %r10), %rdi
-;   leaq (%rax, %rdx), %rax
-;   leaq (%r11, %rbx), %rdx
-;   leaq (%rcx, %rsi), %rcx
-;   leaq (%rdi, %rax), %rax
-;   leaq (%rdx, %rcx), %rcx
-;   leaq (%rax, %rcx), %rax
-;   movq 0x100(%rsp), %rbx
-;   movq 0x108(%rsp), %r12
-;   movq 0x110(%rsp), %r13
-;   movq 0x118(%rsp), %r14
-;   movq 0x120(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsi, rdi
+;   lea rdi, ptr [rsp]
+;   load_ext_name %ext+0, rax
+;   call    *rax
+;   lea rcx, ptr [rax+rdx*1]
+;   lea rsi, ptr [r12+rbx*1]
+;   lea rdi, ptr [r13+r15*1]
+;   mov rax, qword ptr [rsp+<offset:1>]
+;   lea r8, ptr [rax+r14*1]
+;   mov rax, qword ptr [rsp+<offset:1>+0x8]
+;   mov r10, qword ptr [rsp+<offset:1>+0x10]
+;   lea r9, ptr [rax+r10*1]
+;   mov r10, qword ptr [rsp+<offset:1>+0x18]
+;   mov r11, qword ptr [rsp+<offset:1>+0x20]
+;   lea r10, ptr [r10+r11*1]
+;   mov rdx, qword ptr [rsp+<offset:1>+0x28]
+;   mov r11, qword ptr [rsp+<offset:1>+0x30]
+;   lea rax, ptr [rdx+r11*1]
+;   mov rdx, qword ptr [rsp+<offset:1>+0x38]
+;   mov r11, qword ptr [rsp+<offset:1>+0x40]
+;   lea rdx, ptr [rdx+r11*1]
+;   mov rbx, qword ptr [rsp+<offset:1>+0x50]
+;   mov r11, qword ptr [rsp+<offset:1>+0x48]
+;   lea r11, ptr [r11+rbx*1]
+;   mov rbx, qword ptr [rsp+<offset:1>+0x58]
+;   mov r12, qword ptr [rsp+<offset:1>+0x60]
+;   lea rbx, ptr [rbx+r12*1]
+;   lea rcx, ptr [rcx+rsi*1]
+;   lea rsi, ptr [rdi+r8*1]
+;   lea rdi, ptr [r9+r10*1]
+;   lea rax, ptr [rax+rdx*1]
+;   lea rdx, ptr [r11+rbx*1]
+;   lea rcx, ptr [rcx+rsi*1]
+;   lea rax, ptr [rdi+rax*1]
+;   lea rcx, ptr [rdx+rcx*1]
+;   lea rax, ptr [rax+rcx*1]
+;   mov rbx, qword ptr [rsp+0x100]
+;   mov r12, qword ptr [rsp+0x108]
+;   mov r13, qword ptr [rsp+0x110]
+;   mov r14, qword ptr [rsp+0x118]
+;   mov r15, qword ptr [rsp+0x120]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

@@ -107,7 +107,7 @@
        ;; Direct call: call simm32.
        (CallKnown (info BoxCallInfo))
 
-       ;; Indirect call: callq (reg mem)
+       ;; Indirect call: call (reg mem)
        (CallUnknown (info BoxCallIndInfo))
 
        ;; Tail call to a direct destination.
@@ -1233,6 +1233,70 @@
 (decl xmi_imm (u32) XmmMemImm)
 (extern constructor xmi_imm xmi_imm)
 
+;; Convenience for holding either a `Value` or a `Gpr` which can be converted
+;; to other types easily.
+(type ValueGpr (enum (Val (val Value)) (Gpr (reg Gpr))))
+
+;; `ValueGpr` => `Gpr`
+(decl value_gpr_to_gpr (ValueGpr) Gpr)
+(rule (value_gpr_to_gpr (ValueGpr.Val val)) val)
+(rule (value_gpr_to_gpr (ValueGpr.Gpr reg)) reg)
+(convert ValueGpr Gpr value_gpr_to_gpr)
+
+;; `ValueGpr` => `GprMem`
+(decl value_gpr_to_gpr_mem (ValueGpr) GprMem)
+(rule (value_gpr_to_gpr_mem (ValueGpr.Val val)) val)
+(rule (value_gpr_to_gpr_mem (ValueGpr.Gpr reg)) reg)
+(convert ValueGpr GprMem value_gpr_to_gpr_mem)
+
+;; `Value` => `ValueGpr`
+(decl value_to_value_gpr (Value) ValueGpr)
+(rule (value_to_value_gpr val) (ValueGpr.Val val))
+(convert Value ValueGpr value_to_value_gpr)
+
+;; `Value` => `Gpr`
+(decl gpr_to_value_gpr (Gpr) ValueGpr)
+(rule (gpr_to_value_gpr reg) (ValueGpr.Gpr reg))
+(convert Gpr ValueGpr gpr_to_value_gpr)
+
+;; Convenience for holding either a `Value` or a `Xmm` which can be converted
+;; to other types easily.
+(type ValueXmm (enum (Val (val Value)) (Xmm (reg Xmm))))
+
+;; `ValueXmm` => `Xmm`
+(decl value_xmm_to_xmm (ValueXmm) Xmm)
+(rule (value_xmm_to_xmm (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm Xmm value_xmm_to_xmm)
+
+;; `ValueXmm` => `XmmMem32`
+(decl value_xmm_to_xmm_mem32 (ValueXmm) XmmMem32)
+(rule (value_xmm_to_xmm_mem32 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem32 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem32 value_xmm_to_xmm_mem32)
+
+;; `ValueXmm` => `XmmMem64`
+(decl value_xmm_to_xmm_mem64 (ValueXmm) XmmMem64)
+(rule (value_xmm_to_xmm_mem64 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem64 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem64 value_xmm_to_xmm_mem64)
+
+;; `ValueXmm` => `XmmMem128`
+(decl value_xmm_to_xmm_mem128 (ValueXmm) XmmMem128)
+(rule (value_xmm_to_xmm_mem128 (ValueXmm.Val val)) val)
+(rule (value_xmm_to_xmm_mem128 (ValueXmm.Xmm reg)) reg)
+(convert ValueXmm XmmMem128 value_xmm_to_xmm_mem128)
+
+;; `Value` => `ValueXmm`
+(decl value_to_value_xmm (Value) ValueXmm)
+(rule (value_to_value_xmm val) (ValueXmm.Val val))
+(convert Value ValueXmm value_to_value_xmm)
+
+;; `Value` => `Xmm`
+(decl xmm_to_value_xmm (Xmm) ValueXmm)
+(rule (xmm_to_value_xmm reg) (ValueXmm.Xmm reg))
+(convert Xmm ValueXmm xmm_to_value_xmm)
+
 ;;;; Helpers for determining the register class of a value type ;;;;;;;;;;;;;;;;
 
 (type RegisterClass
@@ -1393,7 +1457,7 @@
 (extern constructor shift_mask shift_mask)
 
 ;; Mask a constant with the type's shift mask
-(decl shift_amount_masked (Type Imm64) u8)
+(decl pure shift_amount_masked (Type Imm64) u8)
 (extern constructor shift_amount_masked shift_amount_masked)
 
 ;; Extract a constant `GprMemImm.Imm` from a value operand.
@@ -1796,26 +1860,26 @@
 
 (decl x64_mov (SyntheticAmode) Reg)
 
-(rule (x64_mov addr) (x64_movq_rm addr))
+(rule (x64_mov addr) (x64_mov_rm64 addr))
 
 (decl x64_movzx (ExtMode GprMem) Gpr)
-(rule (x64_movzx (ExtMode.BL) src) (x64_movzbl_rm (gpr_mem_as_gpr_mem_8  src)))
-(rule (x64_movzx (ExtMode.BQ) src) (x64_movzbq_rm (gpr_mem_as_gpr_mem_8  src)))
-(rule (x64_movzx (ExtMode.WL) src) (x64_movzwl_rm (gpr_mem_as_gpr_mem_16 src)))
-(rule (x64_movzx (ExtMode.WQ) src) (x64_movzwq_rm (gpr_mem_as_gpr_mem_16 src)))
+(rule (x64_movzx (ExtMode.BL) src) (x64_movzx_rm32_8 (gpr_mem_as_gpr_mem_8  src)))
+(rule (x64_movzx (ExtMode.BQ) src) (x64_movzx_rm64_8 (gpr_mem_as_gpr_mem_8  src)))
+(rule (x64_movzx (ExtMode.WL) src) (x64_movzx_rm32_16 (gpr_mem_as_gpr_mem_16 src)))
+(rule (x64_movzx (ExtMode.WQ) src) (x64_movzx_rm64_16 (gpr_mem_as_gpr_mem_16 src)))
 ;; This instruction selection may seem strange but is correct in 64-bit mode:
 ;; section 3.4.1.1 of the Intel manual says that "32-bit operands generate a
 ;; 32-bit result, zero-extended to a 64-bit result in the destination
 ;; general-purpose register." This is applicable beyond `mov` but we use this
 ;; fact to zero-extend `src` into `dst`.
-(rule (x64_movzx (ExtMode.LQ) src) (x64_movl_rm (gpr_mem_as_gpr_mem_32 src)))
+(rule (x64_movzx (ExtMode.LQ) src) (x64_mov_rm32 (gpr_mem_as_gpr_mem_32 src)))
 
 (decl x64_movsx (ExtMode GprMem) Gpr)
-(rule (x64_movsx (ExtMode.BL) src) (x64_movsbl_rm (gpr_mem_as_gpr_mem_8  src)))
-(rule (x64_movsx (ExtMode.BQ) src) (x64_movsbq_rm (gpr_mem_as_gpr_mem_8  src)))
-(rule (x64_movsx (ExtMode.WL) src) (x64_movswl_rm (gpr_mem_as_gpr_mem_16 src)))
-(rule (x64_movsx (ExtMode.WQ) src) (x64_movswq_rm (gpr_mem_as_gpr_mem_16 src)))
-(rule (x64_movsx (ExtMode.LQ) src) (x64_movslq_rm (gpr_mem_as_gpr_mem_32 src)))
+(rule (x64_movsx (ExtMode.BL) src) (x64_movsx_rm32_8 (gpr_mem_as_gpr_mem_8  src)))
+(rule (x64_movsx (ExtMode.BQ) src) (x64_movsx_rm64_8 (gpr_mem_as_gpr_mem_8  src)))
+(rule (x64_movsx (ExtMode.WL) src) (x64_movsx_rm32_16 (gpr_mem_as_gpr_mem_16 src)))
+(rule (x64_movsx (ExtMode.WQ) src) (x64_movsx_rm64_16 (gpr_mem_as_gpr_mem_16 src)))
+(rule (x64_movsx (ExtMode.LQ) src) (x64_movsxd_rm64 (gpr_mem_as_gpr_mem_32 src)))
 
 (decl x64_movss_load (SyntheticAmode) Xmm)
 (rule (x64_movss_load from) (x64_movss_a_m_or_avx from))
@@ -1897,16 +1961,16 @@
 
 (decl x64_movrm (Type SyntheticAmode Gpr) SideEffectNoResult)
 
-(rule (x64_movrm $I8 addr data) (x64_movb_mr_mem addr data))
-(rule (x64_movrm $I16 addr data) (x64_movw_mr_mem addr data))
-(rule (x64_movrm $I32 addr data) (x64_movl_mr_mem addr data))
-(rule (x64_movrm $I64 addr data) (x64_movq_mr_mem addr data))
+(rule (x64_movrm $I8 addr data) (x64_mov_mr8_mem addr data))
+(rule (x64_movrm $I16 addr data) (x64_mov_mr16_mem addr data))
+(rule (x64_movrm $I32 addr data) (x64_mov_mr32_mem addr data))
+(rule (x64_movrm $I64 addr data) (x64_mov_mr64_mem addr data))
 
 (decl x64_movimm_m (Type SyntheticAmode i32) SideEffectNoResult)
-(rule (x64_movimm_m $I8 addr (i8_from_i32 imm)) (x64_movb_mi_mem addr (i8_cast_unsigned imm)))
-(rule (x64_movimm_m $I16 addr (i16_from_i32 imm)) (x64_movw_mi_mem addr (i16_cast_unsigned imm)))
-(rule (x64_movimm_m $I32 addr imm) (x64_movl_mi_mem addr (i32_cast_unsigned imm)))
-(rule (x64_movimm_m $I64 addr imm) (x64_movq_mi_sxl_mem addr imm))
+(rule (x64_movimm_m $I8 addr (i8_from_i32 imm)) (x64_mov_mi8_mem addr (i8_cast_unsigned imm)))
+(rule (x64_movimm_m $I16 addr (i16_from_i32 imm)) (x64_mov_mi16_mem addr (i16_cast_unsigned imm)))
+(rule (x64_movimm_m $I32 addr imm) (x64_mov_mi32_mem addr (i32_cast_unsigned imm)))
+(rule (x64_movimm_m $I64 addr imm) (x64_mov_mi64_sxl_mem addr imm))
 
 ;; Load a constant into an XMM register.
 (decl x64_xmm_load_const (Type VCodeConstant) Xmm)
@@ -1985,27 +2049,27 @@
 (decl x64_add_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 2 (x64_add_raw $I32 src1 (is_simm8 src2))   (x64_addl_mi_sxb_raw src1 src2))
-(rule 2 (x64_add_raw $I64 src1 (is_simm8 src2))   (x64_addq_mi_sxb_raw src1 src2))
+(rule 2 (x64_add_raw $I32 src1 (is_simm8 src2))   (x64_add_mi32_sxb_raw src1 src2))
+(rule 2 (x64_add_raw $I64 src1 (is_simm8 src2))   (x64_add_mi64_sxb_raw src1 src2))
 
 ;; Match the remaining immediates.
-(rule 1 (x64_add_raw $I8  src1 (is_imm8 src2))    (x64_addb_mi_raw src1 src2))
-(rule 1 (x64_add_raw $I16 src1 (is_imm16 src2))   (x64_addw_mi_raw src1 src2))
-(rule 1 (x64_add_raw $I32 src1 (is_imm32 src2))   (x64_addl_mi_raw src1 src2))
-(rule 1 (x64_add_raw $I64 src1 (is_simm32 src2))  (x64_addq_mi_sxl_raw src1 src2))
+(rule 1 (x64_add_raw $I8  src1 (is_imm8 src2))    (x64_add_mi8_raw src1 src2))
+(rule 1 (x64_add_raw $I16 src1 (is_imm16 src2))   (x64_add_mi16_raw src1 src2))
+(rule 1 (x64_add_raw $I32 src1 (is_imm32 src2))   (x64_add_mi32_raw src1 src2))
+(rule 1 (x64_add_raw $I64 src1 (is_simm32 src2))  (x64_add_mi64_sxl_raw src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_add_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_addb_rm_raw src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_add_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_addw_rm_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_add_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_addl_rm_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_add_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_addq_rm_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_add_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_add_rm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_add_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_add_rm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_add_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_add_rm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_add_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_add_rm64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; When the overflow flag is not considered, we can use wider instructions than
 ;; necessary for 8/16-bit register-to-register operations to avoid CPU false
 ;; dependencies.
 (decl x64_add_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
-(rule 1 (x64_add_break_deps $I8  src1 (is_gpr src2)) (x64_addl_rm_raw src1 src2))
-(rule 1 (x64_add_break_deps $I16 src1 (is_gpr src2)) (x64_addl_rm_raw src1 src2))
+(rule 1 (x64_add_break_deps $I8  src1 (is_gpr src2)) (x64_add_rm32_raw src1 src2))
+(rule 1 (x64_add_break_deps $I16 src1 (is_gpr src2)) (x64_add_rm32_raw src1 src2))
 (rule 0 (x64_add_break_deps ty   src1 src2)          (x64_add_raw ty src1 src2))
 
 ;; Normal use of `add` returns a `Gpr` register.
@@ -2024,20 +2088,20 @@
 (decl x64_adc_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 2 (x64_adc_raw $I32 src1 (is_simm8 src2))   (x64_adcl_mi_sxb_raw src1 src2))
-(rule 2 (x64_adc_raw $I64 src1 (is_simm8 src2))   (x64_adcq_mi_sxb_raw src1 src2))
+(rule 2 (x64_adc_raw $I32 src1 (is_simm8 src2))   (x64_adc_mi32_sxb_raw src1 src2))
+(rule 2 (x64_adc_raw $I64 src1 (is_simm8 src2))   (x64_adc_mi64_sxb_raw src1 src2))
 
 ;; Match the remaining immediates.
-(rule 1 (x64_adc_raw $I8  src1 (is_imm8 src2))    (x64_adcb_mi_raw src1 src2))
-(rule 1 (x64_adc_raw $I16 src1 (is_imm16 src2))   (x64_adcw_mi_raw src1 src2))
-(rule 1 (x64_adc_raw $I32 src1 (is_imm32 src2))   (x64_adcl_mi_raw src1 src2))
-(rule 1 (x64_adc_raw $I64 src1 (is_simm32 src2))  (x64_adcq_mi_sxl_raw src1 src2))
+(rule 1 (x64_adc_raw $I8  src1 (is_imm8 src2))    (x64_adc_mi8_raw src1 src2))
+(rule 1 (x64_adc_raw $I16 src1 (is_imm16 src2))   (x64_adc_mi16_raw src1 src2))
+(rule 1 (x64_adc_raw $I32 src1 (is_imm32 src2))   (x64_adc_mi32_raw src1 src2))
+(rule 1 (x64_adc_raw $I64 src1 (is_simm32 src2))  (x64_adc_mi64_sxl_raw src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_adc_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_adcb_rm_raw src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_adc_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_adcw_rm_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_adc_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_adcl_rm_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_adc_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_adcq_rm_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_adc_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_adc_rm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_adc_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_adc_rm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_adc_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_adc_rm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_adc_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_adc_rm64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Normal use of the `adc` instruction consumes a previously-produced flag.
 (decl x64_adc_paired (Type Gpr GprMemImm) ConsumesFlags)
@@ -2053,27 +2117,27 @@
 (decl x64_sub_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 3 (x64_sub_raw $I32 src1 (is_simm8 src2))   (x64_subl_mi_sxb_raw src1 src2))
-(rule 3 (x64_sub_raw $I64 src1 (is_simm8 src2))   (x64_subq_mi_sxb_raw src1 src2))
+(rule 3 (x64_sub_raw $I32 src1 (is_simm8 src2))   (x64_sub_mi32_sxb_raw src1 src2))
+(rule 3 (x64_sub_raw $I64 src1 (is_simm8 src2))   (x64_sub_mi64_sxb_raw src1 src2))
 
 ;; Match the remaining immediates.
-(rule 2 (x64_sub_raw $I8  src1 (is_imm8 src2))    (x64_subb_mi_raw src1 src2))
-(rule 2 (x64_sub_raw $I16 src1 (is_imm16 src2))   (x64_subw_mi_raw src1 src2))
-(rule 2 (x64_sub_raw $I32 src1 (is_imm32 src2))   (x64_subl_mi_raw src1 src2))
-(rule 2 (x64_sub_raw $I64 src1 (is_simm32 src2))  (x64_subq_mi_sxl_raw src1 src2))
+(rule 2 (x64_sub_raw $I8  src1 (is_imm8 src2))    (x64_sub_mi8_raw src1 src2))
+(rule 2 (x64_sub_raw $I16 src1 (is_imm16 src2))   (x64_sub_mi16_raw src1 src2))
+(rule 2 (x64_sub_raw $I32 src1 (is_imm32 src2))   (x64_sub_mi32_raw src1 src2))
+(rule 2 (x64_sub_raw $I64 src1 (is_simm32 src2))  (x64_sub_mi64_sxl_raw src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_sub_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_subb_rm_raw src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_sub_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_subw_rm_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_sub_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_subl_rm_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_sub_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_subq_rm_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_sub_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_sub_rm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_sub_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_sub_rm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_sub_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_sub_rm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_sub_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_sub_rm64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; When the overflow flag is not considered, we can use wider instructions than
 ;; necessary for 8/16-bit register-to-register operations to avoid CPU false
 ;; dependencies.
 (decl x64_sub_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
-(rule 1 (x64_sub_break_deps $I8  src1 (is_gpr src2)) (x64_subl_rm_raw src1 src2))
-(rule 1 (x64_sub_break_deps $I16 src1 (is_gpr src2)) (x64_subl_rm_raw src1 src2))
+(rule 1 (x64_sub_break_deps $I8  src1 (is_gpr src2)) (x64_sub_rm32_raw src1 src2))
+(rule 1 (x64_sub_break_deps $I16 src1 (is_gpr src2)) (x64_sub_rm32_raw src1 src2))
 (rule 0 (x64_sub_break_deps ty   src1 src2)          (x64_sub_raw ty src1 src2))
 
 ;; Normal use of `sub` returns a `Gpr` register.
@@ -2092,27 +2156,27 @@
 (decl x64_sbb_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 2 (x64_sbb_raw $I32 src1 (is_simm8 src2))   (x64_sbbl_mi_sxb_raw src1 src2))
-(rule 2 (x64_sbb_raw $I64 src1 (is_simm8 src2))   (x64_sbbq_mi_sxb_raw src1 src2))
+(rule 2 (x64_sbb_raw $I32 src1 (is_simm8 src2))   (x64_sbb_mi32_sxb_raw src1 src2))
+(rule 2 (x64_sbb_raw $I64 src1 (is_simm8 src2))   (x64_sbb_mi64_sxb_raw src1 src2))
 
 ;; Match the remaining immediates.
-(rule 1 (x64_sbb_raw $I8  src1 (is_imm8 src2))    (x64_sbbb_mi_raw src1 src2))
-(rule 1 (x64_sbb_raw $I16 src1 (is_imm16 src2))   (x64_sbbw_mi_raw src1 src2))
-(rule 1 (x64_sbb_raw $I32 src1 (is_imm32 src2))   (x64_sbbl_mi_raw src1 src2))
-(rule 1 (x64_sbb_raw $I64 src1 (is_simm32 src2))  (x64_sbbq_mi_sxl_raw src1 src2))
+(rule 1 (x64_sbb_raw $I8  src1 (is_imm8 src2))    (x64_sbb_mi8_raw src1 src2))
+(rule 1 (x64_sbb_raw $I16 src1 (is_imm16 src2))   (x64_sbb_mi16_raw src1 src2))
+(rule 1 (x64_sbb_raw $I32 src1 (is_imm32 src2))   (x64_sbb_mi32_raw src1 src2))
+(rule 1 (x64_sbb_raw $I64 src1 (is_simm32 src2))  (x64_sbb_mi64_sxl_raw src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_sbb_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_sbbb_rm_raw src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_sbb_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_sbbw_rm_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_sbb_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_sbbl_rm_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_sbb_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_sbbq_rm_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_sbb_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_sbb_rm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_sbb_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_sbb_rm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_sbb_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_sbb_rm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_sbb_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_sbb_rm64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; When the overflow flag is not considered, we can use wider instructions than
 ;; necessary for 8/16-bit register-to-register operations to avoid CPU false
 ;; dependencies.
 (decl x64_sbb_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
-(rule 1 (x64_sbb_break_deps $I8  src1 (is_gpr src2)) (x64_sbbl_rm_raw src1 src2))
-(rule 1 (x64_sbb_break_deps $I16 src1 (is_gpr src2)) (x64_sbbl_rm_raw src1 src2))
+(rule 1 (x64_sbb_break_deps $I8  src1 (is_gpr src2)) (x64_sbb_rm32_raw src1 src2))
+(rule 1 (x64_sbb_break_deps $I16 src1 (is_gpr src2)) (x64_sbb_rm32_raw src1 src2))
 (rule 0 (x64_sbb_break_deps ty   src1 src2)          (x64_sbb_raw ty src1 src2))
 
 ;; Normal use of the `sbb` instruction consumes previously-produced flags (OF,
@@ -2134,12 +2198,12 @@
 ;; Helper for creating `mul` instructions or `imul` instructions (depending
 ;; on `signed`). For the 8-bit rules, see `x64_mul8`.
 (decl x64_mul_raw (Type bool Gpr GprMem) AssemblerOutputs)
-(rule (x64_mul_raw ty @ $I16 false src1 src2) (x64_mulw_m_raw  src1 (gpr_mem_16_for_ty ty src2)))
-(rule (x64_mul_raw ty @ $I32 false src1 src2) (x64_mull_m_raw  src1 (gpr_mem_32_for_ty ty src2)))
-(rule (x64_mul_raw ty @ $I64 false src1 src2) (x64_mulq_m_raw  src1 (gpr_mem_64_for_ty ty src2)))
-(rule (x64_mul_raw ty @ $I16 true src1 src2)  (x64_imulw_m_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule (x64_mul_raw ty @ $I32 true src1 src2)  (x64_imull_m_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule (x64_mul_raw ty @ $I64 true src1 src2)  (x64_imulq_m_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I16 false src1 src2) (x64_mul_m16_raw  src1 (gpr_mem_16_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I32 false src1 src2) (x64_mul_m32_raw  src1 (gpr_mem_32_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I64 false src1 src2) (x64_mul_m64_raw  src1 (gpr_mem_64_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I16 true src1 src2)  (x64_imul_m16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I32 true src1 src2)  (x64_imul_m32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule (x64_mul_raw ty @ $I64 true src1 src2)  (x64_imul_m64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 (decl x64_mul (Type bool Gpr GprMem) ValueRegs)
 (rule 0 (x64_mul ty signed src1 src2)
@@ -2152,21 +2216,21 @@
 ;; `x64_mul` above.
 (rule 1 (x64_mul ty @ $I32 false src1 src2)
   (if-let true (has_bmi2))
-  (let ((regs ValueRegs (x64_mulxl_rvm (gpr_mem_32_for_ty ty src2) src1)))
+  (let ((regs ValueRegs (x64_mulx_rvm32 (gpr_mem_32_for_ty ty src2) src1)))
     (value_regs (value_regs_get regs 1) (value_regs_get regs 0))))
 (rule 1 (x64_mul ty @ $I64 false src1 src2)
   (if-let true (has_bmi2))
-  (let ((regs ValueRegs (x64_mulxq_rvm (gpr_mem_64_for_ty ty src2) src1)))
+  (let ((regs ValueRegs (x64_mulx_rvm64 (gpr_mem_64_for_ty ty src2) src1)))
     (value_regs (value_regs_get regs 1) (value_regs_get regs 0))))
 
 (decl x64_mulx_hi (Type Gpr GprMem) Gpr)
-(rule (x64_mulx_hi ty @ $I32 src1 src2) (x64_mulxl_rvm_hi (gpr_mem_32_for_ty ty src2) src1))
-(rule (x64_mulx_hi ty @ $I64 src1 src2) (x64_mulxq_rvm_hi (gpr_mem_64_for_ty ty src2) src1))
+(rule (x64_mulx_hi ty @ $I32 src1 src2) (x64_mulx_rvm32_hi (gpr_mem_32_for_ty ty src2) src1))
+(rule (x64_mulx_hi ty @ $I64 src1 src2) (x64_mulx_rvm64_hi (gpr_mem_64_for_ty ty src2) src1))
 
-(decl x64_mulxl_rvm_hi (GprMem Gpr) Gpr)
-(extern constructor x64_mulxl_rvm_hi x64_mulxl_rvm_hi)
-(decl x64_mulxq_rvm_hi (GprMem Gpr) Gpr)
-(extern constructor x64_mulxq_rvm_hi x64_mulxq_rvm_hi)
+(decl x64_mulx_rvm32_hi (GprMem Gpr) Gpr)
+(extern constructor x64_mulx_rvm32_hi x64_mulx_rvm32_hi)
+(decl x64_mulx_rvm64_hi (GprMem Gpr) Gpr)
+(extern constructor x64_mulx_rvm64_hi x64_mulx_rvm64_hi)
 
 (decl x64_mul_lo_with_flags_paired (Type bool Gpr GprMem) ProducesFlags)
 (rule (x64_mul_lo_with_flags_paired ty signed src1 src2)
@@ -2178,26 +2242,26 @@
 
 ;; Helper for creating `imul` instructions.
 (decl x64_imul (Type Gpr GprMem) Gpr)
-(rule (x64_imul ty @ $I16 src1 src2) (x64_imulw_rm src1 (gpr_mem_16_for_ty ty src2)))
-(rule (x64_imul ty @ $I32 src1 src2) (x64_imull_rm src1 (gpr_mem_32_for_ty ty src2)))
-(rule (x64_imul ty @ $I64 src1 src2) (x64_imulq_rm src1 (gpr_mem_64_for_ty ty src2)))
+(rule (x64_imul ty @ $I16 src1 src2) (x64_imul_rm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule (x64_imul ty @ $I32 src1 src2) (x64_imul_rm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule (x64_imul ty @ $I64 src1 src2) (x64_imul_rm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating `imul` instructions with an immediate operand. Match
 ;; 8-bit immediates first to allow a smaller instruction encoding.
 (decl x64_imul_imm (Type GprMem i32) Gpr)
-(rule 2 (x64_imul_imm ty @ $I16 src1 (i8_from_i32 src2))  (x64_imulw_rmi_sxb (gpr_mem_16_for_ty ty src1) src2))
-(rule 2 (x64_imul_imm ty @ $I32 src1 (i8_from_i32 src2))  (x64_imull_rmi_sxb (gpr_mem_32_for_ty ty src1) src2))
-(rule 2 (x64_imul_imm ty @ $I64 src1 (i8_from_i32 src2))  (x64_imulq_rmi_sxb (gpr_mem_64_for_ty ty src1) src2))
-(rule 1 (x64_imul_imm ty @ $I16 src1 (i16_from_i32 src2)) (x64_imulw_rmi (gpr_mem_16_for_ty ty src1) (i16_cast_unsigned src2)))
-(rule 1 (x64_imul_imm ty @ $I32 src1 src2) (x64_imull_rmi (gpr_mem_32_for_ty ty src1) (i32_cast_unsigned src2)))
-(rule 1 (x64_imul_imm ty @ $I64 src1 src2) (x64_imulq_rmi_sxl (gpr_mem_64_for_ty ty src1) src2))
+(rule 2 (x64_imul_imm ty @ $I16 src1 (i8_from_i32 src2))  (x64_imul_rmi16_sxb (gpr_mem_16_for_ty ty src1) src2))
+(rule 2 (x64_imul_imm ty @ $I32 src1 (i8_from_i32 src2))  (x64_imul_rmi32_sxb (gpr_mem_32_for_ty ty src1) src2))
+(rule 2 (x64_imul_imm ty @ $I64 src1 (i8_from_i32 src2))  (x64_imul_rmi64_sxb (gpr_mem_64_for_ty ty src1) src2))
+(rule 1 (x64_imul_imm ty @ $I16 src1 (i16_from_i32 src2)) (x64_imul_rmi16 (gpr_mem_16_for_ty ty src1) (i16_cast_unsigned src2)))
+(rule 1 (x64_imul_imm ty @ $I32 src1 src2) (x64_imul_rmi32 (gpr_mem_32_for_ty ty src1) (i32_cast_unsigned src2)))
+(rule 1 (x64_imul_imm ty @ $I64 src1 src2) (x64_imul_rmi64_sxl (gpr_mem_64_for_ty ty src1) src2))
 
 ;; Helper for creating `mul` instructions or `imul` instructions (depending
 ;; on `signed`) for 8-bit operands.
 (decl x64_mul8_raw (bool Gpr GprMem) AssemblerOutputs)
 ;; Fixed 8-bit: no `Type` in scope, so use the unchecked narrow.
-(rule (x64_mul8_raw false src1 src2) (x64_mulb_m_raw  src1 (gpr_mem_as_gpr_mem_8 src2)))
-(rule (x64_mul8_raw true  src1 src2) (x64_imulb_m_raw src1 (gpr_mem_as_gpr_mem_8 src2)))
+(rule (x64_mul8_raw false src1 src2) (x64_mul_m8_raw  src1 (gpr_mem_as_gpr_mem_8 src2)))
+(rule (x64_mul8_raw true  src1 src2) (x64_imul_m8_raw src1 (gpr_mem_as_gpr_mem_8 src2)))
 
 (decl x64_mul8 (bool Gpr GprMem) Gpr)
 (rule (x64_mul8 signed src1 src2)
@@ -2211,50 +2275,50 @@
 (decl x64_and (Type Gpr GprMemImm) Gpr)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 3 (x64_and $I32 src1 (is_simm8 src2))   (x64_andl_mi_sxb src1 src2))
-(rule 3 (x64_and $I64 src1 (is_simm8 src2))   (x64_andq_mi_sxb src1 src2))
+(rule 3 (x64_and $I32 src1 (is_simm8 src2))   (x64_and_mi32_sxb src1 src2))
+(rule 3 (x64_and $I64 src1 (is_simm8 src2))   (x64_and_mi64_sxb src1 src2))
 
 ;; Match the remaining immediates.
-(rule 2 (x64_and $I8  src1 (is_imm8 src2))    (x64_andb_mi src1 src2))
-(rule 2 (x64_and $I16 src1 (is_imm16 src2))   (x64_andw_mi src1 src2))
-(rule 2 (x64_and $I32 src1 (is_imm32 src2))   (x64_andl_mi src1 src2))
-(rule 2 (x64_and $I64 src1 (is_simm32 src2))  (x64_andq_mi_sxl src1 src2))
+(rule 2 (x64_and $I8  src1 (is_imm8 src2))    (x64_and_mi8 src1 src2))
+(rule 2 (x64_and $I16 src1 (is_imm16 src2))   (x64_and_mi16 src1 src2))
+(rule 2 (x64_and $I32 src1 (is_imm32 src2))   (x64_and_mi32 src1 src2))
+(rule 2 (x64_and $I64 src1 (is_simm32 src2))  (x64_and_mi64_sxl src1 src2))
 
 ;; Use wider instructions than necessary for 8/16-bit register-to-register
 ;; operations to avoid CPU false dependencies.
-(rule 1 (x64_and $I8  src1 (is_gpr src2))     (x64_andl_rm src1 src2))
-(rule 1 (x64_and $I16 src1 (is_gpr src2))     (x64_andl_rm src1 src2))
+(rule 1 (x64_and $I8  src1 (is_gpr src2))     (x64_and_rm32 src1 src2))
+(rule 1 (x64_and $I16 src1 (is_gpr src2))     (x64_and_rm32 src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_and ty @ $I8  src1 (is_gpr_mem src2)) (x64_andb_rm src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_and ty @ $I16 src1 (is_gpr_mem src2)) (x64_andw_rm src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_and ty @ $I32 src1 (is_gpr_mem src2)) (x64_andl_rm src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_and ty @ $I64 src1 (is_gpr_mem src2)) (x64_andq_rm src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_and ty @ $I8  src1 (is_gpr_mem src2)) (x64_and_rm8 src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_and ty @ $I16 src1 (is_gpr_mem src2)) (x64_and_rm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_and ty @ $I32 src1 (is_gpr_mem src2)) (x64_and_rm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_and ty @ $I64 src1 (is_gpr_mem src2)) (x64_and_rm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for emitting raw `or` instructions.
 (decl x64_or_raw (Type Gpr GprMemImm) AssemblerOutputs)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 2 (x64_or_raw $I32 src1 (is_simm8 src2))   (x64_orl_mi_sxb_raw src1 src2))
-(rule 2 (x64_or_raw $I64 src1 (is_simm8 src2))   (x64_orq_mi_sxb_raw src1 src2))
+(rule 2 (x64_or_raw $I32 src1 (is_simm8 src2))   (x64_or_mi32_sxb_raw src1 src2))
+(rule 2 (x64_or_raw $I64 src1 (is_simm8 src2))   (x64_or_mi64_sxb_raw src1 src2))
 
 ;; Match the remaining immediates.
-(rule 1 (x64_or_raw $I8  src1 (is_imm8 src2))    (x64_orb_mi_raw src1 src2))
-(rule 1 (x64_or_raw $I16 src1 (is_imm16 src2))   (x64_orw_mi_raw src1 src2))
-(rule 1 (x64_or_raw $I32 src1 (is_imm32 src2))   (x64_orl_mi_raw src1 src2))
-(rule 1 (x64_or_raw $I64 src1 (is_simm32 src2))  (x64_orq_mi_sxl_raw src1 src2))
+(rule 1 (x64_or_raw $I8  src1 (is_imm8 src2))    (x64_or_mi8_raw src1 src2))
+(rule 1 (x64_or_raw $I16 src1 (is_imm16 src2))   (x64_or_mi16_raw src1 src2))
+(rule 1 (x64_or_raw $I32 src1 (is_imm32 src2))   (x64_or_mi32_raw src1 src2))
+(rule 1 (x64_or_raw $I64 src1 (is_simm32 src2))  (x64_or_mi64_sxl_raw src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_or_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_orb_rm_raw src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_or_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_orw_rm_raw src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_or_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_orl_rm_raw src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_or_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_orq_rm_raw src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_or_raw ty @ $I8  src1 (is_gpr_mem src2)) (x64_or_rm8_raw src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_or_raw ty @ $I16 src1 (is_gpr_mem src2)) (x64_or_rm16_raw src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_or_raw ty @ $I32 src1 (is_gpr_mem src2)) (x64_or_rm32_raw src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_or_raw ty @ $I64 src1 (is_gpr_mem src2)) (x64_or_rm64_raw src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; When flags are not considered, we can use wider instructions than necessary
 ;; for 8/16-bit register-to-register operations to avoid CPU false dependencies.
 (decl x64_or_break_deps (Type Gpr GprMemImm) AssemblerOutputs)
-(rule 1 (x64_or_break_deps $I8  src1 (is_gpr src2)) (x64_orl_rm_raw src1 src2))
-(rule 1 (x64_or_break_deps $I16 src1 (is_gpr src2)) (x64_orl_rm_raw src1 src2))
+(rule 1 (x64_or_break_deps $I8  src1 (is_gpr src2)) (x64_or_rm32_raw src1 src2))
+(rule 1 (x64_or_break_deps $I16 src1 (is_gpr src2)) (x64_or_rm32_raw src1 src2))
 (rule 0 (x64_or_break_deps ty   src1 src2)          (x64_or_raw ty src1 src2))
 
 ;; Normal use of `or` returns a `Gpr` register.
@@ -2278,41 +2342,41 @@
 (decl x64_xor (Type Gpr GprMemImm) Gpr)
 
 ;; Match 8-bit immediates first; allows a smaller instruction encoding.
-(rule 3 (x64_xor $I32 src1 (is_simm8 src2))   (x64_xorl_mi_sxb src1 src2))
-(rule 3 (x64_xor $I64 src1 (is_simm8 src2))   (x64_xorq_mi_sxb src1 src2))
+(rule 3 (x64_xor $I32 src1 (is_simm8 src2))   (x64_xor_mi32_sxb src1 src2))
+(rule 3 (x64_xor $I64 src1 (is_simm8 src2))   (x64_xor_mi64_sxb src1 src2))
 
 ;; Match the remaining immediates.
-(rule 2 (x64_xor $I8  src1 (is_imm8 src2))    (x64_xorb_mi src1 src2))
-(rule 2 (x64_xor $I16 src1 (is_imm16 src2))   (x64_xorw_mi src1 src2))
-(rule 2 (x64_xor $I32 src1 (is_imm32 src2))   (x64_xorl_mi src1 src2))
-(rule 2 (x64_xor $I64 src1 (is_simm32 src2))  (x64_xorq_mi_sxl src1 src2))
+(rule 2 (x64_xor $I8  src1 (is_imm8 src2))    (x64_xor_mi8 src1 src2))
+(rule 2 (x64_xor $I16 src1 (is_imm16 src2))   (x64_xor_mi16 src1 src2))
+(rule 2 (x64_xor $I32 src1 (is_imm32 src2))   (x64_xor_mi32 src1 src2))
+(rule 2 (x64_xor $I64 src1 (is_simm32 src2))  (x64_xor_mi64_sxl src1 src2))
 
 ;; Use wider instructions than necessary for 8/16-bit register-to-register
 ;; operations to avoid CPU false dependencies.
-(rule 1 (x64_xor $I8  src1 (is_gpr src2))     (x64_xorl_rm src1 src2))
-(rule 1 (x64_xor $I16 src1 (is_gpr src2))     (x64_xorl_rm src1 src2))
+(rule 1 (x64_xor $I8  src1 (is_gpr src2))     (x64_xor_rm32 src1 src2))
+(rule 1 (x64_xor $I16 src1 (is_gpr src2))     (x64_xor_rm32 src1 src2))
 
 ;; Match the operand size to the instruction width.
-(rule 0 (x64_xor ty @ $I8  src1 (is_gpr_mem src2)) (x64_xorb_rm src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_xor ty @ $I16 src1 (is_gpr_mem src2)) (x64_xorw_rm src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_xor ty @ $I32 src1 (is_gpr_mem src2)) (x64_xorl_rm src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_xor ty @ $I64 src1 (is_gpr_mem src2)) (x64_xorq_rm src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_xor ty @ $I8  src1 (is_gpr_mem src2)) (x64_xor_rm8 src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_xor ty @ $I16 src1 (is_gpr_mem src2)) (x64_xor_rm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_xor ty @ $I32 src1 (is_gpr_mem src2)) (x64_xor_rm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_xor ty @ $I64 src1 (is_gpr_mem src2)) (x64_xor_rm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; When using a 32- or 64-bit `xor` for its flags (SF, ZF, PF) and its result,
 ;; we track that the flags are changed. The encodings match those of `x64_xor`.
 (decl x64_xor_with_flags_paired (Type Gpr GprMemImm) ProducesFlags)
 (rule 2 (x64_xor_with_flags_paired $I32 src1 (is_simm8 src2))
-      (asm_produce_flags (x64_xorl_mi_sxb_raw src1 src2)))
+      (asm_produce_flags (x64_xor_mi32_sxb_raw src1 src2)))
 (rule 2 (x64_xor_with_flags_paired $I64 src1 (is_simm8 src2))
-      (asm_produce_flags (x64_xorq_mi_sxb_raw src1 src2)))
+      (asm_produce_flags (x64_xor_mi64_sxb_raw src1 src2)))
 (rule 1 (x64_xor_with_flags_paired $I32 src1 (is_imm32 src2))
-      (asm_produce_flags (x64_xorl_mi_raw src1 src2)))
+      (asm_produce_flags (x64_xor_mi32_raw src1 src2)))
 (rule 1 (x64_xor_with_flags_paired $I64 src1 (is_simm32 src2))
-      (asm_produce_flags (x64_xorq_mi_sxl_raw src1 src2)))
+      (asm_produce_flags (x64_xor_mi64_sxl_raw src1 src2)))
 (rule 0 (x64_xor_with_flags_paired ty @ $I32 src1 (is_gpr_mem src2))
-      (asm_produce_flags (x64_xorl_rm_raw src1 (gpr_mem_32_for_ty ty src2))))
+      (asm_produce_flags (x64_xor_rm32_raw src1 (gpr_mem_32_for_ty ty src2))))
 (rule 0 (x64_xor_with_flags_paired ty @ $I64 src1 (is_gpr_mem src2))
-      (asm_produce_flags (x64_xorq_rm_raw src1 (gpr_mem_64_for_ty ty src2))))
+      (asm_produce_flags (x64_xor_rm64_raw src1 (gpr_mem_64_for_ty ty src2))))
 
 ;; Helper for `andn` instructions
 ;;
@@ -2320,10 +2384,10 @@
 ;; those bit-widths the 32-bit version of the instruction is used which has the
 ;; desired semantics for the lower bits of the register.
 (decl x64_andn (Type Gpr GprMem) Gpr)
-(rule (x64_andn ty @ $I8  src1 src2) (x64_andnl_rvm src1 (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty src2)))
-(rule (x64_andn ty @ $I16 src1 src2) (x64_andnl_rvm src1 (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty src2)))
-(rule (x64_andn ty @ $I32 src1 src2) (x64_andnl_rvm src1 (gpr_mem_32_for_ty ty src2)))
-(rule (x64_andn ty @ $I64 src1 src2) (x64_andnq_rvm src1 (gpr_mem_64_for_ty ty src2)))
+(rule (x64_andn ty @ $I8  src1 src2) (x64_andn_rvm32 src1 (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty src2)))
+(rule (x64_andn ty @ $I16 src1 src2) (x64_andn_rvm32 src1 (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty src2)))
+(rule (x64_andn ty @ $I32 src1 src2) (x64_andn_rvm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule (x64_andn ty @ $I64 src1 src2) (x64_andn_rvm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for emitting immediates with an `i64` value. Note that
 ;; integer constants in ISLE are always parsed as `i128`s; this enables
@@ -2350,10 +2414,10 @@
 ;; guarantee that the value in the register is the same logical value as the
 ;; immediate passed to this constructor. This is not possible today though
 ;; because literals like `0x8000_0000_u64` don't convert to `i32`.
-(rule 0 (imm (fits_in_32 (ty_int ty)) (u32_from_u64 imm)) (x64_movl_oi imm))
+(rule 0 (imm (fits_in_32 (ty_int ty)) (u32_from_u64 imm)) (x64_mov_oi32 imm))
 
 ;; Base cases for other types
-(rule 1 (imm $I64 imm) (x64_movabsq_oi imm))
+(rule 1 (imm $I64 imm) (x64_mov_oi64 imm))
 (rule 1 (imm $F16 (u64_extract_non_zero bits)) (bitcast_gpr_to_xmm 16 (imm $I16 bits)))
 (rule 1 (imm $F32 (u64_extract_non_zero bits)) (x64_movd_to_xmm (imm $I32 bits)))
 (rule 1 (imm $F64 (u64_extract_non_zero bits)) (x64_movq_to_xmm (imm $I64 bits)))
@@ -2361,19 +2425,22 @@
 ;; Special case: a 64-bit immediate which sign extends from a 32-bit immediate.
 (rule 2 (imm $I64 imm)
   (if-let imm32 (i64_try_into_i32 (u64_cast_signed imm)))
-  (x64_movq_mi_sxl imm32))
+  (x64_mov_mi64_sxl imm32))
 
 ;; Special case: a 64-bit immediate which zero extends from a 32-bit immediate.
 ;;
 ;; Note that `movl` here will zero-extend the destination register in 64-bit
 ;; mode which is the zero-extension we want.
 (rule 3 (imm $I64 (u32_from_u64 imm32))
-  (x64_movl_oi imm32))
+  (x64_mov_oi32 imm32))
 
 ;; Special case the 0 immediate:
-(rule 4 (imm (fits_in_64 (ty_int ty)) 0)
+;;
+;; Note that a 32-bit `xor` zeroes the whole register, and can have a shorter
+;; encoding than a 64-bit one for the low 8 registers, so prefer that.
+(rule 4 (imm (fits_in_64 (ty_int _)) 0)
       (let ((tmp Gpr (gpr_uninit_value)))
-        (x64_xor ty tmp tmp)))
+        (x64_xor $I32 tmp tmp)))
 (rule 5 (imm ty @ (multi_lane _bits _lanes) 0) (xmm_to_reg (xmm_zero ty)))
 (rule 6 (imm ty @ $F16 0) (xmm_zero ty))
 (rule 6 (imm ty @ $F32 0) (xmm_zero ty))
@@ -2388,36 +2455,36 @@
 
 ;; Helper for creating `rotl` instructions.
 (decl x64_rotl (Type Gpr Imm8Gpr) Gpr)
-(rule (x64_rotl $I8 src1 (Imm8Gpr.Gpr src2)) (x64_rolb_mc src1 src2))
-(rule (x64_rotl $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_rolb_mi src1 src2))
-(rule (x64_rotl $I16 src1 (Imm8Gpr.Gpr src2)) (x64_rolw_mc src1 src2))
-(rule (x64_rotl $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_rolw_mi src1 src2))
-(rule (x64_rotl $I32 src1 (Imm8Gpr.Gpr src2)) (x64_roll_mc src1 src2))
-(rule (x64_rotl $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_roll_mi src1 src2))
-(rule (x64_rotl $I64 src1 (Imm8Gpr.Gpr src2)) (x64_rolq_mc src1 src2))
-(rule (x64_rotl $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_rolq_mi src1 src2))
-(rule 1 (x64_rotl $I8 src1 (Imm8Gpr.Imm8 1)) (x64_rolb_m1 src1))
-(rule 1 (x64_rotl $I16 src1 (Imm8Gpr.Imm8 1)) (x64_rolw_m1 src1))
-(rule 1 (x64_rotl $I32 src1 (Imm8Gpr.Imm8 1)) (x64_roll_m1 src1))
-(rule 1 (x64_rotl $I64 src1 (Imm8Gpr.Imm8 1)) (x64_rolq_m1 src1))
+(rule (x64_rotl $I8 src1 (Imm8Gpr.Gpr src2)) (x64_rol_mc8 src1 src2))
+(rule (x64_rotl $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_rol_mi8 src1 src2))
+(rule (x64_rotl $I16 src1 (Imm8Gpr.Gpr src2)) (x64_rol_mc16 src1 src2))
+(rule (x64_rotl $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_rol_mi16 src1 src2))
+(rule (x64_rotl $I32 src1 (Imm8Gpr.Gpr src2)) (x64_rol_mc32 src1 src2))
+(rule (x64_rotl $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_rol_mi32 src1 src2))
+(rule (x64_rotl $I64 src1 (Imm8Gpr.Gpr src2)) (x64_rol_mc64 src1 src2))
+(rule (x64_rotl $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_rol_mi64 src1 src2))
+(rule 1 (x64_rotl $I8 src1 (Imm8Gpr.Imm8 1)) (x64_rol_m1_8 src1))
+(rule 1 (x64_rotl $I16 src1 (Imm8Gpr.Imm8 1)) (x64_rol_m1_16 src1))
+(rule 1 (x64_rotl $I32 src1 (Imm8Gpr.Imm8 1)) (x64_rol_m1_32 src1))
+(rule 1 (x64_rotl $I64 src1 (Imm8Gpr.Imm8 1)) (x64_rol_m1_64 src1))
 (rule 2 (x64_rotl (ty_32_or_64 ty) src (Imm8Gpr.Imm8 imm))
         (if-let true (has_bmi2))
         (x64_rorx ty src (u8_wrapping_sub (ty_bits ty) imm)))
 
 ;; Helper for creating `rotr` instructions.
 (decl x64_rotr (Type Gpr Imm8Gpr) Gpr)
-(rule (x64_rotr $I8 src1 (Imm8Gpr.Gpr src2)) (x64_rorb_mc src1 src2))
-(rule (x64_rotr $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_rorb_mi src1 src2))
-(rule (x64_rotr $I16 src1 (Imm8Gpr.Gpr src2)) (x64_rorw_mc src1 src2))
-(rule (x64_rotr $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_rorw_mi src1 src2))
-(rule (x64_rotr $I32 src1 (Imm8Gpr.Gpr src2)) (x64_rorl_mc src1 src2))
-(rule (x64_rotr $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_rorl_mi src1 src2))
-(rule (x64_rotr $I64 src1 (Imm8Gpr.Gpr src2)) (x64_rorq_mc src1 src2))
-(rule (x64_rotr $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_rorq_mi src1 src2))
-(rule 1 (x64_rotr $I8 src1 (Imm8Gpr.Imm8 1)) (x64_rorb_m1 src1))
-(rule 1 (x64_rotr $I16 src1 (Imm8Gpr.Imm8 1)) (x64_rorw_m1 src1))
-(rule 1 (x64_rotr $I32 src1 (Imm8Gpr.Imm8 1)) (x64_rorl_m1 src1))
-(rule 1 (x64_rotr $I64 src1 (Imm8Gpr.Imm8 1)) (x64_rorq_m1 src1))
+(rule (x64_rotr $I8 src1 (Imm8Gpr.Gpr src2)) (x64_ror_mc8 src1 src2))
+(rule (x64_rotr $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_ror_mi8 src1 src2))
+(rule (x64_rotr $I16 src1 (Imm8Gpr.Gpr src2)) (x64_ror_mc16 src1 src2))
+(rule (x64_rotr $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_ror_mi16 src1 src2))
+(rule (x64_rotr $I32 src1 (Imm8Gpr.Gpr src2)) (x64_ror_mc32 src1 src2))
+(rule (x64_rotr $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_ror_mi32 src1 src2))
+(rule (x64_rotr $I64 src1 (Imm8Gpr.Gpr src2)) (x64_ror_mc64 src1 src2))
+(rule (x64_rotr $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_ror_mi64 src1 src2))
+(rule 1 (x64_rotr $I8 src1 (Imm8Gpr.Imm8 1)) (x64_ror_m1_8 src1))
+(rule 1 (x64_rotr $I16 src1 (Imm8Gpr.Imm8 1)) (x64_ror_m1_16 src1))
+(rule 1 (x64_rotr $I32 src1 (Imm8Gpr.Imm8 1)) (x64_ror_m1_32 src1))
+(rule 1 (x64_rotr $I64 src1 (Imm8Gpr.Imm8 1)) (x64_ror_m1_64 src1))
 (rule 2 (x64_rotr (ty_32_or_64 ty) src (Imm8Gpr.Imm8 imm))
         (if-let true (has_bmi2))
         (x64_rorx ty src imm))
@@ -2451,18 +2518,18 @@
                                     src
                                     (zero_ext 64 (:Imm8 amt))))))))
 (decl x64_shl (Type Gpr Imm8Gpr) Gpr)
-(rule (x64_shl $I8 src1 (Imm8Gpr.Gpr src2)) (x64_shlb_mc src1 src2))
-(rule (x64_shl $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_shlb_mi src1 src2))
-(rule (x64_shl $I16 src1 (Imm8Gpr.Gpr src2)) (x64_shlw_mc src1 src2))
-(rule (x64_shl $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_shlw_mi src1 src2))
-(rule (x64_shl $I32 src1 (Imm8Gpr.Gpr src2)) (x64_shll_mc src1 src2))
-(rule (x64_shl $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_shll_mi src1 src2))
-(rule (x64_shl $I64 src1 (Imm8Gpr.Gpr src2)) (x64_shlq_mc src1 src2))
-(rule (x64_shl $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_shlq_mi src1 src2))
-(rule 1 (x64_shl $I8 src1 (Imm8Gpr.Imm8 1)) (x64_shlb_m1 src1))
-(rule 1 (x64_shl $I16 src1 (Imm8Gpr.Imm8 1)) (x64_shlw_m1 src1))
-(rule 1 (x64_shl $I32 src1 (Imm8Gpr.Imm8 1)) (x64_shll_m1 src1))
-(rule 1 (x64_shl $I64 src1 (Imm8Gpr.Imm8 1)) (x64_shlq_m1 src1))
+(rule (x64_shl $I8 src1 (Imm8Gpr.Gpr src2)) (x64_shl_mc8 src1 src2))
+(rule (x64_shl $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_shl_mi8 src1 src2))
+(rule (x64_shl $I16 src1 (Imm8Gpr.Gpr src2)) (x64_shl_mc16 src1 src2))
+(rule (x64_shl $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_shl_mi16 src1 src2))
+(rule (x64_shl $I32 src1 (Imm8Gpr.Gpr src2)) (x64_shl_mc32 src1 src2))
+(rule (x64_shl $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_shl_mi32 src1 src2))
+(rule (x64_shl $I64 src1 (Imm8Gpr.Gpr src2)) (x64_shl_mc64 src1 src2))
+(rule (x64_shl $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_shl_mi64 src1 src2))
+(rule 1 (x64_shl $I8 src1 (Imm8Gpr.Imm8 1)) (x64_shl_m1_8 src1))
+(rule 1 (x64_shl $I16 src1 (Imm8Gpr.Imm8 1)) (x64_shl_m1_16 src1))
+(rule 1 (x64_shl $I32 src1 (Imm8Gpr.Imm8 1)) (x64_shl_m1_32 src1))
+(rule 1 (x64_shl $I64 src1 (Imm8Gpr.Imm8 1)) (x64_shl_m1_64 src1))
 ;; With BMI2 the `shlx` instruction is also available, and it's unconditionally
 ;; used for registers shifted by registers since it provides more freedom
 ;; in regalloc since nothing is constrained. Note that the `shlx` instruction
@@ -2473,18 +2540,18 @@
 
 ;; Helper for creating logical shift-right instructions.
 (decl x64_shr (Type Gpr Imm8Gpr) Gpr)
-(rule (x64_shr $I8 src1 (Imm8Gpr.Gpr src2)) (x64_shrb_mc src1 src2))
-(rule (x64_shr $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_shrb_mi src1 src2))
-(rule (x64_shr $I16 src1 (Imm8Gpr.Gpr src2)) (x64_shrw_mc src1 src2))
-(rule (x64_shr $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_shrw_mi src1 src2))
-(rule (x64_shr $I32 src1 (Imm8Gpr.Gpr src2)) (x64_shrl_mc src1 src2))
-(rule (x64_shr $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_shrl_mi src1 src2))
-(rule (x64_shr $I64 src1 (Imm8Gpr.Gpr src2)) (x64_shrq_mc src1 src2))
-(rule (x64_shr $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_shrq_mi src1 src2))
-(rule 1 (x64_shr $I8 src1 (Imm8Gpr.Imm8 1)) (x64_shrb_m1 src1))
-(rule 1 (x64_shr $I16 src1 (Imm8Gpr.Imm8 1)) (x64_shrw_m1 src1))
-(rule 1 (x64_shr $I32 src1 (Imm8Gpr.Imm8 1)) (x64_shrl_m1 src1))
-(rule 1 (x64_shr $I64 src1 (Imm8Gpr.Imm8 1)) (x64_shrq_m1 src1))
+(rule (x64_shr $I8 src1 (Imm8Gpr.Gpr src2)) (x64_shr_mc8 src1 src2))
+(rule (x64_shr $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_shr_mi8 src1 src2))
+(rule (x64_shr $I16 src1 (Imm8Gpr.Gpr src2)) (x64_shr_mc16 src1 src2))
+(rule (x64_shr $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_shr_mi16 src1 src2))
+(rule (x64_shr $I32 src1 (Imm8Gpr.Gpr src2)) (x64_shr_mc32 src1 src2))
+(rule (x64_shr $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_shr_mi32 src1 src2))
+(rule (x64_shr $I64 src1 (Imm8Gpr.Gpr src2)) (x64_shr_mc64 src1 src2))
+(rule (x64_shr $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_shr_mi64 src1 src2))
+(rule 1 (x64_shr $I8 src1 (Imm8Gpr.Imm8 1)) (x64_shr_m1_8 src1))
+(rule 1 (x64_shr $I16 src1 (Imm8Gpr.Imm8 1)) (x64_shr_m1_16 src1))
+(rule 1 (x64_shr $I32 src1 (Imm8Gpr.Imm8 1)) (x64_shr_m1_32 src1))
+(rule 1 (x64_shr $I64 src1 (Imm8Gpr.Imm8 1)) (x64_shr_m1_64 src1))
 ;; see `x64_shl` for more info about this rule
 (rule 1 (x64_shr (ty_32_or_64 ty) src1 (Imm8Gpr.Gpr src2))
         (if-let true (has_bmi2))
@@ -2492,18 +2559,18 @@
 
 ;; Helper for creating arithmetic shift-right instructions.
 (decl x64_sar (Type Gpr Imm8Gpr) Gpr)
-(rule (x64_sar $I8 src1 (Imm8Gpr.Gpr src2)) (x64_sarb_mc src1 src2))
-(rule (x64_sar $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_sarb_mi src1 src2))
-(rule (x64_sar $I16 src1 (Imm8Gpr.Gpr src2)) (x64_sarw_mc src1 src2))
-(rule (x64_sar $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_sarw_mi src1 src2))
-(rule (x64_sar $I32 src1 (Imm8Gpr.Gpr src2)) (x64_sarl_mc src1 src2))
-(rule (x64_sar $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_sarl_mi src1 src2))
-(rule (x64_sar $I64 src1 (Imm8Gpr.Gpr src2)) (x64_sarq_mc src1 src2))
-(rule (x64_sar $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_sarq_mi src1 src2))
-(rule 1 (x64_sar $I8 src1 (Imm8Gpr.Imm8 1)) (x64_sarb_m1 src1))
-(rule 1 (x64_sar $I16 src1 (Imm8Gpr.Imm8 1)) (x64_sarw_m1 src1))
-(rule 1 (x64_sar $I32 src1 (Imm8Gpr.Imm8 1)) (x64_sarl_m1 src1))
-(rule 1 (x64_sar $I64 src1 (Imm8Gpr.Imm8 1)) (x64_sarq_m1 src1))
+(rule (x64_sar $I8 src1 (Imm8Gpr.Gpr src2)) (x64_sar_mc8 src1 src2))
+(rule (x64_sar $I8 src1 (Imm8Gpr.Imm8 src2)) (x64_sar_mi8 src1 src2))
+(rule (x64_sar $I16 src1 (Imm8Gpr.Gpr src2)) (x64_sar_mc16 src1 src2))
+(rule (x64_sar $I16 src1 (Imm8Gpr.Imm8 src2)) (x64_sar_mi16 src1 src2))
+(rule (x64_sar $I32 src1 (Imm8Gpr.Gpr src2)) (x64_sar_mc32 src1 src2))
+(rule (x64_sar $I32 src1 (Imm8Gpr.Imm8 src2)) (x64_sar_mi32 src1 src2))
+(rule (x64_sar $I64 src1 (Imm8Gpr.Gpr src2)) (x64_sar_mc64 src1 src2))
+(rule (x64_sar $I64 src1 (Imm8Gpr.Imm8 src2)) (x64_sar_mi64 src1 src2))
+(rule 1 (x64_sar $I8 src1 (Imm8Gpr.Imm8 1)) (x64_sar_m1_8 src1))
+(rule 1 (x64_sar $I16 src1 (Imm8Gpr.Imm8 1)) (x64_sar_m1_16 src1))
+(rule 1 (x64_sar $I32 src1 (Imm8Gpr.Imm8 1)) (x64_sar_m1_32 src1))
+(rule 1 (x64_sar $I64 src1 (Imm8Gpr.Imm8 1)) (x64_sar_m1_64 src1))
 ;; see `x64_shl` for more info about this rule
 (rule 1 (x64_sar (ty_32_or_64 ty) src1 (Imm8Gpr.Gpr src2))
         (if-let true (has_bmi2))
@@ -2512,64 +2579,67 @@
 ;; Helper for creating `shld` instructions.
 (decl x64_shld (Type Gpr Gpr u8) Gpr)
 ;; NB: i8 is intentionally missing here as x64 doesn't have such an instruction
-(rule (x64_shld $I16 src1 src2 amt) (x64_shldw_mri src1 src2 amt))
-(rule (x64_shld $I32 src1 src2 amt) (x64_shldl_mri src1 src2 amt))
-(rule (x64_shld $I64 src1 src2 amt) (x64_shldq_mri src1 src2 amt))
+(rule (x64_shld $I16 src1 src2 amt) (x64_shld_mri16 src1 src2 amt))
+(rule (x64_shld $I32 src1 src2 amt) (x64_shld_mri32 src1 src2 amt))
+(rule (x64_shld $I64 src1 src2 amt) (x64_shld_mri64 src1 src2 amt))
 
 ;; Helper for creating zeroing-of-high-bits instructions bzhi
 (decl x64_bzhi (Type GprMem Gpr) Gpr)
-(rule (x64_bzhi ty @ $I32 src1 src2) (x64_bzhil_rmv (gpr_mem_32_for_ty ty src1) src2))
-(rule (x64_bzhi ty @ $I64 src1 src2) (x64_bzhiq_rmv (gpr_mem_64_for_ty ty src1) src2))
+(rule (x64_bzhi ty @ $I32 src1 src2) (x64_bzhi_rmv32 (gpr_mem_32_for_ty ty src1) src2))
+(rule (x64_bzhi ty @ $I64 src1 src2) (x64_bzhi_rmv64 (gpr_mem_64_for_ty ty src1) src2))
 
 ;; Helper for creating byteswap instructions.
 ;; In x64, 32- and 64-bit registers use BSWAP instruction, and
 ;; for 16-bit registers one must instead use xchg or rol/ror
 (decl x64_bswap (Type Gpr) Gpr)
-(rule (x64_bswap $I32 src) (x64_bswapl_o src))
-(rule (x64_bswap $I64 src) (x64_bswapq_o src))
+(rule (x64_bswap $I32 src) (x64_bswap_o32 src))
+(rule (x64_bswap $I64 src) (x64_bswap_o64 src))
 
 ;; Helper for creating `cmp` instructions.
 (decl x64_cmp (Type Gpr GprMemImm) ProducesFlags)
 
 ;; If the rhs is an immediate try to use the 8-bit form if the immediate fits.
-(rule 2 (x64_cmp $I16 src1 (is_simm8 src2)) (x64_cmpw_mi_sxb src1 src2))
-(rule 2 (x64_cmp $I32 src1 (is_simm8 src2)) (x64_cmpl_mi_sxb src1 src2))
-(rule 2 (x64_cmp $I64 src1 (is_simm8 src2)) (x64_cmpq_mi_sxb src1 src2))
+(rule 2 (x64_cmp $I16 src1 (is_simm8 src2)) (x64_cmp_mi16_sxb src1 src2))
+(rule 2 (x64_cmp $I32 src1 (is_simm8 src2)) (x64_cmp_mi32_sxb src1 src2))
+(rule 2 (x64_cmp $I64 src1 (is_simm8 src2)) (x64_cmp_mi64_sxb src1 src2))
 
 ;; Base case: rhs is an immediate
-(rule 1 (x64_cmp $I8 src1 (is_imm8 src2)) (x64_cmpb_mi src1 src2))
-(rule 1 (x64_cmp $I16 src1 (is_imm16 src2)) (x64_cmpw_mi src1 src2))
-(rule 1 (x64_cmp $I32 src1 (is_imm32 src2)) (x64_cmpl_mi src1 src2))
-(rule 1 (x64_cmp $I64 src1 (is_simm32 src2)) (x64_cmpq_mi src1 src2))
+(rule 1 (x64_cmp $I8 src1 (is_imm8 src2)) (x64_cmp_mi8 src1 src2))
+(rule 1 (x64_cmp $I16 src1 (is_imm16 src2)) (x64_cmp_mi16 src1 src2))
+(rule 1 (x64_cmp $I32 src1 (is_imm32 src2)) (x64_cmp_mi32 src1 src2))
+(rule 1 (x64_cmp $I64 src1 (is_simm32 src2)) (x64_cmp_mi64 src1 src2))
 
 ;; Base case: rhs is a GprMem operand.
-(rule 0 (x64_cmp ty @ $I8  src1 (is_gpr_mem src2)) (x64_cmpb_rm src1 (gpr_mem_8_for_ty  ty src2)))
-(rule 0 (x64_cmp ty @ $I16 src1 (is_gpr_mem src2)) (x64_cmpw_rm src1 (gpr_mem_16_for_ty ty src2)))
-(rule 0 (x64_cmp ty @ $I32 src1 (is_gpr_mem src2)) (x64_cmpl_rm src1 (gpr_mem_32_for_ty ty src2)))
-(rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmpq_rm src1 (gpr_mem_64_for_ty ty src2)))
+(rule 0 (x64_cmp ty @ $I8  src1 (is_gpr_mem src2)) (x64_cmp_rm8 src1 (gpr_mem_8_for_ty  ty src2)))
+(rule 0 (x64_cmp ty @ $I16 src1 (is_gpr_mem src2)) (x64_cmp_rm16 src1 (gpr_mem_16_for_ty ty src2)))
+(rule 0 (x64_cmp ty @ $I32 src1 (is_gpr_mem src2)) (x64_cmp_rm32 src1 (gpr_mem_32_for_ty ty src2)))
+(rule 0 (x64_cmp ty @ $I64 src1 (is_gpr_mem src2)) (x64_cmp_rm64 src1 (gpr_mem_64_for_ty ty src2)))
 
 ;; Helper for creating floating-point comparison instructions (`UCOMIS[S|D]`).
-;;
-;; `src2` takes a CLIF `Value`, not a sized operand, so the dispatch on
-;; `Type` pins the width via the `Value -> XmmMem{N}` auto-conversion
-;; (which release-asserts the value's CLIF width matches N). No trust
-;; cast is needed.
-(decl x64_ucomis (Type Xmm Value) ProducesFlags)
-(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss_a_or_avx src1 src2))
-(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd_a_or_avx src1 src2))
+(decl x64_ucomis (Type Xmm ValueXmm) ProducesFlags)
+(rule (x64_ucomis $F32 src1 src2) (x64_ucomiss src1 src2))
+(rule (x64_ucomis $F64 src1 src2) (x64_ucomisd src1 src2))
+
+;; Helper for creating `ucomiss` instructions
+(decl x64_ucomiss (Xmm XmmMem32) ProducesFlags)
+(rule (x64_ucomiss src1 src2) (x64_ucomiss_a_or_avx src1 src2))
+
+;; Helper for creating `ucomisd` instructions
+(decl x64_ucomisd (Xmm XmmMem64) ProducesFlags)
+(rule (x64_ucomisd src1 src2) (x64_ucomisd_a_or_avx src1 src2))
 
 ;; Helper for creating `test` instructions.
 (decl x64_test (Type Gpr GprMemImm) ProducesFlags)
 
-(rule 1 (x64_test $I8 src1 (is_imm8 src2)) (x64_testb_mi src1 src2))
-(rule 1 (x64_test $I16 src1 (is_imm16 src2)) (x64_testw_mi src1 src2))
-(rule 1 (x64_test $I32 src1 (is_imm32 src2)) (x64_testl_mi src1 src2))
-(rule 1 (x64_test $I64 src1 (is_simm32 src2)) (x64_testq_mi src1 src2))
+(rule 1 (x64_test $I8 src1 (is_imm8 src2)) (x64_test_mi8 src1 src2))
+(rule 1 (x64_test $I16 src1 (is_imm16 src2)) (x64_test_mi16 src1 src2))
+(rule 1 (x64_test $I32 src1 (is_imm32 src2)) (x64_test_mi32 src1 src2))
+(rule 1 (x64_test $I64 src1 (is_simm32 src2)) (x64_test_mi64 src1 src2))
 
-(rule 0 (x64_test ty @ $I8  src1 (is_gpr_mem src2)) (x64_testb_mr (gpr_mem_8_for_ty  ty src2) src1))
-(rule 0 (x64_test ty @ $I16 src1 (is_gpr_mem src2)) (x64_testw_mr (gpr_mem_16_for_ty ty src2) src1))
-(rule 0 (x64_test ty @ $I32 src1 (is_gpr_mem src2)) (x64_testl_mr (gpr_mem_32_for_ty ty src2) src1))
-(rule 0 (x64_test ty @ $I64 src1 (is_gpr_mem src2)) (x64_testq_mr (gpr_mem_64_for_ty ty src2) src1))
+(rule 0 (x64_test ty @ $I8  src1 (is_gpr_mem src2)) (x64_test_mr8 (gpr_mem_8_for_ty  ty src2) src1))
+(rule 0 (x64_test ty @ $I16 src1 (is_gpr_mem src2)) (x64_test_mr16 (gpr_mem_16_for_ty ty src2) src1))
+(rule 0 (x64_test ty @ $I32 src1 (is_gpr_mem src2)) (x64_test_mr32 (gpr_mem_32_for_ty ty src2) src1))
+(rule 0 (x64_test ty @ $I64 src1 (is_gpr_mem src2)) (x64_test_mr64 (gpr_mem_64_for_ty ty src2) src1))
 
 ;; Helper for creating `ptest` instructions.
 (decl x64_ptest (Xmm XmmMem128) ProducesFlags)
@@ -2582,45 +2652,39 @@
 ;; Also note that 8/16-bit conditional moves use the 32-bit instruction variant
 ;; since that is semantically equivalent and helps break data dependencies by
 ;; defining the entire register.
-;;
-;; Also note that the mnemonics used in `CC` don't always match those used in
-;; the instruction variants and that is intentiona. This is due to the fact
-;; that the Intel manual (and assemblers) support multiple mnemonics for the
-;; same instruction but disassemblers only print one mnemonic and that's the
-;; name used here.
 (decl cmove (Type CC GprMem Gpr) ConsumesFlags)
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.O)   c a) (x64_cmovol_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NO)  c a) (x64_cmovnol_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.B)   c a) (x64_cmovbl_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NB)  c a) (x64_cmovael_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;;  nb == ae
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.Z)   c a) (x64_cmovel_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;;   z ==  e
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NZ)  c a) (x64_cmovnel_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;;  nz == ne
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.BE)  c a) (x64_cmovbel_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NBE) c a) (x64_cmoval_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;; nbe ==  a
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.S)   c a) (x64_cmovsl_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NS)  c a) (x64_cmovnsl_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.L)   c a) (x64_cmovll_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NL)  c a) (x64_cmovgel_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;;  nl == ge
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.LE)  c a) (x64_cmovlel_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NLE) c a) (x64_cmovgl_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c))) ;; nle ==  g
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.P)   c a) (x64_cmovpl_rm  a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 0 (cmove ty @ (fits_in_32 _) (CC.NP)  c a) (x64_cmovnpl_rm a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
-(rule 1 (cmove ty @ $I64 (CC.O)   c a) (x64_cmovoq_rm  a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NO)  c a) (x64_cmovnoq_rm a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.B)   c a) (x64_cmovbq_rm  a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NB)  c a) (x64_cmovaeq_rm a (gpr_mem_64_for_ty ty c))) ;;  nb == ae
-(rule 1 (cmove ty @ $I64 (CC.Z)   c a) (x64_cmoveq_rm  a (gpr_mem_64_for_ty ty c))) ;;   z ==  e
-(rule 1 (cmove ty @ $I64 (CC.NZ)  c a) (x64_cmovneq_rm a (gpr_mem_64_for_ty ty c))) ;;  nz == ne
-(rule 1 (cmove ty @ $I64 (CC.BE)  c a) (x64_cmovbeq_rm a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NBE) c a) (x64_cmovaq_rm  a (gpr_mem_64_for_ty ty c))) ;; nbe ==  a
-(rule 1 (cmove ty @ $I64 (CC.S)   c a) (x64_cmovsq_rm  a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NS)  c a) (x64_cmovnsq_rm a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.L)   c a) (x64_cmovlq_rm  a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NL)  c a) (x64_cmovgeq_rm a (gpr_mem_64_for_ty ty c))) ;;  nl == ge
-(rule 1 (cmove ty @ $I64 (CC.LE)  c a) (x64_cmovleq_rm a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NLE) c a) (x64_cmovgq_rm  a (gpr_mem_64_for_ty ty c))) ;; nle ==  g
-(rule 1 (cmove ty @ $I64 (CC.P)   c a) (x64_cmovpq_rm  a (gpr_mem_64_for_ty ty c)))
-(rule 1 (cmove ty @ $I64 (CC.NP)  c a) (x64_cmovnpq_rm a (gpr_mem_64_for_ty ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.O)   c a) (x64_cmovo_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NO)  c a) (x64_cmovno_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.B)   c a) (x64_cmovb_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NB)  c a) (x64_cmovnb_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.Z)   c a) (x64_cmovz_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NZ)  c a) (x64_cmovnz_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.BE)  c a) (x64_cmovbe_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NBE) c a) (x64_cmovnbe_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.S)   c a) (x64_cmovs_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NS)  c a) (x64_cmovns_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.L)   c a) (x64_cmovl_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NL)  c a) (x64_cmovnl_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.LE)  c a) (x64_cmovle_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NLE) c a) (x64_cmovnle_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.P)   c a) (x64_cmovp_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 0 (cmove ty @ (fits_in_32 _) (CC.NP)  c a) (x64_cmovnp_rm32 a (gpr_mem_as_gpr_mem_32_or_widened_in_reg ty c)))
+(rule 1 (cmove ty @ $I64 (CC.O)   c a) (x64_cmovo_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NO)  c a) (x64_cmovno_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.B)   c a) (x64_cmovb_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NB)  c a) (x64_cmovnb_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.Z)   c a) (x64_cmovz_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NZ)  c a) (x64_cmovnz_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.BE)  c a) (x64_cmovbe_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NBE) c a) (x64_cmovnbe_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.S)   c a) (x64_cmovs_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NS)  c a) (x64_cmovns_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.L)   c a) (x64_cmovl_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NL)  c a) (x64_cmovnl_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.LE)  c a) (x64_cmovle_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NLE) c a) (x64_cmovnle_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.P)   c a) (x64_cmovp_rm64 a (gpr_mem_64_for_ty ty c)))
+(rule 1 (cmove ty @ $I64 (CC.NP)  c a) (x64_cmovnp_rm64 a (gpr_mem_64_for_ty ty c)))
 
 (decl cmove_xmm (Type CC Xmm Xmm) ConsumesFlags)
 (rule (cmove_xmm ty cc consequent alternative)
@@ -2630,28 +2694,23 @@
          dst)))
 
 ;; Helper for creating `setcc` instructions.
-;;
-;; Note that the mnemonics here don't always match exactly with the raw
-;; instruction and that's intentional. The Intel manual documents multiple
-;; mnemonics for the same opcode and the ones in Cranelift (CC.*) don't
-;; match the ones that Capstone disassembles to (which the assembler matches).
 (decl x64_setcc (CC) ConsumesFlags)
-(rule (x64_setcc (CC.O)) (x64_seto_m))
-(rule (x64_setcc (CC.NO)) (x64_setno_m))
-(rule (x64_setcc (CC.B)) (x64_setb_m))
-(rule (x64_setcc (CC.NB)) (x64_setae_m)) ;;  nb == ae
-(rule (x64_setcc (CC.Z)) (x64_sete_m))   ;;   z ==  e
-(rule (x64_setcc (CC.NZ)) (x64_setne_m)) ;;  nz == ne
-(rule (x64_setcc (CC.BE)) (x64_setbe_m))
-(rule (x64_setcc (CC.NBE)) (x64_seta_m)) ;; nbe ==  a
-(rule (x64_setcc (CC.S)) (x64_sets_m))
-(rule (x64_setcc (CC.NS)) (x64_setns_m))
-(rule (x64_setcc (CC.L)) (x64_setl_m))
-(rule (x64_setcc (CC.NL)) (x64_setge_m)) ;;  nl == ge
-(rule (x64_setcc (CC.LE)) (x64_setle_m))
-(rule (x64_setcc (CC.NLE)) (x64_setg_m)) ;; nle ==  g
-(rule (x64_setcc (CC.P)) (x64_setp_m))
-(rule (x64_setcc (CC.NP)) (x64_setnp_m))
+(rule (x64_setcc (CC.O)) (x64_seto_m8))
+(rule (x64_setcc (CC.NO)) (x64_setno_m8))
+(rule (x64_setcc (CC.B)) (x64_setb_m8))
+(rule (x64_setcc (CC.NB)) (x64_setnb_m8))
+(rule (x64_setcc (CC.Z)) (x64_setz_m8))
+(rule (x64_setcc (CC.NZ)) (x64_setnz_m8))
+(rule (x64_setcc (CC.BE)) (x64_setbe_m8))
+(rule (x64_setcc (CC.NBE)) (x64_setnbe_m8))
+(rule (x64_setcc (CC.S)) (x64_sets_m8))
+(rule (x64_setcc (CC.NS)) (x64_setns_m8))
+(rule (x64_setcc (CC.L)) (x64_setl_m8))
+(rule (x64_setcc (CC.NL)) (x64_setnl_m8))
+(rule (x64_setcc (CC.LE)) (x64_setle_m8))
+(rule (x64_setcc (CC.NLE)) (x64_setnle_m8))
+(rule (x64_setcc (CC.P)) (x64_setp_m8))
+(rule (x64_setcc (CC.NP)) (x64_setnp_m8))
 
 ;; Helper for creating `setcc` instructions, when the flags producer will
 ;; also return a value.
@@ -2984,6 +3043,20 @@
 (decl x64_psrldq (Xmm u8) Xmm)
 (rule (x64_psrldq src imm) (x64_psrldq_a_or_avx src imm))
 
+;; Helper for creating `cmpss` instructions.
+(decl x64_cmpss (Xmm XmmMem32 FcmpImm) Xmm)
+(rule 1 (x64_cmpss src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpss_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpss src1 src2 imm) (x64_cmpss_a src1 src2 (encode_fcmp_imm imm)))
+
+;; Helper for creating `cmpsd` instructions.
+(decl x64_cmpsd (Xmm XmmMem64 FcmpImm) Xmm)
+(rule 1 (x64_cmpsd src1 src2 imm)
+      (if-let true (has_avx))
+      (x64_vcmpsd_b src1 src2 (encode_fcmp_imm imm)))
+(rule 0 (x64_cmpsd src1 src2 imm) (x64_cmpsd_a src1 src2 (encode_fcmp_imm imm)))
+
 ;; Helpers for creating `cmpp*` instructions.
 (decl x64_cmpp (Type Xmm XmmMem128 FcmpImm) Xmm)
 (rule (x64_cmpp $F32X4 x y imm) (x64_cmpps x y imm))
@@ -3261,17 +3334,17 @@
 
 ;; Helper for creating `not` instructions.
 (decl x64_not (Type Gpr) Gpr)
-(rule (x64_not $I8 src)  (x64_notb_m src))
-(rule (x64_not $I16 src) (x64_notw_m src))
-(rule (x64_not $I32 src) (x64_notl_m src))
-(rule (x64_not $I64 src) (x64_notq_m src))
+(rule (x64_not $I8 src)  (x64_not_m8 src))
+(rule (x64_not $I16 src) (x64_not_m16 src))
+(rule (x64_not $I32 src) (x64_not_m32 src))
+(rule (x64_not $I64 src) (x64_not_m64 src))
 
 ;; Helpers for creating `neg` instructions.
 (decl x64_neg_raw (Type Gpr) AssemblerOutputs)
-(rule (x64_neg_raw $I8 src)  (x64_negb_m_raw src))
-(rule (x64_neg_raw $I16 src) (x64_negw_m_raw src))
-(rule (x64_neg_raw $I32 src) (x64_negl_m_raw src))
-(rule (x64_neg_raw $I64 src) (x64_negq_m_raw src))
+(rule (x64_neg_raw $I8 src)  (x64_neg_m8_raw src))
+(rule (x64_neg_raw $I16 src) (x64_neg_m16_raw src))
+(rule (x64_neg_raw $I32 src) (x64_neg_m32_raw src))
+(rule (x64_neg_raw $I64 src) (x64_neg_m64_raw src))
 
 (decl x64_neg (Type Gpr) Gpr)
 (rule (x64_neg ty src)
@@ -3281,17 +3354,17 @@
 (rule (x64_neg_paired ty src)
       (asm_produce_flags (x64_neg_raw ty src)))
 
-(spec (x64_leaw_rm_raw synth_amode)
+(spec (x64_lea_rm16_raw synth_amode)
       (provide
             (with (inst)
                   (= result
                      (AssemblerOutputs.RetGpr inst (zero_ext 64 (extract 15 0 synth_amode)))))))
-(spec (x64_leal_rm_raw synth_amode)
+(spec (x64_lea_rm32_raw synth_amode)
       (provide
             (with (inst)
                   (= result
                      (AssemblerOutputs.RetGpr inst (zero_ext 64 (extract 31 0 synth_amode)))))))
-(spec (x64_leaq_rm_raw synth_amode)
+(spec (x64_lea_rm64_raw synth_amode)
       (provide
             (with (inst)
                   (= result
@@ -3299,31 +3372,31 @@
 (attr emit_ret_gpr (veri chain))
 
 (decl x64_lea (Type SyntheticAmode) Gpr)
-(rule (x64_lea $I16 addr) (x64_leaw_rm addr))
-(rule (x64_lea $I32 addr) (x64_leal_rm addr))
-(rule (x64_lea $I64 addr) (x64_leaq_rm addr))
+(rule (x64_lea $I16 addr) (x64_lea_rm16 addr))
+(rule (x64_lea $I32 addr) (x64_lea_rm32 addr))
+(rule (x64_lea $I64 addr) (x64_lea_rm64 addr))
 
 ;; Helper for creating `lzcnt` instructions.
 (decl x64_lzcnt (Type GprMem) Gpr)
-(rule (x64_lzcnt ty @ $I16 src) (x64_lzcntw_rm (gpr_mem_16_for_ty ty src)))
-(rule (x64_lzcnt ty @ $I32 src) (x64_lzcntl_rm (gpr_mem_32_for_ty ty src)))
-(rule (x64_lzcnt ty @ $I64 src) (x64_lzcntq_rm (gpr_mem_64_for_ty ty src)))
+(rule (x64_lzcnt ty @ $I16 src) (x64_lzcnt_rm16 (gpr_mem_16_for_ty ty src)))
+(rule (x64_lzcnt ty @ $I32 src) (x64_lzcnt_rm32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_lzcnt ty @ $I64 src) (x64_lzcnt_rm64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helper for creating `tzcnt` instructions.
 (decl x64_tzcnt (Type GprMem) Gpr)
-(rule (x64_tzcnt ty @ $I16 src) (x64_tzcntw_a (gpr_mem_16_for_ty ty src)))
-(rule (x64_tzcnt ty @ $I32 src) (x64_tzcntl_a (gpr_mem_32_for_ty ty src)))
-(rule (x64_tzcnt ty @ $I64 src) (x64_tzcntq_a (gpr_mem_64_for_ty ty src)))
+(rule (x64_tzcnt ty @ $I16 src) (x64_tzcnt_a16 (gpr_mem_16_for_ty ty src)))
+(rule (x64_tzcnt ty @ $I32 src) (x64_tzcnt_a32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_tzcnt ty @ $I64 src) (x64_tzcnt_a64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helper for creating `bsr` instructions.
 (decl x64_bsr (Type GprMem) ProducesFlags)
-(rule (x64_bsr ty @ $I16 src) (asm_produce_flags (x64_bsrw_rm_raw (gpr_mem_16_for_ty ty src))))
-(rule (x64_bsr ty @ $I32 src) (asm_produce_flags (x64_bsrl_rm_raw (gpr_mem_32_for_ty ty src))))
-(rule (x64_bsr ty @ $I64 src) (asm_produce_flags (x64_bsrq_rm_raw (gpr_mem_64_for_ty ty src))))
+(rule (x64_bsr ty @ $I16 src) (asm_produce_flags (x64_bsr_rm16_raw (gpr_mem_16_for_ty ty src))))
+(rule (x64_bsr ty @ $I32 src) (asm_produce_flags (x64_bsr_rm32_raw (gpr_mem_32_for_ty ty src))))
+(rule (x64_bsr ty @ $I64 src) (asm_produce_flags (x64_bsr_rm64_raw (gpr_mem_64_for_ty ty src))))
 
 ;; Helper for creating `bsr + cmov` instruction pairs that produce the
 ;; result of the `bsr`, or `alt` if the input was zero.
-(decl bsr_or_else (Type Gpr Gpr) Gpr)
+(decl bsr_or_else (Type ValueGpr Gpr) Gpr)
 (rule (bsr_or_else ty src alt)
       (let ((bsr ProducesFlags (x64_bsr ty src))
             ;; Manually extract the result from the bsr, then ignore
@@ -3335,13 +3408,13 @@
 
 ;; Helper for creating `bsf` instructions.
 (decl x64_bsf (Type GprMem) ProducesFlags)
-(rule (x64_bsf ty @ $I16 src) (asm_produce_flags (x64_bsfw_rm_raw (gpr_mem_16_for_ty ty src))))
-(rule (x64_bsf ty @ $I32 src) (asm_produce_flags (x64_bsfl_rm_raw (gpr_mem_32_for_ty ty src))))
-(rule (x64_bsf ty @ $I64 src) (asm_produce_flags (x64_bsfq_rm_raw (gpr_mem_64_for_ty ty src))))
+(rule (x64_bsf ty @ $I16 src) (asm_produce_flags (x64_bsf_rm16_raw (gpr_mem_16_for_ty ty src))))
+(rule (x64_bsf ty @ $I32 src) (asm_produce_flags (x64_bsf_rm32_raw (gpr_mem_32_for_ty ty src))))
+(rule (x64_bsf ty @ $I64 src) (asm_produce_flags (x64_bsf_rm64_raw (gpr_mem_64_for_ty ty src))))
 
 ;; Helper for creating `bsf + cmov` instruction pairs that produce the
 ;; result of the `bsf`, or `alt` if the input was zero.
-(decl bsf_or_else (Type Gpr Gpr) Gpr)
+(decl bsf_or_else (Type ValueGpr Gpr) Gpr)
 (rule (bsf_or_else ty src alt)
       (let ((bsf ProducesFlags (x64_bsf ty src))
             ;; Manually extract the result from the bsf, then ignore
@@ -3353,56 +3426,56 @@
 
 ;; Helper for creating `blsi` instructions.
 (decl x64_blsi (Type GprMem) Gpr)
-(rule (x64_blsi ty @ $I32 src) (x64_blsil_vm (gpr_mem_32_for_ty ty src)))
-(rule (x64_blsi ty @ $I64 src) (x64_blsiq_vm (gpr_mem_64_for_ty ty src)))
+(rule (x64_blsi ty @ $I32 src) (x64_blsi_vm32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_blsi ty @ $I64 src) (x64_blsi_vm64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helper for creating `blsmsk` instructions.
 (decl x64_blsmsk (Type GprMem) Gpr)
-(rule (x64_blsmsk ty @ $I32 src) (x64_blsmskl_vm (gpr_mem_32_for_ty ty src)))
-(rule (x64_blsmsk ty @ $I64 src) (x64_blsmskq_vm (gpr_mem_64_for_ty ty src)))
+(rule (x64_blsmsk ty @ $I32 src) (x64_blsmsk_vm32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_blsmsk ty @ $I64 src) (x64_blsmsk_vm64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helper for creating `blsr` instructions.
 (decl x64_blsr (Type GprMem) Gpr)
-(rule (x64_blsr ty @ $I32 src) (x64_blsrl_vm (gpr_mem_32_for_ty ty src)))
-(rule (x64_blsr ty @ $I64 src) (x64_blsrq_vm (gpr_mem_64_for_ty ty src)))
+(rule (x64_blsr ty @ $I32 src) (x64_blsr_vm32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_blsr ty @ $I64 src) (x64_blsr_vm64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helper for creating `bt` instructions.
 (decl x64_bt (Type GprMem Gpr) ProducesFlags)
-(rule (x64_bt ty @ $I16 src1 src2) (x64_btw_mr (gpr_mem_16_for_ty ty src1) src2))
-(rule (x64_bt ty @ $I32 src1 src2) (x64_btl_mr (gpr_mem_32_for_ty ty src1) src2))
-(rule (x64_bt ty @ $I64 src1 src2) (x64_btq_mr (gpr_mem_64_for_ty ty src1) src2))
+(rule (x64_bt ty @ $I16 src1 src2) (x64_bt_mr16 (gpr_mem_16_for_ty ty src1) src2))
+(rule (x64_bt ty @ $I32 src1 src2) (x64_bt_mr32 (gpr_mem_32_for_ty ty src1) src2))
+(rule (x64_bt ty @ $I64 src1 src2) (x64_bt_mr64 (gpr_mem_64_for_ty ty src1) src2))
 
 ;; Helper for creating `bt` instructions.
 (decl x64_bt_imm (Type GprMem u8) ProducesFlags)
-(rule (x64_bt_imm ty @ $I16 src imm) (x64_btw_mi (gpr_mem_16_for_ty ty src) imm))
-(rule (x64_bt_imm ty @ $I32 src imm) (x64_btl_mi (gpr_mem_32_for_ty ty src) imm))
-(rule (x64_bt_imm ty @ $I64 src imm) (x64_btq_mi (gpr_mem_64_for_ty ty src) imm))
+(rule (x64_bt_imm ty @ $I16 src imm) (x64_bt_mi16 (gpr_mem_16_for_ty ty src) imm))
+(rule (x64_bt_imm ty @ $I32 src imm) (x64_bt_mi32 (gpr_mem_32_for_ty ty src) imm))
+(rule (x64_bt_imm ty @ $I64 src imm) (x64_bt_mi64 (gpr_mem_64_for_ty ty src) imm))
 
 ;; Helper for creating `sarx` instructions.
 (decl x64_sarx (Type GprMem Gpr) Gpr)
-(rule (x64_sarx ty @ $I32 val amt) (x64_sarxl_rmv (gpr_mem_32_for_ty ty val) amt))
-(rule (x64_sarx ty @ $I64 val amt) (x64_sarxq_rmv (gpr_mem_64_for_ty ty val) amt))
+(rule (x64_sarx ty @ $I32 val amt) (x64_sarx_rmv32 (gpr_mem_32_for_ty ty val) amt))
+(rule (x64_sarx ty @ $I64 val amt) (x64_sarx_rmv64 (gpr_mem_64_for_ty ty val) amt))
 
 ;; Helper for creating `shrx` instructions.
 (decl x64_shrx (Type GprMem Gpr) Gpr)
-(rule (x64_shrx ty @ $I32 val amt) (x64_shrxl_rmv (gpr_mem_32_for_ty ty val) amt))
-(rule (x64_shrx ty @ $I64 val amt) (x64_shrxq_rmv (gpr_mem_64_for_ty ty val) amt))
+(rule (x64_shrx ty @ $I32 val amt) (x64_shrx_rmv32 (gpr_mem_32_for_ty ty val) amt))
+(rule (x64_shrx ty @ $I64 val amt) (x64_shrx_rmv64 (gpr_mem_64_for_ty ty val) amt))
 
 ;; Helper for creating `shlx` instructions.
 (decl x64_shlx (Type GprMem Gpr) Gpr)
-(rule (x64_shlx ty @ $I32 val amt) (x64_shlxl_rmv (gpr_mem_32_for_ty ty val) amt))
-(rule (x64_shlx ty @ $I64 val amt) (x64_shlxq_rmv (gpr_mem_64_for_ty ty val) amt))
+(rule (x64_shlx ty @ $I32 val amt) (x64_shlx_rmv32 (gpr_mem_32_for_ty ty val) amt))
+(rule (x64_shlx ty @ $I64 val amt) (x64_shlx_rmv64 (gpr_mem_64_for_ty ty val) amt))
 
 ;; Helper for creating `rorx` instructions.
 (decl x64_rorx (Type GprMem u8) Gpr)
-(rule (x64_rorx ty @ $I32 src imm) (x64_rorxl_rmi (gpr_mem_32_for_ty ty src) imm))
-(rule (x64_rorx ty @ $I64 src imm) (x64_rorxq_rmi (gpr_mem_64_for_ty ty src) imm))
+(rule (x64_rorx ty @ $I32 src imm) (x64_rorx_rmi32 (gpr_mem_32_for_ty ty src) imm))
+(rule (x64_rorx ty @ $I64 src imm) (x64_rorx_rmi64 (gpr_mem_64_for_ty ty src) imm))
 
 ;; Helper for creating `popcnt` instructions.
 (decl x64_popcnt (Type GprMem) Gpr)
-(rule (x64_popcnt ty @ $I16 src) (x64_popcntw_rm (gpr_mem_16_for_ty ty src)))
-(rule (x64_popcnt ty @ $I32 src) (x64_popcntl_rm (gpr_mem_32_for_ty ty src)))
-(rule (x64_popcnt ty @ $I64 src) (x64_popcntq_rm (gpr_mem_64_for_ty ty src)))
+(rule (x64_popcnt ty @ $I16 src) (x64_popcnt_rm16 (gpr_mem_16_for_ty ty src)))
+(rule (x64_popcnt ty @ $I32 src) (x64_popcnt_rm32 (gpr_mem_32_for_ty ty src)))
+(rule (x64_popcnt ty @ $I64 src) (x64_popcnt_rm64 (gpr_mem_64_for_ty ty src)))
 
 ;; Helpers for creating `min*` instructions. Scalar `minss`/`minsd` read
 ;; 32/64 bits; packed `minps`/`minpd` are 128-bit.
@@ -3429,6 +3502,11 @@
 
 (decl x64_maxpd (Xmm XmmMem128) Xmm)
 (rule (x64_maxpd src1 src2) (x64_maxpd_a_or_avx src1 src2))
+
+;; Helper for creating `maxss` or `maxsd` instructions depending on the type.
+(decl x64_max_scalar (Type Xmm ValueXmm) Xmm)
+(rule (x64_max_scalar $F32 src1 src2) (x64_maxss src1 src2))
+(rule (x64_max_scalar $F64 src1 src2) (x64_maxsd src1 src2))
 
 ;; FMA helpers.
 
@@ -3665,35 +3743,43 @@
 (decl x64_cvtsi2ss (Type Xmm GprMem) Xmm)
 (rule 1 (x64_cvtsi2ss ty @ $I32 x y)
         (if-let true (has_avx))
-        (x64_vcvtsi2ssl_b x (gpr_mem_32_for_ty ty y)))
+        (x64_vcvtsi2ss_b x (gpr_mem_32_for_ty ty y)))
 (rule 1 (x64_cvtsi2ss ty @ $I64 x y)
         (if-let true (has_avx))
-        (x64_vcvtsi2ssq_b x (gpr_mem_64_for_ty ty y)))
-(rule 0 (x64_cvtsi2ss ty @ $I32 x y) (x64_cvtsi2ssl_a x (gpr_mem_32_for_ty ty y)))
-(rule 0 (x64_cvtsi2ss ty @ $I64 x y) (x64_cvtsi2ssq_a x (gpr_mem_64_for_ty ty y)))
+        (x64_vcvtsi2ss_bq x (gpr_mem_64_for_ty ty y)))
+(rule 0 (x64_cvtsi2ss ty @ $I32 x y) (x64_cvtsi2ss_a x (gpr_mem_32_for_ty ty y)))
+(rule 0 (x64_cvtsi2ss ty @ $I64 x y) (x64_cvtsi2ss_aq x (gpr_mem_64_for_ty ty y)))
 
 ;; Helper for creating `cvtsi2sd` instructions.
 (decl x64_cvtsi2sd (Type Xmm GprMem) Xmm)
 (rule 1 (x64_cvtsi2sd ty @ $I32 x y)
         (if-let true (has_avx))
-        (x64_vcvtsi2sdl_b x (gpr_mem_32_for_ty ty y)))
+        (x64_vcvtsi2sd_b x (gpr_mem_32_for_ty ty y)))
 (rule 1 (x64_cvtsi2sd ty @ $I64 x y)
         (if-let true (has_avx))
-        (x64_vcvtsi2sdq_b x (gpr_mem_64_for_ty ty y)))
-(rule 0 (x64_cvtsi2sd ty @ $I32 x y) (x64_cvtsi2sdl_a x (gpr_mem_32_for_ty ty y)))
-(rule 0 (x64_cvtsi2sd ty @ $I64 x y) (x64_cvtsi2sdq_a x (gpr_mem_64_for_ty ty y)))
+        (x64_vcvtsi2sd_bq x (gpr_mem_64_for_ty ty y)))
+(rule 0 (x64_cvtsi2sd ty @ $I32 x y) (x64_cvtsi2sd_a x (gpr_mem_32_for_ty ty y)))
+(rule 0 (x64_cvtsi2sd ty @ $I64 x y) (x64_cvtsi2sd_aq x (gpr_mem_64_for_ty ty y)))
 
 ;; Helpers for creating AVX-512 scalar unsigned conversion instructions.
 (decl x64_vcvtusi2ss (Xmm GprMem64) Xmm)
-(rule (x64_vcvtusi2ss x y) (x64_vcvtusi2ssq_a x y))
+(rule (x64_vcvtusi2ss x y) (x64_vcvtusi2ss_a x y))
 (decl x64_vcvtusi2sd (Xmm GprMem64) Xmm)
-(rule (x64_vcvtusi2sd x y) (x64_vcvtusi2sdq_a x y))
+(rule (x64_vcvtusi2sd x y) (x64_vcvtusi2sd_a x y))
 (decl x64_vcvttss2usi (Type XmmMem32) Gpr)
 (rule (x64_vcvttss2usi $I32 x) (x64_vcvttss2usi_a x))
 (rule (x64_vcvttss2usi $I64 x) (x64_vcvttss2usi_aq x))
 (decl x64_vcvttsd2usi (Type XmmMem64) Gpr)
 (rule (x64_vcvttsd2usi $I32 x) (x64_vcvttsd2usi_a x))
 (rule (x64_vcvttsd2usi $I64 x) (x64_vcvttsd2usi_aq x))
+
+;; Helper for creating truncating `cvttss2si` or `cvttsd2si` instructions,
+;; converting the float `x` of type `float_ty` to the integer type `int_ty`.
+(decl x64_cvtts2si (Type Type Xmm) Gpr)
+(rule (x64_cvtts2si $I32 $F32 x) (x64_cvttss2si_a x))
+(rule (x64_cvtts2si $I64 $F32 x) (x64_cvttss2si_aq x))
+(rule (x64_cvtts2si $I32 $F64 x) (x64_cvttsd2si_a x))
+(rule (x64_cvtts2si $I64 $F64 x) (x64_cvttsd2si_aq x))
 
 ;; Helper for creating `cvttps2dq` instructions.
 (decl x64_cvttps2dq (XmmMem128) Xmm)
@@ -3802,88 +3888,88 @@
 (decl x64_add_mem (Type SyntheticAmode Value) SideEffectNoResult)
 
 ;; `add mem, reg`
-(rule 0 (x64_add_mem $I8 addr val) (x64_addb_mr_mem addr val))
-(rule 0 (x64_add_mem $I16 addr val) (x64_addw_mr_mem addr val))
-(rule 0 (x64_add_mem $I32 addr val) (x64_addl_mr_mem addr val))
-(rule 0 (x64_add_mem $I64 addr val) (x64_addq_mr_mem addr val))
+(rule 0 (x64_add_mem $I8 addr val) (x64_add_mr8_mem addr val))
+(rule 0 (x64_add_mem $I16 addr val) (x64_add_mr16_mem addr val))
+(rule 0 (x64_add_mem $I32 addr val) (x64_add_mr32_mem addr val))
+(rule 0 (x64_add_mem $I64 addr val) (x64_add_mr64_mem addr val))
 
 ;; `add mem, imm`
-(rule 1 (x64_add_mem $I8 addr (u8_from_iconst val)) (x64_addb_mi_mem addr val))
-(rule 1 (x64_add_mem $I16 addr (u16_from_iconst val)) (x64_addw_mi_mem addr val))
-(rule 1 (x64_add_mem $I32 addr (u32_from_iconst val)) (x64_addl_mi_mem addr val))
-(rule 1 (x64_add_mem $I64 addr (i32_from_iconst val)) (x64_addq_mi_sxl_mem addr val))
-(rule 2 (x64_add_mem $I32 addr (i8_from_iconst val)) (x64_addl_mi_sxb_mem addr val))
-(rule 2 (x64_add_mem $I64 addr (i8_from_iconst val)) (x64_addq_mi_sxb_mem addr val))
+(rule 1 (x64_add_mem $I8 addr (u8_from_iconst val)) (x64_add_mi8_mem addr val))
+(rule 1 (x64_add_mem $I16 addr (u16_from_iconst val)) (x64_add_mi16_mem addr val))
+(rule 1 (x64_add_mem $I32 addr (u32_from_iconst val)) (x64_add_mi32_mem addr val))
+(rule 1 (x64_add_mem $I64 addr (i32_from_iconst val)) (x64_add_mi64_sxl_mem addr val))
+(rule 2 (x64_add_mem $I32 addr (i8_from_iconst val)) (x64_add_mi32_sxb_mem addr val))
+(rule 2 (x64_add_mem $I64 addr (i8_from_iconst val)) (x64_add_mi64_sxb_mem addr val))
 
 (decl x64_sub_mem (Type SyntheticAmode Value) SideEffectNoResult)
 
 ;; `sub mem, reg`
-(rule 0 (x64_sub_mem $I8 addr val) (x64_subb_mr_mem addr val))
-(rule 0 (x64_sub_mem $I16 addr val) (x64_subw_mr_mem addr val))
-(rule 0 (x64_sub_mem $I32 addr val) (x64_subl_mr_mem addr val))
-(rule 0 (x64_sub_mem $I64 addr val) (x64_subq_mr_mem addr val))
+(rule 0 (x64_sub_mem $I8 addr val) (x64_sub_mr8_mem addr val))
+(rule 0 (x64_sub_mem $I16 addr val) (x64_sub_mr16_mem addr val))
+(rule 0 (x64_sub_mem $I32 addr val) (x64_sub_mr32_mem addr val))
+(rule 0 (x64_sub_mem $I64 addr val) (x64_sub_mr64_mem addr val))
 
 ;; `sub mem, imm`
-(rule 1 (x64_sub_mem $I8 addr (u8_from_iconst val)) (x64_subb_mi_mem addr val))
-(rule 1 (x64_sub_mem $I16 addr (u16_from_iconst val)) (x64_subw_mi_mem addr val))
-(rule 1 (x64_sub_mem $I32 addr (u32_from_iconst val)) (x64_subl_mi_mem addr val))
-(rule 1 (x64_sub_mem $I64 addr (i32_from_iconst val)) (x64_subq_mi_sxl_mem addr val))
-(rule 2 (x64_sub_mem $I32 addr (i8_from_iconst val)) (x64_subl_mi_sxb_mem addr val))
-(rule 2 (x64_sub_mem $I64 addr (i8_from_iconst val)) (x64_subq_mi_sxb_mem addr val))
+(rule 1 (x64_sub_mem $I8 addr (u8_from_iconst val)) (x64_sub_mi8_mem addr val))
+(rule 1 (x64_sub_mem $I16 addr (u16_from_iconst val)) (x64_sub_mi16_mem addr val))
+(rule 1 (x64_sub_mem $I32 addr (u32_from_iconst val)) (x64_sub_mi32_mem addr val))
+(rule 1 (x64_sub_mem $I64 addr (i32_from_iconst val)) (x64_sub_mi64_sxl_mem addr val))
+(rule 2 (x64_sub_mem $I32 addr (i8_from_iconst val)) (x64_sub_mi32_sxb_mem addr val))
+(rule 2 (x64_sub_mem $I64 addr (i8_from_iconst val)) (x64_sub_mi64_sxb_mem addr val))
 
 (decl x64_and_mem (Type SyntheticAmode Value) SideEffectNoResult)
 
 ;; `and mem, imm`
-(rule (x64_and_mem $I8 addr val) (x64_andb_mr_mem addr val))
-(rule (x64_and_mem $I16 addr val) (x64_andw_mr_mem addr val))
-(rule (x64_and_mem $I32 addr val) (x64_andl_mr_mem addr val))
-(rule (x64_and_mem $F32 addr val) (x64_andl_mr_mem addr val))
-(rule (x64_and_mem $I64 addr val) (x64_andq_mr_mem addr val))
-(rule (x64_and_mem $F64 addr val) (x64_andq_mr_mem addr val))
+(rule (x64_and_mem $I8 addr val) (x64_and_mr8_mem addr val))
+(rule (x64_and_mem $I16 addr val) (x64_and_mr16_mem addr val))
+(rule (x64_and_mem $I32 addr val) (x64_and_mr32_mem addr val))
+(rule (x64_and_mem $F32 addr val) (x64_and_mr32_mem addr val))
+(rule (x64_and_mem $I64 addr val) (x64_and_mr64_mem addr val))
+(rule (x64_and_mem $F64 addr val) (x64_and_mr64_mem addr val))
 
 ;; `and mem, imm`
-(rule 1 (x64_and_mem $I8 addr (u8_from_iconst val)) (x64_andb_mi_mem addr val))
-(rule 1 (x64_and_mem $I16 addr (u16_from_iconst val)) (x64_andw_mi_mem addr val))
-(rule 1 (x64_and_mem $I32 addr (u32_from_iconst val)) (x64_andl_mi_mem addr val))
-(rule 1 (x64_and_mem $I64 addr (i32_from_iconst val)) (x64_andq_mi_sxl_mem addr val))
-(rule 2 (x64_and_mem $I32 addr (i8_from_iconst val)) (x64_andl_mi_sxb_mem addr val))
-(rule 2 (x64_and_mem $I64 addr (i8_from_iconst val)) (x64_andq_mi_sxb_mem addr val))
+(rule 1 (x64_and_mem $I8 addr (u8_from_iconst val)) (x64_and_mi8_mem addr val))
+(rule 1 (x64_and_mem $I16 addr (u16_from_iconst val)) (x64_and_mi16_mem addr val))
+(rule 1 (x64_and_mem $I32 addr (u32_from_iconst val)) (x64_and_mi32_mem addr val))
+(rule 1 (x64_and_mem $I64 addr (i32_from_iconst val)) (x64_and_mi64_sxl_mem addr val))
+(rule 2 (x64_and_mem $I32 addr (i8_from_iconst val)) (x64_and_mi32_sxb_mem addr val))
+(rule 2 (x64_and_mem $I64 addr (i8_from_iconst val)) (x64_and_mi64_sxb_mem addr val))
 
 (decl x64_or_mem (Type SyntheticAmode Value) SideEffectNoResult)
 
 ;; `or mem, reg`
-(rule 0 (x64_or_mem $I8 addr val) (x64_orb_mr_mem addr val))
-(rule 0 (x64_or_mem $I16 addr val) (x64_orw_mr_mem addr val))
-(rule 0 (x64_or_mem $I32 addr val) (x64_orl_mr_mem addr val))
-(rule 0 (x64_or_mem $F32 addr val) (x64_orl_mr_mem addr val))
-(rule 0 (x64_or_mem $I64 addr val) (x64_orq_mr_mem addr val))
-(rule 0 (x64_or_mem $F64 addr val) (x64_orq_mr_mem addr val))
+(rule 0 (x64_or_mem $I8 addr val) (x64_or_mr8_mem addr val))
+(rule 0 (x64_or_mem $I16 addr val) (x64_or_mr16_mem addr val))
+(rule 0 (x64_or_mem $I32 addr val) (x64_or_mr32_mem addr val))
+(rule 0 (x64_or_mem $F32 addr val) (x64_or_mr32_mem addr val))
+(rule 0 (x64_or_mem $I64 addr val) (x64_or_mr64_mem addr val))
+(rule 0 (x64_or_mem $F64 addr val) (x64_or_mr64_mem addr val))
 
 ;; `or mem, imm`
-(rule 1 (x64_or_mem $I8 addr (u8_from_iconst val)) (x64_orb_mi_mem addr val))
-(rule 1 (x64_or_mem $I16 addr (u16_from_iconst val)) (x64_orw_mi_mem addr val))
-(rule 1 (x64_or_mem $I32 addr (u32_from_iconst val)) (x64_orl_mi_mem addr val))
-(rule 1 (x64_or_mem $I64 addr (i32_from_iconst val)) (x64_orq_mi_sxl_mem addr val))
-(rule 2 (x64_or_mem $I32 addr (i8_from_iconst val)) (x64_orl_mi_sxb_mem addr val))
-(rule 2 (x64_or_mem $I64 addr (i8_from_iconst val)) (x64_orq_mi_sxb_mem addr val))
+(rule 1 (x64_or_mem $I8 addr (u8_from_iconst val)) (x64_or_mi8_mem addr val))
+(rule 1 (x64_or_mem $I16 addr (u16_from_iconst val)) (x64_or_mi16_mem addr val))
+(rule 1 (x64_or_mem $I32 addr (u32_from_iconst val)) (x64_or_mi32_mem addr val))
+(rule 1 (x64_or_mem $I64 addr (i32_from_iconst val)) (x64_or_mi64_sxl_mem addr val))
+(rule 2 (x64_or_mem $I32 addr (i8_from_iconst val)) (x64_or_mi32_sxb_mem addr val))
+(rule 2 (x64_or_mem $I64 addr (i8_from_iconst val)) (x64_or_mi64_sxb_mem addr val))
 
 (decl x64_xor_mem (Type SyntheticAmode Value) SideEffectNoResult)
 
 ;; `xor mem, reg`
-(rule 0 (x64_xor_mem $I8 addr val) (x64_xorb_mr_mem addr val))
-(rule 0 (x64_xor_mem $I16 addr val) (x64_xorw_mr_mem addr val))
-(rule 0 (x64_xor_mem $I32 addr val) (x64_xorl_mr_mem addr val))
-(rule 0 (x64_xor_mem $F32 addr val) (x64_xorl_mr_mem addr val))
-(rule 0 (x64_xor_mem $I64 addr val) (x64_xorq_mr_mem addr val))
-(rule 0 (x64_xor_mem $F64 addr val) (x64_xorq_mr_mem addr val))
+(rule 0 (x64_xor_mem $I8 addr val) (x64_xor_mr8_mem addr val))
+(rule 0 (x64_xor_mem $I16 addr val) (x64_xor_mr16_mem addr val))
+(rule 0 (x64_xor_mem $I32 addr val) (x64_xor_mr32_mem addr val))
+(rule 0 (x64_xor_mem $F32 addr val) (x64_xor_mr32_mem addr val))
+(rule 0 (x64_xor_mem $I64 addr val) (x64_xor_mr64_mem addr val))
+(rule 0 (x64_xor_mem $F64 addr val) (x64_xor_mr64_mem addr val))
 
 ;; `xor mem, imm`
-(rule 1 (x64_xor_mem $I8 addr (u8_from_iconst val)) (x64_xorb_mi_mem addr val))
-(rule 1 (x64_xor_mem $I16 addr (u16_from_iconst val)) (x64_xorw_mi_mem addr val))
-(rule 1 (x64_xor_mem $I32 addr (u32_from_iconst val)) (x64_xorl_mi_mem addr val))
-(rule 1 (x64_xor_mem $I64 addr (i32_from_iconst val)) (x64_xorq_mi_sxl_mem addr val))
-(rule 2 (x64_xor_mem $I32 addr (i8_from_iconst val)) (x64_xorl_mi_sxb_mem addr val))
-(rule 2 (x64_xor_mem $I64 addr (i8_from_iconst val)) (x64_xorq_mi_sxb_mem addr val))
+(rule 1 (x64_xor_mem $I8 addr (u8_from_iconst val)) (x64_xor_mi8_mem addr val))
+(rule 1 (x64_xor_mem $I16 addr (u16_from_iconst val)) (x64_xor_mi16_mem addr val))
+(rule 1 (x64_xor_mem $I32 addr (u32_from_iconst val)) (x64_xor_mi32_mem addr val))
+(rule 1 (x64_xor_mem $I64 addr (i32_from_iconst val)) (x64_xor_mi64_sxl_mem addr val))
+(rule 2 (x64_xor_mem $I32 addr (i8_from_iconst val)) (x64_xor_mi32_sxb_mem addr val))
+(rule 2 (x64_xor_mem $I64 addr (i8_from_iconst val)) (x64_xor_mi64_sxb_mem addr val))
 
 ;; Trap if the condition code supplied is set.
 (decl trap_if (CC TrapCode) ConsumesFlags)
@@ -4272,7 +4358,7 @@
 (rule 0 (emit_cmp_i128 cc a_hi a_lo b_hi b_lo)
         (CondResult.CC
           (produces_flags_concat
-            (x64_cmpq_rm a_lo b_lo)
+            (x64_cmp_rm64 a_lo b_lo)
             (x64_produce_flags_side_effect (ProduceFlagsSideEffectOp.Sbb) $I64 a_hi b_hi))
           cc))
 
@@ -4342,10 +4428,10 @@
 ;;;; Atomics ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl x64_cmpxchg (Type Gpr Gpr SyntheticAmode) Gpr)
-(rule (x64_cmpxchg $I8 expected replacement addr) (x64_lock_cmpxchgb_mr addr replacement expected))
-(rule (x64_cmpxchg $I16 expected replacement addr) (x64_lock_cmpxchgw_mr addr replacement expected))
-(rule (x64_cmpxchg $I32 expected replacement addr) (x64_lock_cmpxchgl_mr addr replacement expected))
-(rule (x64_cmpxchg $I64 expected replacement addr) (x64_lock_cmpxchgq_mr addr replacement expected))
+(rule (x64_cmpxchg $I8 expected replacement addr) (x64_lock_cmpxchg_mr8 addr replacement expected))
+(rule (x64_cmpxchg $I16 expected replacement addr) (x64_lock_cmpxchg_mr16 addr replacement expected))
+(rule (x64_cmpxchg $I32 expected replacement addr) (x64_lock_cmpxchg_mr32 addr replacement expected))
+(rule (x64_cmpxchg $I64 expected replacement addr) (x64_lock_cmpxchg_mr64 addr replacement expected))
 
 (decl x64_cmpxchg16b (ValueRegs ValueRegs SyntheticAmode) ValueRegs)
 (rule (x64_cmpxchg16b expected replacement addr)
@@ -4356,46 +4442,46 @@
         (x64_lock_cmpxchg16b_m expected_low expected_high replacement_low replacement_high addr)))
 
 (decl x64_xadd (Type SyntheticAmode Gpr) Gpr)
-(rule (x64_xadd $I8 addr operand) (x64_lock_xaddb_mr addr operand))
-(rule (x64_xadd $I16 addr operand) (x64_lock_xaddw_mr addr operand))
-(rule (x64_xadd $I32 addr operand) (x64_lock_xaddl_mr addr operand))
-(rule (x64_xadd $I64 addr operand) (x64_lock_xaddq_mr addr operand))
+(rule (x64_xadd $I8 addr operand) (x64_lock_xadd_mr8 addr operand))
+(rule (x64_xadd $I16 addr operand) (x64_lock_xadd_mr16 addr operand))
+(rule (x64_xadd $I32 addr operand) (x64_lock_xadd_mr32 addr operand))
+(rule (x64_xadd $I64 addr operand) (x64_lock_xadd_mr64 addr operand))
 
 (decl x64_xchg (Type SyntheticAmode Gpr) Gpr)
-(rule (x64_xchg $I8 addr operand) (x64_xchgb_rm operand addr))
-(rule (x64_xchg $I16 addr operand) (x64_xchgw_rm operand addr))
-(rule (x64_xchg $I32 addr operand) (x64_xchgl_rm operand addr))
-(rule (x64_xchg $I64 addr operand) (x64_xchgq_rm operand addr))
+(rule (x64_xchg $I8 addr operand) (x64_xchg_rm8 operand addr))
+(rule (x64_xchg $I16 addr operand) (x64_xchg_rm16 operand addr))
+(rule (x64_xchg $I32 addr operand) (x64_xchg_rm32 operand addr))
+(rule (x64_xchg $I64 addr operand) (x64_xchg_rm64 operand addr))
 
 (decl x64_lock_add (OperandSize SyntheticAmode Gpr) SideEffectNoResult)
-(rule (x64_lock_add (OperandSize.Size8) addr reg)   (x64_lock_addb_mr_mem addr reg))
-(rule (x64_lock_add (OperandSize.Size16) addr reg)  (x64_lock_addw_mr_mem addr reg))
-(rule (x64_lock_add (OperandSize.Size32) addr reg)  (x64_lock_addl_mr_mem addr reg))
-(rule (x64_lock_add (OperandSize.Size64) addr reg)  (x64_lock_addq_mr_mem addr reg))
+(rule (x64_lock_add (OperandSize.Size8) addr reg)   (x64_lock_add_mr8_mem addr reg))
+(rule (x64_lock_add (OperandSize.Size16) addr reg)  (x64_lock_add_mr16_mem addr reg))
+(rule (x64_lock_add (OperandSize.Size32) addr reg)  (x64_lock_add_mr32_mem addr reg))
+(rule (x64_lock_add (OperandSize.Size64) addr reg)  (x64_lock_add_mr64_mem addr reg))
 
 (decl x64_lock_sub (OperandSize SyntheticAmode Gpr) SideEffectNoResult)
-(rule (x64_lock_sub (OperandSize.Size8) addr reg)   (x64_lock_subb_mr_mem addr reg))
-(rule (x64_lock_sub (OperandSize.Size16) addr reg)  (x64_lock_subw_mr_mem addr reg))
-(rule (x64_lock_sub (OperandSize.Size32) addr reg)  (x64_lock_subl_mr_mem addr reg))
-(rule (x64_lock_sub (OperandSize.Size64) addr reg)  (x64_lock_subq_mr_mem addr reg))
+(rule (x64_lock_sub (OperandSize.Size8) addr reg)   (x64_lock_sub_mr8_mem addr reg))
+(rule (x64_lock_sub (OperandSize.Size16) addr reg)  (x64_lock_sub_mr16_mem addr reg))
+(rule (x64_lock_sub (OperandSize.Size32) addr reg)  (x64_lock_sub_mr32_mem addr reg))
+(rule (x64_lock_sub (OperandSize.Size64) addr reg)  (x64_lock_sub_mr64_mem addr reg))
 
 (decl x64_lock_and (OperandSize SyntheticAmode Gpr) SideEffectNoResult)
-(rule (x64_lock_and (OperandSize.Size8) addr reg)   (x64_lock_andb_mr_mem addr reg))
-(rule (x64_lock_and (OperandSize.Size16) addr reg)  (x64_lock_andw_mr_mem addr reg))
-(rule (x64_lock_and (OperandSize.Size32) addr reg)  (x64_lock_andl_mr_mem addr reg))
-(rule (x64_lock_and (OperandSize.Size64) addr reg)  (x64_lock_andq_mr_mem addr reg))
+(rule (x64_lock_and (OperandSize.Size8) addr reg)   (x64_lock_and_mr8_mem addr reg))
+(rule (x64_lock_and (OperandSize.Size16) addr reg)  (x64_lock_and_mr16_mem addr reg))
+(rule (x64_lock_and (OperandSize.Size32) addr reg)  (x64_lock_and_mr32_mem addr reg))
+(rule (x64_lock_and (OperandSize.Size64) addr reg)  (x64_lock_and_mr64_mem addr reg))
 
 (decl x64_lock_or (OperandSize SyntheticAmode Gpr) SideEffectNoResult)
-(rule (x64_lock_or (OperandSize.Size8) addr reg)   (x64_lock_orb_mr_mem addr reg))
-(rule (x64_lock_or (OperandSize.Size16) addr reg)  (x64_lock_orw_mr_mem addr reg))
-(rule (x64_lock_or (OperandSize.Size32) addr reg)  (x64_lock_orl_mr_mem addr reg))
-(rule (x64_lock_or (OperandSize.Size64) addr reg)  (x64_lock_orq_mr_mem addr reg))
+(rule (x64_lock_or (OperandSize.Size8) addr reg)   (x64_lock_or_mr8_mem addr reg))
+(rule (x64_lock_or (OperandSize.Size16) addr reg)  (x64_lock_or_mr16_mem addr reg))
+(rule (x64_lock_or (OperandSize.Size32) addr reg)  (x64_lock_or_mr32_mem addr reg))
+(rule (x64_lock_or (OperandSize.Size64) addr reg)  (x64_lock_or_mr64_mem addr reg))
 
 (decl x64_lock_xor (OperandSize SyntheticAmode Gpr) SideEffectNoResult)
-(rule (x64_lock_xor (OperandSize.Size8) addr reg)   (x64_lock_xorb_mr_mem addr reg))
-(rule (x64_lock_xor (OperandSize.Size16) addr reg)  (x64_lock_xorw_mr_mem addr reg))
-(rule (x64_lock_xor (OperandSize.Size32) addr reg)  (x64_lock_xorl_mr_mem addr reg))
-(rule (x64_lock_xor (OperandSize.Size64) addr reg)  (x64_lock_xorq_mr_mem addr reg))
+(rule (x64_lock_xor (OperandSize.Size8) addr reg)   (x64_lock_xor_mr8_mem addr reg))
+(rule (x64_lock_xor (OperandSize.Size16) addr reg)  (x64_lock_xor_mr16_mem addr reg))
+(rule (x64_lock_xor (OperandSize.Size32) addr reg)  (x64_lock_xor_mr32_mem addr reg))
+(rule (x64_lock_xor (OperandSize.Size64) addr reg)  (x64_lock_xor_mr64_mem addr reg))
 
 (decl x64_atomic_rmw_seq (Type AtomicRmwSeqOp SyntheticAmode Gpr) Gpr)
 (rule (x64_atomic_rmw_seq ty op mem input)
@@ -4502,7 +4588,7 @@
       (if-let true (has_sse41))
       (x64_pinsrb (xmm_zero $I8X16) src 0))
 (rule 0 (bitcast_gpr_to_xmm 8 src)
-      (x64_pinsrw (xmm_zero $I16X8) (x64_movzbl_rm src) 0))
+      (x64_pinsrw (xmm_zero $I16X8) (x64_movzx_rm32_8 src) 0))
 (rule (bitcast_gpr_to_xmm 16 src)
       (x64_pinsrw (xmm_zero $I16X8) src 0))
 (rule (bitcast_gpr_to_xmm 32 src)
@@ -4543,14 +4629,14 @@
 ;; Two registers are returned through `ValueRegs` where the first is the
 ;; quotient and the second is the remainder.
 (decl x64_div (Type Gpr Gpr GprMem TrapCode) ValueRegs)
-(rule (x64_div ty @ $I16 lo hi divisor code) (x64_divw_m lo hi (gpr_mem_16_for_ty ty divisor) code))
-(rule (x64_div ty @ $I32 lo hi divisor code) (x64_divl_m lo hi (gpr_mem_32_for_ty ty divisor) code))
-(rule (x64_div ty @ $I64 lo hi divisor code) (x64_divq_m lo hi (gpr_mem_64_for_ty ty divisor) code))
+(rule (x64_div ty @ $I16 lo hi divisor code) (x64_div_m16 lo hi (gpr_mem_16_for_ty ty divisor) code))
+(rule (x64_div ty @ $I32 lo hi divisor code) (x64_div_m32 lo hi (gpr_mem_32_for_ty ty divisor) code))
+(rule (x64_div ty @ $I64 lo hi divisor code) (x64_div_m64 lo hi (gpr_mem_64_for_ty ty divisor) code))
 
 (decl x64_idiv (Type Gpr Gpr GprMem TrapCode) ValueRegs)
-(rule (x64_idiv ty @ $I16 lo hi divisor code) (x64_idivw_m lo hi (gpr_mem_16_for_ty ty divisor) code))
-(rule (x64_idiv ty @ $I32 lo hi divisor code) (x64_idivl_m lo hi (gpr_mem_32_for_ty ty divisor) code))
-(rule (x64_idiv ty @ $I64 lo hi divisor code) (x64_idivq_m lo hi (gpr_mem_64_for_ty ty divisor) code))
+(rule (x64_idiv ty @ $I16 lo hi divisor code) (x64_idiv_m16 lo hi (gpr_mem_16_for_ty ty divisor) code))
+(rule (x64_idiv ty @ $I32 lo hi divisor code) (x64_idiv_m32 lo hi (gpr_mem_32_for_ty ty divisor) code))
+(rule (x64_idiv ty @ $I64 lo hi divisor code) (x64_idiv_m64 lo hi (gpr_mem_64_for_ty ty divisor) code))
 
 ;;;; Pinned Register ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

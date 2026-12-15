@@ -57,6 +57,9 @@ pub struct EmitState {
     /// Controls the current state of the vector unit at the emission point.
     vstate: EmitVState,
 
+    /// Vector Fixed-Point Rounding Mode (vxrm).
+    vxrm: Option<u8>,
+
     frame_layout: FrameLayout,
 
     post_call_debug_tag_offset: Option<CodeOffset>,
@@ -65,6 +68,7 @@ pub struct EmitState {
 impl EmitState {
     fn clobber_vstate(&mut self) {
         self.vstate = EmitVState::Unknown;
+        self.vxrm = None;
     }
 }
 
@@ -77,6 +81,7 @@ impl MachInstEmitState<Inst> for EmitState {
             stack_maps: StackMapEmitter::default(),
             ctrl_plane,
             vstate: EmitVState::Unknown,
+            vxrm: None,
             frame_layout: abi.frame_layout().clone(),
             post_call_debug_tag_offset: None,
         }
@@ -225,6 +230,20 @@ impl Inst {
             Inst::EmitIsland { .. } => None,
         }
     }
+
+    pub fn expected_vxrm(&self) -> Option<u8> {
+        match self {
+            Inst::VecAluRRR {
+                op: VecAluOpRRR::VsmulVV | VecAluOpRRR::VsmulVX,
+                ..
+            }
+            | Inst::VecAluRRImm5 {
+                op: VecAluOpRRImm5::VssrlVI,
+                ..
+            } => Some(0),
+            _ => None,
+        }
+    }
 }
 
 impl MachInstEmit for Inst {
@@ -241,6 +260,20 @@ impl MachInstEmit for Inst {
                     vstate: *expected,
                 }
                 .emit(sink, emit_info, state);
+            }
+        }
+
+        // Check if we need to update vxrm before emitting this instruction
+        if let Some(expected) = self.expected_vxrm() {
+            if state.vxrm != Some(expected) {
+                Inst::CsrImm {
+                    op: CsrImmOP::CsrRWI,
+                    rd: writable_zero_reg(),
+                    csr: CSR::Vxrm,
+                    imm: UImm5::maybe_from_u8(expected).unwrap(),
+                }
+                .emit(sink, emit_info, state);
+                state.vxrm = Some(expected);
             }
         }
 

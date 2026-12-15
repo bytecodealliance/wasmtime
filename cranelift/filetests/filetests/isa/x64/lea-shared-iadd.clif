@@ -10,14 +10,14 @@ block0(v0: i32, v1: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   leal (%rdi, %rsi), %eax
-;   leal 0x64(%rax), %edx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rdi+rsi*1]
+;   lea edx, ptr [rax+0x64]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -43,21 +43,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
 ;   jmp     label1
 ; block1:
-;   leal (%rdi, %rsi), %edi
-;   testb %dl, %dl
+;   lea edi, ptr [rdi+rsi*1]
+;   test dl, dl
 ;   jnz     label2; j label3
 ; block2:
 ;   jmp     label1
 ; block3:
-;   leal 0x64(%rdi), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rdi+0x64]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -84,14 +84,14 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl (%rdi, %rsi), %eax
-;   movl 4(%rdi, %rsi), %edx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, dword ptr [rdi+rsi*1]
+;   mov edx, dword ptr [rdi+rsi*1+0x4]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -103,3 +103,4 @@ block0(v0: i64, v1: i64):
 ;   movq %rbp, %rsp
 ;   popq %rbp
 ;   retq
+

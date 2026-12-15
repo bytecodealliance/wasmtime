@@ -22,44 +22,44 @@ function %f0(i32) -> i32, f32, f64 {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x40, %rsp
-;   movq %rbx, 0x10(%rsp)
-;   movq %r12, 0x18(%rsp)
-;   movq %r13, 0x20(%rsp)
-;   movq %r14, 0x28(%rsp)
-;   movq %r15, 0x30(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x40
+;   mov qword ptr [rsp+0x10], rbx
+;   mov qword ptr [rsp+0x18], r12
+;   mov qword ptr [rsp+0x20], r13
+;   mov qword ptr [rsp+0x28], r14
+;   mov qword ptr [rsp+0x30], r15
 ; block0:
-;   movabsq $0x3ff0000000000000, %rax
-;   movq %rax, %xmm1
-;   movdqu %xmm1, <offset:1>+(%rsp)
-;   load_ext_name %g+0, %rax
-;   call    *%rax; jmp MachLabel(1); catch [default: MachLabel(2)]
+;   mov rax, 0x3ff0000000000000
+;   movq xmm1, rax
+;   movdqu xmmword ptr [rsp+<offset:1>], xmm1
+;   load_ext_name %g+0, rax
+;   call    *rax; jmp MachLabel(1); catch [default: MachLabel(2)]
 ; block1:
-;   movl $0x1, %eax
-;   movdqu <offset:1>+(%rsp), %xmm1
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>]
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movdqu <offset:1>+(%rsp), %xmm1
-;   leal 1(%rax), %eax
-;   uninit  %xmm0
-;   xorps %xmm0, %xmm0
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>]
+;   lea eax, ptr [rax+0x1]
+;   uninit  xmm0
+;   xorps xmm0, xmm0
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -132,66 +132,66 @@ function %f1(i32) -> i32, f32, f64 {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x40, %rsp
-;   movq %rbx, 0x10(%rsp)
-;   movq %r12, 0x18(%rsp)
-;   movq %r13, 0x20(%rsp)
-;   movq %r14, 0x28(%rsp)
-;   movq %r15, 0x30(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x40
+;   mov qword ptr [rsp+0x10], rbx
+;   mov qword ptr [rsp+0x18], r12
+;   mov qword ptr [rsp+0x20], r13
+;   mov qword ptr [rsp+0x28], r14
+;   mov qword ptr [rsp+0x30], r15
 ; block0:
-;   testl %edi, %edi
+;   test edi, edi
 ;   jnz     label4; j label1
 ; block1:
-;   movl $0x2a, %eax
-;   movl $0x4591a000, %ecx
-;   movd %ecx, %xmm0
-;   movabsq $0x40d59e0000000000, %rcx
-;   movq %rcx, %xmm1
-;   testl %edi, %edi
+;   mov eax, 0x2a
+;   mov ecx, 0x4591a000
+;   movd xmm0, ecx
+;   mov rcx, 0x40d59e0000000000
+;   movq xmm1, rcx
+;   test edi, edi
 ;   jnz     label2; j label3
 ; block2:
-;   movq %rax, %rcx
+;   mov rcx, rax
 ;   jmp     label8
 ; block3:
-;   movdqu %xmm1, <offset:1>+(%rsp)
+;   movdqu xmmword ptr [rsp+<offset:1>], xmm1
 ;   jmp     label7
 ; block4:
-;   movabsq $0x3ff0000000000000, %rax
-;   movq %rax, %xmm1
-;   movdqu %xmm1, <offset:1>+(%rsp)
-;   load_ext_name %g+0, %rax
-;   call    *%rax; jmp MachLabel(6); catch [default: MachLabel(5)]
+;   mov rax, 0x3ff0000000000000
+;   movq xmm1, rax
+;   movdqu xmmword ptr [rsp+<offset:1>], xmm1
+;   load_ext_name %g+0, rax
+;   call    *rax; jmp MachLabel(6); catch [default: MachLabel(5)]
 ; block5:
-;   movq %rax, %rcx
+;   mov rcx, rax
 ;   jmp     label8
 ; block6:
 ;   jmp     label7
 ; block7:
-;   movl $0x1, %eax
-;   movdqu <offset:1>+(%rsp), %xmm1
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>]
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block8:
-;   leal 1(%rcx), %eax
-;   uninit  %xmm0
-;   xorps %xmm0, %xmm0
-;   movq %rcx, %xmm1
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rcx+0x1]
+;   uninit  xmm0
+;   xorps xmm0, xmm0
+;   movq xmm1, rcx
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -276,44 +276,44 @@ function %f2(i32) -> i32, f32, f64 {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x40, %rsp
-;   movq %rbx, 0x10(%rsp)
-;   movq %r12, 0x18(%rsp)
-;   movq %r13, 0x20(%rsp)
-;   movq %r14, 0x28(%rsp)
-;   movq %r15, 0x30(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x40
+;   mov qword ptr [rsp+0x10], rbx
+;   mov qword ptr [rsp+0x18], r12
+;   mov qword ptr [rsp+0x20], r13
+;   mov qword ptr [rsp+0x28], r14
+;   mov qword ptr [rsp+0x30], r15
 ; block0:
-;   movabsq $0x3ff0000000000000, %rax
-;   movq %rax, %xmm1
-;   movdqu %xmm1, <offset:1>+(%rsp)
-;   load_ext_name %g+0, %rax
-;   call    *%rax; jmp MachLabel(1); catch [default: MachLabel(2)]
+;   mov rax, 0x3ff0000000000000
+;   movq xmm1, rax
+;   movdqu xmmword ptr [rsp+<offset:1>], xmm1
+;   load_ext_name %g+0, rax
+;   call    *rax; jmp MachLabel(1); catch [default: MachLabel(2)]
 ; block1:
-;   movl $0x1, %eax
-;   movdqu <offset:1>+(%rsp), %xmm1
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>]
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movdqu <offset:1>+(%rsp), %xmm1
-;   leal 1(%rax), %eax
-;   uninit  %xmm0
-;   xorps %xmm0, %xmm0
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>]
+;   lea eax, ptr [rax+0x1]
+;   uninit  xmm0
+;   xorps xmm0, xmm0
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -370,13 +370,13 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
 ;   jmp     label1
 ; block1:
-;   load_ext_name userextname0+0, %rsi
-;   call    *%rsi; jmp MachLabel(2); catch []
+;   load_ext_name userextname0+0, rsi
+;   call    *rsi; jmp MachLabel(2); catch []
 ; block2:
 ;   jmp     label3
 ; block3:
@@ -416,58 +416,58 @@ function %f4(i64, i32) -> i32, f32, f64 {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x50, %rsp
-;   movq %rbx, 0x20(%rsp)
-;   movq %r12, 0x28(%rsp)
-;   movq %r13, 0x30(%rsp)
-;   movq %r14, 0x38(%rsp)
-;   movq %r15, 0x40(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x50
+;   mov qword ptr [rsp+0x20], rbx
+;   mov qword ptr [rsp+0x28], r12
+;   mov qword ptr [rsp+0x30], r13
+;   mov qword ptr [rsp+0x38], r14
+;   mov qword ptr [rsp+0x40], r15
 ; block0:
-;   movq %rdi, <offset:1>+8(%rsp)
-;   movabsq $0x3ff0000000000000, %rax
-;   movq %rax, %xmm1
-;   movdqu %xmm1, <offset:1>+0x10(%rsp)
-;   load_ext_name %g+0, %rax
-;   movq %rsi, %rdi
-;   movq %rsi, <offset:1>+(%rsp)
-;   call    *%rax; jmp MachLabel(3); catch [context stack1, tag0: MachLabel(1), tag1: MachLabel(2), context stack0, tag0: MachLabel(4)]
+;   mov qword ptr [rsp+<offset:1>+0x8], rdi
+;   mov rax, 0x3ff0000000000000
+;   movq xmm1, rax
+;   movdqu xmmword ptr [rsp+<offset:1>+0x10], xmm1
+;   load_ext_name %g+0, rax
+;   mov rdi, rsi
+;   mov qword ptr [rsp+<offset:1>], rsi
+;   call    *rax; jmp MachLabel(3); catch [context stack1, tag0: MachLabel(1), tag1: MachLabel(2), context stack0, tag0: MachLabel(4)]
 ; block1:
-;   movq %rax, %rdi
-;   movdqu <offset:1>+0x10(%rsp), %xmm1
+;   mov rdi, rax
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>+0x10]
 ;   jmp     label5
 ; block2:
-;   movq %rax, %rdi
-;   movdqu <offset:1>+0x10(%rsp), %xmm1
+;   mov rdi, rax
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>+0x10]
 ;   jmp     label5
 ; block3:
-;   movl $0x1, %eax
-;   movdqu <offset:1>+0x10(%rsp), %xmm1
-;   movq 0x20(%rsp), %rbx
-;   movq 0x28(%rsp), %r12
-;   movq 0x30(%rsp), %r13
-;   movq 0x38(%rsp), %r14
-;   movq 0x40(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>+0x10]
+;   mov rbx, qword ptr [rsp+0x20]
+;   mov r12, qword ptr [rsp+0x28]
+;   mov r13, qword ptr [rsp+0x30]
+;   mov r14, qword ptr [rsp+0x38]
+;   mov r15, qword ptr [rsp+0x40]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block4:
-;   movdqu <offset:1>+0x10(%rsp), %xmm1
-;   movq <offset:1>+8(%rsp), %rdi
+;   movdqu xmm1, xmmword ptr [rsp+<offset:1>+0x10]
+;   mov rdi, qword ptr [rsp+<offset:1>+0x8]
 ;   jmp     label5
 ; block5:
-;   leal 1(%rdi), %eax
-;   uninit  %xmm0
-;   xorps %xmm0, %xmm0
-;   movq 0x20(%rsp), %rbx
-;   movq 0x28(%rsp), %r12
-;   movq 0x30(%rsp), %r13
-;   movq 0x38(%rsp), %r14
-;   movq 0x40(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rdi+0x1]
+;   uninit  xmm0
+;   xorps xmm0, xmm0
+;   mov rbx, qword ptr [rsp+0x20]
+;   mov r12, qword ptr [rsp+0x28]
+;   mov r13, qword ptr [rsp+0x30]
+;   mov r14, qword ptr [rsp+0x38]
+;   mov r15, qword ptr [rsp+0x40]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -542,41 +542,41 @@ function %f5() -> i64 {
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x40, %rsp
-;   movq %rbx, 0x10(%rsp)
-;   movq %r12, 0x18(%rsp)
-;   movq %r13, 0x20(%rsp)
-;   movq %r14, 0x28(%rsp)
-;   movq %r15, 0x30(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x40
+;   mov qword ptr [rsp+0x10], rbx
+;   mov qword ptr [rsp+0x18], r12
+;   mov qword ptr [rsp+0x20], r13
+;   mov qword ptr [rsp+0x28], r14
+;   mov qword ptr [rsp+0x30], r15
 ; block0:
-;   label_address %rax, MachLabel(3)
-;   movq %rax, <offset:1>+(%rsp)
+;   label_address rax, MachLabel(3)
+;   mov qword ptr [rsp+<offset:1>], rax
 ;   jmp     label1
 ; block1:
-;   load_ext_name %g+0, %rsi
-;   call    *%rsi; jmp MachLabel(2); catch [default: MachLabel(3)]
+;   load_ext_name %g+0, rsi
+;   call    *rsi; jmp MachLabel(2); catch [default: MachLabel(3)]
 ; block2:
-;   movq <offset:1>+(%rsp), %rax
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, qword ptr [rsp+<offset:1>]
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block3:
-;   movq <offset:1>+(%rsp), %rax
-;   movq 0x10(%rsp), %rbx
-;   movq 0x18(%rsp), %r12
-;   movq 0x20(%rsp), %r13
-;   movq 0x28(%rsp), %r14
-;   movq 0x30(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rax, qword ptr [rsp+<offset:1>]
+;   mov rbx, qword ptr [rsp+0x10]
+;   mov r12, qword ptr [rsp+0x18]
+;   mov r13, qword ptr [rsp+0x20]
+;   mov r14, qword ptr [rsp+0x28]
+;   mov r15, qword ptr [rsp+0x30]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

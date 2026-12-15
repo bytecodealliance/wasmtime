@@ -8,13 +8,13 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   subq %rsi, %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   sub rax, rdi, rsi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

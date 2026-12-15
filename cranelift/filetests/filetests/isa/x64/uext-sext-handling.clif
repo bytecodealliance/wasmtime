@@ -12,15 +12,15 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movzbq %dil, %rdi
-;   load_ext_name userextname0+0, %rsi
-;   call    *%rsi
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rdi, dil
+;   load_ext_name userextname0+0, rsi
+;   call    *rsi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -44,18 +44,18 @@ block0(v0: i8):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x30, %rsp
-;   movq %rsi, 0x20(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x30
+;   mov qword ptr [rsp+0x20], rsi
 ; block0:
-;   movzbq %cl, %rcx
-;   load_ext_name userextname0+0, %rsi
-;   call    *%rsi
-;   movq 0x20(%rsp), %rsi
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   movzx rcx, cl
+;   load_ext_name userextname0+0, rsi
+;   call    *rsi
+;   mov rsi, qword ptr [rsp+0x20]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

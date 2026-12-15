@@ -2345,3 +2345,53 @@ fn riscv64_worst_case_instruction_size() {
     println!("calculate max size is {} , inst is {:?}", max.0, max.1);
     assert!(max.0 <= Inst::worst_case_size());
 }
+
+#[test]
+fn test_vxrm_emission() {
+    let (flags, isa_flags) = make_test_flags();
+    let emit_info = EmitInfo::new(flags, isa_flags);
+    let mut state = EmitState::default();
+
+    let v0 = Reg::from(regalloc2::PReg::new(0, RegClass::Vector));
+    let v1 = Reg::from(regalloc2::PReg::new(1, RegClass::Vector));
+    let v2 = Reg::from(regalloc2::PReg::new(2, RegClass::Vector));
+    let vsmul = Inst::VecAluRRR {
+        op: VecAluOpRRR::VsmulVV,
+        vd: Writable::from_reg(v0),
+        vs2: v1,
+        vs1: v2,
+        mask: VecOpMasking::Disabled,
+        vstate: VState::from_type(types::I16X8),
+    };
+
+    // First emission: vsetivli + csrrwi zero, vxrm, 0 + vsmul.vv (12 bytes).
+    let mut buffer = MachBuffer::new();
+    vsmul.emit(
+        &mut MachBuffers::text_only(&mut buffer),
+        &emit_info,
+        &mut state,
+    );
+    let buffer = buffer.finish(&Default::default(), &mut Default::default());
+    assert_eq!(buffer.data().len(), 12);
+
+    // Second emission in the same block: only vsmul.vv (4 bytes).
+    let mut buffer = MachBuffer::new();
+    vsmul.emit(
+        &mut MachBuffers::text_only(&mut buffer),
+        &emit_info,
+        &mut state,
+    );
+    let buffer = buffer.finish(&Default::default(), &mut Default::default());
+    assert_eq!(buffer.data().len(), 4);
+
+    // After on_new_block(), vxrm is clobbered and re-emitted (12 bytes).
+    state.on_new_block();
+    let mut buffer = MachBuffer::new();
+    vsmul.emit(
+        &mut MachBuffers::text_only(&mut buffer),
+        &emit_info,
+        &mut state,
+    );
+    let buffer = buffer.finish(&Default::default(), &mut Default::default());
+    assert_eq!(buffer.data().len(), 12);
+}

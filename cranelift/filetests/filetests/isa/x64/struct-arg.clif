@@ -8,14 +8,14 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   leaq <offset:0>+-0x40(%rbp), %rax
-;   movzbq (%rax), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rbp+<offset:0>-0x40]
+;   movzx rax, byte ptr [rax]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -37,16 +37,16 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   leaq <offset:0>+-0x40(%rbp), %rcx
-;   movzbq (%rdi), %rax
-;   movzbq (%rcx), %rsi
-;   addl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rcx, ptr [rbp+<offset:0>-0x40]
+;   movzx rax, byte ptr [rdi]
+;   movzx rsi, byte ptr [rcx]
+;   add eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -70,19 +70,19 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x40, %rsp
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x40
 ; block0:
-;   movq %rdi, %rsi
-;   leaq (%rsp), %rdi
-;   movl $0x40, %edx
-;   load_ext_name %Memcpy+0, %r8
-;   call    *%r8
+;   mov rsi, rdi
+;   lea rdi, ptr [rsp]
+;   mov edx, 0x40
+;   load_ext_name %Memcpy+0, r8
+;   call    *r8
 ;   call    User(userextname0)
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -109,22 +109,22 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0x50, %rsp
-;   movq %r12, 0x40(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0x50
+;   mov qword ptr [rsp+0x40], r12
 ; block0:
-;   movq %rdi, %r12
-;   leaq (%rsp), %rdi
-;   movl $0x40, %edx
-;   load_ext_name %Memcpy+0, %r8
-;   call    *%r8
-;   movq %r12, %rdi
+;   mov r12, rdi
+;   lea rdi, ptr [rsp]
+;   mov edx, 0x40
+;   load_ext_name %Memcpy+0, r8
+;   call    *r8
+;   mov rdi, r12
 ;   call    User(userextname0)
-;   movq 0x40(%rsp), %r12
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r12, qword ptr [rsp+0x40]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -154,17 +154,17 @@ block0(v0: i64, v1: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   leaq <offset:0>+-0xc0(%rbp), %rax
-;   leaq <offset:0>+-0x40(%rbp), %rdx
-;   movzbq (%rax), %rax
-;   movzbq (%rdx), %rsi
-;   addl %esi, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rbp+<offset:0>-0xc0]
+;   lea rdx, ptr [rbp+<offset:0>-0x40]
+;   movzx rax, byte ptr [rax]
+;   movzx rsi, byte ptr [rdx]
+;   add eax, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -189,30 +189,30 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   subq $0xd0, %rsp
-;   movq %r12, 0xc0(%rsp)
-;   movq %r15, 0xc8(%rsp)
+;   push rbp
+;   mov rbp, rsp
+;   sub rsp, 0xd0
+;   mov qword ptr [rsp+0xc0], r12
+;   mov qword ptr [rsp+0xc8], r15
 ; block0:
-;   movq %rdi, %r12
-;   movq %rdx, %r15
-;   leaq (%rsp), %rdi
-;   movl $0x80, %edx
-;   load_ext_name %Memcpy+0, %r9
-;   call    *%r9
-;   leaq 0x80(%rsp), %rdi
-;   movl $0x40, %edx
-;   load_ext_name %Memcpy+0, %rax
-;   movq %r15, %rsi
-;   call    *%rax
-;   movq %r12, %rdi
+;   mov r12, rdi
+;   mov r15, rdx
+;   lea rdi, ptr [rsp]
+;   mov edx, 0x80
+;   load_ext_name %Memcpy+0, r9
+;   call    *r9
+;   lea rdi, ptr [rsp+0x80]
+;   mov edx, 0x40
+;   load_ext_name %Memcpy+0, rax
+;   mov rsi, r15
+;   call    *rax
+;   mov rdi, r12
 ;   call    User(userextname0)
-;   movq 0xc0(%rsp), %r12
-;   movq 0xc8(%rsp), %r15
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r12, qword ptr [rsp+0xc0]
+;   mov r15, qword ptr [rsp+0xc8]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

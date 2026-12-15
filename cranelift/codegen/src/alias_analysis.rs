@@ -1162,6 +1162,10 @@ impl<'a> AliasAnalysis<'a> {
                     }
                 }
 
+                if succ_input.other == LastStore::Unknown {
+                    observe(func, &mut observed_stores, state.other, observer);
+                }
+
                 if succ_input.last_fence == LastStore::Unknown {
                     observe(func, &mut observed_stores, state.last_fence, observer);
                 }

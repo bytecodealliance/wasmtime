@@ -8,15 +8,15 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl $0x80000000, %edx
-;   movd %edx, %xmm4
-;   xorps %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov edx, 0x80000000
+;   movd xmm4, edx
+;   xorps xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -37,15 +37,15 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movabsq $0x8000000000000000, %rdx
-;   movq %rdx, %xmm4
-;   xorpd %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov rdx, 0x8000000000000000
+;   movq xmm4, rdx
+;   xorpd xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -66,16 +66,16 @@ block0(v0: f32x4):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm4
-;   pcmpeqd %xmm4, %xmm4
-;   pslld $0x1f, %xmm4
-;   xorps %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm4
+;   pcmpeqd xmm4, xmm4
+;   pslld xmm4, 0x1f
+;   xorps xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -96,16 +96,16 @@ block0(v0: f64x2):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm4
-;   pcmpeqd %xmm4, %xmm4
-;   psllq $0x3f, %xmm4
-;   xorpd %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm4
+;   pcmpeqd xmm4, xmm4
+;   psllq xmm4, 0x3f
+;   xorpd xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

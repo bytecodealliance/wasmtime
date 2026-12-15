@@ -18,12 +18,21 @@
 (rule (simplify_skeleton (uadd_overflow_trap a @ (uextend ty _) b @ (uextend ty _) _))
       (iadd ty a b))
 
-;; Conditional branches with known-true condition.
-(rule (simplify_skeleton (brif (iconst_u _ (u64_when_non_zero)) then_dest _))
-      (jump then_dest))
+;; Adding a constant `k` to a zero-extended value cannot overflow when even the
+;; largest extended value fits: `umax(narrow) + k <= umax(ty)`.
+(rule (simplify_skeleton (uadd_overflow_trap a @ (uextend ty (value_type narrow)) b @ (iconst_u ty k) _))
+      (if-let _ (checked_add_with_type ty (ty_umax narrow) k))
+      (iadd ty a b))
+(rule (simplify_skeleton (uadd_overflow_trap b @ (iconst_u ty k) a @ (uextend ty (value_type narrow)) _))
+      (if-let _ (checked_add_with_type ty (ty_umax narrow) k))
+      (iadd ty b a))
 
-;; Conditional branches with known-false condition.
-(rule (simplify_skeleton (brif (iconst_u _ 0) _ else_dest))
+;; Branch directly to the selected successor when truthiness is known.
+(rule (simplify_skeleton (brif c then_dest _))
+      (if-let true (is_constant_truthy c))
+      (jump then_dest))
+(rule (simplify_skeleton (brif c _ else_dest))
+      (if-let false (is_constant_truthy c))
       (jump else_dest))
 
 ;; Conditional branch to a block that does nothing but trap: rewrite into a

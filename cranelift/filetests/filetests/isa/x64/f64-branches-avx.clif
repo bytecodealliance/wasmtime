@@ -16,21 +16,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vucomiss %xmm1, %xmm0
+;   vucomiss xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -66,21 +66,21 @@ block2:
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vucomisd %xmm1, %xmm0
+;   vucomisd xmm0, xmm1
 ;   jp,nz   label1; j label2
 ; block1:
-;   movl $0x2, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ; block2:
-;   movl $0x1, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

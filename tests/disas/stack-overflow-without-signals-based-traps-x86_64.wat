@@ -26,7 +26,7 @@
 ;;       movq    0x10(%r10), %r10
 ;;       addq    $0x30, %r10
 ;;       cmpq    %rsp, %r10
-;;       ja      0x12f
+;;       ja      0x12e
 ;;   35: pushq   %rbp
 ;;       movq    %rsp, %rbp
 ;;       subq    $0x10, %rsp
@@ -58,20 +58,20 @@
 ;;       movq    %rcx, 0x30(%rax)
 ;;       movq    8(%rdi), %r8
 ;;       leaq    (%rsp), %rdx
-;;       xorq    %rcx, %rcx
+;;       xorl    %ecx, %ecx
 ;;       movq    %rsi, %rbx
 ;;       callq   *%r8
 ;;       testb   %al, %al
-;;       je      0xb0
-;;   a7: movq    (%rsp), %rbx
+;;       je      0xaf
+;;   a6: movq    (%rsp), %rbx
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   b0: movq    0x10(%rbx), %rax
-;;   b4: movq    0x140(%rax), %rax
-;;   bb: movq    %rbx, %rdi
-;;   be: callq   *%rax
-;;   c0: ud2
+;;   af: movq    0x10(%rbx), %rax
+;;   b3: movq    0x140(%rax), %rax
+;;   ba: movq    %rbx, %rdi
+;;   bd: callq   *%rax
+;;   bf: ud2
 ;;
 ;; signatures[1]::wasm_to_array_trampoline:
 ;;       pushq   %rbp
@@ -94,17 +94,17 @@
 ;;       movq    %rsi, %rbx
 ;;       callq   *%r8
 ;;       testb   %al, %al
-;;       je      0x11d
-;;  10f: movq    (%rsp), %rax
+;;       je      0x11c
+;;  10e: movq    (%rsp), %rax
 ;;       movq    0x20(%rsp), %rbx
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  11d: movq    0x10(%rbx), %rax
-;;  121: movq    0x140(%rax), %rax
-;;  128: movq    %rbx, %rdi
-;;  12b: callq   *%rax
-;;  12d: ud2
+;;  11c: movq    0x10(%rbx), %rax
+;;  120: movq    0x140(%rax), %rax
+;;  127: movq    %rbx, %rdi
+;;  12a: callq   *%rax
+;;  12c: ud2
 ;;
 ;; wasmtime_builtin_stack_overflow:
 ;;       pushq   %rbp
@@ -123,13 +123,13 @@
 ;;       movq    0x148(%r12), %r11
 ;;       callq   *%r11
 ;;       testb   %al, %al
-;;       je      0x17e
-;;  170: movq    (%rsp), %r12
+;;       je      0x17d
+;;  16f: movq    (%rsp), %r12
 ;;       movq    8(%rsp), %r13
 ;;       movq    %rbp, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  17e: movq    0x140(%r12), %rax
-;;  186: movq    %r13, %rdi
-;;  189: callq   *%rax
-;;  18b: ud2
+;;  17d: movq    0x140(%r12), %rax
+;;  185: movq    %r13, %rdi
+;;  188: callq   *%rax
+;;  18a: ud2

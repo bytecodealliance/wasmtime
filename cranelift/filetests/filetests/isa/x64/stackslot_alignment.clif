@@ -14,19 +14,19 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
-;   movq %rdi, %r10
-;   addq $0x30, %r10
-;   cmpq %rsp, %r10
+;   push rbp
+;   mov rbp, rsp
+;   mov r10, rdi
+;   add r10, 0x30
+;   cmp r10, rsp
 ;   jnbe #trap=stk_ovf
-;   subq $0x30, %rsp
+;   sub rsp, 0x30
 ; block0:
-;   leaq <offset:1>+(%rsp), %rax
-;   leaq <offset:1>+0x10(%rsp), %rdx
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rsp+<offset:1>]
+;   lea rdx, ptr [rsp+<offset:1>+0x10]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

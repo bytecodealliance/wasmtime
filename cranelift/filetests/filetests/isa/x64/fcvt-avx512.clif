@@ -8,15 +8,15 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorps %xmm2, %xmm2, %xmm4
-;   vcvtusi2ssq %rdi, %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorps xmm4, xmm2, xmm2
+;   vcvtusi2ss xmm0, xmm4, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -36,15 +36,15 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorpd %xmm2, %xmm2, %xmm4
-;   vcvtusi2sdq %rdi, %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorpd xmm4, xmm2, xmm2
+;   vcvtusi2sd xmm0, xmm4, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -64,16 +64,16 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorps %xmm2, %xmm2, %xmm4
-;   vmaxss %xmm4, %xmm0, %xmm6
-;   vcvttss2usi %xmm6, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorps xmm4, xmm2, xmm2
+;   vmaxss xmm6, xmm0, xmm4
+;   vcvttss2usi eax, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -94,16 +94,16 @@ block0(v0: f32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorps %xmm2, %xmm2, %xmm4
-;   vmaxss %xmm4, %xmm0, %xmm6
-;   vcvttss2usi %xmm6, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorps xmm4, xmm2, xmm2
+;   vmaxss xmm6, xmm0, xmm4
+;   vcvttss2usi rax, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -124,16 +124,16 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorpd %xmm2, %xmm2, %xmm4
-;   vmaxsd %xmm4, %xmm0, %xmm6
-;   vcvttsd2usi %xmm6, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorpd xmm4, xmm2, xmm2
+;   vmaxsd xmm6, xmm0, xmm4
+;   vcvttsd2usi eax, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -154,16 +154,16 @@ block0(v0: f64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorpd %xmm2, %xmm2, %xmm4
-;   vmaxsd %xmm4, %xmm0, %xmm6
-;   vcvttsd2usi %xmm6, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorpd xmm4, xmm2, xmm2
+;   vmaxsd xmm6, xmm0, xmm4
+;   vcvttsd2usi rax, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -177,7 +177,6 @@ block0(v0: f64):
 ;   popq %rbp
 ;   retq
 
-
 function %fcvt_from_uint_i64_f64_load(i64) -> f64 {
 block0(v0: i64):
   v1 = load.i64 v0+16
@@ -186,15 +185,15 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorpd %xmm2, %xmm2, %xmm4
-;   vcvtusi2sdq 0x10(%rdi), %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorpd xmm4, xmm2, xmm2
+;   vcvtusi2sd xmm0, xmm4, qword ptr [rdi+0x10]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -207,7 +206,6 @@ block0(v0: i64):
 ;   popq %rbp
 ;   retq
 
-
 function %fcvt_from_uint_i64_f32_load(i64) -> f32 {
 block0(v0: i64):
   v1 = load.i64 v0+16
@@ -216,15 +214,15 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm2
-;   vxorps %xmm2, %xmm2, %xmm4
-;   vcvtusi2ssq 0x10(%rdi), %xmm4, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm2
+;   vxorps xmm4, xmm2, xmm2
+;   vcvtusi2ss xmm0, xmm4, qword ptr [rdi+0x10]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

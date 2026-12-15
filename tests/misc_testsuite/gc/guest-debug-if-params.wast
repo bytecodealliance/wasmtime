@@ -7,17 +7,12 @@
 ;; state slots may by then hold other values, which a GC would trace as roots.
 
 (module
-  (type $bytes (array (mut i8)))
+  (import "wasmtime" "gc" (func $gc))
+
   (type $a (array (mut i64)))
   (type $s (struct (field i32)))
 
   (global $a (ref $a) (array.new_default $a (i32.const 4)))
-
-  (func $gc (local $n i32)
-    (local.set $n (i32.const 40))
-    (loop $l
-      (drop (array.new_default $bytes (i32.const 8000)))
-      (br_if $l (local.tee $n (i32.sub (local.get $n) (i32.const 1))))))
 
   ;; An integer is stored in the slot of the popped second parameter, which
   ;; must not be traced as a GC reference.

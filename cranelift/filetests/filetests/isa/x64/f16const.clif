@@ -8,14 +8,14 @@ block0():
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   uninit  %xmm0
-;   xorps %xmm0, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   uninit  xmm0
+;   xorps xmm0, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -34,16 +34,16 @@ block0():
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl $0x3c00, %eax
-;   uninit  %xmm0
-;   pxor %xmm0, %xmm0
-;   pinsrw $0x0, %eax, %xmm0
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov eax, 0x3c00
+;   uninit  xmm0
+;   pxor xmm0, xmm0
+;   pinsrw xmm0, eax, 0x0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

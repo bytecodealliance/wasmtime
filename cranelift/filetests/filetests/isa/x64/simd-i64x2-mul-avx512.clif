@@ -11,14 +11,14 @@ block0(v0: i64x2, v1: i64x2):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   vpmullq %xmm1, %xmm0, %xmm0
-;   vpmullq %xmm1, %xmm0, %xmm1
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   vpmullq xmm0, xmm0, xmm1
+;   vpmullq xmm1, xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

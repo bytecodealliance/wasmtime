@@ -8,31 +8,31 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %r10
-;   shrq $0x1, %r10
-;   movabsq $0x7777777777777777, %rsi
-;   andq %rsi, %r10
-;   subq %r10, %rdi
-;   shrq $0x1, %r10
-;   andq %rsi, %r10
-;   subq %r10, %rdi
-;   shrq $0x1, %r10
-;   andq %rsi, %r10
-;   subq %r10, %rdi
-;   movq %rdi, %rax
-;   shrq $0x4, %rax
-;   addq %rdi, %rax
-;   movabsq $0xf0f0f0f0f0f0f0f, %rcx
-;   andq %rcx, %rax
-;   movabsq $0x101010101010101, %rcx
-;   imulq %rcx, %rax
-;   shrq $0x38, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r10, rdi
+;   shr r10, 0x1
+;   mov rsi, 0x7777777777777777
+;   and r10, rsi
+;   sub rdi, r10
+;   shr r10, 0x1
+;   and r10, rsi
+;   sub rdi, r10
+;   shr r10, 0x1
+;   and r10, rsi
+;   sub rdi, r10
+;   mov rax, rdi
+;   shr rax, 0x4
+;   add rax, rdi
+;   mov rcx, 0xf0f0f0f0f0f0f0f
+;   and rax, rcx
+;   mov rcx, 0x101010101010101
+;   imul rax, rcx
+;   shr rax, 0x38
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -70,32 +70,32 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq (%rdi), %r11
-;   movq %r11, %rax
-;   shrq $0x1, %rax
-;   movabsq $0x7777777777777777, %rsi
-;   andq %rsi, %rax
-;   subq %rax, %r11
-;   shrq $0x1, %rax
-;   andq %rsi, %rax
-;   subq %rax, %r11
-;   shrq $0x1, %rax
-;   andq %rsi, %rax
-;   subq %rax, %r11
-;   movq %r11, %rax
-;   shrq $0x4, %rax
-;   addq %r11, %rax
-;   movabsq $0xf0f0f0f0f0f0f0f, %rcx
-;   andq %rcx, %rax
-;   movabsq $0x101010101010101, %rcx
-;   imulq %rcx, %rax
-;   shrq $0x38, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r11, qword ptr [rdi]
+;   mov rax, r11
+;   shr rax, 0x1
+;   mov rsi, 0x7777777777777777
+;   and rax, rsi
+;   sub r11, rax
+;   shr rax, 0x1
+;   and rax, rsi
+;   sub r11, rax
+;   shr rax, 0x1
+;   and rax, rsi
+;   sub r11, rax
+;   mov rax, r11
+;   shr rax, 0x4
+;   add rax, r11
+;   mov rcx, 0xf0f0f0f0f0f0f0f
+;   and rax, rcx
+;   mov rcx, 0x101010101010101
+;   imul rax, rcx
+;   shr rax, 0x38
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -133,29 +133,29 @@ block0(v0: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movq %rdi, %r10
-;   shrl $0x1, %r10d
-;   movl $0x77777777, %esi
-;   andl %esi, %r10d
-;   subl %r10d, %edi
-;   shrl $0x1, %r10d
-;   andl %esi, %r10d
-;   subl %r10d, %edi
-;   shrl $0x1, %r10d
-;   andl %esi, %r10d
-;   subl %r10d, %edi
-;   movq %rdi, %rax
-;   shrl $0x4, %eax
-;   addl %edi, %eax
-;   andl $0xf0f0f0f, %eax
-;   imull $0x1010101, %eax, %eax
-;   shrl $0x18, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r10, rdi
+;   shr r10d, 0x1
+;   mov esi, 0x77777777
+;   and r10d, esi
+;   sub edi, r10d
+;   shr r10d, 0x1
+;   and r10d, esi
+;   sub edi, r10d
+;   shr r10d, 0x1
+;   and r10d, esi
+;   sub edi, r10d
+;   mov rax, rdi
+;   shr eax, 0x4
+;   add eax, edi
+;   and eax, 0xf0f0f0f
+;   imul eax, eax, 0x1010101
+;   shr eax, 0x18
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -191,30 +191,30 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   movl (%rdi), %r11d
-;   movq %r11, %rax
-;   shrl $0x1, %eax
-;   movl $0x77777777, %esi
-;   andl %esi, %eax
-;   subl %eax, %r11d
-;   shrl $0x1, %eax
-;   andl %esi, %eax
-;   subl %eax, %r11d
-;   shrl $0x1, %eax
-;   andl %esi, %eax
-;   subl %eax, %r11d
-;   movq %r11, %rax
-;   shrl $0x4, %eax
-;   addl %r11d, %eax
-;   andl $0xf0f0f0f, %eax
-;   imull $0x1010101, %eax, %eax
-;   shrl $0x18, %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   mov r11d, dword ptr [rdi]
+;   mov rax, r11
+;   shr eax, 0x1
+;   mov esi, 0x77777777
+;   and eax, esi
+;   sub r11d, eax
+;   shr eax, 0x1
+;   and eax, esi
+;   sub r11d, eax
+;   shr eax, 0x1
+;   and eax, esi
+;   sub r11d, eax
+;   mov rax, r11
+;   shr eax, 0x4
+;   add eax, r11d
+;   and eax, 0xf0f0f0f
+;   imul eax, eax, 0x1010101
+;   shr eax, 0x18
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

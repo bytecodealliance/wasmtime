@@ -21,54 +21,54 @@ block0(v0: i64):
 }
 
 ; VCode:
-;   pushq %rbp
+;   push rbp
 ;   unwind PushFrameRegs { offset_upward_to_caller_sp: 16 }
-;   movq %rsp, %rbp
+;   mov rbp, rsp
 ;   unwind DefineNewFrame { offset_upward_to_caller_sp: 16, offset_downward_to_clobbers: 48 }
-;   subq $0x20, %rsp
-;   movq 0x20(%rsp), %r11
-;   movq %r11, (%rsp)
-;   movq 0x28(%rsp), %r11
-;   movq %r11, 8(%rsp)
-;   movq %rsp, %rbp
+;   sub rsp, 0x20
+;   mov r11, qword ptr [rsp+0x20]
+;   mov qword ptr [rsp], r11
+;   mov r11, qword ptr [rsp+0x28]
+;   mov qword ptr [rsp+0x8], r11
+;   mov rbp, rsp
 ;   unwind FrameRecordMoved { size: 32 }
-;   subq $0x30, %rsp
-;   movq %rbx, (%rsp)
+;   sub rsp, 0x30
+;   mov qword ptr [rsp], rbx
 ;   unwind SaveReg { clobber_offset: 0, reg: p3i }
-;   movq %r12, 8(%rsp)
+;   mov qword ptr [rsp+0x8], r12
 ;   unwind SaveReg { clobber_offset: 8, reg: p12i }
-;   movq %r13, 0x10(%rsp)
+;   mov qword ptr [rsp+0x10], r13
 ;   unwind SaveReg { clobber_offset: 16, reg: p13i }
-;   movq %r14, 0x18(%rsp)
+;   mov qword ptr [rsp+0x18], r14
 ;   unwind SaveReg { clobber_offset: 24, reg: p14i }
-;   movq %r15, 0x20(%rsp)
+;   mov qword ptr [rsp+0x20], r15
 ;   unwind SaveReg { clobber_offset: 32, reg: p15i }
 ; block0:
-;   movq %rdi, %r14
-;   load_ext_name %h+0, %rax
-;   call    *%rax
-;   movq %rax, %r15
-;   load_ext_name %h+0, %rcx
-;   call    *%rcx
-;   movq %rax, %r13
-;   movq %r14, %rbx
-;   movq %r15, %rax
-;   leaq (%rbx, %rax), %r12
-;   load_ext_name %h+0, %rax
-;   call    *%rax
-;   movq %r13, %rcx
-;   leaq (%r12, %rcx), %rdx
-;   leaq (%rdx, %rax), %rdi
-;   movq %rdx, <offset:0>+-0x20(%rbp)
-;   movq %rdi, <offset:0>+-0x18(%rbp)
-;   movq %rbx, <offset:0>+-0x10(%rbp)
-;   movq %r15, %rdx
-;   movq %rdx, <offset:0>+-8(%rbp)
-;   load_ext_name %g+0, %r10
-;   movq %rbx, %rsi
-;   movq %r12, %r8
-;   movq %rax, %r9
-;   return_call_unknown %r10 (32) tmp=%r11 %rdi=%rdi %rsi=%rsi %rdx=%rdx %rcx=%rcx %r8=%r8 %r9=%r9
+;   mov r14, rdi
+;   load_ext_name %h+0, rax
+;   call    *rax
+;   mov r15, rax
+;   load_ext_name %h+0, rcx
+;   call    *rcx
+;   mov r13, rax
+;   mov rbx, r14
+;   mov rax, r15
+;   lea r12, ptr [rbx+rax*1]
+;   load_ext_name %h+0, rax
+;   call    *rax
+;   mov rcx, r13
+;   lea rdx, ptr [r12+rcx*1]
+;   lea rdi, ptr [rdx+rax*1]
+;   mov qword ptr [rbp+<offset:0>-0x20], rdx
+;   mov qword ptr [rbp+<offset:0>-0x18], rdi
+;   mov qword ptr [rbp+<offset:0>-0x10], rbx
+;   mov rdx, r15
+;   mov qword ptr [rbp+<offset:0>-0x8], rdx
+;   load_ext_name %g+0, r10
+;   mov rsi, rbx
+;   mov r8, r12
+;   mov r9, rax
+;   return_call_unknown r10 (32) tmp=r11 rdi=rdi rsi=rsi rdx=rdx rcx=rcx r8=r8 r9=r9
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

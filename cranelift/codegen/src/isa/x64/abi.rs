@@ -35,8 +35,11 @@ impl X64ABIMachineSpec {
             // Touch the current page by storing an immediate zero.
             // mov  [rsp], 0
             insts.push(Inst::External {
-                inst: asm::inst::movl_mi::new(Amode::imm_reg(0, regs::rsp()), 0i32.cast_unsigned())
-                    .into(),
+                inst: asm::inst::mov_mi32::new(
+                    Amode::imm_reg(0, regs::rsp()),
+                    0i32.cast_unsigned(),
+                )
+                .into(),
             });
         }
 
@@ -521,7 +524,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
     fn gen_stack_lower_bound_trap(limit_reg: Reg) -> SmallInstVec<Self::I> {
         smallvec![
             Inst::External {
-                inst: asm::inst::cmpq_rm::new(Gpr::unwrap_new(limit_reg), Gpr::RSP,).into(),
+                inst: asm::inst::cmp_rm64::new(Gpr::unwrap_new(limit_reg), Gpr::RSP,).into(),
             },
             Inst::TrapIf {
                 // NBE == "> unsigned"; args above are reversed; this tests limit_reg > rsp.
@@ -541,7 +544,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
     fn gen_get_stack_addr(mem: StackAMode, into_reg: Writable<Reg>) -> Self::I {
         let mem: SyntheticAmode = mem.into();
         Inst::External {
-            inst: asm::inst::leaq_rm::new(into_reg, mem).into(),
+            inst: asm::inst::lea_rm64::new(into_reg, mem).into(),
         }
     }
 
@@ -606,7 +609,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         // `push %rbp`
         // RSP before the call will be 0 % 16.  So here, it is 8 % 16.
         insts.push(Inst::External {
-            inst: asm::inst::pushq_o::new(r_rbp).into(),
+            inst: asm::inst::push_o64::new(r_rbp).into(),
         });
 
         if flags.unwind_info() {
@@ -620,7 +623,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         // `mov %rsp, %rbp`
         // RSP is now 0 % 16
         insts.push(Inst::External {
-            inst: asm::inst::movq_mr::new(w_rbp, r_rsp).into(),
+            inst: asm::inst::mov_mr64::new(w_rbp, r_rsp).into(),
         });
 
         insts
@@ -638,7 +641,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         let mut insts = SmallVec::new();
         // `pop %rbp`
         insts.push(Inst::External {
-            inst: asm::inst::popq_o::new(Writable::from_reg(rbp)).into(),
+            inst: asm::inst::pop_o64::new(Writable::from_reg(rbp)).into(),
         });
         insts
     }
@@ -655,10 +658,10 @@ impl ABIMachineSpec for X64ABIMachineSpec {
             _ => 0,
         };
         let inst = if stack_bytes_to_pop == 0 {
-            asm::inst::retq_zo::new().into()
+            asm::inst::ret_zo::new().into()
         } else {
             let stack_bytes_to_pop = u16::try_from(stack_bytes_to_pop).unwrap();
-            asm::inst::retq_i::new(stack_bytes_to_pop).into()
+            asm::inst::ret_i::new(stack_bytes_to_pop).into()
         };
         smallvec![Inst::External { inst }]
     }
@@ -750,16 +753,18 @@ impl ABIMachineSpec for X64ABIMachineSpec {
             // Move the saved frame pointer down by `incoming_args_diff`.
             let addr = Amode::imm_reg(incoming_args_diff, regs::rsp());
             let r11 = Writable::from_reg(Gpr::R11);
-            let inst = asm::inst::movq_rm::new(r11, addr).into();
+            let inst = asm::inst::mov_rm64::new(r11, addr).into();
             insts.push(Inst::External { inst });
-            let inst = asm::inst::movq_mr::new(Amode::imm_reg(0, regs::rsp()), r11.to_reg()).into();
+            let inst =
+                asm::inst::mov_mr64::new(Amode::imm_reg(0, regs::rsp()), r11.to_reg()).into();
             insts.push(Inst::External { inst });
 
             // Move the saved return address down by `incoming_args_diff`.
             let addr = Amode::imm_reg(incoming_args_diff + 8, regs::rsp());
-            let inst = asm::inst::movq_rm::new(r11, addr).into();
+            let inst = asm::inst::mov_rm64::new(r11, addr).into();
             insts.push(Inst::External { inst });
-            let inst = asm::inst::movq_mr::new(Amode::imm_reg(8, regs::rsp()), r11.to_reg()).into();
+            let inst =
+                asm::inst::mov_mr64::new(Amode::imm_reg(8, regs::rsp()), r11.to_reg()).into();
             insts.push(Inst::External { inst });
 
             // Now that the saved frame pointer and return address have been
@@ -767,7 +772,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
             let rbp = Gpr::RBP;
             let rsp = Gpr::RSP;
             insts.push(Inst::External {
-                inst: asm::inst::movq_mr::new(Writable::from_reg(rbp), rsp).into(),
+                inst: asm::inst::mov_mr64::new(Writable::from_reg(rbp), rsp).into(),
             });
             if flags.unwind_info() {
                 insts.push(Inst::Unwind {
@@ -865,7 +870,7 @@ impl ABIMachineSpec for X64ABIMachineSpec {
         // this is cheaper than adding the frame size back to RSP.
         // `mov %rbp, %rsp`
         insts.push(Inst::External {
-            inst: asm::inst::movq_mr::new(Writable::from_reg(Gpr::RSP), Gpr::RBP).into(),
+            inst: asm::inst::mov_mr64::new(Writable::from_reg(Gpr::RSP), Gpr::RBP).into(),
         });
 
         insts

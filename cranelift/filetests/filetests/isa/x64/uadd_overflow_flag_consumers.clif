@@ -11,15 +11,15 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addq %rsi, %rdi
+;   add rdi, rsi
 ;   jnb #trap=user1
-;   leaq (%rdi, %rdx), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rdi+rdx*1]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -43,15 +43,15 @@ block0(v0: i32, v1: i32, v2: i32):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addl %esi, %edi
+;   add edi, esi
 ;   jnb #trap=user1
-;   leal (%rdi, %rdx), %eax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea eax, ptr [rdi+rdx*1]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -75,15 +75,15 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addq %rsi, %rdi
+;   add rdi, rsi
 ;   jb #trap=user1
-;   leaq (%rdi, %rdx), %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   lea rax, ptr [rdi+rdx*1]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -106,15 +106,15 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addq %rsi, %rdi
-;   movq %rdx, %rax
-;   cmovbq %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   add rdi, rsi
+;   mov rax, rdx
+;   cmovb rax, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
@@ -136,15 +136,15 @@ block0(v0: i64, v1: i64, v2: i64):
 }
 
 ; VCode:
-;   pushq %rbp
-;   movq %rsp, %rbp
+;   push rbp
+;   mov rbp, rsp
 ; block0:
-;   addq %rsi, %rdi
-;   movq %rdx, %rax
-;   cmovbq %rdi, %rax
-;   movq %rbp, %rsp
-;   popq %rbp
-;   retq
+;   add rdi, rsi
+;   mov rax, rdx
+;   cmovb rax, rdi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0

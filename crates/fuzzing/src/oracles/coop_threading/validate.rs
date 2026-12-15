@@ -1,6 +1,6 @@
 //! Replay actual intrinsic observations without reproducing workload selection or drain policy.
 
-use super::Event;
+use super::{Event, LogicalFutureId, LogicalThreadId};
 use crate::generators::OpKind;
 use wasmtime::{Result, ensure, format_err};
 
@@ -10,6 +10,9 @@ enum ThreadState {
     Suspended,
     Ready,
     Running,
+    // Awaiting the resolution of an asynchronous host call or a future
+    // rendezvous.
+    Blocked,
     Finished,
 }
 
@@ -18,6 +21,19 @@ struct Call {
     kind: OpKind,
     operand: u32,
     context: u32,
+}
+
+/// The validator's view of one logical future.
+#[derive(Clone, Copy)]
+struct Future {
+    reader: u32,
+    writer: u32,
+    // Whether each once-only end has been used.
+    read: bool,
+    written: bool,
+    // The thread blocked on each end's rendezvous, if any.
+    read_blocked: Option<LogicalThreadId>,
+    write_blocked: Option<LogicalThreadId>,
 }
 
 #[derive(Clone, Copy)]
@@ -34,9 +50,10 @@ struct Thread {
 /// Replay state for cooperative-threading execution validation.
 struct Replay {
     threads: Vec<Thread>,
-    running: Option<usize>,
+    futures: Vec<Option<Future>>,
+    running: Option<LogicalThreadId>,
     /// The next thread that is expected to run, if any.
-    next: Option<usize>,
+    next: Option<LogicalThreadId>,
 }
 
 pub(super) fn validate(n_threads: usize, events: &[Event]) -> Result<()> {
@@ -52,6 +69,7 @@ pub(super) fn validate(n_threads: usize, events: &[Event]) -> Result<()> {
             };
             n_threads
         ],
+        futures: Vec::new(),
         running: None,
         next: Some(0),
     };
@@ -86,18 +104,19 @@ impl Replay {
                 context,
             } => self.before(handle, kind, operand, context),
             Event::After { handle, result } => self.after(handle, result),
+            Event::Resolved { handle } => self.resolved(handle),
             Event::Finish { handle } => self.finish(handle),
         }
     }
 
-    fn thread_id(&self, handle: u32) -> Result<usize> {
+    fn thread_id(&self, handle: u32) -> Result<LogicalThreadId> {
         self.threads
             .iter()
             .position(|t| t.state != ThreadState::Finished && t.handle == Some(handle))
             .ok_or_else(|| format_err!("unknown thread handle {handle}"))
     }
 
-    fn executing(&self, thread: usize) -> Result<()> {
+    fn executing(&self, thread: LogicalThreadId) -> Result<()> {
         let slot = &self.threads[thread];
         ensure!(
             self.running == Some(thread) && slot.state == ThreadState::Running && slot.started,
@@ -107,7 +126,7 @@ impl Replay {
         Ok(())
     }
 
-    fn enter(&mut self, thread: usize) -> Result<()> {
+    fn enter(&mut self, thread: LogicalThreadId) -> Result<()> {
         if let Some(required) = self.next {
             ensure!(
                 thread == required,
@@ -129,7 +148,7 @@ impl Replay {
         Ok(())
     }
 
-    fn set_handle(&mut self, thread: usize, handle: u32) -> Result<()> {
+    fn set_handle(&mut self, thread: LogicalThreadId, handle: u32) -> Result<()> {
         ensure!(handle != 0, "null thread handle");
         ensure!(
             self.threads.iter().enumerate().all(|(id, t)| {
@@ -142,7 +161,7 @@ impl Replay {
         Ok(())
     }
 
-    fn start(&mut self, thread: usize, handle: u32, context: u32) -> Result<()> {
+    fn start(&mut self, thread: LogicalThreadId, handle: u32, context: u32) -> Result<()> {
         let slot = self
             .threads
             .get(thread)
@@ -179,7 +198,71 @@ impl Replay {
         Ok(())
     }
 
-    fn target(&self, thread: usize, kind: OpKind, operand: u32) -> Result<Option<usize>> {
+    /// The host resolved the asynchronous host call blocking a thread,
+    /// allowing it to run again.
+    fn resolved(&mut self, handle: u32) -> Result<()> {
+        let thread = self.thread_id(handle)?;
+        let slot = &self.threads[thread];
+        ensure!(
+            slot.state == ThreadState::Blocked
+                && slot
+                    .pending
+                    .is_some_and(|call| call.kind == OpKind::HostCall),
+            "resolved a thread that is not blocked on a host call"
+        );
+        self.threads[thread].state = ThreadState::Ready;
+        Ok(())
+    }
+
+    /// The thread finishing a `future.new` call created the logical future
+    /// `future` with the packed pair of end handles.
+    fn created(&mut self, future: LogicalFutureId, reader: u32, writer: u32) -> Result<()> {
+        ensure!(
+            reader != 0 && writer != 0 && reader != writer,
+            "invalid future end handles"
+        );
+        ensure!(
+            self.futures.iter().flatten().all(|f| {
+                reader != f.reader && reader != f.writer && writer != f.reader && writer != f.writer
+            }),
+            "duplicate future end handle"
+        );
+        if self.futures.len() <= future {
+            self.futures.resize(future + 1, None);
+        }
+        ensure!(self.futures[future].is_none(), "future created twice");
+        self.futures[future] = Some(Future {
+            reader,
+            writer,
+            read: false,
+            written: false,
+            read_blocked: None,
+            write_blocked: None,
+        });
+        Ok(())
+    }
+
+    /// Find the future with the given end handle.
+    fn future_mut(&mut self, end: u32, write: bool) -> Result<&mut Future> {
+        self.futures
+            .iter_mut()
+            .flatten()
+            .find(|f| {
+                if write {
+                    f.writer == end
+                } else {
+                    f.reader == end
+                }
+            })
+            .ok_or_else(|| format_err!("unknown future end handle {end}"))
+    }
+
+    fn target(
+        &self,
+        thread: LogicalThreadId,
+        kind: OpKind,
+        operand: u32,
+    ) -> Result<Option<LogicalThreadId>> {
         match kind {
             OpKind::ResumeLater | OpKind::YieldThenResume | OpKind::SuspendThenResume => {
                 let target = self.thread_id(operand)?;
@@ -194,7 +277,14 @@ impl Replay {
                 // Promotion falls back to yield/suspend if the target is not ready.
                 Ok((self.threads[target].state == ThreadState::Ready).then_some(target))
             }
-            OpKind::Spawn | OpKind::Yield | OpKind::Suspend | OpKind::Index => Ok(None),
+            OpKind::Spawn
+            | OpKind::Yield
+            | OpKind::Suspend
+            | OpKind::Index
+            | OpKind::HostCall
+            | OpKind::FutureNew
+            | OpKind::FutureRead
+            | OpKind::FutureWrite => Ok(None),
         }
     }
 
@@ -207,6 +297,9 @@ impl Replay {
             operand,
             context,
         });
+        // Future reads and writes rendezvous: the first side to arrive blocks,
+        // and the second side completes both without relinquishing control.
+        let mut future_blocks = false;
         match kind {
             OpKind::Spawn => {
                 ensure!(
@@ -220,11 +313,42 @@ impl Replay {
                 let target = target.expect("validated resume target");
                 self.threads[target].state = ThreadState::Ready;
             }
+            OpKind::FutureRead | OpKind::FutureWrite => {
+                let write = kind == OpKind::FutureWrite;
+                let future = self.future_mut(operand, write)?;
+                let used = if write {
+                    &mut future.written
+                } else {
+                    &mut future.read
+                };
+                ensure!(!*used, "future end used twice");
+                *used = true;
+                let counterpart = if write {
+                    future.read_blocked.take()
+                } else {
+                    future.write_blocked.take()
+                };
+                if let Some(other) = counterpart {
+                    // The other side was blocked on this rendezvous; it may
+                    // run again while this side continues undisturbed.
+                    self.threads[other].state = ThreadState::Ready;
+                } else {
+                    let future = self.future_mut(operand, write)?;
+                    *if write {
+                        &mut future.write_blocked
+                    } else {
+                        &mut future.read_blocked
+                    } = Some(thread);
+                    future_blocks = true;
+                }
+            }
             OpKind::Yield
             | OpKind::Suspend
             | OpKind::YieldThenPromote
             | OpKind::SuspendThenPromote
-            | OpKind::Index => {}
+            | OpKind::Index
+            | OpKind::HostCall
+            | OpKind::FutureNew => {}
         }
         // The state the caller parks in if this intrinsic relinquishes control,
         // or `None` if it returns without giving up control.
@@ -235,7 +359,11 @@ impl Replay {
             OpKind::Yield | OpKind::YieldThenResume | OpKind::YieldThenPromote => {
                 Some(ThreadState::Ready)
             }
-            OpKind::Spawn | OpKind::ResumeLater | OpKind::Index => None,
+            OpKind::HostCall => Some(ThreadState::Blocked),
+            OpKind::FutureRead | OpKind::FutureWrite => {
+                future_blocks.then_some(ThreadState::Blocked)
+            }
+            OpKind::Spawn | OpKind::ResumeLater | OpKind::Index | OpKind::FutureNew => None,
         };
         if let Some(state) = relinquished {
             self.threads[thread].state = state;
@@ -245,7 +373,7 @@ impl Replay {
         Ok(())
     }
 
-    fn after(&mut self, handle: u32, result: Option<u32>) -> Result<()> {
+    fn after(&mut self, handle: u32, result: Option<u64>) -> Result<()> {
         let thread = self.thread_id(handle)?;
         let slot = &self.threads[thread];
         let call = slot
@@ -261,15 +389,29 @@ impl Replay {
             OpKind::Spawn => {
                 let child = call.operand as usize;
                 let handle = result.ok_or_else(|| format_err!("spawn has no result"))?;
+                let handle = u32::try_from(handle)
+                    .map_err(|_| format_err!("spawn returned an oversized handle"))?;
                 self.set_handle(child, handle)?;
                 self.threads[child].state = ThreadState::Suspended;
                 self.threads[child].expected_context = call.context;
             }
+            OpKind::FutureNew => {
+                let packed = result.ok_or_else(|| format_err!("future.new has no result"))?;
+                self.created(call.operand as usize, packed as u32, (packed >> 32) as u32)?;
+            }
             OpKind::ResumeLater => ensure!(result.is_none(), "resume-later returned a value"),
             OpKind::Index => ensure!(
-                result == Some(handle),
+                result == Some(u64::from(handle)),
                 "thread.index returned the wrong handle"
             ),
+            OpKind::HostCall => ensure!(
+                result == Some(u64::from(call.operand)),
+                "host call returned the wrong tag"
+            ),
+            OpKind::FutureRead | OpKind::FutureWrite => {
+                // 0 encodes COMPLETED in the canonical ABI.
+                ensure!(result == Some(0), "future transfer did not complete");
+            }
             OpKind::Yield
             | OpKind::Suspend
             | OpKind::YieldThenResume
@@ -288,7 +430,7 @@ impl Replay {
 mod tests {
     use super::*;
 
-    fn start(thread: usize, handle: u32, context: u32) -> Event {
+    fn start(thread: LogicalThreadId, handle: u32, context: u32) -> Event {
         Event::Start {
             thread,
             handle,
@@ -305,12 +447,16 @@ mod tests {
         }
     }
 
-    fn after(handle: u32, result: Option<u32>) -> Event {
+    fn after(handle: u32, result: Option<u64>) -> Event {
         Event::After { handle, result }
     }
 
     fn finish(handle: u32) -> Event {
         Event::Finish { handle }
+    }
+
+    fn resolved(handle: u32) -> Event {
+        Event::Resolved { handle }
     }
 
     fn check(events: &[Event]) -> Result<()> {
@@ -338,6 +484,89 @@ mod tests {
             finish(1),
         ];
         check(&events).unwrap();
+    }
+
+    #[test]
+    fn host_calls() {
+        // The root blocks on a host call with tag 3 until the host resolves
+        // it, then returns the tag.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::HostCall, 3, 0),
+            resolved(1),
+            after(1, Some(3)),
+            finish(1),
+        ];
+        validate(1, &events).unwrap();
+
+        // The call may not return before it is resolved.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::HostCall, 3, 0),
+            after(1, Some(3)),
+        ];
+        check_error(&events, "without being resumed");
+
+        // The call must return the tag it was given.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::HostCall, 3, 0),
+            resolved(1),
+            after(1, Some(4)),
+        ];
+        check_error(&events, "wrong tag");
+    }
+
+    #[test]
+    fn guest_futures() {
+        // The root creates future 0 with ends 10 and 11 and spawns a worker,
+        // which blocks reading the future until the root's write.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::FutureNew, 0, 0),
+            after(1, Some((11 << 32) | 10)),
+            before(1, OpKind::Spawn, 1, 1),
+            after(1, Some(2)),
+            before(1, OpKind::YieldThenResume, 2, 0),
+            start(1, 2, 1),
+            before(2, OpKind::FutureRead, 10, 0),
+            after(1, Some(0)),
+            // The write completes both sides: the worker becomes ready while
+            // the root keeps running.
+            before(1, OpKind::FutureWrite, 11, 0),
+            after(1, Some(0)),
+            before(1, OpKind::Yield, 0, 0),
+            after(2, Some(0)),
+            finish(2),
+            after(1, Some(0)),
+            finish(1),
+        ];
+        check(&events).unwrap();
+
+        // A read may not return before the future is written.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::FutureNew, 0, 0),
+            after(1, Some((11 << 32) | 10)),
+            before(1, OpKind::FutureRead, 10, 0),
+            after(1, Some(0)),
+        ];
+        check_error(&events, "without being resumed");
+
+        // Each future end may be used at most once.
+        let events = [
+            start(0, 1, 0),
+            before(1, OpKind::FutureNew, 0, 0),
+            after(1, Some((11 << 32) | 10)),
+            before(1, OpKind::Spawn, 1, 1),
+            after(1, Some(2)),
+            before(1, OpKind::YieldThenResume, 2, 0),
+            start(1, 2, 1),
+            before(2, OpKind::FutureRead, 10, 0),
+            after(1, Some(0)),
+            before(1, OpKind::FutureRead, 10, 0),
+        ];
+        check_error(&events, "used twice");
     }
 
     #[test]

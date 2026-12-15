@@ -121,6 +121,16 @@
 (rule (simplify (bmask $I8 cmp@(icmp _ _ _ _)))
       (ineg $I8 cmp))
 
+;; A condition can have known truthiness even when its exact bits are unknown.
+;; Match both operand orders without relying on prior canonicalization.
+(decl pure multi is_constant_truthy (Value) bool)
+(rule (is_constant_truthy (iconst_u _ 0)) false)
+(rule (is_constant_truthy (iconst_u _ (u64_when_non_zero))) true)
+(rule (is_constant_truthy (bor _ _ (iconst_u _ (u64_when_non_zero)))) true)
+(rule (is_constant_truthy (bor _ (iconst_u _ (u64_when_non_zero)) _)) true)
+(rule (is_constant_truthy (band _ _ (iconst_u _ 0))) false)
+(rule (is_constant_truthy (band _ (iconst_u _ 0) _)) false)
+
 ;; Matches any expressions that preserve "truthiness".
 ;; i.e. If the input is zero it remains zero, and if it is nonzero it can have
 ;; a different value as long as it is still nonzero.

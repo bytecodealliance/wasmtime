@@ -44,50 +44,36 @@ enum ModRmReg {
     Reg(dsl::Location),
 }
 
+impl dsl::Operand {
+    /// Whether this operand is left out of the disassembly: either it is
+    /// implicit in the instruction, or it is the fixed `xmm0` mask of the
+    /// legacy-SSE blend instructions, which XED also leaves implicit.
+    fn is_printed_implicitly(&self) -> bool {
+        self.implicit || self.location == dsl::Location::xmm0
+    }
+}
+
 impl dsl::Format {
-    /// Re-order the Intel-style operand order to accommodate ATT-style
-    /// printing.
+    /// Order the operands for Intel-style printing, matching XED's Intel
+    /// disassembly.
     ///
-    /// This is an unfortunate necessity to match Cranelift's current
-    /// disassembly, which uses AT&T-style printing. The plan is to eventually
-    /// transition to Intel-style printing (and avoid this awkward reordering)
-    /// once Cranelift has switched to using this assembler predominantly
-    /// (TODO).
-    #[must_use]
-    pub(crate) fn generate_att_style_operands(&self, nd: bool) -> String {
-        self.ordered_operands(nd, false)
-    }
-
-    /// Like [`Self::generate_att_style_operands`], but omits the fixed `%xmm0`
-    /// mask operand, which XED leaves implicit.
-    #[must_use]
-    pub(crate) fn generate_xed_style_operands(&self, nd: bool) -> String {
-        self.ordered_operands(nd, true)
-    }
-
-    /// Shared operand ordering for AT&T-style printing.
-    ///
-    /// Normally this is just the reverse of the DSL's Intel-style order. APX
-    /// "new data destination" (NDD) forms are the exception: their
+    /// Normally this is just the DSL's order, which follows the x64 reference
+    /// manual. APX "new data destination" (NDD) forms are the exception: their
     /// architectural destination is the `vvvv`-encoded register, which the DSL
     /// must list in the middle so that the positional slot assignment in
     /// `generate_vex_or_evex_prefix` maps operands to `reg`/`vvvv`/`rm`
-    /// correctly. Blindly reversing would therefore print the destination in
-    /// the middle. Instead, for `ND = 1` the sources keep their DSL order and
-    /// the destination is printed last, which matches both AT&T convention and
-    /// the XED disassembly used as a fuzzing oracle.
+    /// correctly. For `ND = 1` the destination is instead printed first,
+    /// followed by the sources in reverse DSL order (`rm` before `reg`), which
+    /// is what XED prints.
     #[must_use]
-    fn ordered_operands(&self, nd: bool, xed_style: bool) -> String {
-        let ops = self
-            .operands
-            .iter()
-            .filter(|o| !o.implicit && !(xed_style && o.location == dsl::Location::xmm0));
+    pub(crate) fn generate_intel_style_operands(&self, nd: bool) -> String {
+        let ops = self.operands.iter().filter(|o| !o.is_printed_implicitly());
         let ordered: Vec<&dsl::Operand> = if nd {
             let (dst, srcs): (Vec<_>, Vec<_>) =
                 ops.partition(|o| matches!(o.mutability, dsl::Mutability::Write));
-            srcs.into_iter().chain(dst).collect()
+            dst.into_iter().chain(srcs.into_iter().rev()).collect()
         } else {
-            ops.rev().collect()
+            ops.collect()
         };
         ordered
             .into_iter()
@@ -96,12 +82,14 @@ impl dsl::Format {
             .join(", ")
     }
 
+    /// The `;; implicit: ...` annotation listing operands that the instruction
+    /// uses but whose disassembly does not show.
     #[must_use]
     pub(crate) fn generate_implicit_operands(&self) -> String {
         let ops: Vec<_> = self
             .operands
             .iter()
-            .filter(|o| o.implicit)
+            .filter(|o| o.is_printed_implicitly())
             .map(|o| format!("{{{}}}", o.location))
             .collect();
         if ops.is_empty() {
