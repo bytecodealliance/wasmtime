@@ -554,7 +554,12 @@ jobs:
         # ci/build-wasi-preview1-component-adapter.sh against
         # wasm32-unknown-unknown, not user-facing on the host toolchain,
         # so MSRV doesn't apply.
-        cargo check --workspace --all-targets --all-features --locked \
+        # FIXME when wasip3 was needed for test-programs-artifacts and 
+        # MSRV was still 1.98, we downgraded from --all-targets to --lib
+        # --bins here in order to keep CI satisfied. Once MSRV hits 1.100
+        # (around Feb 4, 2027) we should revert this to enforce --all-targets
+        # again
+        cargo check --workspace --lib --bins --all-features --locked \
           --exclude test-programs \
           --exclude test-programs-artifacts \
           --exclude wasmtime-wasi-tls \
