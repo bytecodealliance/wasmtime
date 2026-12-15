@@ -288,7 +288,7 @@ impl AnyRef {
 
     /// Like `from_raw`, but roots the reference in the current LIFO scope.
     // (Not actually memory unsafe since we have indexed GC heaps.)
-    pub(crate) fn _from_raw(
+    pub(crate) fn from_raw_rooted(
         store: &mut AutoAssertNoGc,
         raw: u32,
     ) -> Result<Option<Rooted<Self>>, OutOfMemory> {

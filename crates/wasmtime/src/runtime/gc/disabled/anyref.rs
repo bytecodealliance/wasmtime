@@ -59,7 +59,7 @@ impl AnyRef {
         None
     }
 
-    pub fn _from_raw(
+    pub(crate) fn from_raw_rooted(
         _store: &mut AutoAssertNoGc<'_>,
         raw: u32,
     ) -> Result<Option<Rooted<Self>>, crate::OutOfMemory> {

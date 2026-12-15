@@ -348,7 +348,9 @@ impl Val {
                         unimplemented!()
                     }
 
-                    HeapType::Extern => ExternRef::_from_raw(store, raw.get_externref())?.into(),
+                    HeapType::Extern => {
+                        ExternRef::from_raw_rooted(store, raw.get_externref())?.into()
+                    }
 
                     HeapType::NoExtern => Ref::Extern(None),
 
@@ -359,10 +361,10 @@ impl Val {
                     | HeapType::ConcreteArray(_)
                     | HeapType::Struct
                     | HeapType::ConcreteStruct(_) => {
-                        AnyRef::_from_raw(store, raw.get_anyref())?.into()
+                        AnyRef::from_raw_rooted(store, raw.get_anyref())?.into()
                     }
 
-                    HeapType::Exn => ExnRef::_from_raw(store, raw.get_exnref())?.into(),
+                    HeapType::Exn => ExnRef::from_raw_rooted(store, raw.get_exnref())?.into(),
                     HeapType::NoExn => Ref::Exn(None),
 
                     HeapType::None => Ref::Any(None),
