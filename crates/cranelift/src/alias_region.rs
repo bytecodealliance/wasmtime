@@ -24,18 +24,20 @@ use cranelift_codegen::{
     cursor::FuncCursor,
     ir::{self, InstBuilder as _},
 };
+use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::hash::{Hash as _, Hasher};
 use wasmtime_environ::{
     BuiltinFunctionIndex, DefinedGlobalIndex, DefinedMemoryIndex, DefinedTableIndex, GetPtrSize,
-    MemoryIndex, ModuleInternedTypeIndex, ModuleTypesBuilder, NUM_COMPONENT_CONTEXT_SLOTS,
-    PtrSize as _, RuntimeDataIndex, StaticModuleIndex, VMOffsets, VmctxArrayIndex as _,
-    WasmCompositeInnerType,
+    LibcallEffects, MemoryIndex, ModuleInternedTypeIndex, ModuleTypesBuilder,
+    NUM_COMPONENT_CONTEXT_SLOTS, PtrSize as _, RuntimeDataIndex, StaticModuleIndex, VMOffsets,
+    VmField, VmctxArrayIndex as _, WasmCompositeInnerType,
     component::{
         ComponentBuiltinFunctionIndex, LoweredIndex, ResourceIndex, RuntimeCallbackIndex,
         RuntimeComponentInstanceIndex, RuntimeMemoryIndex, RuntimePostReturnIndex,
         RuntimeReallocIndex, VMComponentOffsets,
     },
+    vm_field,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -1107,6 +1109,160 @@ macro_rules! define_vm_type_alias_region_helpers {
 }
 wasmtime_environ::for_each_vm_type!(define_vm_type_alias_region_helpers);
 
+/// Define `AliasRegions::vm_field_regions`, mapping each `VmField` to the alias
+/// regions of the field it names.
+///
+/// The `[ $s $func $regions ]` group threaded through every arm holds the
+/// identifiers that the generated match arms and method share; for hygiene,
+/// they must all come from the same expansion.
+macro_rules! define_vm_field_regions {
+    (@munch [ $s:tt $func:tt $regions:tt ] [ $($arms:tt)* ]) => {
+        impl<Offsets> AliasRegions<Offsets>
+        where
+            Offsets: GetPtrSize,
+        {
+            /// Get-or-create the alias regions of `field`: just one, except for
+            /// an `#[indexed]` field, which has one per element.
+            pub fn vm_field_regions(
+                &mut $s,
+                $func: &mut ir::Function,
+                field: VmField,
+            ) -> SmallVec<[ir::AliasRegion; 2]> {
+                let mut $regions = SmallVec::new();
+                match field {
+                    $($arms)*
+                }
+                $regions
+            }
+        }
+    };
+
+    (@munch $ids:tt [ $($arms:tt)* ]
+        $(#[doc = $sdoc:literal])*
+        $(#[cfg($($scfg:tt)*)])?
+        $(#[derive($($d:ident),*)])?
+        #[repr($($repr:tt)*)]
+        #[snake_name = $snake:ident]
+        #[checked]
+        $svis:vis struct $Name:ident { $($body:tt)* }
+        $($rest:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @fields $ids [ $($arms)* ] $Name $snake [ $($rest)* ] $($body)*
+        );
+    };
+
+    // An enum's variants' fields all share the region keyed on its payload's
+    // offset; see `Field::new_in_region`.
+    (@munch [ $s:tt $func:tt $regions:tt ] [ $($arms:tt)* ]
+        $(#[doc = $sdoc:literal])*
+        $(#[cfg($($scfg:tt)*)])?
+        $(#[derive($($d:ident),*)])?
+        #[repr($($repr:tt)*)]
+        #[snake_name = $snake:ident]
+        #[checked]
+        $svis:vis enum $Name:ident { $($body:tt)* }
+        $($rest:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @munch [ $s $func $regions ]
+            [
+                $($arms)*
+                VmField::$Name(vm_field::$Name::tag) => {
+                    $regions.push($s.$snake().tag().region($func));
+                }
+                VmField::$Name(vm_field::$Name::payload) => {
+                    let offset = u32::from($s.offsets.get_ptr_size().$snake().payload());
+                    let key = AliasRegionKey::Vm { ty: VmType::$Name, offset };
+                    $regions.push($s.region($func, key));
+                }
+            ]
+            $($rest)*
+        );
+    };
+
+    (@munch $ids:tt [ $($arms:tt)* ]
+        $(#[doc = $sdoc:literal])*
+        $(#[cfg($($scfg:tt)*)])?
+        $(#[derive($($d:ident),*)])?
+        #[repr($($repr:tt)*)]
+        #[snake_name = $snake:ident]
+        $svis:vis $kind:ident $Name:ident { $($body:tt)* }
+        $($rest:tt)*
+    ) => {
+        define_vm_field_regions!(@munch $ids [ $($arms)* ] $($rest)*);
+    };
+
+    (@fields $ids:tt $arms:tt $Name:ident $snake:ident [ $($rest:tt)* ]) => {
+        define_vm_field_regions!(@munch $ids $arms $($rest)*);
+    };
+    (@fields $ids:tt $arms:tt $Name:ident $snake:ident $rest:tt
+        $(#[doc = $fdoc:literal])* #[aggregate] $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_field_regions!(@fields $ids $arms $Name $snake $rest $($body)*);
+    };
+    (@fields $ids:tt $arms:tt $Name:ident $snake:ident $rest:tt
+        $(#[doc = $fdoc:literal])* #[indexed] $(#[readonly])? $(#[can_move])?
+        $fvis:vis $fname:ident : $($body:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @indexed_ty $ids $arms $Name $snake $rest $fname [] $($body)*
+        );
+    };
+    (@fields [ $s:tt $func:tt $regions:tt ] [ $($arms:tt)* ] $Name:ident $snake:ident $rest:tt
+        $(#[doc = $fdoc:literal])* $(#[readonly])? $(#[can_move])?
+        $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @fields [ $s $func $regions ]
+            [
+                $($arms)*
+                VmField::$Name(vm_field::$Name::$fname) => {
+                    $regions.push($s.$snake().$fname().region($func));
+                }
+            ]
+            $Name $snake $rest $($body)*
+        );
+    };
+
+    // Collect an `#[indexed]` field's type tokens, which `@array_info`
+    // classifies, up to its terminating comma.
+    (@indexed_ty [ $s:tt $func:tt $regions:tt ] [ $($arms:tt)* ] $Name:ident $snake:ident $rest:tt
+        $fname:ident [ $($fty:tt)* ] , $($body:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @fields [ $s $func $regions ]
+            [
+                $($arms)*
+                VmField::$Name(vm_field::$Name::$fname) => {
+                    let (_, _, len) = define_vm_type_alias_region_helpers!(
+                        @array_info $s.pointer_type, $($fty)*
+                    );
+                    for i in 0..len {
+                        let i = u8::try_from(i).unwrap();
+                        $regions.push($s.$snake().$fname(i).region($func));
+                    }
+                }
+            ]
+            $Name $snake $rest $($body)*
+        );
+    };
+    (@indexed_ty $ids:tt $arms:tt $Name:ident $snake:ident $rest:tt
+        $fname:ident [ $($fty:tt)* ] $tok:tt $($body:tt)*
+    ) => {
+        define_vm_field_regions!(
+            @indexed_ty $ids $arms $Name $snake $rest $fname [ $($fty)* $tok ] $($body)*
+        );
+    };
+
+    ( $($defs:tt)* ) => {
+        define_vm_field_regions!(@munch [ self func regions ] [] $($defs)*);
+    };
+}
+wasmtime_environ::for_each_vm_type!(define_vm_field_regions);
+
 /// Define, for each of Wasmtime's vmctx types, an [`AliasRegions`] accessor
 /// that returns a wrapper exposing a [`Field`]-returning method per field of
 /// that vmctx.
@@ -1725,6 +1881,40 @@ where
     }
 }
 
+/// Libcall-related methods.
+impl<Offsets> AliasRegions<Offsets>
+where
+    Offsets: GetPtrSize,
+{
+    /// Narrow `sig`, the signature of a call that reaches a libcall through
+    /// its trampoline, to the writes that the libcall declares.
+    ///
+    /// The trampoline itself writes the last Wasm exit's FP and PC, and call
+    /// hooks may write the embedder's data, so those are always included.
+    /// Declared reads are not used: the trampoline reads more than the libcall
+    /// does, and a call's reads only matter if it cannot trap.
+    pub fn narrow_libcall_signature(
+        &mut self,
+        func: &mut ir::Function,
+        sig: &mut ir::Signature,
+        effects: LibcallEffects,
+    ) {
+        let Some(writes) = effects.writes else {
+            return;
+        };
+        let trampoline_writes = [
+            VmField::VMStoreContext(vm_field::VMStoreContext::last_wasm_exit_trampoline_fp),
+            VmField::VMStoreContext(vm_field::VMStoreContext::last_wasm_exit_pc),
+        ];
+        let mut regions = SmallVec::<[_; 8]>::new();
+        for field in writes.iter().chain(&trampoline_writes) {
+            regions.extend(self.vm_field_regions(func, *field));
+        }
+        regions.push(self.region(func, AliasRegionKey::UnsafeIntrinsicMemory));
+        sig.writes = ir::AliasRegionSet::new(regions.into_iter().map(Some));
+    }
+}
+
 /// Unsafe intrinsic-related methods.
 impl<Offsets> AliasRegions<Offsets>
 where
@@ -1877,6 +2067,48 @@ pub(crate) fn debug_assert_all_mem_insts_have_alias_regions(func: &ir::Function)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrow_libcall_signature() {
+        const PARENT: VmField = VmField::VMDeferredThread(vm_field::VMDeferredThread::parent);
+        const CONTEXT: VmField =
+            VmField::VMStoreContext(vm_field::VMStoreContext::component_context);
+        const EFFECTS: LibcallEffects = LibcallEffects {
+            reads: None,
+            writes: Some(&[PARENT, CONTEXT]),
+        };
+
+        let mut regions = AliasRegions::new(8u8);
+        let mut func = ir::Function::new();
+
+        let mut sig = ir::Signature::new(cranelift_codegen::isa::CallConv::Tail);
+        regions.narrow_libcall_signature(&mut func, &mut sig, LibcallEffects::ALL);
+        assert!(sig.writes.is_all());
+
+        regions.narrow_libcall_signature(&mut func, &mut sig, EFFECTS);
+        let mut expected = vec![];
+        for field in [
+            PARENT,
+            CONTEXT,
+            VmField::VMStoreContext(vm_field::VMStoreContext::last_wasm_exit_trampoline_fp),
+            VmField::VMStoreContext(vm_field::VMStoreContext::last_wasm_exit_pc),
+        ] {
+            expected.extend(regions.vm_field_regions(&mut func, field));
+        }
+        expected.push(regions.region(&mut func, AliasRegionKey::UnsafeIntrinsicMemory));
+        // One region for each of `component_context`'s elements.
+        assert_eq!(expected.len(), 4 + NUM_COMPONENT_CONTEXT_SLOTS);
+        expected.sort();
+        expected.dedup();
+        assert_eq!(sig.writes.listed_regions().collect::<Vec<_>>(), expected);
+        assert!(!sig.writes.contains(None));
+        assert!(sig.reads.is_all());
+
+        let other = VmField::VMDeferredThread(vm_field::VMDeferredThread::callee_async);
+        for region in regions.vm_field_regions(&mut func, other) {
+            assert!(!sig.writes.contains(Some(region)));
+        }
+    }
 
     /// Collisions are sound and only cost an optimization, so this is not a
     /// correctness test: it exists so that anything reshuffling the key hashes
