@@ -656,16 +656,15 @@ impl StoreOpaque {
     /// Helper function to swap the `stack_limit` field in the `VMStoreContext`
     /// within this store.
     fn replace_stack_limit(&mut self, stack_limit: usize) -> usize {
-        mem::replace(
-            &mut self.vm_store_context_mut().stack_limit.get_mut(),
-            stack_limit,
-        )
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        cx.stack_limit.replace(fx, stack_limit)
     }
 
     /// Helper function to swap the `async_guard_range` field in the `VMStoreContext`
     /// within this store.
     fn replace_async_guard_range(&mut self, range: Range<*mut u8>) -> Range<*mut u8> {
-        mem::replace(&mut self.vm_store_context_mut().async_guard_range, range)
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        mem::replace(cx.async_guard_range.get_mut(fx), range)
     }
 
     fn replace_current_suspend(

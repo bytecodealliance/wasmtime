@@ -388,7 +388,12 @@ impl StoreOpaque {
                 .context(GcHeapGrowthFailed)?
                 .ok_or(GcHeapGrowthFailed)?;
         }
-        *heap.store.vm_store_context.gc_heap.get_mut() = heap.memory.vmmemory();
+        *heap
+            .store
+            .vm_store_context
+            .gc_heap
+            .get_mut(&heap.store.libcall_effects)
+            .get_mut() = heap.memory.vmmemory();
 
         let new_size_in_bytes = u64::try_from(heap.memory.byte_size())?;
         assert!(new_size_in_bytes > current_size_in_bytes);
@@ -1009,10 +1014,22 @@ impl StoreOpaque {
 
         assert!(self.gc_store.is_none());
         assert_eq!(
-            self.vm_store_context.gc_heap.get_mut().base.as_non_null(),
+            self.vm_store_context
+                .gc_heap
+                .get_mut(&self.libcall_effects)
+                .get_mut()
+                .base
+                .as_non_null(),
             NonNull::dangling(),
         );
-        assert_eq!(self.vm_store_context.gc_heap.get_mut().current_length(), 0);
+        assert_eq!(
+            self.vm_store_context
+                .gc_heap
+                .get_mut(&self.libcall_effects)
+                .get_mut()
+                .current_length(),
+            0
+        );
 
         let engine = self.engine();
         let mem_ty = engine.tunables().gc_heap_memory_type();
@@ -1066,7 +1083,11 @@ impl StoreOpaque {
             heap,
             engine.tunables().gc_zeal_alloc_counter,
         );
-        *self.vm_store_context.gc_heap.get_mut() = gc_store.vmmemory_definition();
+        *self
+            .vm_store_context
+            .gc_heap
+            .get_mut(&self.libcall_effects)
+            .get_mut() = gc_store.vmmemory_definition();
         Ok(self.gc_store.insert(gc_store))
     }
 

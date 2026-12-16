@@ -82,7 +82,7 @@ impl fmt::Debug for LibcallEffectsSlot {
 }
 
 /// A borrowed handle to the `LibcallEffectsSlot` of the store that owns a
-/// checked field.
+/// checked field or performs a denied operation.
 ///
 /// This is what the checks take, via `Into`, so that callers can pass a
 /// store, such as a `&StoreOpaque`, directly.
@@ -178,6 +178,23 @@ pub fn check_write<'a>(store: impl Into<LibcallEffectsRef<'a>>, field: VmField) 
     );
     #[cfg(not(debug_assertions))]
     let _ = (store, field);
+}
+
+/// Assert that the libcall running on `store`, if any, may read and write
+/// anything.
+///
+/// For operations whose effects no declaration can describe, such as running
+/// Wasm.
+#[inline]
+pub fn deny<'a>(store: impl Into<LibcallEffectsRef<'a>>, what: &str) {
+    let store = store.into();
+    #[cfg(debug_assertions)]
+    assert!(
+        store.slot.get().is_all(),
+        "{what} in a libcall with restricted declared effects",
+    );
+    #[cfg(not(debug_assertions))]
+    let _ = (store, what);
 }
 
 /// Names the field of a `#[checked]` `VM*` type that a `Checked` holds.
@@ -297,6 +314,19 @@ impl<S: CheckedStorage, F: CheckedFieldName> Checked<S, F> {
         check_write(store, F::FIELD);
         self.storage.set(value);
     }
+
+    /// Write this field, which `store` owns, returning its old value.
+    #[inline]
+    pub fn replace<'a>(
+        &mut self,
+        store: impl Into<LibcallEffectsRef<'a>>,
+        value: S::Value,
+    ) -> S::Value {
+        let store = store.into();
+        let old = self.get(store);
+        self.set(store, value);
+        old
+    }
 }
 
 impl<S, F> Checked<S, F> {
@@ -309,6 +339,18 @@ impl<S, F> Checked<S, F> {
             storage,
             field: PhantomData,
         }
+    }
+}
+
+impl<S, F> Checked<S, F> {
+    /// Get a raw pointer to this field's storage, bypassing the checks.
+    ///
+    /// This is for code that never runs within a libcall whose effects are
+    /// restricted, such as Wasm entry and exit and signal handlers, and that
+    /// must not create references to the field.
+    #[inline]
+    pub fn storage_ptr(this: *const Self) -> *const S {
+        this.cast()
     }
 }
 
@@ -327,6 +369,51 @@ where
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.storage.get().fmt(f)
+    }
+}
+
+/// An `#[aggregate]` field of a `#[checked]` `VM*` type.
+///
+/// An aggregate's interior is named through its own type, which is not
+/// necessarily checked, so libcalls with restricted effects may not access it
+/// at all.
+#[repr(transparent)]
+pub struct CheckedAggregate<T>(T);
+
+impl<T> CheckedAggregate<T> {
+    /// Create an aggregate field holding `value`, for `store`.
+    #[inline]
+    pub fn new<'a>(store: impl Into<LibcallEffectsRef<'a>>, value: T) -> Self {
+        deny(store, "creating an aggregate field");
+        CheckedAggregate(value)
+    }
+
+    /// Borrow this aggregate, which `store` owns.
+    #[inline]
+    pub fn get_ref<'a>(&self, store: impl Into<LibcallEffectsRef<'a>>) -> &T {
+        deny(store, "reading an aggregate field");
+        &self.0
+    }
+
+    /// Mutably borrow this aggregate, which `store` owns.
+    #[inline]
+    pub fn get_mut<'a>(&mut self, store: impl Into<LibcallEffectsRef<'a>>) -> &mut T {
+        deny(store, "writing an aggregate field");
+        &mut self.0
+    }
+
+    /// Get a raw pointer to this aggregate, bypassing the checks.
+    ///
+    /// See `Checked::storage_ptr`.
+    #[inline]
+    pub fn storage_ptr(this: *const Self) -> *const T {
+        this.cast()
+    }
+}
+
+impl<T: fmt::Debug> fmt::Debug for CheckedAggregate<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
     }
 }
 
@@ -407,12 +494,16 @@ mod tests {
         let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
         check_read(&b, OTHER);
         check_write(&b, OTHER);
+        deny(&b, "running Wasm");
         let mut field = Checked::<u32, OtherField>::new(&b, 0);
         field.set(&b, 1);
-        assert_eq!(field.get(&b), 1);
+        assert_eq!(field.replace(&b, 2), 1);
+        assert_eq!(field.get(&b), 2);
+        CheckedAggregate::new(&b, ()).get_mut(&b);
 
         // The restricted store is still checked.
         assert!(std::panic::catch_unwind(|| check_write(&a, OTHER)).is_err());
+        assert!(std::panic::catch_unwind(|| deny(&a, "running Wasm")).is_err());
     }
 
     #[test]

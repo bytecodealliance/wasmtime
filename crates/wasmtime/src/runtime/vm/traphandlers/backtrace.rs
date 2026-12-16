@@ -24,7 +24,7 @@
 use crate::prelude::*;
 use crate::runtime::store::StoreOpaque;
 use crate::runtime::vm::{
-    Unwind, VMCommonStackInformation, VMContRef, VMStoreContext, VmPtr,
+    LibcallEffectsRef, Unwind, VMCommonStackInformation, VMContRef, VMStoreContext, VmPtr,
     traphandlers::{CallThreadState, tls},
 };
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
@@ -80,7 +80,7 @@ impl Backtrace {
         let unwind = store.unwinder();
         tls::with(|state| match state {
             Some(state) => unsafe {
-                Self::new_with_trap_state(vm_store_context, unwind, state, None)
+                Self::new_with_trap_state(store.into(), vm_store_context, unwind, state, None)
             },
             None => Backtrace(TryVec::new()),
         })
@@ -92,6 +92,7 @@ impl Backtrace {
     /// Wasm exit trampoline didn't run, and we use the provided PC and FP
     /// instead of looking them up in `VMStoreContext`.
     pub(crate) unsafe fn new_with_trap_state(
+        fx: LibcallEffectsRef<'_>,
         vm_store_context: *const VMStoreContext,
         unwind: &dyn Unwind,
         state: &CallThreadState,
@@ -111,7 +112,7 @@ impl Backtrace {
             )
         };
         unsafe {
-            Self::trace_with_trap_state(vm_store_context, state, trap_pc_and_fp, f);
+            Self::trace_with_trap_state(fx, vm_store_context, state, trap_pc_and_fp, f);
         }
         Backtrace(frames)
     }
@@ -132,7 +133,7 @@ impl Backtrace {
                         &mut f,
                     )
                 };
-                Self::trace_with_trap_state(vm_store_context, state, None, f)
+                Self::trace_with_trap_state(store.into(), vm_store_context, state, None, f)
             },
             None => {}
         });
@@ -212,6 +213,7 @@ impl Backtrace {
     /// essence, activations from another store might as well be some
     /// other opaque host code; we don't know anything about it.
     pub(crate) unsafe fn trace_with_trap_state(
+        fx: LibcallEffectsRef<'_>,
         vm_store_context: *const VMStoreContext,
         state: &CallThreadState,
         trap_pc_and_fp: Option<(usize, usize)>,
@@ -233,13 +235,13 @@ impl Backtrace {
             // Either there is no Wasm currently on the stack, or we exited Wasm
             // through the Wasm-to-host trampoline.
             None => unsafe {
-                let pc = *(*vm_store_context).last_wasm_exit_pc.get();
-                let fp = (*vm_store_context).last_wasm_exit_fp();
+                let pc = (*vm_store_context).last_wasm_exit_pc.get(fx);
+                let fp = (*vm_store_context).last_wasm_exit_fp(fx);
                 (pc, fp)
             },
         };
 
-        let stack_chain = unsafe { *(*vm_store_context).stack_chain.get() };
+        let stack_chain = unsafe { (*vm_store_context).stack_chain.get(fx) };
 
         // The first value in `activations` is for the most recently running
         // wasm. We thus provide the stack chain of `first_wasm_state` to
@@ -254,7 +256,7 @@ impl Backtrace {
         // Wasm frames.
         let activations =
             core::iter::once((stack_chain, last_wasm_exit_pc, last_wasm_exit_fp, unsafe {
-                *(*vm_store_context).last_wasm_entry_fp.get()
+                (*vm_store_context).last_wasm_entry_fp.get(fx)
             }))
             .chain(
                 state
@@ -360,7 +362,7 @@ impl Backtrace {
         let vm_store_context = store.vm_store_context();
         tls::with(|state| match state {
             Some(state) => unsafe {
-                Self::trace_with_trap_state(vm_store_context, state, None, |act| {
+                Self::trace_with_trap_state(store.into(), vm_store_context, state, None, |act| {
                     activations.push(act);
                     ControlFlow::Continue(())
                 });

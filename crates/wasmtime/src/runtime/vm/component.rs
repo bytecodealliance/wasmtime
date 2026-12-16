@@ -14,7 +14,6 @@ use crate::runtime::component::{ComponentInstanceId, RuntimeInstance};
 use crate::runtime::vm::instance::{InstanceLayout, OwnedInstance, OwnedVMContext};
 use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, LibcallEffectsSlot};
 use crate::runtime::vm::vmcontext::VMFunctionBody;
-use crate::runtime::vm::vmcontext::VMLazyThread;
 use crate::runtime::vm::{
     CallKind, HostResult, SendSyncPtr, VMArrayCallFunction, VMFuncRef, VMGlobalDefinition,
     VMHandleTable, VMMemoryDefinition, VMOpaqueContext, VMResourceIndex, VMScope, VMStore,
@@ -320,10 +319,6 @@ pub enum TransmitLocalStateKind {
 }
 
 impl VMStoreContext {
-    pub(crate) fn current_thread_mut(&mut self) -> &mut VMLazyThread {
-        self.current_thread.get_mut()
-    }
-
     /// Points `lazy_lenders` at the store's buffer.
     ///
     /// # Safety
@@ -331,15 +326,13 @@ impl VMStoreContext {
     /// `buf` must stay valid and must not move for as long as this
     /// `VMStoreContext` is used: JIT code reads the pointer without
     /// re-deriving it, and nothing here invalidates it.
-    pub(crate) unsafe fn set_lazy_lenders(
+    pub(crate) unsafe fn set_lazy_lenders<'a>(
         &mut self,
+        store: impl Into<LibcallEffectsRef<'a>>,
         buf: NonNull<[VMResourceIndex; LAZY_LENDERS_CAPACITY]>,
     ) {
-        self.lazy_lenders = buf.cast::<VMResourceIndex>().into();
-    }
-
-    pub(crate) fn lazy_lenders_len_mut(&mut self) -> &mut usize {
-        self.lazy_lenders_len.get_mut()
+        self.lazy_lenders
+            .set(store, buf.cast::<VMResourceIndex>().into());
     }
 }
 

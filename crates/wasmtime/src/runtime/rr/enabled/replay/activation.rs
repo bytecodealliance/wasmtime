@@ -95,7 +95,7 @@ pub(super) enum Yield {
 /// Returns whether there is a running activation.
 #[cfg(target_has_atomic = "64")]
 pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
-    let Some(control) = store.vm_store_context().replay_control else {
+    let Some(control) = store.vm_store_context().replay_control.get(&*store) else {
         return false;
     };
     // SAFETY: the running activation's control block is live while the
@@ -369,9 +369,10 @@ impl Activation {
             .stack()
             .guard_range()
             .unwrap_or(core::ptr::null_mut()..core::ptr::null_mut());
-        let cx = store.vm_store_context_mut();
-        cx.replay_control = Some(VmPtr::from(self.control.as_non_null()));
-        let guard_range = core::mem::replace(&mut cx.async_guard_range, guard_range);
+        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        cx.replay_control
+            .set(fx, Some(VmPtr::from(self.control.as_non_null())));
+        let guard_range = core::mem::replace(cx.async_guard_range.get_mut(fx), guard_range);
         let mpk = self.mpk.map(|mask| {
             let current = mpk::current_mask();
             mpk::allow(mask);
@@ -487,12 +488,12 @@ impl Drop for Installed<'_> {
             *self.mpk = Some(mpk::current_mask());
             mpk::allow(mask);
         }
-        let cx = self.store.vm_store_context_mut();
-        cx.async_guard_range = core::mem::replace(
+        let (cx, fx) = self.store.vm_store_context_mut_and_effects();
+        *cx.async_guard_range.get_mut(fx) = core::mem::replace(
             &mut self.guard_range,
             core::ptr::null_mut()..core::ptr::null_mut(),
         );
-        cx.replay_control = None;
+        cx.replay_control.set(fx, None);
     }
 }
 
@@ -510,14 +511,11 @@ fn assert_store_does_not_refer_to(store: &StoreOpaque, fiber: &RawFiber) {
     crate::runtime::vm::AsyncWasmCallState::assert_current_state_not_in_range(range.clone());
     if cfg!(debug_assertions) {
         let cx = store.vm_store_context();
-        // SAFETY: the store is borrowed, so nothing writes to these.
-        let registers = unsafe {
-            [
-                *cx.last_wasm_entry_fp.get(),
-                *cx.last_wasm_entry_sp.get(),
-                *cx.last_wasm_exit_trampoline_fp.get(),
-            ]
-        };
+        let registers = [
+            cx.last_wasm_entry_fp.get(store),
+            cx.last_wasm_entry_sp.get(store),
+            cx.last_wasm_exit_trampoline_fp.get(store),
+        ];
         debug_assert!(
             registers.iter().all(|r| !range.contains(r)),
             "the store refers to a suspended replay activation"

@@ -27,7 +27,10 @@ use crate::WasmBacktrace;
 use crate::runtime::module::lookup_code;
 use crate::runtime::store::{ExecutorRef, StoreOpaque};
 use crate::runtime::vm::sys::traphandlers;
-use crate::runtime::vm::{InterpreterRef, VMContext, VMStore, VMStoreContext, f32x4, f64x2, i8x16};
+use crate::runtime::vm::{
+    InterpreterRef, LibcallEffectsRef, LibcallEffectsSlot, VMContext, VMStore, VMStoreContext,
+    f32x4, f64x2, i8x16,
+};
 use crate::{EntryStoreContext, prelude::*};
 use core::cell::Cell;
 use core::num::NonZeroU32;
@@ -720,6 +723,8 @@ mod call_thread_state {
         pub(super) capture_coredump: bool,
 
         pub(crate) vm_store_context: Cell<NonNull<VMStoreContext>>,
+        /// The libcall effects of the store that `vm_store_context` belongs to.
+        pub(crate) libcall_effects: LibcallEffectsSlot,
         pub(crate) unwinder: &'static dyn Unwind,
 
         pub(super) prev: Cell<tls::Ptr>,
@@ -760,6 +765,7 @@ mod call_thread_state {
                 #[cfg(feature = "coredump")]
                 capture_coredump: store.engine().config().coredump_on_trap,
                 vm_store_context: Cell::new(store.vm_store_context_ptr()),
+                libcall_effects: store.libcall_effects().clone(),
                 prev: Cell::new(ptr::null()),
                 old_state,
             }
@@ -842,8 +848,11 @@ mod call_thread_state {
         /// fields of this activation to get restored/resumed at a later time.
         #[cfg(feature = "async")]
         pub(super) unsafe fn swap(&self) {
-            unsafe fn swap<T>(a: &core::cell::UnsafeCell<T>, b: &mut T) {
-                unsafe { core::mem::swap(&mut *a.get(), b) }
+            use crate::runtime::vm::Checked;
+
+            unsafe fn swap<T, F>(a: &Checked<core::cell::UnsafeCell<T>, F>, b: &mut T) {
+                let a = Checked::storage_ptr(a);
+                unsafe { core::mem::swap(&mut *core::cell::UnsafeCell::raw_get(a), b) }
             }
 
             unsafe {
@@ -1137,7 +1146,7 @@ impl CallThreadState {
             // situation the `unwind` value is replaced within `self` to ensure
             // that it's picked up on the other side of the trampoline catching
             // this error.
-            handler = entry_trap_handler(store.vm_store_context());
+            handler = entry_trap_handler(store.vm_store_context(), (&*store).into());
             payload1 = 0;
             payload2 = 0;
             self.unwind.set(unwind);
@@ -1150,7 +1159,12 @@ impl CallThreadState {
     }
 
     pub(crate) fn entry_trap_handler(&self) -> Handler {
-        unsafe { entry_trap_handler(self.vm_store_context.get().as_ref()) }
+        unsafe {
+            entry_trap_handler(
+                self.vm_store_context.get().as_ref(),
+                (&self.libcall_effects).into(),
+            )
+        }
     }
 
     unsafe fn resume_to_exception_handler(
@@ -1180,7 +1194,15 @@ impl CallThreadState {
             return None;
         }
 
-        Some(unsafe { Backtrace::new_with_trap_state(limits, self.unwinder, self, trap_pc_and_fp) })
+        Some(unsafe {
+            Backtrace::new_with_trap_state(
+                (&self.libcall_effects).into(),
+                limits,
+                self.unwinder,
+                self,
+                trap_pc_and_fp,
+            )
+        })
     }
 
     pub(crate) fn iter<'a>(&'a self) -> impl Iterator<Item = &'a Self> + 'a {
@@ -1301,13 +1323,11 @@ impl CallThreadState {
     }
 }
 
-fn entry_trap_handler(vm_store_context: &VMStoreContext) -> Handler {
-    unsafe {
-        let fp = *vm_store_context.last_wasm_entry_fp.get();
-        let sp = *vm_store_context.last_wasm_entry_sp.get();
-        let pc = *vm_store_context.last_wasm_entry_trap_handler.get();
-        Handler { pc, sp, fp }
-    }
+fn entry_trap_handler(vm_store_context: &VMStoreContext, fx: LibcallEffectsRef<'_>) -> Handler {
+    let fp = vm_store_context.last_wasm_entry_fp.get(fx);
+    let sp = vm_store_context.last_wasm_entry_sp.get(fx);
+    let pc = vm_store_context.last_wasm_entry_trap_handler.get(fx);
+    Handler { pc, sp, fp }
 }
 
 /// A private inner module managing the state of Wasmtime's thread-local storage

@@ -179,10 +179,12 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         // state so nothing else needs adjusting. Note though that the original
         // values are preserved still to get restored after this call.
         #[cfg(feature = "component-model-async")]
-        let orig_context = core::mem::replace(
-            self.store.0.vm_store_context_mut().component_context_mut(),
-            Default::default(),
-        );
+        let orig_context = {
+            let (cx, fx) = self.store.0.vm_store_context_mut_and_effects();
+            let orig = cx.component_context.get(fx);
+            cx.component_context.set(fx, Default::default());
+            orig
+        };
 
         let (component, store) = self.instance.component_and_store_mut(self.store.0);
         let instance = self.instance.id().get(store);
@@ -244,7 +246,8 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         // it's ok if this isn't restored.
         #[cfg(feature = "component-model-async")]
         {
-            *self.store.0.vm_store_context_mut().component_context_mut() = orig_context;
+            let (cx, fx) = self.store.0.vm_store_context_mut_and_effects();
+            cx.component_context.set(fx, orig_context);
         }
 
         Ok(result)
@@ -411,8 +414,9 @@ impl<'a> LiftContext<'a> {
         // record lazy lends and always see a complete `lend_count`.
         debug_assert!(
             !store
-                .vm_store_context_mut()
-                .current_thread_mut()
+                .vm_store_context()
+                .current_thread
+                .get(&*store)
                 .is_deferred()
         );
 
