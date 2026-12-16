@@ -388,7 +388,11 @@ impl StoreOpaque {
         // afterwards.
         unsafe {
             heap.memory
-                .grow(delta_pages_for_alloc, limiter)
+                .grow(
+                    (&heap.store.libcall_effects).into(),
+                    delta_pages_for_alloc,
+                    limiter,
+                )
                 .await
                 .context(GcHeapGrowthFailed)?
                 .ok_or(GcHeapGrowthFailed)?;

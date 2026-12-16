@@ -466,6 +466,19 @@ mod tests {
     }
 
     #[test]
+    fn deny_outside_libcalls() {
+        deny(&slot(), "nothing");
+    }
+
+    #[test]
+    #[should_panic(expected = "running Wasm in a libcall with restricted declared effects")]
+    fn deny_in_restricted_libcall() {
+        let a = slot();
+        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
+        deny(&a, "running Wasm");
+    }
+
+    #[test]
     fn guards_nest() {
         let a = slot();
         {

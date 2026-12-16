@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::runtime::vm::{LibcallEffectsSlot, libcall_effects};
 use crate::store::{AsStoreOpaque, Asyncness, Executor, StoreId, StoreOpaque};
 use crate::vm::mpk::{self, ProtectionMask};
 use crate::vm::{AlwaysMut, AsyncWasmCallState};
@@ -171,6 +172,9 @@ pub(crate) struct BlockingContext<'a, 'b> {
     /// Cancellation is a case where it isn't passed back and a re-poll is a
     /// case where it's passed back.
     future_cx: Option<&'a mut Context<'b>>,
+
+    /// The libcall effects of the store that this fiber runs.
+    libcall_effects: LibcallEffectsSlot,
 }
 
 impl<'a, 'b> BlockingContext<'a, 'b> {
@@ -205,6 +209,7 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
         S: AsStoreOpaque,
     {
         let opaque = store.as_store_opaque();
+        let libcall_effects = opaque.libcall_effects().clone();
 
         let state = opaque.fiber_async_state_mut();
 
@@ -227,7 +232,11 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
 
         let mut reset = ResetBlockingContext {
             store,
-            cx: BlockingContext { future_cx, suspend },
+            cx: BlockingContext {
+                future_cx,
+                suspend,
+                libcall_effects,
+            },
         };
         return f(&mut reset.store, &mut reset.cx);
 
@@ -322,6 +331,9 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
     /// resumed to be completed, and `Err(e)` indicates that the fiber has been
     /// cancelled and needs to exit/complete ASAP.
     pub(crate) fn suspend(&mut self, yield_: StoreFiberYield) -> Result<()> {
+        // Suspending lets arbitrary code run before the current libcall
+        // finishes, which no declared effects can describe.
+        libcall_effects::deny(&self.libcall_effects, "suspending a fiber");
         // Over a suspension point we're guaranteed that the `Context` provided
         // here is no longer valid, so discard it. If we're supposed to be able
         // to poll afterwards this will be given back as part of the resume
@@ -762,6 +774,7 @@ fn resume_fiber<'a>(
     fiber: &mut StoreFiber<'a>,
     result: WasmtimeResume,
 ) -> Result<WasmtimeComplete, StoreFiberYield> {
+    libcall_effects::deny(&*store, "resuming a fiber");
     assert_eq!(store.id(), fiber.id);
 
     struct Restore<'a, 'b> {

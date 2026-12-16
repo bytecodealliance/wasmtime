@@ -870,10 +870,11 @@ impl Memory {
         delta: u64,
     ) -> Result<u64> {
         store.rr_flush()?;
+        let libcall_effects = store.libcall_effects().clone();
         let result = self
             .instance
             .get_mut(store)
-            .memory_grow(limiter, self.index, delta)
+            .memory_grow((&libcall_effects).into(), limiter, self.index, delta)
             .await?;
         match result {
             Some(size) => {

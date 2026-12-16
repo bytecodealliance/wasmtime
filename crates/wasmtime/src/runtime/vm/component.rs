@@ -12,6 +12,7 @@ use crate::module::ModuleRegistry;
 use crate::runtime::component::concurrent::ConcurrentInstanceState;
 use crate::runtime::component::{ComponentInstanceId, RuntimeInstance};
 use crate::runtime::vm::instance::{InstanceLayout, OwnedInstance, OwnedVMContext};
+use crate::runtime::vm::libcall_effects;
 use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, LibcallEffectsSlot};
 use crate::runtime::vm::vmcontext::VMFunctionBody;
 use crate::runtime::vm::{
@@ -464,6 +465,9 @@ pub struct ComponentInstance {
     /// Self-pointer back to `Store<T>` and its functions.
     store: VMStoreRawPtr,
 
+    /// The libcall effects of the store that owns this instance.
+    libcall_effects: LibcallEffectsSlot,
+
     /// Required by `InstanceLayout`, also required to be the last field (with
     /// repr(C))
     vmctx: OwnedVMContext<VMComponentContext>,
@@ -539,6 +543,20 @@ unsafe impl VmSafe for VMLowering {}
 pub struct VMComponentContext;
 
 impl ComponentInstance {
+    /// `InstanceLayout::vmctx_plus_offset_mut` for this instance's store.
+    ///
+    /// # Safety
+    ///
+    /// See `InstanceLayout::vmctx_plus_offset_raw`.
+    unsafe fn vmctx_plus_offset_mut<T: VmSafe>(
+        self: Pin<&mut Self>,
+        offset: impl Into<u32>,
+    ) -> &mut T {
+        let libcall_effects = self.libcall_effects.clone();
+        // SAFETY: forwarded from this function's own contract.
+        unsafe { InstanceLayout::vmctx_plus_offset_mut(self, &libcall_effects, offset) }
+    }
+
     /// Converts the `vmctx` provided into a `ComponentInstance` and runs the
     /// provided closure with that instance.
     ///
@@ -672,6 +690,7 @@ impl ComponentInstance {
             resource_types,
             imports: imports.clone(),
             store: VMStoreRawPtr(store),
+            libcall_effects: libcall_effects.clone(),
             vmctx: OwnedVMContext::new(),
         })?;
         unsafe {
@@ -1437,6 +1456,7 @@ impl InstanceFlags {
 
     #[inline]
     pub unsafe fn set_may_leave(&mut self, store: &mut StoreOpaque, val: bool) {
+        libcall_effects::deny(&*store, "writing `may_leave`");
         unsafe {
             self.as_raw().as_mut().set_i32(val as i32);
         }

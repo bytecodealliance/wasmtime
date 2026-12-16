@@ -9,6 +9,7 @@ use crate::prelude::*;
 use crate::runtime::vm::component::{
     ComponentInstance, CurrentScope, HandleCounter, HandleTable, ResourceTables,
 };
+use crate::runtime::vm::libcall_effects;
 use crate::runtime::vm::{CallKind, LibcallEffectsSlot, VMFuncRef};
 use crate::store::{StoreId, StoreOpaque};
 use alloc::sync::Arc;
@@ -61,6 +62,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         options: OptionsIndex,
         instance: Instance,
     ) -> LowerContext<'a, T> {
+        libcall_effects::deny(&store, "lowering into a component instance");
         // Debug-assert that if we can't block that blocking is indeed allowed.
         // This'll catch when this is accidentally created outside of a fiber
         // when we need to be on a fiber.

@@ -74,6 +74,7 @@ use crate::prelude::*;
 use crate::runtime::store::StoreResourceLimiter;
 use crate::runtime::vm::MemoryImage;
 use crate::runtime::vm::vmcontext::VMMemoryDefinition;
+use crate::runtime::vm::{LibcallEffectsRef, libcall_effects};
 #[cfg(feature = "pooling-allocator")]
 use crate::runtime::vm::{MemoryImageSlot, MmapOffset};
 use crate::{Engine, LinearMemory, MemoryCreator, MemoryRequest};
@@ -370,11 +371,12 @@ impl Memory {
     /// which lives inside it.
     pub async unsafe fn grow(
         &mut self,
+        store: LibcallEffectsRef<'_>,
         delta_pages: u64,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<usize>, Error> {
         let result = match self {
-            Memory::Local(mem) => mem.grow(delta_pages, limiter).await?,
+            Memory::Local(mem) => mem.grow(Some(store), delta_pages, limiter).await?,
             Memory::Shared(mem) => mem.grow(delta_pages)?,
         };
         match result {
@@ -554,12 +556,18 @@ impl LocalMemory {
     /// This performs the necessary checks on the growth before delegating to
     /// the underlying `grow_to` implementation.
     ///
-    /// The `store` is used only for error reporting.
+    /// `store` is the store that owns this memory, or `None` for a shared
+    /// memory, which no store owns and so whose growth is never checked
+    /// against a libcall's declared effects.
     pub async fn grow(
         &mut self,
+        store: Option<LibcallEffectsRef<'_>>,
         delta_pages: u64,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<(usize, usize)>, Error> {
+        if let Some(store) = store {
+            libcall_effects::deny(store, "growing a memory");
+        }
         let old_byte_size = self.alloc.byte_size();
 
         let page_size = usize::try_from(self.ty().page_size()).unwrap();
