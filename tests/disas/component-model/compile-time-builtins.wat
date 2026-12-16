@@ -247,28 +247,31 @@
 ;;     region1 = 25 ""
 ;;     region2 = 42 ""
 ;;     region3 = 174 ""
-;;     region4 = 57 ""
-;;     region5 = 209 ""
-;;     region6 = 67 ""
-;;     region7 = 237 ""
-;;     region8 = 126 ""
-;;     region9 = 221 ""
-;;     region10 = 173 ""
-;;     region11 = 71 ""
-;;     region12 = 135 ""
-;;     region13 = 93 ""
-;;     region14 = 68 ""
-;;     region15 = 184 ""
-;;     region16 = 108 ""
-;;     region17 = 8 ""
-;;     region18 = 218 ""
-;;     region19 = 252 ""
-;;     region20 = 13 ""
-;;     region21 = 112 ""
-;;     region22 = 195 ""
-;;     region23 = 158 ""
-;;     region24 = 106 ""
-;;     region25 = 113 ""
+;;     region4 = 67 ""
+;;     region5 = 173 ""
+;;     region6 = 135 ""
+;;     region7 = 68 ""
+;;     region8 = 195 ""
+;;     region9 = 158 ""
+;;     region10 = 162 ""
+;;     region11 = 206 ""
+;;     region12 = 85 ""
+;;     region13 = 113 ""
+;;     region14 = 57 ""
+;;     region15 = 209 ""
+;;     region16 = 237 ""
+;;     region17 = 126 ""
+;;     region18 = 221 ""
+;;     region19 = 71 ""
+;;     region20 = 93 ""
+;;     region21 = 184 ""
+;;     region22 = 108 ""
+;;     region23 = 8 ""
+;;     region24 = 218 ""
+;;     region25 = 252 ""
+;;     region26 = 13 ""
+;;     region27 = 112 ""
+;;     region28 = 106 ""
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
@@ -377,130 +380,133 @@
 ;;     sig3 = (i64 vmctx, i64, i32, i64, i32) tail
 ;;     sig4 = (i64 vmctx, i64) tail
 ;;     sig5 = (i64 vmctx, i64, i32, i32) tail
-;;     sig6 = (i64 vmctx, i64, i32) -> i32 tail
+;;     sig6 = (i64 vmctx, i64, i32) -> i32 tail writes(region4, region5, region6, region7, region8, region9, region10, region11, region12, region13)
 ;;     sig7 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig8 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig8 = (i64 vmctx, i64) tail writes(region4, region5, region6, region7, region10, region11, region12, region13)
 ;;     sig9 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig10 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig11 = (i64 vmctx, i64, i32) tail
-;;     sig12 = (i64 vmctx, i64) -> i64 tail
+;;     sig10 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig11 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig12 = (i64 vmctx, i64, i32) tail
 ;;     sig13 = (i64 vmctx, i64) -> i64 tail
 ;;     sig14 = (i64 vmctx, i64) -> i64 tail
-;;     sig15 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig16 = (i64 vmctx, i64) -> i64 tail
-;;     sig17 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig18 = (i64 vmctx, i64) tail
-;;     sig19 = (i64 vmctx, i64, i32, i32) tail
-;;     sig20 = (i64 vmctx, i64, i32) -> i32 tail
-;;     sig21 = (i64 vmctx, i64, i32, i64) -> i32 tail
-;;     sig22 = (i64 vmctx, i64, i32, i64) tail
-;;     sig23 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig24 = (i64 vmctx, i64, i64) -> i32 tail
+;;     sig15 = (i64 vmctx, i64) -> i64 tail
+;;     sig16 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig17 = (i64 vmctx, i64) -> i64 tail
+;;     sig18 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig19 = (i64 vmctx, i64) tail
+;;     sig20 = (i64 vmctx, i64, i32, i32) tail
+;;     sig21 = (i64 vmctx, i64, i32) -> i32 tail writes(region4, region5, region6, region7, region8, region9, region10, region11, region12, region13)
+;;     sig22 = (i64 vmctx, i64, i32, i64) -> i32 tail
+;;     sig23 = (i64 vmctx, i64) tail writes(region4, region5, region6, region7, region10, region11, region12, region13)
+;;     sig24 = (i64 vmctx, i64, i32, i64) tail
 ;;     sig25 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig26 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig27 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig28 = (i64 vmctx, i64, i32) tail
-;;     sig29 = (i64 vmctx, i64) -> i64 tail
-;;     sig30 = (i64 vmctx, i64) -> i64 tail
+;;     sig26 = (i64 vmctx, i64, i64) -> i32 tail
+;;     sig27 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig28 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig29 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig30 = (i64 vmctx, i64, i32) tail
 ;;     sig31 = (i64 vmctx, i64) -> i64 tail
-;;     sig32 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig32 = (i64 vmctx, i64) -> i64 tail
 ;;     sig33 = (i64 vmctx, i64) -> i64 tail
 ;;     sig34 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig35 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig35 = (i64 vmctx, i64) -> i64 tail
 ;;     sig36 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig37 = (i64 vmctx, i64, i32) tail
-;;     sig38 = (i64 vmctx, i64) -> i64 tail
-;;     sig39 = (i64 vmctx, i64) -> i64 tail
+;;     sig37 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig38 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig39 = (i64 vmctx, i64, i32) tail
 ;;     sig40 = (i64 vmctx, i64) -> i64 tail
-;;     sig41 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig41 = (i64 vmctx, i64) -> i64 tail
 ;;     sig42 = (i64 vmctx, i64) -> i64 tail
 ;;     sig43 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig44 = (i64 vmctx, i64) tail
-;;     sig45 = (i64 vmctx, i64, i32, i32) tail
-;;     sig46 = (i64 vmctx, i64, i32) -> i32 tail
-;;     sig47 = (i64 vmctx, i64, i32, i64, i32) tail
-;;     sig48 = (i64 vmctx, i64, i32, i64) tail
-;;     sig49 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig50 = (i64 vmctx, i64, i64, i32) tail
-;;     sig51 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig44 = (i64 vmctx, i64) -> i64 tail
+;;     sig45 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig46 = (i64 vmctx, i64) tail
+;;     sig47 = (i64 vmctx, i64, i32, i32) tail
+;;     sig48 = (i64 vmctx, i64, i32) -> i32 tail writes(region4, region5, region6, region7, region8, region9, region10, region11, region12, region13)
+;;     sig49 = (i64 vmctx, i64, i32, i64, i32) tail
+;;     sig50 = (i64 vmctx, i64) tail writes(region4, region5, region6, region7, region10, region11, region12, region13)
+;;     sig51 = (i64 vmctx, i64, i32, i64) tail
 ;;     sig52 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig53 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig54 = (i64 vmctx, i64, i32) tail
-;;     sig55 = (i64 vmctx, i64) -> i64 tail
-;;     sig56 = (i64 vmctx, i64) -> i64 tail
-;;     sig57 = (i64 vmctx, i64) -> i64 tail
-;;     sig58 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig53 = (i64 vmctx, i64, i64, i32) tail
+;;     sig54 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig55 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig56 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig57 = (i64 vmctx, i64, i32) tail
+;;     sig58 = (i64 vmctx, i64) -> i64 tail
 ;;     sig59 = (i64 vmctx, i64) -> i64 tail
-;;     sig60 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig61 = (i64 vmctx, i64, i32) -> i64 tail
-;;     sig62 = (i64 vmctx, i64, i64) -> i64 tail
-;;     sig63 = (i64 vmctx, i64, i32) tail
-;;     sig64 = (i64 vmctx, i64) -> i64 tail
-;;     sig65 = (i64 vmctx, i64) -> i64 tail
-;;     sig66 = (i64 vmctx, i64) -> i64 tail
-;;     sig67 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig60 = (i64 vmctx, i64) -> i64 tail
+;;     sig61 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig62 = (i64 vmctx, i64) -> i64 tail
+;;     sig63 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig64 = (i64 vmctx, i64, i32) -> i64 tail
+;;     sig65 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig66 = (i64 vmctx, i64, i32) tail
+;;     sig67 = (i64 vmctx, i64) -> i64 tail
 ;;     sig68 = (i64 vmctx, i64) -> i64 tail
-;;     sig69 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig69 = (i64 vmctx, i64) -> i64 tail
+;;     sig70 = (i64 vmctx, i64, i64) -> i64 tail
+;;     sig71 = (i64 vmctx, i64) -> i64 tail
+;;     sig72 = (i64 vmctx, i64, i64) -> i64 tail
 ;;     fn0 = colocated u2:2 sig0
 ;;     fn1 = colocated u2:0 sig2
 ;;     fn2 = colocated u2:1 sig3
 ;;     fn3 = colocated u0:10 sig7
-;;     fn4 = colocated u0:5 sig8
-;;     fn5 = colocated u0:3 sig9
-;;     fn6 = colocated u2147483648:7 sig10
-;;     fn7 = colocated u0:2 sig11
-;;     fn8 = colocated u0:0 sig12
-;;     fn9 = colocated u0:1 sig13
-;;     fn10 = colocated u2147483648:0 sig14
-;;     fn11 = colocated u2147483648:7 sig15
-;;     fn12 = colocated u2147483648:0 sig16
-;;     fn13 = colocated u2147483648:7 sig17
-;;     fn14 = colocated u0:8 sig21
-;;     fn15 = colocated u0:6 sig22
-;;     fn16 = colocated u0:4 sig23
-;;     fn17 = colocated u2147483648:1 sig24
-;;     fn18 = colocated u0:5 sig25
-;;     fn19 = colocated u0:3 sig26
-;;     fn20 = colocated u2147483648:7 sig27
-;;     fn21 = colocated u0:2 sig28
-;;     fn22 = colocated u0:0 sig29
-;;     fn23 = colocated u0:1 sig30
-;;     fn24 = colocated u2147483648:0 sig31
-;;     fn25 = colocated u2147483648:7 sig32
-;;     fn26 = colocated u2147483648:0 sig33
-;;     fn27 = colocated u2147483648:7 sig34
-;;     fn28 = colocated u0:3 sig35
-;;     fn29 = colocated u2147483648:7 sig36
-;;     fn30 = colocated u0:2 sig37
-;;     fn31 = colocated u0:0 sig38
-;;     fn32 = colocated u0:1 sig39
-;;     fn33 = colocated u2147483648:0 sig40
-;;     fn34 = colocated u2147483648:7 sig41
-;;     fn35 = colocated u2147483648:0 sig42
-;;     fn36 = colocated u2147483648:7 sig43
-;;     fn37 = colocated u0:9 sig47
-;;     fn38 = colocated u0:6 sig48
-;;     fn39 = colocated u0:4 sig49
-;;     fn40 = colocated u2147483648:2 sig50
-;;     fn41 = colocated u0:5 sig51
-;;     fn42 = colocated u0:3 sig52
-;;     fn43 = colocated u2147483648:7 sig53
-;;     fn44 = colocated u0:2 sig54
-;;     fn45 = colocated u0:0 sig55
-;;     fn46 = colocated u0:1 sig56
-;;     fn47 = colocated u2147483648:0 sig57
-;;     fn48 = colocated u2147483648:7 sig58
-;;     fn49 = colocated u2147483648:0 sig59
-;;     fn50 = colocated u2147483648:7 sig60
-;;     fn51 = colocated u0:3 sig61
-;;     fn52 = colocated u2147483648:7 sig62
-;;     fn53 = colocated u0:2 sig63
-;;     fn54 = colocated u0:0 sig64
-;;     fn55 = colocated u0:1 sig65
-;;     fn56 = colocated u2147483648:0 sig66
-;;     fn57 = colocated u2147483648:7 sig67
-;;     fn58 = colocated u2147483648:0 sig68
-;;     fn59 = colocated u2147483648:7 sig69
+;;     fn4 = colocated u0:5 sig9
+;;     fn5 = colocated u0:3 sig10
+;;     fn6 = colocated u2147483648:7 sig11
+;;     fn7 = colocated u0:2 sig12
+;;     fn8 = colocated u0:0 sig13
+;;     fn9 = colocated u0:1 sig14
+;;     fn10 = colocated u2147483648:0 sig15
+;;     fn11 = colocated u2147483648:7 sig16
+;;     fn12 = colocated u2147483648:0 sig17
+;;     fn13 = colocated u2147483648:7 sig18
+;;     fn14 = colocated u0:8 sig22
+;;     fn15 = colocated u0:6 sig24
+;;     fn16 = colocated u0:4 sig25
+;;     fn17 = colocated u2147483648:1 sig26
+;;     fn18 = colocated u0:5 sig27
+;;     fn19 = colocated u0:3 sig28
+;;     fn20 = colocated u2147483648:7 sig29
+;;     fn21 = colocated u0:2 sig30
+;;     fn22 = colocated u0:0 sig31
+;;     fn23 = colocated u0:1 sig32
+;;     fn24 = colocated u2147483648:0 sig33
+;;     fn25 = colocated u2147483648:7 sig34
+;;     fn26 = colocated u2147483648:0 sig35
+;;     fn27 = colocated u2147483648:7 sig36
+;;     fn28 = colocated u0:3 sig37
+;;     fn29 = colocated u2147483648:7 sig38
+;;     fn30 = colocated u0:2 sig39
+;;     fn31 = colocated u0:0 sig40
+;;     fn32 = colocated u0:1 sig41
+;;     fn33 = colocated u2147483648:0 sig42
+;;     fn34 = colocated u2147483648:7 sig43
+;;     fn35 = colocated u2147483648:0 sig44
+;;     fn36 = colocated u2147483648:7 sig45
+;;     fn37 = colocated u0:9 sig49
+;;     fn38 = colocated u0:6 sig51
+;;     fn39 = colocated u0:4 sig52
+;;     fn40 = colocated u2147483648:2 sig53
+;;     fn41 = colocated u0:5 sig54
+;;     fn42 = colocated u0:3 sig55
+;;     fn43 = colocated u2147483648:7 sig56
+;;     fn44 = colocated u0:2 sig57
+;;     fn45 = colocated u0:0 sig58
+;;     fn46 = colocated u0:1 sig59
+;;     fn47 = colocated u2147483648:0 sig60
+;;     fn48 = colocated u2147483648:7 sig61
+;;     fn49 = colocated u2147483648:0 sig62
+;;     fn50 = colocated u2147483648:7 sig63
+;;     fn51 = colocated u0:3 sig64
+;;     fn52 = colocated u2147483648:7 sig65
+;;     fn53 = colocated u0:2 sig66
+;;     fn54 = colocated u0:0 sig67
+;;     fn55 = colocated u0:1 sig68
+;;     fn56 = colocated u2147483648:0 sig69
+;;     fn57 = colocated u2147483648:7 sig70
+;;     fn58 = colocated u2147483648:0 sig71
+;;     fn59 = colocated u2147483648:7 sig72
 ;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
@@ -512,29 +518,29 @@
 ;;
 ;;                                 block10:
 ;; @075b                               v5 = load.i64 notrap aligned readonly can_move region2 v0+104
-;;                                     v31 = load.i64 notrap aligned readonly can_move region4 v5+328
-;;                                     v32 = load.i32 notrap aligned region5 v31
+;;                                     v31 = load.i64 notrap aligned readonly can_move region14 v5+328
+;;                                     v32 = load.i32 notrap aligned region15 v31
 ;;                                     trapz v32, user26
 ;;                                     jump block13
 ;;
 ;;                                 block13:
 ;;                                     v37 = load.i64 notrap aligned readonly can_move region0 v5+8
-;;                                     v38 = load.i64 notrap aligned region6 v37+120
+;;                                     v38 = load.i64 notrap aligned region4 v37+120
 ;;                                     v36 = stack_addr.i64 ss0
-;;                                     store notrap aligned region7 v38, v36
+;;                                     store notrap aligned region16 v38, v36
 ;;                                     v29 = iconst.i32 0
-;;                                     store notrap aligned region8 v29, v36+8  ; v29 = 0
+;;                                     store notrap aligned region17 v29, v36+8  ; v29 = 0
 ;;                                     v34 = iconst.i32 1
-;;                                     store notrap aligned region9 v34, v36+12  ; v34 = 1
-;;                                     v39 = load.i32 notrap aligned region10 v37+112
-;;                                     store notrap aligned region11 v39, v36+16
-;;                                     store notrap aligned region10 v29, v37+112  ; v29 = 0
-;;                                     v41 = load.i32 notrap aligned region12 v37+116
-;;                                     store notrap aligned region13 v41, v36+20
-;;                                     store notrap aligned region12 v29, v37+116  ; v29 = 0
-;;                                     v43 = load.i64 notrap aligned region14 v37+136
-;;                                     store notrap aligned region15 v43, v36+24
-;;                                     store notrap aligned region6 v36, v37+120
+;;                                     store notrap aligned region18 v34, v36+12  ; v34 = 1
+;;                                     v39 = load.i32 notrap aligned region5 v37+112
+;;                                     store notrap aligned region19 v39, v36+16
+;;                                     store notrap aligned region5 v29, v37+112  ; v29 = 0
+;;                                     v41 = load.i32 notrap aligned region6 v37+116
+;;                                     store notrap aligned region20 v41, v36+20
+;;                                     store notrap aligned region6 v29, v37+116  ; v29 = 0
+;;                                     v43 = load.i64 notrap aligned region7 v37+136
+;;                                     store notrap aligned region21 v43, v36+24
+;;                                     store notrap aligned region4 v36, v37+120
 ;;                                     jump block17
 ;;
 ;;                                 block17:
@@ -544,7 +550,7 @@
 ;;
 ;;                                 block18:
 ;;                                     v115 = load.i64 notrap aligned readonly can_move region2 v5+104
-;;                                     v55 = load.i64 notrap aligned region16 v115+120
+;;                                     v55 = load.i64 notrap aligned region22 v115+120
 ;;                                     v52 = iconst.i32 -1
 ;;                                     v53 = iadd.i32 v2, v52  ; v52 = -1
 ;;                                     v54 = uextend.i64 v53
@@ -552,11 +558,11 @@
 ;;                                     brif v56, block19, block15
 ;;
 ;;                                 block19:
-;;                                     v57 = load.i64 notrap aligned region17 v115+112
+;;                                     v57 = load.i64 notrap aligned region23 v115+112
 ;;                                     v58 = iconst.i64 24
 ;;                                     v59 = imul.i64 v54, v58  ; v58 = 24
 ;;                                     v60 = iadd v57, v59
-;;                                     v61 = load.i32 notrap aligned region18 v60
+;;                                     v61 = load.i32 notrap aligned region24 v60
 ;;                                     v401 = iconst.i32 -1
 ;;                                     v402 = iadd v61, v401  ; v401 = -1
 ;;                                     v403 = iconst.i32 1
@@ -564,23 +570,23 @@
 ;;                                     brif v404, block20, block15
 ;;
 ;;                                 block20:
-;;                                     v66 = load.i32 notrap aligned region19 v60+4
+;;                                     v66 = load.i32 notrap aligned region25 v60+4
 ;;                                     v67 = iconst.i32 2
 ;;                                     v68 = icmp eq v66, v67  ; v67 = 2
 ;;                                     brif v68, block21, block15
 ;;
 ;;                                 block21:
-;;                                     v69 = load.i32 notrap aligned region20 v60+8
+;;                                     v69 = load.i32 notrap aligned region26 v60+8
 ;;                                     v405 = iconst.i32 2
-;;                                     v70 = load.i64 notrap aligned readonly can_move region21 v37+128
+;;                                     v70 = load.i64 notrap aligned readonly can_move region27 v37+128
 ;;                                     v376 = iconst.i64 3
 ;;                                     v377 = ishl.i64 v43, v376  ; v376 = 3
 ;;                                     v73 = iadd v70, v377
-;;                                     store notrap aligned region22 v405, v73  ; v405 = 2
-;;                                     store.i32 notrap aligned region23 v2, v73+4
+;;                                     store notrap aligned region8 v405, v73  ; v405 = 2
+;;                                     store.i32 notrap aligned region9 v2, v73+4
 ;;                                     v75 = iconst.i64 1
 ;;                                     v76 = iadd.i64 v43, v75  ; v75 = 1
-;;                                     store notrap aligned region14 v76, v37+136
+;;                                     store notrap aligned region7 v76, v37+136
 ;;                                     jump block16(v69)
 ;;
 ;;                                 block15 cold:
@@ -607,10 +613,10 @@
 ;;                                 block37:
 ;;                                     v77 = load.i64 notrap aligned readonly can_move region2 v5+72
 ;;                                     v80 = load.i64 notrap aligned readonly can_move region0 v77+8
-;;                                     v81 = load.i64 notrap aligned readonly can_move region24 v80+88
+;;                                     v81 = load.i64 notrap aligned readonly can_move region28 v80+88
 ;;                                     v407 = iconst.i64 8
 ;;                                     v83 = iadd v81, v407  ; v407 = 8
-;;                                     v85 = load.i64 notrap aligned region25 v83
+;;                                     v85 = load.i64 notrap aligned region13 v83
 ;;                                     jump block38
 ;;
 ;;                                 block38:
@@ -629,7 +635,7 @@
 ;;                                     jump block41
 ;;
 ;;                                 block41:
-;;                                     v94 = load.i64 notrap aligned region25 v81
+;;                                     v94 = load.i64 notrap aligned region13 v81
 ;;                                     jump block42
 ;;
 ;;                                 block42:
@@ -647,7 +653,7 @@
 ;;                                     v98 = iadd.i64 v94, v380
 ;;                                     v408 = iconst.i64 8
 ;;                                     v409 = iadd v98, v408  ; v408 = 8
-;;                                     v102 = load.i64 notrap aligned region25 v409
+;;                                     v102 = load.i64 notrap aligned region13 v409
 ;;                                     jump block29
 ;;
 ;;                                 block29:
@@ -660,25 +666,21 @@
 ;;                                     jump block22
 ;;
 ;;                                 block22:
-;;                                     v106 = load.i64 notrap aligned region6 v37+120
+;;                                     v106 = load.i64 notrap aligned region4 v37+120
 ;;                                     v107 = icmp eq v106, v36
 ;;                                     brif v107, block23, block24
 ;;
 ;;                                 block23:
-;;                                     v108 = load.i64 notrap aligned region7 v36
-;;                                     store notrap aligned region6 v108, v37+120
-;;                                     v109 = load.i64 notrap aligned region15 v36+24
-;;                                     store notrap aligned region14 v109, v37+136
-;;                                     v110 = load.i32 notrap aligned region11 v36+16
-;;                                     store notrap aligned region10 v110, v37+112
-;;                                     v111 = load.i32 notrap aligned region13 v36+20
-;;                                     store notrap aligned region12 v111, v37+116
+;;                                     store.i64 notrap aligned region4 v38, v37+120
+;;                                     store.i64 notrap aligned region7 v43, v37+136
+;;                                     store.i32 notrap aligned region5 v39, v37+112
+;;                                     store.i32 notrap aligned region6 v41, v37+116
 ;;                                     jump block25
 ;;
 ;;                                 block24 cold:
 ;;                                     v112 = load.i64 notrap aligned readonly can_move region3 v5+184
 ;;                                     v410 = load.i64 notrap aligned readonly can_move region2 v5+104
-;;                                     call_indirect sig4, v112(v410, v5)
+;;                                     call_indirect sig8, v112(v410, v5)
 ;;                                     jump block25
 ;;
 ;;                                 block25:
@@ -703,7 +705,7 @@
 ;;                                     v419 = iconst.i64 24
 ;;                                     v420 = imul v418, v419  ; v419 = 24
 ;;                                     v425 = iconst.i32 2
-;;                                     v429 = load.i64 notrap aligned readonly can_move region21 v37+128
+;;                                     v429 = load.i64 notrap aligned readonly can_move region27 v37+128
 ;;                                     v430 = iconst.i64 3
 ;;                                     v433 = iconst.i64 1
 ;;                                     v263 = stack_addr.i64 ss2
@@ -727,26 +729,24 @@
 ;;                                     jump block51
 ;;
 ;;                                 block51:
-;;                                     v130 = load.i32 notrap aligned region5 v31
-;;                                     trapz v130, user26
 ;;                                     jump block54
 ;;
 ;;                                 block54:
-;;                                     v136 = load.i64 notrap aligned region6 v37+120
-;;                                     store notrap aligned region7 v136, v134
+;;                                     v136 = load.i64 notrap aligned region4 v37+120
+;;                                     store notrap aligned region16 v136, v134
 ;;                                     v411 = iconst.i32 0
-;;                                     store notrap aligned region8 v411, v134+8  ; v411 = 0
+;;                                     store notrap aligned region17 v411, v134+8  ; v411 = 0
 ;;                                     v412 = iconst.i32 1
-;;                                     store notrap aligned region9 v412, v134+12  ; v412 = 1
-;;                                     v137 = load.i32 notrap aligned region10 v37+112
-;;                                     store notrap aligned region11 v137, v134+16
-;;                                     store notrap aligned region10 v411, v37+112  ; v411 = 0
-;;                                     v139 = load.i32 notrap aligned region12 v37+116
-;;                                     store notrap aligned region13 v139, v134+20
-;;                                     store notrap aligned region12 v411, v37+116  ; v411 = 0
-;;                                     v141 = load.i64 notrap aligned region14 v37+136
-;;                                     store notrap aligned region15 v141, v134+24
-;;                                     store.i64 notrap aligned region6 v134, v37+120
+;;                                     store notrap aligned region18 v412, v134+12  ; v412 = 1
+;;                                     v137 = load.i32 notrap aligned region5 v37+112
+;;                                     store notrap aligned region19 v137, v134+16
+;;                                     store notrap aligned region5 v411, v37+112  ; v411 = 0
+;;                                     v139 = load.i32 notrap aligned region6 v37+116
+;;                                     store notrap aligned region20 v139, v134+20
+;;                                     store notrap aligned region6 v411, v37+116  ; v411 = 0
+;;                                     v141 = load.i64 notrap aligned region7 v37+136
+;;                                     store notrap aligned region21 v141, v134+24
+;;                                     store.i64 notrap aligned region4 v134, v37+120
 ;;                                     jump block58
 ;;
 ;;                                 block58:
@@ -755,14 +755,14 @@
 ;;                                     brif v414, block59, block56
 ;;
 ;;                                 block59:
-;;                                     v153 = load.i64 notrap aligned region16 v415+120
+;;                                     v153 = load.i64 notrap aligned region22 v415+120
 ;;                                     v154 = icmp.i64 ult v418, v153
 ;;                                     brif v154, block60, block56
 ;;
 ;;                                 block60:
-;;                                     v155 = load.i64 notrap aligned region17 v415+112
+;;                                     v155 = load.i64 notrap aligned region23 v415+112
 ;;                                     v158 = iadd v155, v420
-;;                                     v159 = load.i32 notrap aligned region18 v158
+;;                                     v159 = load.i32 notrap aligned region24 v158
 ;;                                     v421 = iconst.i32 -1
 ;;                                     v422 = iadd v159, v421  ; v421 = -1
 ;;                                     v423 = iconst.i32 1
@@ -770,27 +770,27 @@
 ;;                                     brif v424, block61, block56
 ;;
 ;;                                 block61:
-;;                                     v164 = load.i32 notrap aligned region19 v158+4
+;;                                     v164 = load.i32 notrap aligned region25 v158+4
 ;;                                     v426 = iconst.i32 2
 ;;                                     v427 = icmp eq v164, v426  ; v426 = 2
 ;;                                     brif v427, block62, block56
 ;;
 ;;                                 block62:
-;;                                     v167 = load.i32 notrap aligned region20 v158+8
+;;                                     v167 = load.i32 notrap aligned region26 v158+8
 ;;                                     v428 = iconst.i32 2
 ;;                                     v431 = iconst.i64 3
 ;;                                     v432 = ishl.i64 v141, v431  ; v431 = 3
 ;;                                     v171 = iadd.i64 v429, v432
-;;                                     store notrap aligned region22 v428, v171  ; v428 = 2
-;;                                     store.i32 notrap aligned region23 v2, v171+4
+;;                                     store notrap aligned region8 v428, v171  ; v428 = 2
+;;                                     store.i32 notrap aligned region9 v2, v171+4
 ;;                                     v434 = iconst.i64 1
 ;;                                     v435 = iadd.i64 v141, v434  ; v434 = 1
-;;                                     store notrap aligned region14 v435, v37+136
+;;                                     store notrap aligned region7 v435, v37+136
 ;;                                     jump block57(v167)
 ;;
 ;;                                 block56 cold:
 ;;                                     v436 = load.i64 notrap aligned readonly can_move region3 v5+152
-;;                                     v245 = call_indirect sig20, v436(v415, v5, v2)
+;;                                     v245 = call_indirect sig21, v436(v415, v5, v2)
 ;;                                     jump block57(v245)
 ;;
 ;;                                 block57(v117: i32):
@@ -813,7 +813,7 @@
 ;;
 ;;                                 block83:
 ;;                                     v437 = iadd.i64 v81, v407  ; v407 = 8
-;;                                     v183 = load.i64 notrap aligned region25 v437
+;;                                     v183 = load.i64 notrap aligned region13 v437
 ;;                                     jump block84
 ;;
 ;;                                 block84:
@@ -832,7 +832,7 @@
 ;;                                     jump block87
 ;;
 ;;                                 block87:
-;;                                     v192 = load.i64 notrap aligned region25 v81
+;;                                     v192 = load.i64 notrap aligned region13 v81
 ;;                                     jump block88
 ;;
 ;;                                 block88:
@@ -850,7 +850,7 @@
 ;;                                     v196 = iadd.i64 v192, v439
 ;;                                     v440 = iconst.i64 8
 ;;                                     v441 = iadd v196, v440  ; v440 = 8
-;;                                     v200 = load.i64 notrap aligned region25 v441
+;;                                     v200 = load.i64 notrap aligned region13 v441
 ;;                                     jump block75
 ;;
 ;;                                 block75:
@@ -904,7 +904,7 @@
 ;;                                     jump block109
 ;;
 ;;                                 block109:
-;;                                     v227 = load.i64 notrap aligned region25 v196
+;;                                     v227 = load.i64 notrap aligned region13 v196
 ;;                                     jump block94
 ;;
 ;;                                 block94:
@@ -912,31 +912,27 @@
 ;;
 ;;                                 block110:
 ;;                                     v228 = iadd.i64 v227, v7
-;;                                     v230 = load.i8 notrap aligned region25 v228
+;;                                     v230 = load.i8 notrap aligned region13 v228
 ;;                                     jump block68
 ;;
 ;;                                 block68:
 ;;                                     jump block63
 ;;
 ;;                                 block63:
-;;                                     v235 = load.i64 notrap aligned region6 v37+120
+;;                                     v235 = load.i64 notrap aligned region4 v37+120
 ;;                                     v236 = icmp eq v235, v134
 ;;                                     brif v236, block64, block65
 ;;
 ;;                                 block64:
-;;                                     v237 = load.i64 notrap aligned region7 v134
-;;                                     store notrap aligned region6 v237, v37+120
-;;                                     v238 = load.i64 notrap aligned region15 v134+24
-;;                                     store notrap aligned region14 v238, v37+136
-;;                                     v239 = load.i32 notrap aligned region11 v134+16
-;;                                     store notrap aligned region10 v239, v37+112
-;;                                     v240 = load.i32 notrap aligned region13 v134+20
-;;                                     store notrap aligned region12 v240, v37+116
+;;                                     store.i64 notrap aligned region4 v136, v37+120
+;;                                     store.i64 notrap aligned region7 v141, v37+136
+;;                                     store.i32 notrap aligned region5 v137, v37+112
+;;                                     store.i32 notrap aligned region6 v139, v37+116
 ;;                                     jump block66
 ;;
 ;;                                 block65 cold:
 ;;                                     v442 = load.i64 notrap aligned readonly can_move region3 v5+184
-;;                                     call_indirect sig18, v442(v415, v5)
+;;                                     call_indirect sig23, v442(v415, v5)
 ;;                                     jump block66
 ;;
 ;;                                 block66:
@@ -958,26 +954,24 @@
 ;;                                     jump block116
 ;;
 ;;                                 block116:
-;;                                     v259 = load.i32 notrap aligned region5 v31
-;;                                     trapz v259, user26
 ;;                                     jump block119
 ;;
 ;;                                 block119:
-;;                                     v265 = load.i64 notrap aligned region6 v37+120
-;;                                     store notrap aligned region7 v265, v263
+;;                                     v265 = load.i64 notrap aligned region4 v37+120
+;;                                     store notrap aligned region16 v265, v263
 ;;                                     v443 = iconst.i32 0
-;;                                     store notrap aligned region8 v443, v263+8  ; v443 = 0
+;;                                     store notrap aligned region17 v443, v263+8  ; v443 = 0
 ;;                                     v444 = iconst.i32 1
-;;                                     store notrap aligned region9 v444, v263+12  ; v444 = 1
-;;                                     v266 = load.i32 notrap aligned region10 v37+112
-;;                                     store notrap aligned region11 v266, v263+16
-;;                                     store notrap aligned region10 v443, v37+112  ; v443 = 0
-;;                                     v268 = load.i32 notrap aligned region12 v37+116
-;;                                     store notrap aligned region13 v268, v263+20
-;;                                     store notrap aligned region12 v443, v37+116  ; v443 = 0
-;;                                     v270 = load.i64 notrap aligned region14 v37+136
-;;                                     store notrap aligned region15 v270, v263+24
-;;                                     store.i64 notrap aligned region6 v263, v37+120
+;;                                     store notrap aligned region18 v444, v263+12  ; v444 = 1
+;;                                     v266 = load.i32 notrap aligned region5 v37+112
+;;                                     store notrap aligned region19 v266, v263+16
+;;                                     store notrap aligned region5 v443, v37+112  ; v443 = 0
+;;                                     v268 = load.i32 notrap aligned region6 v37+116
+;;                                     store notrap aligned region20 v268, v263+20
+;;                                     store notrap aligned region6 v443, v37+116  ; v443 = 0
+;;                                     v270 = load.i64 notrap aligned region7 v37+136
+;;                                     store notrap aligned region21 v270, v263+24
+;;                                     store.i64 notrap aligned region4 v263, v37+120
 ;;                                     jump block123
 ;;
 ;;                                 block123:
@@ -986,14 +980,14 @@
 ;;                                     brif v446, block124, block121
 ;;
 ;;                                 block124:
-;;                                     v282 = load.i64 notrap aligned region16 v415+120
+;;                                     v282 = load.i64 notrap aligned region22 v415+120
 ;;                                     v283 = icmp.i64 ult v418, v282
 ;;                                     brif v283, block125, block121
 ;;
 ;;                                 block125:
-;;                                     v284 = load.i64 notrap aligned region17 v415+112
+;;                                     v284 = load.i64 notrap aligned region23 v415+112
 ;;                                     v287 = iadd v284, v420
-;;                                     v288 = load.i32 notrap aligned region18 v287
+;;                                     v288 = load.i32 notrap aligned region24 v287
 ;;                                     v447 = iconst.i32 -1
 ;;                                     v448 = iadd v288, v447  ; v447 = -1
 ;;                                     v449 = iconst.i32 1
@@ -1001,27 +995,27 @@
 ;;                                     brif v450, block126, block121
 ;;
 ;;                                 block126:
-;;                                     v293 = load.i32 notrap aligned region19 v287+4
+;;                                     v293 = load.i32 notrap aligned region25 v287+4
 ;;                                     v451 = iconst.i32 2
 ;;                                     v452 = icmp eq v293, v451  ; v451 = 2
 ;;                                     brif v452, block127, block121
 ;;
 ;;                                 block127:
-;;                                     v296 = load.i32 notrap aligned region20 v287+8
+;;                                     v296 = load.i32 notrap aligned region26 v287+8
 ;;                                     v453 = iconst.i32 2
 ;;                                     v454 = iconst.i64 3
 ;;                                     v455 = ishl.i64 v270, v454  ; v454 = 3
 ;;                                     v300 = iadd.i64 v429, v455
-;;                                     store notrap aligned region22 v453, v300  ; v453 = 2
-;;                                     store.i32 notrap aligned region23 v2, v300+4
+;;                                     store notrap aligned region8 v453, v300  ; v453 = 2
+;;                                     store.i32 notrap aligned region9 v2, v300+4
 ;;                                     v456 = iconst.i64 1
 ;;                                     v457 = iadd.i64 v270, v456  ; v456 = 1
-;;                                     store notrap aligned region14 v457, v37+136
+;;                                     store notrap aligned region7 v457, v37+136
 ;;                                     jump block122(v296)
 ;;
 ;;                                 block121 cold:
 ;;                                     v458 = load.i64 notrap aligned readonly can_move region3 v5+152
-;;                                     v373 = call_indirect sig46, v458(v415, v5, v2)
+;;                                     v373 = call_indirect sig48, v458(v415, v5, v2)
 ;;                                     jump block122(v373)
 ;;
 ;;                                 block122(v248: i32):
@@ -1044,7 +1038,7 @@
 ;;
 ;;                                 block148:
 ;;                                     v459 = iadd.i64 v81, v407  ; v407 = 8
-;;                                     v314 = load.i64 notrap aligned region25 v459
+;;                                     v314 = load.i64 notrap aligned region13 v459
 ;;                                     jump block149
 ;;
 ;;                                 block149:
@@ -1063,7 +1057,7 @@
 ;;                                     jump block152
 ;;
 ;;                                 block152:
-;;                                     v323 = load.i64 notrap aligned region25 v81
+;;                                     v323 = load.i64 notrap aligned region13 v81
 ;;                                     jump block153
 ;;
 ;;                                 block153:
@@ -1081,7 +1075,7 @@
 ;;                                     v327 = iadd.i64 v323, v461
 ;;                                     v462 = iconst.i64 8
 ;;                                     v463 = iadd v327, v462  ; v462 = 8
-;;                                     v331 = load.i64 notrap aligned region25 v463
+;;                                     v331 = load.i64 notrap aligned region13 v463
 ;;                                     jump block140
 ;;
 ;;                                 block140:
@@ -1135,7 +1129,7 @@
 ;;                                     jump block174
 ;;
 ;;                                 block174:
-;;                                     v358 = load.i64 notrap aligned region25 v327
+;;                                     v358 = load.i64 notrap aligned region13 v327
 ;;                                     jump block159
 ;;
 ;;                                 block159:
@@ -1145,31 +1139,27 @@
 ;;                                     v464 = iconst.i8 1
 ;;                                     v465 = iadd.i8 v230, v464  ; v464 = 1
 ;;                                     v359 = iadd.i64 v358, v7
-;;                                     store notrap aligned region25 v465, v359
+;;                                     store notrap aligned region13 v465, v359
 ;;                                     jump block133
 ;;
 ;;                                 block133:
 ;;                                     jump block128
 ;;
 ;;                                 block128:
-;;                                     v365 = load.i64 notrap aligned region6 v37+120
+;;                                     v365 = load.i64 notrap aligned region4 v37+120
 ;;                                     v366 = icmp eq v365, v263
 ;;                                     brif v366, block129, block130
 ;;
 ;;                                 block129:
-;;                                     v367 = load.i64 notrap aligned region7 v263
-;;                                     store notrap aligned region6 v367, v37+120
-;;                                     v368 = load.i64 notrap aligned region15 v263+24
-;;                                     store notrap aligned region14 v368, v37+136
-;;                                     v369 = load.i32 notrap aligned region11 v263+16
-;;                                     store notrap aligned region10 v369, v37+112
-;;                                     v370 = load.i32 notrap aligned region13 v263+20
-;;                                     store notrap aligned region12 v370, v37+116
+;;                                     store.i64 notrap aligned region4 v265, v37+120
+;;                                     store.i64 notrap aligned region7 v270, v37+136
+;;                                     store.i32 notrap aligned region5 v266, v37+112
+;;                                     store.i32 notrap aligned region6 v268, v37+116
 ;;                                     jump block131
 ;;
 ;;                                 block130 cold:
 ;;                                     v466 = load.i64 notrap aligned readonly can_move region3 v5+184
-;;                                     call_indirect sig44, v466(v415, v5)
+;;                                     call_indirect sig50, v466(v415, v5)
 ;;                                     jump block131
 ;;
 ;;                                 block131:
