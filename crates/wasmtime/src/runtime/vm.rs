@@ -115,7 +115,7 @@ pub use crate::runtime::vm::instance::{
     PoolConcurrencyLimitError, PoolingAllocatorMetrics, PoolingInstanceAllocator,
 };
 pub use crate::runtime::vm::interpreter::*;
-pub use crate::runtime::vm::libcall_effects::{LibcallEffectsRef, LibcallEffectsSlot};
+pub use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, LibcallEffectsSlot};
 pub use crate::runtime::vm::memory::WATCH_CLEAN;
 #[cfg(feature = "debug")]
 pub use crate::runtime::vm::memory::WATCH_DEBUG;

@@ -1973,8 +1973,9 @@ impl StoreOpaque {
         // If the JIT-visible current thread isn't a deferred thread then
         // `ConcurrentState` is already up to date.
         if !self
-            .vm_store_context_mut()
-            .current_thread_mut()
+            .vm_store_context()
+            .current_thread
+            .get(&*self)
             .is_deferred()
         {
             return Ok(self
@@ -2006,7 +2007,7 @@ impl StoreOpaque {
         // Collect the deferred frames pushed inline by fused adapters, walking
         // the `parent` chain from innermost to the base.
         let mut frames = SmallVec::<[_; 8]>::new();
-        let mut cur = *self.vm_store_context_mut().current_thread_mut();
+        let mut cur = self.vm_store_context().current_thread.get(&*self);
         while let Some(ptr) = cur.as_deferred() {
             // SAFETY: `ptr` points at a `VMDeferredThread` living in a fused
             // adapter's stack frame that is suspended below us on the stack
@@ -2025,11 +2026,12 @@ impl StoreOpaque {
         // Mark the current thread forced *before* replaying so that any
         // reentrant `force_current_thread` call short-circuits via the
         // non-deferred path above.
-        *self.vm_store_context_mut().current_thread_mut() = VMLazyThread::forced();
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        cx.current_thread.set(fx, VMLazyThread::forced());
 
         // Save the current context, as we need to overwrite it while replaying
         // below.
-        let current_context = *self.vm_store_context_mut().component_context_mut();
+        let current_context = self.vm_store_context().component_context.get(&*self);
 
         // Replay the deferred `enter_guest_sync_call`s outermost-first so that
         // the resulting `ConcurrentState` matches what the non-deferred path
@@ -2037,7 +2039,7 @@ impl StoreOpaque {
         //
         // A frame's own lazy lends run from its start to that of the frame
         // pushed after it, or to the end of the buffer for the innermost.
-        let lazy_lenders_end = *self.vm_store_context_mut().lazy_lenders_len_mut();
+        let lazy_lenders_end = self.vm_store_context().lazy_lenders_len.get(&*self);
         frames.reverse();
         let lazy_lenders_base = match frames.first() {
             Some((_, _, _, start)) => *start,
@@ -2055,7 +2057,8 @@ impl StoreOpaque {
             // Restore the caller's context slots so that we save the correct
             // values into the caller's thread, exactly as the non-deferred path
             // would have on entry.
-            *self.vm_store_context_mut().component_context_mut() = saved_context;
+            let (cx, fx) = self.vm_store_context_mut_and_effects();
+            cx.component_context.set(fx, saved_context);
             let callee = RuntimeInstance {
                 instance: id,
                 index: RuntimeComponentInstanceIndex::from_u32(callee_instance),
@@ -2069,14 +2072,12 @@ impl StoreOpaque {
 
         // Every lazy-lend record was promoted, so the length resets back to
         // where the outermost frame found it.
-        debug_assert_eq!(
-            *self.vm_store_context_mut().lazy_lenders_len_mut(),
-            lazy_lenders_end
-        );
-        *self.vm_store_context_mut().lazy_lenders_len_mut() = lazy_lenders_base;
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        debug_assert_eq!(cx.lazy_lenders_len.get(fx), lazy_lenders_end);
+        cx.lazy_lenders_len.set(fx, lazy_lenders_base);
 
         // Replaying done; restore the current context.
-        *self.vm_store_context_mut().component_context_mut() = current_context;
+        cx.component_context.set(fx, current_context);
 
         Ok(self
             .concurrent_state_mut_without_forcing_current_thread()
@@ -2415,14 +2416,15 @@ impl StoreOpaque {
         // this also leaves behind sentinel values to try to uncover bugs where
         // this may be forgotten.
         if let Some(old_thread) = old_thread.guest() {
-            let old_context = *self.vm_store_context_mut().component_context_mut();
+            let old_context = self.vm_store_context().component_context.get(&*self);
             self.concurrent_state_mut()?
                 .get_mut(old_thread.thread)?
                 .context = old_context;
         }
         if cfg!(debug_assertions) {
-            *self.vm_store_context_mut().component_context_mut() =
-                [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
+            let (cx, fx) = self.vm_store_context_mut_and_effects();
+            cx.component_context
+                .set(fx, [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS]);
         }
         if let Some(thread) = thread.guest() {
             let thread = self.concurrent_state_mut()?.get_mut(thread.thread)?;
@@ -2430,15 +2432,20 @@ impl StoreOpaque {
             if cfg!(debug_assertions) {
                 thread.context = [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
             }
-            *self.vm_store_context_mut().component_context_mut() = context;
+            let (cx, fx) = self.vm_store_context_mut_and_effects();
+            cx.component_context.set(fx, context);
         }
 
         // Keep the JIT-visible current-thread pointer in sync.
-        *self.vm_store_context_mut().current_thread_mut() = if thread.is_none() {
-            VMLazyThread::none()
-        } else {
-            VMLazyThread::forced()
-        };
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        cx.current_thread.set(
+            fx,
+            if thread.is_none() {
+                VMLazyThread::none()
+            } else {
+                VMLazyThread::forced()
+            },
+        );
 
         Ok(old_thread)
     }

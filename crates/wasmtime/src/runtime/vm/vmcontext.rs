@@ -5,7 +5,9 @@ mod vm_host_func_context;
 
 pub use self::vm_host_func_context::VMArrayCallHostFuncContext;
 use crate::prelude::*;
-use crate::runtime::vm::libcall_effects::{Checked, CheckedFieldName};
+use crate::runtime::vm::libcall_effects::{
+    Checked, CheckedAggregate, CheckedFieldName, LibcallEffectsRef, LibcallEffectsSlot,
+};
 use crate::runtime::vm::{InterpreterRef, VMGcRef, VmPtr, VmSafe, f32x4, f64x2, i8x16};
 use crate::store::StoreOpaque;
 use crate::vm::stack_switching::{VMContinuationStack, VMStackState};
@@ -455,8 +457,25 @@ macro_rules! define_vm_types {
     // wrapped field definitions, the names of the fields that get a
     // `CheckedFieldName` marker, and the names of all fields for the layout
     // test.
-    //
-    // There is no arm for `#[aggregate]` fields yet; no checked type has one.
+    (@checked_fields $k:tt $attrs:tt $cfg:tt $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+        $(#[doc = $fdoc:literal])*
+        #[aggregate]
+        $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields $k $attrs $cfg $svis $Name $snake
+            [
+                $($fields)*
+                $(#[doc = $fdoc])*
+                $fvis $fname: CheckedAggregate<$fty>,
+            ]
+            [ $($markers)* ]
+            [ $($names)* $fname ]
+            $($body)*
+        );
+    };
     (@checked_fields $k:tt $attrs:tt $cfg:tt $svis:vis $Name:ident $snake:ident
         [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
         $(#[doc = $fdoc:literal])*
@@ -1098,14 +1117,13 @@ impl VMStoreContext {
     /// This function requires that the `last_wasm_exit_trampoline_fp`
     /// field either points to an active trampoline frame or is a null
     /// pointer.
-    pub(crate) unsafe fn last_wasm_exit_fp(&self) -> usize {
-        // SAFETY: the unsafe cell is safe to load (no other threads
-        // will be writing our store when we have control), and the
-        // helper function's safety condition is the same as ours.
-        unsafe {
-            let trampoline_fp = *self.last_wasm_exit_trampoline_fp.get();
-            Self::wasm_exit_fp_from_trampoline_fp(trampoline_fp)
-        }
+    pub(crate) unsafe fn last_wasm_exit_fp<'a>(
+        &self,
+        store: impl Into<LibcallEffectsRef<'a>>,
+    ) -> usize {
+        let trampoline_fp = self.last_wasm_exit_trampoline_fp.get(store);
+        // SAFETY: the helper function's safety condition is the same as ours.
+        unsafe { Self::wasm_exit_fp_from_trampoline_fp(trampoline_fp) }
     }
 
     /// From any saved trampoline FP, get the FP of the last Wasm
@@ -1134,11 +1152,6 @@ impl VMStoreContext {
             0
         }
     }
-
-    #[cfg(feature = "component-model-async")]
-    pub(crate) fn component_context_mut(&mut self) -> &mut [u32; NUM_COMPONENT_CONTEXT_SLOTS] {
-        self.component_context.get_mut()
-    }
 }
 
 // The `VMStoreContext` type is a pod-type with no destructor, and we don't
@@ -1151,31 +1164,35 @@ unsafe impl Sync for VMStoreContext {}
 // SAFETY: the above structure is repr(C) and only contains `VmSafe` fields.
 unsafe impl VmSafe for VMStoreContext {}
 
-impl Default for VMStoreContext {
-    fn default() -> VMStoreContext {
+impl VMStoreContext {
+    /// Create the `VMStoreContext` of the store whose effects `store` holds.
+    pub fn new(store: &LibcallEffectsSlot) -> VMStoreContext {
         VMStoreContext {
-            fuel_consumed: UnsafeCell::new(0),
-            epoch_deadline: UnsafeCell::new(0),
-            stack_limit: UnsafeCell::new(usize::MAX),
-            gc_heap: UnsafeCell::new(VMMemoryDefinition {
-                base: NonNull::dangling().into(),
-                current_length: AtomicUsize::new(0),
-            }),
-            last_wasm_exit_trampoline_fp: UnsafeCell::new(0),
-            last_wasm_exit_pc: UnsafeCell::new(0),
-            last_wasm_entry_fp: UnsafeCell::new(0),
-            last_wasm_entry_sp: UnsafeCell::new(0),
-            last_wasm_entry_trap_handler: UnsafeCell::new(0),
-            stack_chain: UnsafeCell::new(None),
-            async_guard_range: ptr::null_mut()..ptr::null_mut(),
-            store_data: VmPtr::dangling(),
-            component_context: UnsafeCell::new([0; NUM_COMPONENT_CONTEXT_SLOTS]),
-            current_thread: UnsafeCell::new(VMLazyThread::none()),
-            lazy_lenders: VmPtr::dangling(),
-            lazy_lenders_len: UnsafeCell::new(0),
-            replay_control: None,
-            activation_count: UnsafeCell::new(0),
-            recording: 0,
+            fuel_consumed: Checked::new(store, 0),
+            epoch_deadline: Checked::new(store, 0),
+            stack_limit: Checked::new(store, usize::MAX),
+            gc_heap: CheckedAggregate::new(
+                store,
+                UnsafeCell::new(VMMemoryDefinition {
+                    base: NonNull::dangling().into(),
+                    current_length: AtomicUsize::new(0),
+                }),
+            ),
+            last_wasm_exit_trampoline_fp: Checked::new(store, 0),
+            last_wasm_exit_pc: Checked::new(store, 0),
+            last_wasm_entry_fp: Checked::new(store, 0),
+            last_wasm_entry_sp: Checked::new(store, 0),
+            last_wasm_entry_trap_handler: Checked::new(store, 0),
+            stack_chain: Checked::new(store, None),
+            async_guard_range: CheckedAggregate::new(store, ptr::null_mut()..ptr::null_mut()),
+            store_data: Checked::new(store, VmPtr::dangling()),
+            component_context: Checked::new(store, [0; NUM_COMPONENT_CONTEXT_SLOTS]),
+            current_thread: Checked::new(store, VMLazyThread::none()),
+            lazy_lenders: Checked::new(store, VmPtr::dangling()),
+            lazy_lenders_len: Checked::new(store, 0),
+            replay_control: Checked::new(store, None),
+            activation_count: Checked::new(store, 0),
+            recording: Checked::new(store, 0),
         }
     }
 }

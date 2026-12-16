@@ -24,7 +24,7 @@
 use crate::prelude::*;
 use crate::runtime::store::StoreOpaque;
 use crate::runtime::vm::{
-    Unwind, VMCommonStackInformation, VMContRef, VMStoreContext, VmPtr,
+    LibcallEffectsRef, Unwind, VMCommonStackInformation, VMContRef, VMStoreContext, VmPtr,
     traphandlers::{CallThreadState, tls},
 };
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
@@ -115,7 +115,7 @@ impl Backtrace {
         let vm_store_context = store.vm_store_context();
         let unwind = store.unwinder();
         tls::with(|state| unsafe {
-            Self::new_with_trap_state(vm_store_context, unwind, state, None)
+            Self::new_with_trap_state(store.into(), vm_store_context, unwind, state, None)
         })
     }
 
@@ -128,6 +128,7 @@ impl Backtrace {
     /// If some of the store's activations are on another thread's stack, then
     /// this only contains the frames on the current thread's stack.
     pub(crate) unsafe fn new_with_trap_state(
+        fx: LibcallEffectsRef<'_>,
         vm_store_context: *const VMStoreContext,
         unwind: &dyn Unwind,
         state: Option<&CallThreadState>,
@@ -147,7 +148,7 @@ impl Backtrace {
             )
         };
         let _: Result<(), ActivationsOnOtherThread> =
-            unsafe { Self::trace_with_trap_state(vm_store_context, state, trap_pc_and_fp, f) };
+            unsafe { Self::trace_with_trap_state(fx, vm_store_context, state, trap_pc_and_fp, f) };
         Backtrace(frames)
     }
 
@@ -173,7 +174,7 @@ impl Backtrace {
                     &mut f,
                 )
             };
-            Self::trace_with_trap_state(vm_store_context, state, None, f)
+            Self::trace_with_trap_state(store.into(), vm_store_context, state, None, f)
         })
     }
 
@@ -256,6 +257,7 @@ impl Backtrace {
     /// only been called on the activations on the current thread's stack and
     /// the walk is incomplete.
     pub(crate) unsafe fn trace_with_trap_state(
+        fx: LibcallEffectsRef<'_>,
         vm_store_context: *const VMStoreContext,
         state: Option<&CallThreadState>,
         trap_pc_and_fp: Option<(usize, usize)>,
@@ -280,8 +282,8 @@ impl Backtrace {
             // Either there is no Wasm currently on the stack, or we exited Wasm
             // through the Wasm-to-host trampoline.
             None => unsafe {
-                let pc = *(*vm_store_context).last_wasm_exit_pc.get();
-                let fp = (*vm_store_context).last_wasm_exit_fp();
+                let pc = (*vm_store_context).last_wasm_exit_pc.get(fx);
+                let fp = (*vm_store_context).last_wasm_exit_fp(fx);
                 (pc, fp)
             },
         };
@@ -300,12 +302,12 @@ impl Backtrace {
         let (mut activation, activation_count) = unsafe {
             (
                 (
-                    *(*vm_store_context).stack_chain.get(),
+                    (*vm_store_context).stack_chain.get(fx),
                     last_wasm_exit_pc,
                     last_wasm_exit_fp,
-                    *(*vm_store_context).last_wasm_entry_fp.get(),
+                    (*vm_store_context).last_wasm_entry_fp.get(fx),
                 ),
-                *(*vm_store_context).activation_count.get(),
+                (*vm_store_context).activation_count.get(fx),
             )
         };
         let mut states = state
@@ -429,10 +431,11 @@ impl Backtrace {
         let mut activations = vec![];
         let vm_store_context = store.vm_store_context();
         tls::with(|state| unsafe {
-            let _ = Self::trace_with_trap_state(vm_store_context, state, None, |act| {
-                activations.push(act);
-                ControlFlow::Continue(())
-            });
+            let _ =
+                Self::trace_with_trap_state(store.into(), vm_store_context, state, None, |act| {
+                    activations.push(act);
+                    ControlFlow::Continue(())
+                });
         });
         activations
     }

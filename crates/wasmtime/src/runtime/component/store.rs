@@ -186,7 +186,7 @@ impl ComponentStoreData {
         let lazy_lenders = core::ptr::NonNull::from(&mut *self.lazy_lenders);
         // SAFETY: the buffer is boxed, so it stays put as long as `self` does,
         // which the caller guarantees.
-        unsafe { vm_store_context.set_lazy_lenders(lazy_lenders) }
+        unsafe { vm_store_context.set_lazy_lenders(&self.libcall_effects, lazy_lenders) }
     }
 
     /// Hook used just before a `Store` is dropped to dispose of anything
@@ -461,8 +461,9 @@ impl StoreOpaque {
         debug_assert!(self.concurrency_support());
         debug_assert!(
             !self
-                .vm_store_context_mut()
-                .current_thread_mut()
+                .vm_store_context()
+                .current_thread
+                .get(&*self)
                 .is_deferred()
         );
         self.concurrent_state_mut_without_forcing_current_thread()
@@ -547,8 +548,9 @@ impl StoreOpaque {
         // NB: this check must happen before anything calls `current_scope()`,
         // which is itself the call that forces the thread.
         if self
-            .vm_store_context_mut()
-            .current_thread_mut()
+            .vm_store_context()
+            .current_thread
+            .get(&*self)
             .is_deferred()
         {
             let store_id = self.id();
@@ -588,7 +590,7 @@ impl StoreOpaque {
         start: usize,
         end: usize,
     ) -> Result<()> {
-        debug_assert!(start <= end && end <= *self.vm_store_context_mut().lazy_lenders_len_mut());
+        debug_assert!(start <= end && end <= self.vm_store_context().lazy_lenders_len.get(&*self));
         let store_id = self.id();
         let (mut tables, _, lazy_lenders) =
             self.component_data_mut()

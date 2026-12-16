@@ -1,7 +1,7 @@
 use crate::error::OutOfMemory;
 use crate::prelude::*;
 use crate::runtime::vm::{
-    self, CallKind, InterpreterRef, SendSyncPtr, StoreBox, VMArrayCallHostFuncContext,
+    self, CallKind, Checked, InterpreterRef, SendSyncPtr, StoreBox, VMArrayCallHostFuncContext,
     VMCommonStackInformation, VMContext, VMFuncRef, VMFunctionImport, VMOpaqueContext,
     VMStoreContext, VmPtr,
 };
@@ -1593,7 +1593,11 @@ impl EntryStoreContext {
                 stack_pointer.saturating_sub(store.engine().config().max_wasm_stack);
             // SAFETY: the store is exclusively borrowed, so nothing else is
             // accessing its `VMStoreContext`.
-            let prev_stack = unsafe { *store.0.vm_store_context().stack_limit.get() };
+            let prev_stack = store
+                .0
+                .vm_store_context()
+                .stack_limit
+                .get(store.0.libcall_effects());
 
             // If this is a recursive call, e.g. our stack limit is already set,
             // then we may be able to keep the previous limit.
@@ -1707,30 +1711,30 @@ impl EntryStoreContext {
         // SAFETY: as above, for the field projections here.
         unsafe {
             if let Some(limit) = &mut self.stack_limit {
-                swap(&raw const (*cx).stack_limit, limit);
+                swap(Checked::storage_ptr(&raw const (*cx).stack_limit), limit);
             }
             swap(
-                &raw const (*cx).last_wasm_exit_pc,
+                Checked::storage_ptr(&raw const (*cx).last_wasm_exit_pc),
                 &mut self.last_wasm_exit_pc,
             );
             swap(
-                &raw const (*cx).last_wasm_exit_trampoline_fp,
+                Checked::storage_ptr(&raw const (*cx).last_wasm_exit_trampoline_fp),
                 &mut self.last_wasm_exit_trampoline_fp,
             );
             swap(
-                &raw const (*cx).last_wasm_entry_fp,
+                Checked::storage_ptr(&raw const (*cx).last_wasm_entry_fp),
                 &mut self.last_wasm_entry_fp,
             );
             swap(
-                &raw const (*cx).last_wasm_entry_sp,
+                Checked::storage_ptr(&raw const (*cx).last_wasm_entry_sp),
                 &mut self.last_wasm_entry_sp,
             );
             swap(
-                &raw const (*cx).last_wasm_entry_trap_handler,
+                Checked::storage_ptr(&raw const (*cx).last_wasm_entry_trap_handler),
                 &mut self.last_wasm_entry_trap_handler,
             );
             mem::swap(
-                &mut *UnsafeCell::raw_get(&raw const (*cx).stack_chain),
+                &mut *UnsafeCell::raw_get(Checked::storage_ptr(&raw const (*cx).stack_chain)),
                 &mut self.stack_chain,
             );
         }

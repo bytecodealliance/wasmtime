@@ -812,7 +812,7 @@ impl<T> Store<T> {
         let inner = StoreOpaque {
             _marker: marker::PhantomPinned,
             engine: engine.clone(),
-            vm_store_context: Default::default(),
+            vm_store_context: VMStoreContext::new(&libcall_effects),
             wasm_state,
             rr: Default::default(),
             #[cfg(feature = "stack-switching")]
@@ -862,7 +862,14 @@ impl<T> Store<T> {
 
         let store_data =
             <NonNull<ManuallyDrop<T>>>::from(&mut inner.data_no_provenance).cast::<()>();
-        inner.inner.vm_store_context.store_data = store_data.into();
+        let StoreOpaque {
+            vm_store_context,
+            libcall_effects,
+            ..
+        } = &mut inner.inner;
+        vm_store_context
+            .store_data
+            .set(&*libcall_effects, store_data.into());
 
         // SAFETY: `store_data` and the `VMStoreContext` beside it live in the
         // same boxed `StoreInner`, so neither outlives nor moves out from under
@@ -1473,7 +1480,13 @@ impl<T> StoreInner<T> {
         // invalidate that pointer, which would in turn invalidate any direct
         // `T` accesses that Wasm code makes via unsafe intrinsics.
         let data: *const ManuallyDrop<T> = &raw const self.data_no_provenance;
-        let provenance = self.inner.vm_store_context.store_data.as_ptr().cast::<T>();
+        let provenance = self
+            .inner
+            .vm_store_context
+            .store_data
+            .get(&self.inner.libcall_effects)
+            .as_ptr()
+            .cast::<T>();
         let ptr = provenance.with_addr(data.addr());
 
         // SAFETY: The pointer is non-null, points to our `T` data, and is valid
@@ -1493,7 +1506,13 @@ impl<T> StoreInner<T> {
     ) {
         // See the comments about provenance in `StoreInner::data` above.
         let data: *mut ManuallyDrop<T> = &raw mut self.data_no_provenance;
-        let provenance = self.inner.vm_store_context.store_data.as_ptr().cast::<T>();
+        let provenance = self
+            .inner
+            .vm_store_context
+            .store_data
+            .get(&self.inner.libcall_effects)
+            .as_ptr()
+            .cast::<T>();
         let ptr = provenance.with_addr(data.addr());
 
         // SAFETY: The pointer is non-null, points to our `T` data, and is valid
@@ -2016,6 +2035,16 @@ impl StoreOpaque {
         &mut self.vm_store_context
     }
 
+    /// Like `vm_store_context_mut`, but also borrows this store's libcall
+    /// effects slot, for checking accesses of the context's fields.
+    #[inline]
+    #[cfg(feature = "async")]
+    pub(crate) fn vm_store_context_mut_and_effects(
+        &mut self,
+    ) -> (&mut VMStoreContext, &LibcallEffectsSlot) {
+        (&mut self.vm_store_context, &self.libcall_effects)
+    }
+
     /// Hook invoked on every transfer of control from Wasm to the host,
     /// before any host code can observe what Wasm did: when a
     /// host-to-Wasm call returns (normally, or by unwinding or trapping)
@@ -2159,17 +2188,21 @@ impl StoreOpaque {
             self.engine().tunables().consume_fuel,
             "fuel is not configured in this store"
         );
-        let injected_fuel = unsafe { *self.vm_store_context.fuel_consumed.get() };
+        let injected_fuel = self.vm_store_context.fuel_consumed.get(self);
         Ok(get_fuel(injected_fuel, self.fuel_reserve))
     }
 
     pub(crate) fn refuel(&mut self) -> bool {
-        let injected_fuel = unsafe { &mut *self.vm_store_context.fuel_consumed.get() };
-        refuel(
-            injected_fuel,
+        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(&*self);
+        let refueled = refuel(
+            &mut injected_fuel,
             &mut self.fuel_reserve,
             self.fuel_yield_interval,
-        )
+        );
+        self.vm_store_context
+            .fuel_consumed
+            .set(&self.libcall_effects, injected_fuel);
+        refueled
     }
 
     pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
@@ -2177,13 +2210,16 @@ impl StoreOpaque {
             self.engine().tunables().consume_fuel,
             "fuel is not configured in this store"
         );
-        let injected_fuel = unsafe { &mut *self.vm_store_context.fuel_consumed.get() };
+        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(&*self);
         set_fuel(
-            injected_fuel,
+            &mut injected_fuel,
             &mut self.fuel_reserve,
             self.fuel_yield_interval,
             fuel,
         );
+        self.vm_store_context
+            .fuel_consumed
+            .set(&self.libcall_effects, injected_fuel);
         Ok(())
     }
 
@@ -2535,12 +2571,14 @@ at https://bytecodealliance.org/security.
         // on the stack, the Wasm will reload the new value once we
         // return into it.
         let current_epoch = self.engine().current_epoch();
-        let epoch_deadline = self.vm_store_context.epoch_deadline.get_mut();
-        *epoch_deadline = current_epoch.saturating_add(delta).min(u64::MAX - 1);
+        self.vm_store_context.epoch_deadline.set(
+            &self.libcall_effects,
+            current_epoch.saturating_add(delta).min(u64::MAX - 1),
+        );
     }
 
     pub(crate) fn get_epoch_deadline(&mut self) -> u64 {
-        *self.vm_store_context.epoch_deadline.get_mut()
+        self.vm_store_context.epoch_deadline.get(&*self)
     }
 
     #[inline]
@@ -3056,6 +3094,7 @@ mod tests {
                 .inner
                 .vm_store_context
                 .store_data
+                .get(&store.inner.inner.libcall_effects)
                 .as_ptr()
                 .cast::<u32>();
             unsafe { *ptr += 1 }

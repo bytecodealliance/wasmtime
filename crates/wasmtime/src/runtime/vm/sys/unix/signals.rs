@@ -1,6 +1,7 @@
 //! Trap handling on Unix based on POSIX signals.
 
 use crate::prelude::*;
+use crate::runtime::vm::libcall_effects::CheckedAggregate;
 use crate::runtime::vm::traphandlers::{TrapRegisters, TrapTest, tls};
 use std::cell::RefCell;
 use std::io;
@@ -171,7 +172,11 @@ unsafe extern "C" fn trap_handler(
         match test {
             TrapTest::NotWasm => {
                 if let Some(faulting_addr) = faulting_addr {
-                    let range = unsafe { &info.vm_store_context.get().as_ref().async_guard_range };
+                    let range = unsafe {
+                        &*CheckedAggregate::storage_ptr(
+                            &info.vm_store_context.get().as_ref().async_guard_range,
+                        )
+                    };
                     if range.start.addr() <= faulting_addr && faulting_addr < range.end.addr() {
                         abort_stack_overflow();
                     }

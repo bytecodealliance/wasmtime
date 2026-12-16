@@ -639,9 +639,10 @@ impl FiberResumeState {
             .unwrap_or(ptr::null_mut()..ptr::null_mut());
         let mut executor = self.executor;
         store.swap_executor(&mut executor);
-        let count = store.vm_store_context_mut().activation_count.get_mut();
-        let activation_count = *count;
-        *count += self.activation_count;
+        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        let activation_count = cx.activation_count.get(fx);
+        cx.activation_count
+            .set(fx, activation_count + self.activation_count);
         PriorFiberResumeState {
             tls,
             mpk,
@@ -668,16 +669,15 @@ impl StoreOpaque {
     /// Helper function to swap the `stack_limit` field in the `VMStoreContext`
     /// within this store.
     fn replace_stack_limit(&mut self, stack_limit: usize) -> usize {
-        mem::replace(
-            &mut self.vm_store_context_mut().stack_limit.get_mut(),
-            stack_limit,
-        )
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        cx.stack_limit.replace(fx, stack_limit)
     }
 
     /// Helper function to swap the `async_guard_range` field in the `VMStoreContext`
     /// within this store.
     fn replace_async_guard_range(&mut self, range: Range<*mut u8>) -> Range<*mut u8> {
-        mem::replace(&mut self.vm_store_context_mut().async_guard_range, range)
+        let (cx, fx) = self.vm_store_context_mut_and_effects();
+        mem::replace(cx.async_guard_range.get_mut(fx), range)
     }
 
     fn replace_current_suspend(
@@ -728,9 +728,9 @@ impl PriorFiberResumeState {
 
         // Any of this store's activations that are still around were pushed by
         // the fiber since it was resumed and were just popped into `tls`.
-        let count = store.vm_store_context_mut().activation_count.get_mut();
-        let activation_count = *count - self.activation_count;
-        *count = self.activation_count;
+        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        let activation_count = cx.activation_count.get(fx) - self.activation_count;
+        cx.activation_count.set(fx, self.activation_count);
 
         FiberResumeState {
             tls,

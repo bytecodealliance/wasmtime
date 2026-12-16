@@ -372,7 +372,8 @@ impl<T: 'static> Store<T> {
         let mut this = Store::try_new(engine, data)?;
         let store = this.as_context_mut().0;
         store.rr.session = Some(session);
-        store.vm_store_context_mut().recording = 1;
+        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        cx.recording.set(fx, 1);
         Ok(this)
     }
 
@@ -388,7 +389,8 @@ impl<T: 'static> Store<T> {
         ensure!(store.rr.recording(), "store is not recording");
         let flushed = store.rr_flush();
         let mut session = store.rr.session.take().unwrap();
-        store.vm_store_context_mut().recording = 0;
+        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        cx.recording.set(fx, 0);
         if let Some(e) = session.failure {
             return Err(e);
         }

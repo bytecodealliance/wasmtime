@@ -342,6 +342,7 @@ macro_rules! for_each_vm_type {
             // since it only knows the target's pointer width.
             #[repr(C, align(8))]
             #[snake_name = vm_store_context]
+            #[checked]
             pub struct VMStoreContext {
                 // NB: 64-bit integer fields are located first with pointer-sized fields
                 // trailing afterwards. That makes the offsets in this structure easier to

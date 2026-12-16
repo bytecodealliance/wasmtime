@@ -336,18 +336,21 @@ impl ResourceTables<'_> {
     ) -> Result<Option<u32>> {
         // A forced thread already has a `CallContext`, and anything recorded
         // here would never be promoted into it.
-        debug_assert!(vm_store_context.current_thread_mut().is_deferred());
+        let fx = self.libcall_effects;
+        debug_assert!(vm_store_context.current_thread.get(fx).is_deferred());
 
-        let lazy_lenders_len = vm_store_context.lazy_lenders_len_mut();
-        let Some(slot) = lazy_lenders.get_mut(*lazy_lenders_len) else {
+        let lazy_lenders_len = vm_store_context.lazy_lenders_len.get(fx);
+        let Some(slot) = lazy_lenders.get_mut(lazy_lenders_len) else {
             return Ok(None);
         };
         let rep = self
             .table_for_index(&index)
             .0
             .resource_lend_deferred(index)?;
-        *slot = VMResourceIndex::new(self.libcall_effects, index);
-        *lazy_lenders_len += 1;
+        *slot = VMResourceIndex::new(fx, index);
+        vm_store_context
+            .lazy_lenders_len
+            .set(fx, lazy_lenders_len + 1);
         Ok(Some(rep))
     }
 

@@ -27,9 +27,9 @@ pub unsafe fn compute_handler(
     // Get the state needed for a stack walk.
     let (exit_pc, exit_fp, entry_fp) = unsafe {
         (
-            *store.vm_store_context().last_wasm_exit_pc.get(),
-            store.vm_store_context().last_wasm_exit_fp(),
-            *store.vm_store_context().last_wasm_entry_fp.get(),
+            store.vm_store_context().last_wasm_exit_pc.get(&*store),
+            store.vm_store_context().last_wasm_exit_fp(&*store),
+            store.vm_store_context().last_wasm_entry_fp.get(&*store),
         )
     };
 
