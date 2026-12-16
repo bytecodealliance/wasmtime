@@ -3,92 +3,127 @@
 #
 # It generally has the syntax:
 #
-#     <label 0>:
-#       - <glob-path 0>
-#       - ...
-#       - <glob-path n>
-#     ...
-#     <label n>:
-#       - <glob-path 0>
-#       - ...
-#       - <glob-path n>
+#     <label>:
+#       - changed-files:
+#         - any-glob-to-any-file:
+#           - <glob-path 0>
+#           - ...
+#           - <glob-path n>
 #
 # See https://github.com/actions/labeler for details.
 #
 # Note that we keep the labels in alphabetical order below.
 
 "cranelift":
-  - "cranelift/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/**"
 
 "cranelift:area:machinst":
-  - "cranelift/codegen/src/machinst/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/codegen/src/machinst/**"
 
 "cranelift:area:aarch64":
-  - "cranelift/codegen/src/isa/aarch64/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/codegen/src/isa/aarch64/**"
 
 "cranelift:area:x64":
-  - "cranelift/codegen/src/isa/x64/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/codegen/src/isa/x64/**"
 
 "cranelift:docs":
-  - "cranelift/docs/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/docs/**"
 
 "cranelift:meta":
-  - "cranelift/codegen/meta/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/codegen/meta/**"
 
 "cranelift:module":
-  - "cranelift/faerie/**"
-  - "cranelift/module/**"
-  - "cranelift/object/**"
-  - "cranelift/simplejit/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/faerie/**"
+      - "cranelift/module/**"
+      - "cranelift/object/**"
+      - "cranelift/simplejit/**"
 
 "cranelift:wasm":
-  - "cranelift/wasm/**"
-  - "cranelift/wasmtests/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/wasm/**"
+      - "cranelift/wasmtests/**"
 
 "fuzzing":
-  - "crates/fuzzing/**"
-  - "fuzz/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/fuzzing/**"
+      - "fuzz/**"
 
 "isle":
-  - "cranelift/isle/**"
-  - "**.isle"
-  - "cranelift/codegen/src/isa/*/lower/isle.rs"
-  - "cranelift/codegen/src/isa/*/lower/isle/**"
-  - "cranelift/codegen/src/opts/*"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "cranelift/isle/**"
+      - "**/*.isle"
+      - "cranelift/codegen/src/isa/*/lower/isle.rs"
+      - "cranelift/codegen/src/isa/*/lower/isle/**"
+      - "cranelift/codegen/src/opts/*"
 
 "pulley":
-  - "pulley/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "pulley/**"
 
 "wasi":
-  - "crates/wasi/**"
-  - "crates/wiggle/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/wasi/**"
+      - "crates/wiggle/**"
 
 "wasmtime:api":
-  - "crates/wasmtime/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/wasmtime/**"
 
 "wasmtime:c-api":
-  - "crates/c-api/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/c-api/**"
 
 "wasmtime:config":
-  - "crates/wasmtime/src/config.rs"
-  - "crates/wasmtime/src/config/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/wasmtime/src/config.rs"
+      - "crates/wasmtime/src/config/**"
 
 "wasmtime:docs":
-  - "*.md"
-  - "docs/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "*.md"
+      - "docs/**"
 
 "wasmtime:ref-types":
-  - "crates/cranelift/src/gc.rs"
-  - "crates/cranelift/src/gc/**"
-  - "crates/wasmtime/src/runtime/gc.rs"
-  - "crates/wasmtime/src/runtime/gc/**"
-  - "crates/wasmtime/src/runtime/vm/gc.rs"
-  - "crates/wasmtime/src/runtime/vm/gc/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/cranelift/src/gc.rs"
+      - "crates/cranelift/src/gc/**"
+      - "crates/wasmtime/src/runtime/gc.rs"
+      - "crates/wasmtime/src/runtime/gc/**"
+      - "crates/wasmtime/src/runtime/vm/gc.rs"
+      - "crates/wasmtime/src/runtime/vm/gc/**"
 
 "winch":
-  - "winch/**"
-  - "crates/winch/**"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "winch/**"
+      - "crates/winch/**"
 
 "wizer":
-  - "crates/wizer/**"
-  - "src/commands/wizer.rs"
+  - changed-files:
+    - any-glob-to-any-file:
+      - "crates/wizer/**"
+      - "src/commands/wizer.rs"

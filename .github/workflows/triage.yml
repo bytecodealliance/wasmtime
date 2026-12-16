@@ -1,16 +1,22 @@
+# pull_request_target runs this workflow from the base branch with a write
+# token, even for PRs from forks. That is safe only because this job never
+# checks out or runs code from the PR. Keep it that way.
 name: "Issue / PR Triage"
 
 on:
-  schedule:
-    # Run pull request triage once an hour. Ideally, this would be on
-    # "labeled" types of pull request events, but that doesn't work if the pull
-    # request is from another fork. For example, see
-    # https://github.com/actions/labeler/issues/12
-    - cron: '42 * * * *'
+  issues:
+    types: [labeled]
+  pull_request_target:
+    types: [opened, reopened, synchronize, labeled]
 
-concurrency:
-  group: issue-triage
-  cancel-in-progress: true
+# Deliberately no `concurrency` group: runs only touch their own issue/PR, and
+# a group would cancel queued runs, dropping their labels and emailing whoever
+# added them (#12124).
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
 
 jobs:
   triage:
@@ -18,22 +24,105 @@ jobs:
     runs-on: ubuntu-latest
     steps:
 
-    # Automatically label PRs that touch certain directories with certain
-    # labels.
-    - uses: bytecodealliance/labeler@schedule-fork
-      with:
-        repo-token: "${{ secrets.GITHUB_TOKEN }}"
+    # Label PRs based on the paths they touch, per `.github/labeler.yml`.
+    - id: labeler
+      if: github.event_name == 'pull_request_target' && github.event.action != 'labeled'
+      uses: actions/labeler@v7.0.0
       continue-on-error: true
 
-    # @-mention people who are subscribed to a label when an issue/PR is given
-    # that label.
-    - uses: bytecodealliance/subscribe-to-label-action@v1.1.7
-      with:
-        repo-token: "${{ secrets.GITHUB_TOKEN }}"
+    # For each newly added label, @-mention its subscribers from
+    # `.github/subscribe-to-label.json` and post its message from
+    # `.github/label-messager.json`. Labels added by the labeler above don't
+    # trigger `labeled` events (GITHUB_TOKEN), so they're handled here too.
+    #
+    # The comment formats match those of the old
+    # bytecodealliance/{subscribe-to-label,label-messager}-action so we
+    # recognize and don't repeat comments made by either.
+    - if: github.event.action == 'labeled' || steps.labeler.outputs.new-labels != ''
+      uses: actions/github-script@v9.0.0
       continue-on-error: true
+      env:
+        NEW_LABELS: ${{ steps.labeler.outputs.new-labels }}
+      with:
+        script: |
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const labels = context.payload.label
+            ? [context.payload.label.name]
+            : process.env.NEW_LABELS.split(',').filter(l => l);
 
-    # Leave pre-determined comments on issues/PRs that are given a certain label.
-    - uses: bytecodealliance/label-messager-action@v1.1.1
-      with:
-        repo-token: "${{ secrets.GITHUB_TOKEN }}"
-      continue-on-error: true
+          const SUBSCRIBE = '.github/subscribe-to-label.json';
+          const MESSAGES = '.github/label-messager.json';
+
+          async function read(path) {
+            const { data } = await github.rest.repos.getContent({ owner, repo, path, ref: context.sha });
+            return Buffer.from(data.content, data.encoding).toString();
+          }
+
+          async function comment(lines) {
+            const body = lines.join('\n');
+            core.info(`Commenting on #${issue_number}:\n${body}`);
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+          }
+
+          const subscribed = new Set();
+          const messaged = new Set();
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+          for (const { user, body } of comments) {
+            if (user?.login !== 'github-actions[bot]') continue;
+            let m;
+            if (body.startsWith('#### Subscribe to Label Action') && (m = body.match(/labeled: (.*)/))) {
+              m[1].split(', ').forEach(l => subscribed.add(l.slice(1, -1)));
+            }
+            if ((m = body.match(/^#### Label Messager: (.*)/))) {
+              messaged.add(m[1]);
+            }
+          }
+
+          const toSubscribe = labels.filter(l => !subscribed.has(l));
+          const users = Object.entries(JSON.parse(await read(SUBSCRIBE)))
+            .map(([user, ls]) => [user, ls.filter(l => toSubscribe.includes(l)).sort()])
+            .filter(([, ls]) => ls.length > 0);
+          if (users.length > 0) {
+            await comment([
+              '#### Subscribe to Label Action',
+              '',
+              `cc ${users.map(([u]) => `@${u}`).sort().join(', ')}`,
+              '',
+              '<details>',
+              `This issue or pull request has been labeled: ${toSubscribe.map(l => `"${l}"`).sort().join(', ')}`,
+              '',
+              "Thus the following users have been cc'd because of the following labels:",
+              '',
+              users.map(([u, ls]) => `* ${u}: ${ls.join(', ')}`).sort().join('\n'),
+              '',
+              `To subscribe or unsubscribe from this label, edit the <code>${SUBSCRIBE}</code> configuration file.`,
+              '',
+              '[Learn more.](https://github.com/bytecodealliance/subscribe-to-label-action)',
+              '</details>',
+            ]);
+          }
+
+          const messages = JSON.parse(await read(MESSAGES));
+          for (const label of labels) {
+            const path = messages[label];
+            if (!path || messaged.has(label)) continue;
+            await comment([
+              `#### Label Messager: ${label}`,
+              '',
+              (await read(path)).trim(),
+              '',
+              '-'.repeat(80),
+              '',
+              '<details>',
+              '',
+              `To modify this label's message, edit the <code>${path}</code> file.`,
+              '',
+              'To add new label messages or remove existing label messages, edit the',
+              `<code>${MESSAGES}</code> configuration file.`,
+              '',
+              '[Learn more.](https://github.com/bytecodealliance/label-messager-action)',
+              '',
+              '</details>',
+            ]);
+          }
