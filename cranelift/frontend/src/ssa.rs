@@ -10,6 +10,7 @@
 use crate::Variable;
 use alloc::{vec, vec::Vec};
 use core::mem;
+use cranelift_codegen::FxHashMap;
 use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::entity::{EntityList, EntitySet, ListPool, SecondaryMap};
 use cranelift_codegen::ir::immediates::{Ieee16, Ieee32, Ieee64, Ieee128};
@@ -32,10 +33,9 @@ use cranelift_codegen::packed_option::PackedOption;
 /// can be declared.
 #[derive(Default)]
 pub struct SSABuilder {
-    // TODO: Consider a sparse representation rather than SecondaryMap-of-SecondaryMap.
     /// Records for every variable and for every relevant block, the last definition of
     /// the variable in the block.
-    variables: SecondaryMap<Variable, SecondaryMap<Block, PackedOption<Value>>>,
+    variables: SecondaryMap<Variable, FxHashMap<Block, Value>>,
 
     /// Variables whose bindings must be tracked for stack maps.
     stack_map_vars: EntitySet<Variable>,
@@ -215,14 +215,14 @@ impl SSABuilder {
     /// The SSA value is passed as an argument because it should be created with
     /// `ir::DataFlowGraph::append_result`.
     pub fn def_var(&mut self, var: Variable, val: Value, block: Block) {
-        self.variables[var][block] = PackedOption::from(val);
+        self.variables[var].insert(block, val);
         self.record_stack_map_binding(var, val);
     }
 
     /// Mark `var` as needing its bindings tracked for stack maps.
     pub fn mark_var_needs_stack_map(&mut self, var: Variable) {
         debug_assert!(
-            self.variables[var].values().all(|v| v.is_none()),
+            self.variables[var].is_empty(),
             "declare_var_needs_stack_map({var:?}) must be called before any \
              definition of the variable; otherwise earlier definitions are \
              silently omitted from stack maps"
@@ -280,7 +280,7 @@ impl SSABuilder {
     fn use_var_nonlocal(&mut self, func: &mut Function, var: Variable, ty: Type, mut block: Block) {
         // First, try Local Value Numbering (Algorithm 1 in the paper).
         // If the variable already has a known Value in this block, use that.
-        if let Some(val) = self.variables[var][block].expand() {
+        if let Some(val) = self.variables[var].get(&block).copied() {
             self.results.push(val);
             return;
         }
@@ -311,8 +311,8 @@ impl SSABuilder {
         debug_assert!(!self.stack_map_vars.contains(var) || self.stack_map_values.contains(val));
         let var_defs = &mut self.variables[var];
         while block != from {
-            debug_assert!(var_defs[block].is_none());
-            var_defs[block] = PackedOption::from(val);
+            let prev = var_defs.insert(block, val);
+            debug_assert!(prev.is_none());
             block = self.ssa_blocks[block].single_predecessor.unwrap();
         }
     }
@@ -355,7 +355,7 @@ impl SSABuilder {
                 break;
             }
             block = pred;
-            if let Some(val) = var_defs[block].expand() {
+            if let Some(val) = var_defs.get(&block).copied() {
                 self.results.push(val);
                 return (val, block);
             }
@@ -364,7 +364,7 @@ impl SSABuilder {
         // We've promised to return the most recent block where `var` was defined, but we didn't
         // find a usable definition. So create one.
         let val = func.dfg.append_block_param(block, ty);
-        var_defs[block] = PackedOption::from(val);
+        var_defs.insert(block, val);
         self.record_stack_map_binding(var, val);
 
         // Now every predecessor needs to pass its definition of this variable to the newly added
