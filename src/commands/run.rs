@@ -9,8 +9,6 @@ use crate::common::{Profile, RunCommon, RunTarget};
 use clap::Parser;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "debug")]
-use std::pin::Pin;
 use std::thread;
 use wasmtime::{
     Engine, Error, Func, Module, Result, Store, StoreLimits, Val, ValType, bail,
@@ -137,6 +135,16 @@ impl RunCommand {
     /// debugging (e.g., implicitly set `-D guest-debug=y`).
     #[cfg(feature = "debug")]
     pub(crate) fn debugger_run(&mut self) -> Result<Option<RunCommand>> {
+        Self::debugger_for(&mut self.run.common, &self.run.gdbstub)
+    }
+
+    /// Like `debugger_run`, for the debuggee's `common` options and its
+    /// `gdbstub` option, which `wasmtime replay` shares.
+    #[cfg(feature = "debug")]
+    pub(crate) fn debugger_for(
+        common: &mut wasmtime_cli_flags::CommonOptions,
+        gdbstub: &crate::common::GdbstubOption,
+    ) -> Result<Option<RunCommand>> {
         fn set_implicit_option(
             place: &str,
             name: &str,
@@ -156,8 +164,8 @@ impl RunCommand {
         // When -g is specified, set up the debugger path and args from
         // the built-in gdbstub component.
         #[cfg(feature = "gdbstub")]
-        let override_bytes = if let Some(addr) = self.run.gdbstub.as_deref() {
-            if self.run.common.debug.debugger.is_some() {
+        let override_bytes = if let Some(addr) = gdbstub.addr.as_deref() {
+            if common.debug.debugger.is_some() {
                 bail!("-g/--gdb cannot be combined with -Ddebugger=");
             }
             // Accept either a bare port number or a full address:port.
@@ -169,33 +177,36 @@ impl RunCommand {
                     .with_context(|| format!("invalid gdbstub address: `{addr}`"))?;
                 addr.to_string()
             };
-            self.run.common.debug.debugger = Some("<built-in gdbstub>".into());
-            self.run.common.debug.arg.push(addr);
+            common.debug.debugger = Some("<built-in gdbstub>".into());
+            common.debug.arg.push(addr);
             Some(gdbstub_component_artifact::gdbstub()?)
         } else {
             None
         };
         #[cfg(not(feature = "gdbstub"))]
-        let override_bytes = None;
+        let override_bytes = {
+            let _ = gdbstub;
+            None
+        };
 
-        if let Some(debugger_component_path) = self.run.common.debug.debugger.as_ref() {
+        if let Some(debugger_component_path) = common.debug.debugger.as_ref() {
             set_implicit_option(
                 "debuggee",
                 "guest_debug",
-                &mut self.run.common.debug.guest_debug,
+                &mut common.debug.guest_debug,
                 true,
             )?;
             set_implicit_option(
                 "debuggee",
                 "epoch_interruption",
-                &mut self.run.common.wasm.epoch_interruption,
+                &mut common.wasm.epoch_interruption,
                 true,
             )?;
 
             let mut debugger_run = RunCommand::try_parse_from(
                 ["run".into(), debugger_component_path.into()]
                     .into_iter()
-                    .chain(self.run.common.debug.arg.iter().map(OsString::from)),
+                    .chain(common.debug.arg.iter().map(OsString::from)),
             )?;
             debugger_run.module_bytes = override_bytes;
 
@@ -220,19 +231,19 @@ impl RunCommand {
                 "debugger",
                 "inherit_stdin",
                 &mut debugger_run.run.common.wasi.inherit_stdin,
-                self.run.common.debug.inherit_stdin.unwrap_or(false),
+                common.debug.inherit_stdin.unwrap_or(false),
             )?;
             set_implicit_option(
                 "debugger",
                 "inherit_stdout",
                 &mut debugger_run.run.common.wasi.inherit_stdout,
-                self.run.common.debug.inherit_stdout.unwrap_or(false),
+                common.debug.inherit_stdout.unwrap_or(false),
             )?;
             set_implicit_option(
                 "debugger",
                 "inherit_stderr",
                 &mut debugger_run.run.common.wasi.inherit_stderr,
-                self.run.common.debug.inherit_stderr.unwrap_or(false),
+                common.debug.inherit_stderr.unwrap_or(false),
             )?;
             Ok(Some(debugger_run))
         } else {
@@ -296,27 +307,6 @@ impl RunCommand {
 
             #[cfg(feature = "debug")]
             if let Some(mut debug_run) = debug_run {
-                let debug_engine = debug_run.new_engine()?;
-                let debug_main = debug_run.run.load_module(
-                    &debug_engine,
-                    debug_run.module_and_args[0].as_ref(),
-                    debug_run.module_bytes.as_ref().map(|v| &v[..]),
-                )?;
-                let (mut debug_store, debug_linker) =
-                    debug_run.new_store_and_linker(&debug_engine, &debug_main)?;
-
-                let debug_component = match debug_main {
-                    RunTarget::Core(_) => wasmtime::bail!(
-                        "Debugger component is a core module; only components are supported"
-                    ),
-                    RunTarget::Component(c) => c,
-                };
-                let mut debug_linker = match debug_linker {
-                    CliLinker::Core(_) => unreachable!(),
-                    CliLinker::Component(l) => l,
-                };
-                debug_run.add_debugger_api(&mut debug_linker)?;
-
                 // Pre-register the main module on the debuggee store
                 // so that `debug_all_modules()` returns it before any
                 // Wasm executes. This lets the debugger see modules
@@ -331,35 +321,27 @@ impl RunCommand {
                     }
                 }
 
-                debug_run
-                    .invoke_debugger(
-                        &mut debug_store,
-                        &debug_component,
-                        &mut debug_linker,
-                        store,
-                        move |store| {
-                            Box::pin(async move {
-                                let engine_clone = store.engine().clone();
-                                let cancel =
-                                    std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                                let cancel_clone = cancel.clone();
-                                let epoch_thread = thread::spawn(move || {
-                                    while !cancel_clone.load(std::sync::atomic::Ordering::Relaxed) {
-                                        thread::sleep(std::time::Duration::from_millis(1));
-                                        engine_clone.increment_epoch();
-                                    }
-                                });
-                                self.instantiate_and_run(&engine, &mut linker, &main, store)
-                                    .await?;
-                                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                                epoch_thread
-                                    .join()
-                                    .map_err(|_| wasmtime::Error::msg("epoch thread panicked"))?;
-                                Ok(())
-                            })
-                        },
-                    )
-                    .await?;
+                let debuggee = wasmtime_debugger::Debuggee::new(store, move |store| {
+                    Box::pin(async move {
+                        let engine_clone = store.engine().clone();
+                        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        let cancel_clone = cancel.clone();
+                        let epoch_thread = thread::spawn(move || {
+                            while !cancel_clone.load(std::sync::atomic::Ordering::Relaxed) {
+                                thread::sleep(std::time::Duration::from_millis(1));
+                                engine_clone.increment_epoch();
+                            }
+                        });
+                        self.instantiate_and_run(&engine, &mut linker, &main, store)
+                            .await?;
+                        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        epoch_thread
+                            .join()
+                            .map_err(|_| wasmtime::Error::msg("epoch thread panicked"))?;
+                        Ok(())
+                    })
+                });
+                debug_run.run_debugger(debuggee, None).await?;
                 return Ok(());
             }
 
@@ -955,28 +937,40 @@ impl RunCommand {
         }
     }
 
-    /// Invoke a debugger component with a debuggee.
+    /// Runs this command, a debugger component, against `debuggee`.
     ///
-    /// The debugger runs in `store` (using run's `Host`), while the
-    /// debuggee wraps an arbitrary store type `T` and body closure.
+    /// The debugger runs in its own store (using run's `Host`), while the
+    /// debuggee wraps an arbitrary store type `T`. `output` handles the output
+    /// of a replay (see `wasmtime_debugger::add_debuggee`).
     #[cfg(feature = "debug")]
-    pub(crate) async fn invoke_debugger<
-        T: Send + 'static,
-        F: FnOnce(&mut Store<T>) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>>
-            + Send
-            + 'static,
-    >(
-        &self,
-        store: &mut Store<Host>,
-        component: &wasmtime::component::Component,
-        linker: &mut wasmtime::component::Linker<Host>,
-        debuggee_host: Store<T>,
-        body: F,
+    pub(crate) async fn run_debugger<T: Send + 'static>(
+        &mut self,
+        debuggee: wasmtime_debugger::Debuggee<T>,
+        output: Option<wasmtime_debugger::OutputHandler>,
     ) -> Result<()> {
-        let instance = linker.instantiate_async(&mut *store, component).await?;
-        let command = wasmtime_debugger::DebuggerComponent::new(&mut *store, &instance)?;
-        let debuggee = wasmtime_debugger::Debuggee::new(debuggee_host, body);
-        let debuggee = wasmtime_debugger::add_debuggee(store.data_mut().ctx().table, debuggee)?;
+        let engine = self.new_engine()?;
+        let main = self.run.load_module(
+            &engine,
+            self.module_and_args[0].as_ref(),
+            self.module_bytes.as_ref().map(|v| &v[..]),
+        )?;
+        let (mut store, linker) = self.new_store_and_linker(&engine, &main)?;
+        let component = match main {
+            RunTarget::Core(_) => wasmtime::bail!(
+                "Debugger component is a core module; only components are supported"
+            ),
+            RunTarget::Component(c) => c,
+        };
+        let mut linker = match linker {
+            CliLinker::Core(_) => unreachable!(),
+            CliLinker::Component(l) => l,
+        };
+        self.add_debugger_api(&mut linker)?;
+
+        let instance = linker.instantiate_async(&mut store, &component).await?;
+        let command = wasmtime_debugger::DebuggerComponent::new(&mut store, &instance)?;
+        let debuggee =
+            wasmtime_debugger::add_debuggee(store.data_mut().ctx().table, debuggee, output)?;
         {
             // Manually construct a borrow -- wasmtime-wit-bindgen
             // generates code that consumes the `Resource<T>` for
@@ -986,7 +980,7 @@ impl RunCommand {
             let args = self.compute_argv()?;
             command
                 .bytecodealliance_wasmtime_debugger()
-                .call_debug(&mut *store, borrowed, &args)
+                .call_debug(&mut store, borrowed, &args)
                 .await?;
         }
         let mut debuggee = store.data_mut().ctx().table.delete(debuggee)?;
