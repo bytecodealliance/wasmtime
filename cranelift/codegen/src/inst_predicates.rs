@@ -14,6 +14,7 @@ pub(crate) fn has_memory_fence_semantics(op: Opcode) -> bool {
         | Opcode::AtomicStore
         | Opcode::Fence
         | Opcode::StackSwitch
+        | Opcode::InterruptPoll
         | Opcode::Debugtrap
         | Opcode::SequencePoint => true,
         _ => false,

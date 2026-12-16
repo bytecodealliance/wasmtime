@@ -1128,7 +1128,6 @@ impl DataFlowGraph {
         if has_memory_fence_semantics(opcode)
             || opcode.is_return()
             || opcode.can_trap()
-            || opcode == ir::Opcode::InterruptPoll
             || memflags.is_some_and(|f| f.volatile() || f.trap_code().is_some())
             || sig.is_some_and(|s| s.traps || s.throws)
         {
@@ -1188,7 +1187,6 @@ impl DataFlowGraph {
         let data = &self.insts[inst];
         let opcode = data.opcode();
         opcode.can_trap()
-            || opcode == ir::Opcode::InterruptPoll
             || data.memflags_trap_code(self).is_some()
             || self.call_signature_data(data).is_some_and(|sig| sig.traps)
     }
