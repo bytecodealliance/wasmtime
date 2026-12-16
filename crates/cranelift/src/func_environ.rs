@@ -1611,6 +1611,17 @@ pub(crate) struct WasmEntities {
     /// `ir::SigRef` in the Cranelift function we are building.
     pub(crate) sig_refs: SecondaryMap<ModuleInternedTypeIndex, PackedOption<ir::SigRef>>,
 
+    /// Like `sig_refs`, but for calls to FACT intrinsics whose signatures are
+    /// narrowed to their libcall's declared effects; see `call_sig_ref`.
+    #[cfg(feature = "component-model")]
+    pub(crate) narrowed_sig_refs: std::collections::HashMap<
+        (
+            wasmtime_environ::component::ComponentBuiltinFunctionIndex,
+            ModuleInternedTypeIndex,
+        ),
+        ir::SigRef,
+    >,
+
     /// Map from a defined Wasm function index to its associated function
     /// reference in the Cranelift function we are building.
     pub(crate) defined_func_refs: SecondaryMap<DefinedFuncIndex, PackedOption<ir::FuncRef>>,
@@ -1676,6 +1687,41 @@ impl FuncEnvironment<'_> {
         ty: TypeIndex,
     ) -> ir::SigRef {
         let ty = self.module.types[ty].unwrap_module_type_index();
+        self.get_or_create_interned_sig_ref(func, ty)
+    }
+
+    /// Get the signature for a direct call to `callee`, of Wasm type `ty`.
+    ///
+    /// Calls share one signature per Wasm type, except that a call to a FACT
+    /// intrinsic whose out-of-line libcall declares its effects gets its own
+    /// signature, narrowed to those effects.
+    pub(crate) fn call_sig_ref(
+        &mut self,
+        func: &mut ir::Function,
+        callee: FuncIndex,
+        ty: ModuleInternedTypeIndex,
+    ) -> ir::SigRef {
+        #[cfg(feature = "component-model")]
+        if let Some(KnownFunc::FactIntrinsic(intrinsic)) =
+            self.translation.known_imported_functions[callee].as_ref()
+            && let Some(libcall) = intrinsic.libcall()
+            && let effects = libcall.effects()
+            && effects.writes.is_some()
+        {
+            if let Some(sig_ref) = self.entities.narrowed_sig_refs.get(&(libcall, ty)) {
+                return *sig_ref;
+            }
+            let wasm_func_ty = self.types[ty].unwrap_func();
+            let mut sig = crate::wasm_call_signature(self.isa, wasm_func_ty, &self.tunables);
+            self.alias_regions
+                .narrow_libcall_signature(func, &mut sig, *effects);
+            let sig_ref = func.import_signature(sig);
+            self.sig_ref_to_ty[sig_ref] = Some(wasm_func_ty);
+            self.entities
+                .narrowed_sig_refs
+                .insert((libcall, ty), sig_ref);
+            return sig_ref;
+        }
         self.get_or_create_interned_sig_ref(func, ty)
     }
 

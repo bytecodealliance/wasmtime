@@ -59,6 +59,23 @@ pub enum FactInlineIntrinsic {
     Component(crate::component::FactComponentIntrinsic),
 }
 
+impl FactInlineIntrinsic {
+    /// The component libcall that this intrinsic reaches, through its
+    /// trampoline, when it is called out of line rather than lowered inline.
+    #[cfg(feature = "component-model")]
+    pub fn libcall(&self) -> Option<crate::component::ComponentBuiltinFunctionIndex> {
+        use crate::component::{ComponentBuiltinFunctionIndex, FactComponentIntrinsic};
+        match self {
+            Self::EnterSyncCall => Some(ComponentBuiltinFunctionIndex::enter_sync_call()),
+            Self::ExitSyncCall => Some(ComponentBuiltinFunctionIndex::exit_sync_call()),
+            Self::Trap(_) => None,
+            Self::Component(FactComponentIntrinsic::ResourceTransferBorrowToOwner { .. }) => {
+                Some(ComponentBuiltinFunctionIndex::resource_transfer_borrow_to_owner())
+            }
+        }
+    }
+}
+
 /// A statically-known function import.
 #[derive(Clone, Debug)]
 pub enum KnownFunc {
