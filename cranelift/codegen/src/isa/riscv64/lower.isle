@@ -104,14 +104,7 @@
 
 ;; I128 cases
 (rule 7 (lower (iadd $I128 x y))
-  (let ((low XReg (rv_add (value_regs_get x 0) (value_regs_get y 0)))
-        ;; compute carry.
-        (carry XReg (rv_sltu low (value_regs_get y 0)))
-        ;;
-        (high_tmp XReg (rv_add (value_regs_get x 1) (value_regs_get y 1)))
-        ;; add carry.
-        (high XReg (rv_add high_tmp carry)))
-    (value_regs low high)))
+  (add_i128 x y))
 
 ;; SIMD Vectors
 (rule 8 (lower (iadd (ty_supported_vec ty) x y))
@@ -378,37 +371,99 @@
 (rule (lower i @ (ssub_overflow_bin (fits_in_64 ty) x y b))
       (lower_carry (second_result_used i) ty (AluOPRRR.Sub) (ExtendOp.Signed) x y (carry_bit b)))
 
-;;;; Rules for uadd_overflow ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;; Rules for `{u,s}{add,sub}_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; For i64, we can use the fact that if a + b < a, then overflow occurred
-(rule 0 (lower (uadd_overflow $I64 x y))
-  (let ((sum XReg (rv_add x y))
-        (overflow XReg (rv_sltu sum x)))
-    (output_pair sum overflow)))
+(decl add_i128 (ValueRegs ValueRegs) ValueRegs)
+(rule (add_i128 x y)
+      (let ((low XReg (rv_add (value_regs_get x 0) (value_regs_get y 0)))
+            (carry XReg (rv_sltu low (value_regs_get y 0)))
+            (high_tmp XReg (rv_add (value_regs_get x 1) (value_regs_get y 1)))
+            (high XReg (rv_add high_tmp carry)))
+        (value_regs low high)))
 
-;; i32 case (on RV64 use addw to detect 32-bit overflow correctly)
-(rule 1 (lower (uadd_overflow $I32 x y))
-  (let ((x64 XReg (zext x))
-        (y64 XReg (zext y))
-        (sum XReg (rv_add x64 y64))
-        (overflow XReg (rv_srli sum (imm12_const 32))))
-    (output_pair sum overflow)))
+(decl lower_overflow (bool Type AluOPRRR ExtendOp Value Value) InstOutput)
 
-;; For i128, we need to handle the high and low parts separately
-(rule 2 (lower (uadd_overflow $I128 x y))
-  (let ((x_regs ValueRegs x)
-        (y_regs ValueRegs y)
-        (x_lo XReg (value_regs_get x_regs 0))
-        (x_hi XReg (value_regs_get x_regs 1))
-        (y_lo XReg (value_regs_get y_regs 0))
-        (y_hi XReg (value_regs_get y_regs 1))
-        (sum_lo XReg (rv_add x_lo y_lo))
-        (carry XReg (rv_sltu sum_lo x_lo))
-        (sum_hi XReg (rv_add x_hi y_hi))
-        (sum_hi_with_carry XReg (rv_add sum_hi carry))
-        (overflow XReg (rv_or (rv_sltu sum_hi_with_carry x_hi)
-                              (rv_and carry (rv_seqz (rv_xor sum_hi_with_carry x_hi))))))
-    (output_pair (value_regs sum_lo sum_hi_with_carry) overflow)))
+(rule (lower_overflow false (fits_in_64 _) op _ x y)
+      (output_pair (alu_rrr op x y) (value_regs_invalid)))
+(rule 1 (lower_overflow false $I128 (AluOPRRR.Add) _ x y)
+      (output_pair (add_i128 x y) (value_regs_invalid)))
+(rule 1 (lower_overflow false $I128 (AluOPRRR.Sub) _ x y)
+      (output_pair (sub_i128 x y) (value_regs_invalid)))
+
+;; Zero-extend narrow inputs to clear undefined upper bits; the sum or
+;; difference fits in XLEN.
+(rule (lower_overflow true (fits_in_32 ty) (AluOPRRR.Add) (ExtendOp.Zero) x y)
+      (let ((r XReg (rv_add (zext x) (zext y))))
+        (output_pair r (rv_srli r (imm_from_bits (ty_bits ty))))))
+(rule (lower_overflow true (fits_in_32 _) (AluOPRRR.Sub) (ExtendOp.Zero) x y)
+      (let ((r XReg (rv_sub (zext x) (zext y))))
+        (output_pair r (rv_slt r (zero_reg)))))
+
+(rule 1 (lower_overflow true $I64 (AluOPRRR.Add) (ExtendOp.Zero) x y)
+      (let ((r XReg (rv_add x y)))
+        (output_pair r (rv_sltu r x))))
+(rule 1 (lower_overflow true $I64 (AluOPRRR.Sub) (ExtendOp.Zero) x y)
+      (let ((r XReg (rv_sub x y)))
+        (output_pair r (rv_sltu x y))))
+
+;; Either high-word step can overflow when folding in the low-word carry or
+;; borrow.
+(rule 1 (lower_overflow true $I128 (AluOPRRR.Add) (ExtendOp.Zero) x y)
+      (let ((x_regs ValueRegs x)
+            (y_regs ValueRegs y)
+            (x_lo XReg (value_regs_get x_regs 0))
+            (x_hi XReg (value_regs_get x_regs 1))
+            (y_lo XReg (value_regs_get y_regs 0))
+            (y_hi XReg (value_regs_get y_regs 1))
+            (r_lo XReg (rv_add x_lo y_lo))
+            (carry XReg (rv_sltu r_lo x_lo))
+            (sum_hi XReg (rv_add x_hi y_hi))
+            (r_hi XReg (rv_add sum_hi carry))
+            (of XReg (rv_or (rv_sltu sum_hi x_hi) (rv_sltu r_hi sum_hi))))
+        (output_pair (value_regs r_lo r_hi) of)))
+(rule 1 (lower_overflow true $I128 (AluOPRRR.Sub) (ExtendOp.Zero) x y)
+      (let ((x_regs ValueRegs x)
+            (y_regs ValueRegs y)
+            (x_lo XReg (value_regs_get x_regs 0))
+            (x_hi XReg (value_regs_get x_regs 1))
+            (y_lo XReg (value_regs_get y_regs 0))
+            (y_hi XReg (value_regs_get y_regs 1))
+            (r_lo XReg (rv_sub x_lo y_lo))
+            (borrow XReg (rv_sltu x_lo y_lo))
+            (diff_hi XReg (rv_sub x_hi y_hi))
+            (r_hi XReg (rv_sub diff_hi borrow))
+            (of XReg (rv_or (rv_sltu x_hi y_hi) (rv_sltu diff_hi borrow))))
+        (output_pair (value_regs r_lo r_hi) of)))
+
+;; Narrow signed addition and subtraction can operate directly on unextended
+;; registers because upper bits do not propagate into the sign bit. For i128,
+;; signed overflow depends only on the high-word input and final result signs.
+(rule (lower_overflow true (fits_in_64 ty) op (ExtendOp.Signed) x y)
+      (let ((r XReg (alu_rrr op x y)))
+        (output_pair r (signed_overflow_bit ty op x y r))))
+(rule 1 (lower_overflow true $I128 (AluOPRRR.Add) (ExtendOp.Signed) x y)
+      (let ((x_regs ValueRegs x)
+            (y_regs ValueRegs y)
+            (r ValueRegs (add_i128 x_regs y_regs))
+            (of XReg (signed_overflow_bit $I64 (AluOPRRR.Add)
+                       (value_regs_get x_regs 1) (value_regs_get y_regs 1) (value_regs_get r 1))))
+        (output_pair r of)))
+(rule 1 (lower_overflow true $I128 (AluOPRRR.Sub) (ExtendOp.Signed) x y)
+      (let ((x_regs ValueRegs x)
+            (y_regs ValueRegs y)
+            (r ValueRegs (sub_i128 x_regs y_regs))
+            (of XReg (signed_overflow_bit $I64 (AluOPRRR.Sub)
+                       (value_regs_get x_regs 1) (value_regs_get y_regs 1) (value_regs_get r 1))))
+        (output_pair r of)))
+
+(rule (lower i @ (uadd_overflow ty x y))
+      (lower_overflow (second_result_used i) ty (AluOPRRR.Add) (ExtendOp.Zero) x y))
+(rule (lower i @ (sadd_overflow ty x y))
+      (lower_overflow (second_result_used i) ty (AluOPRRR.Add) (ExtendOp.Signed) x y))
+(rule (lower i @ (usub_overflow ty x y))
+      (lower_overflow (second_result_used i) ty (AluOPRRR.Sub) (ExtendOp.Zero) x y))
+(rule (lower i @ (ssub_overflow ty x y))
+      (lower_overflow (second_result_used i) ty (AluOPRRR.Sub) (ExtendOp.Signed) x y))
 
 ;;;; Rules for `isub` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Base case, simply subtracting things in registers.
