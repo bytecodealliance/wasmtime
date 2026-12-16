@@ -37,9 +37,8 @@ workflows:
         - 'actions/cache@v5.1.0'
         - 'actions/checkout@v7.0.1'
     '.github/workflows/triage.yml':
-        - 'bytecodealliance/label-messager-action@v1.1.1'
-        - 'bytecodealliance/labeler@schedule-fork'
-        - 'bytecodealliance/subscribe-to-label-action@v1.1.7'
+        - 'actions/github-script@v9.0.0'
+        - 'actions/labeler@v7.0.0'
 dependencies:
     'abrown/install-vtune-action@v3':
         ref: 'v3'
@@ -98,6 +97,11 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
+    'actions/labeler@v7.0.0':
+        ref: 'v7.0.0'
+        commit: 'sha1-bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13'
+        owner_id: 44036562
+        repo_id: 177139928
     'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f':
         ref: 'v7.0.0'
         commit: 'sha1-bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
@@ -120,21 +124,6 @@ dependencies:
         commit: 'sha1-fea78b8d4730f7c6a9d44cd322b70053eb056740'
         owner_id: 54038801
         repo_id: 1460662135
-    'bytecodealliance/label-messager-action@v1.1.1':
-        ref: 'v1.1.1'
-        commit: 'sha1-2f83571c7af396405ff3bad7777b187b9dd60f88'
-        owner_id: 54038801
-        repo_id: 459361196
-    'bytecodealliance/labeler@schedule-fork':
-        ref: 'schedule-fork'
-        commit: 'sha1-f6157f32fa13c4d01e14d3df38d4b6e17e36eb5f'
-        owner_id: 54038801
-        repo_id: 246648113
-    'bytecodealliance/subscribe-to-label-action@v1.1.7':
-        ref: 'v1.1.7'
-        commit: 'sha1-f669a502948c4667f8db07a79e9c5c87b7852e0b'
-        owner_id: 54038801
-        repo_id: 246391531
     'docker/setup-buildx-action@v4.4.1':
         ref: 'v4.4.1'
         commit: 'sha1-f87e5991a6d7451dcb8d9637bfbc97413f497069'
