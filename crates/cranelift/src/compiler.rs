@@ -84,6 +84,9 @@ pub struct Compiler {
     // Note that `CompilerContext` is quite large so the `Box` here is intended
     // to ensure that this can be efficiently removed/added from this list.
     contexts: Mutex<Vec<Box<CompilerContext>>>,
+    // Contexts beyond this many are dropped instead of pooled, so that peak
+    // memory scales with compilation parallelism, not function count.
+    max_pooled_contexts: usize,
     isa: OwnedTargetIsa,
     emit_debug_checks: bool,
     linkopts: LinkOptions,
@@ -140,6 +143,7 @@ impl Compiler {
         let _ = wmemcheck;
         Compiler {
             contexts: Default::default(),
+            max_pooled_contexts: std::thread::available_parallelism().map_or(1, |n| n.get()),
             tunables,
             isa,
             emit_debug_checks,
@@ -2358,7 +2362,10 @@ impl FunctionCompiler<'_> {
             }
         }
 
-        self.compiler.contexts.lock().unwrap().push(self.cx);
+        let mut contexts = self.compiler.contexts.lock().unwrap();
+        if contexts.len() < self.compiler.max_pooled_contexts {
+            contexts.push(self.cx);
+        }
 
         Ok(compiled_function)
     }
