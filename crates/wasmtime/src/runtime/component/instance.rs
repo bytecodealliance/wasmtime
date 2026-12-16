@@ -381,9 +381,8 @@ impl Instance {
         ty: TypeResourceTableIndex,
         rep: u32,
     ) -> Result<u32> {
-        store
-            .component_resource_tables(Some(self))?
-            .resource_new(VMTypedResource::component(ty, rep))
+        let mut tables = store.component_resource_tables(Some(self))?;
+        tables.resource_new(VMTypedResource::component(tables.libcall_effects, ty, rep))
     }
 
     /// Implementation of the `resource.rep` intrinsic for `i32`
@@ -451,7 +450,7 @@ impl Instance {
     ) -> Result<u32> {
         let mut tables = store.component_resource_tables(Some(self))?;
         let rep = tables.resource_lift_own(TypedResourceIndex::Component { ty: src, index })?;
-        tables.resource_lower_own(VMTypedResource::component(dst, rep))
+        tables.resource_lower_own(VMTypedResource::component(tables.libcall_effects, dst, rep))
     }
 
     pub(crate) fn resource_transfer_borrow(
@@ -470,7 +469,7 @@ impl Instance {
         // forced anyway.
         let mut tables = store.component_resource_tables(Some(self))?;
         let rep = tables.resource_lift_borrow(TypedResourceIndex::Component { ty: src, index })?;
-        tables.resource_lower_borrow(VMTypedResource::component(dst, rep))
+        tables.resource_lower_borrow(VMTypedResource::component(tables.libcall_effects, dst, rep))
     }
 
     /// Variant of `resource_transfer_borrow` for when the destination instance
@@ -739,6 +738,7 @@ impl<'a> Instantiator<'a> {
             try_new::<Arc<_>>(imported_resources)?,
             imports,
             store.traitobj(),
+            store.libcall_effects(),
         )?;
         let id = store.store_data_mut().push_component_instance(instance)?;
 

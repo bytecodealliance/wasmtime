@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::runtime::vm::component::{
     ComponentInstance, CurrentScope, HandleCounter, HandleTable, ResourceTables,
 };
-use crate::runtime::vm::{CallKind, VMFuncRef};
+use crate::runtime::vm::{CallKind, LibcallEffectsSlot, VMFuncRef};
 use crate::store::{StoreId, StoreOpaque};
 use alloc::sync::Arc;
 use core::pin::Pin;
@@ -383,6 +383,7 @@ pub struct LiftContext<'a> {
     host_table: &'a mut HandleTable,
     handle_counter: &'a mut HandleCounter,
     host_resource_data: &'a mut HostResourceData,
+    libcall_effects: &'a LibcallEffectsSlot,
 
     task_state: &'a mut ComponentTaskState,
 
@@ -423,7 +424,7 @@ impl<'a> LiftContext<'a> {
         // at this time.
         let memory =
             instance_handle.options_memory(unsafe { &*(store as *const StoreOpaque) }, options);
-        let (task_state, host_table, handle_counter, host_resource_data, instance) =
+        let (task_state, host_table, handle_counter, host_resource_data, libcall_effects, instance) =
             store.lift_context_parts(instance_handle);
         let (component, instance) = instance.component_and_self();
 
@@ -439,6 +440,7 @@ impl<'a> LiftContext<'a> {
             host_table,
             handle_counter,
             host_resource_data,
+            libcall_effects,
             hostcall_fuel,
         })
     }
@@ -545,6 +547,7 @@ impl<'a> LiftContext<'a> {
     fn resource_tables(&mut self) -> HostResourceTables<'_> {
         HostResourceTables::from_parts(
             ResourceTables {
+                libcall_effects: self.libcall_effects,
                 host_table: self.host_table,
                 handle_counter: self.handle_counter,
                 task_state: self.task_state,

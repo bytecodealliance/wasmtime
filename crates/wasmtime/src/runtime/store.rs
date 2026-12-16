@@ -803,7 +803,7 @@ impl<T> Store<T> {
     /// details on Wasmtime's out-of-memory handling.
     pub fn try_new(engine: &Engine, data: T) -> Result<Self> {
         let libcall_effects = LibcallEffectsSlot::new()?;
-        let store_data = StoreData::new(engine)?;
+        let store_data = StoreData::new(engine, &libcall_effects)?;
         log::trace!("creating new store {:?}", store_data.id());
 
         let pkey = engine.allocator().next_available_pkey();

@@ -12,6 +12,7 @@ use crate::module::ModuleRegistry;
 use crate::runtime::component::concurrent::ConcurrentInstanceState;
 use crate::runtime::component::{ComponentInstanceId, RuntimeInstance};
 use crate::runtime::vm::instance::{InstanceLayout, OwnedInstance, OwnedVMContext};
+use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, LibcallEffectsSlot};
 use crate::runtime::vm::vmcontext::VMFunctionBody;
 use crate::runtime::vm::vmcontext::VMLazyThread;
 use crate::runtime::vm::{
@@ -58,33 +59,39 @@ impl VMResourceIndex {
 
     /// A slot that holds no recorded lend.
     pub(crate) const EMPTY: VMResourceIndex = VMResourceIndex {
-        ty: Self::HOST,
-        index: 0,
+        ty: Checked::new_const(Self::HOST),
+        index: Checked::new_const(0),
     };
 
-    /// Converts `index` into its JIT-visible form.
-    pub(crate) fn new(index: TypedResourceIndex) -> VMResourceIndex {
+    /// Converts `index` into its JIT-visible form, for `store`.
+    pub(crate) fn new<'a>(
+        store: impl Into<LibcallEffectsRef<'a>>,
+        index: TypedResourceIndex,
+    ) -> VMResourceIndex {
+        let store = store.into();
         match index {
             TypedResourceIndex::Host(index) => VMResourceIndex {
-                ty: Self::HOST,
-                index,
+                ty: Checked::new(store, Self::HOST),
+                index: Checked::new(store, index),
             },
             TypedResourceIndex::Component { ty, index } => {
                 debug_assert_ne!(ty.as_u32(), Self::HOST);
                 VMResourceIndex {
-                    ty: ty.as_u32(),
-                    index,
+                    ty: Checked::new(store, ty.as_u32()),
+                    index: Checked::new(store, index),
                 }
             }
         }
     }
 
-    /// Inverse of `new`.
-    pub(crate) fn get(&self) -> TypedResourceIndex {
-        match self.ty {
-            Self::HOST => TypedResourceIndex::Host(self.index),
+    /// Inverse of `new`, for an index that `store` owns.
+    pub(crate) fn get<'a>(&self, store: impl Into<LibcallEffectsRef<'a>>) -> TypedResourceIndex {
+        let store = store.into();
+        let index = self.index.get(store);
+        match self.ty.get(store) {
+            Self::HOST => TypedResourceIndex::Host(index),
             ty => TypedResourceIndex::Component {
-                index: self.index,
+                index,
                 ty: TypeResourceTableIndex::from_u32(ty),
             },
         }
@@ -100,25 +107,37 @@ impl VMTypedResource {
     /// `TypeResourceTableIndex`.
     const HOST: u32 = u32::MAX;
 
-    /// A resource defined by the host.
-    pub(crate) fn host(rep: u32) -> VMTypedResource {
+    /// A resource defined by the host, for `store`.
+    pub(crate) fn host<'a>(store: impl Into<LibcallEffectsRef<'a>>, rep: u32) -> VMTypedResource {
+        let store = store.into();
         VMTypedResource {
-            ty: Self::HOST,
-            rep,
+            ty: Checked::new(store, Self::HOST),
+            rep: Checked::new(store, rep),
         }
     }
 
-    /// A resource of type `ty` defined within a component.
-    pub(crate) fn component(ty: TypeResourceTableIndex, rep: u32) -> VMTypedResource {
+    /// A resource of type `ty` defined within a component, for `store`.
+    pub(crate) fn component<'a>(
+        store: impl Into<LibcallEffectsRef<'a>>,
+        ty: TypeResourceTableIndex,
+        rep: u32,
+    ) -> VMTypedResource {
+        let store = store.into();
         let ty = ty.as_u32();
         debug_assert_ne!(ty, Self::HOST);
-        VMTypedResource { ty, rep }
+        VMTypedResource {
+            ty: Checked::new(store, ty),
+            rep: Checked::new(store, rep),
+        }
     }
 
     /// This resource's `TypeResourceTableIndex`, or `None` if it is a host
-    /// resource.
-    pub(crate) fn component_ty(&self) -> Option<TypeResourceTableIndex> {
-        match self.ty {
+    /// resource. `store` owns this resource.
+    pub(crate) fn component_ty<'a>(
+        &self,
+        store: impl Into<LibcallEffectsRef<'a>>,
+    ) -> Option<TypeResourceTableIndex> {
+        match self.ty.get(store) {
             Self::HOST => None,
             ty => Some(TypeResourceTableIndex::from_u32(ty)),
         }
@@ -130,16 +149,21 @@ impl VMTypedResource {
     /// component-defined resource only as the same component-defined type that
     /// it was created with; anything else is the guest using a handle it does
     /// not have permission to.
-    pub(crate) fn rep(&self, access_ty: &TypedResourceIndex) -> Result<u32> {
-        match (self.component_ty(), access_ty) {
-            (None, TypedResourceIndex::Host(_)) => Ok(self.rep),
+    pub(crate) fn rep<'a>(
+        &self,
+        store: impl Into<LibcallEffectsRef<'a>>,
+        access_ty: &TypedResourceIndex,
+    ) -> Result<u32> {
+        let store = store.into();
+        match (self.component_ty(store), access_ty) {
+            (None, TypedResourceIndex::Host(_)) => Ok(self.rep.get(store)),
             (None, expected) => bail!(ResourceTypeMismatch {
                 expected: *expected,
                 found: "host resource",
             }),
             (Some(ty), TypedResourceIndex::Component { ty: expected, .. }) => {
                 if ty == *expected {
-                    Ok(self.rep)
+                    Ok(self.rep.get(store))
                 } else {
                     bail!(ResourceTypeMismatch {
                         expected: *access_ty,
@@ -320,7 +344,6 @@ impl VMStoreContext {
 }
 
 /// Represents the state of a (sub-)component instance.
-#[derive(Default)]
 pub struct InstanceState {
     /// Represents the Component Model Async state of a (sub-)component instance.
     #[cfg(feature = "component-model-async")]
@@ -341,6 +364,18 @@ pub struct InstanceState {
 }
 
 impl InstanceState {
+    /// Creates the state of a new instance in the store whose effects `owner`
+    /// holds.
+    fn new(owner: &LibcallEffectsSlot) -> Self {
+        InstanceState {
+            #[cfg(feature = "component-model-async")]
+            concurrent_state: ConcurrentInstanceState::default(),
+            handle_table: HandleTable::new(owner),
+            #[cfg(feature = "component-model-async")]
+            thread_handle_table: ThreadHandleTable::new(owner),
+        }
+    }
+
     /// Represents the Component Model Async state of a (sub-)component instance.
     #[cfg(feature = "component-model-async")]
     pub fn concurrent_state(&mut self) -> &mut ConcurrentInstanceState {
@@ -611,12 +646,13 @@ impl ComponentInstance {
         resource_types: Arc<TryPrimaryMap<ResourceIndex, ResourceType>>,
         imports: &Arc<PrimaryMap<RuntimeImportIndex, RuntimeImport>>,
         store: NonNull<dyn VMStore>,
+        libcall_effects: &LibcallEffectsSlot,
     ) -> Result<OwnedComponentInstance, OutOfMemory> {
         let offsets = VMComponentOffsets::new(HostPtr, component.env_component());
         let num_instances = component.env_component().num_runtime_component_instances;
         let mut instance_states = TryPrimaryMap::with_capacity(num_instances.try_into().unwrap())?;
         for _ in 0..num_instances {
-            instance_states.push(InstanceState::default())?;
+            instance_states.push(InstanceState::new(libcall_effects))?;
         }
 
         let instances = TryPrimaryMap::with_capacity(

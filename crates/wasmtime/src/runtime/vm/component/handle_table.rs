@@ -1,5 +1,6 @@
 use super::{TransmitLocalStateKind, TypedResourceIndex};
 use crate::prelude::TryVec;
+use crate::runtime::vm::libcall_effects::LibcallEffectsSlot;
 use crate::vm::{
     VMHandleTable, VMHandleTableSlot, VMScope, VMTransmitLocalState, VMTypedResource, VmPtr, VmSafe,
 };
@@ -109,18 +110,20 @@ pub enum Waitable {
 pub struct HandleTable {
     next: u32,
     slots: TryVec<VMHandleTableSlot>,
-}
-
-impl Default for HandleTable {
-    fn default() -> Self {
-        Self {
-            next: 0,
-            slots: TryVec::new(),
-        }
-    }
+    /// The effects slot of the store that owns this table.
+    owner: LibcallEffectsSlot,
 }
 
 impl HandleTable {
+    /// Creates an empty table owned by the store whose effects `owner` holds.
+    pub fn new(owner: &LibcallEffectsSlot) -> Self {
+        Self {
+            next: 0,
+            slots: TryVec::new(),
+            owner: owner.clone(),
+        }
+    }
+
     /// This table's slots, as compiled code reads them.
     pub fn vmhandletable(&mut self) -> VMHandleTable {
         // An empty `TryVec`'s pointer dangles, but then `current_slots` is 0.
@@ -192,12 +195,21 @@ impl HandleTable {
     }
 
     fn get_mut(&mut self, idx: u32) -> Result<&mut VMHandleTableSlot> {
+        Ok(self.get_mut_and_owner(idx)?.0)
+    }
+
+    /// Like `get_mut`, but also returns the table's owner, for checking
+    /// accesses within the slot.
+    fn get_mut_and_owner(
+        &mut self,
+        idx: u32,
+    ) -> Result<(&mut VMHandleTableSlot, &LibcallEffectsSlot)> {
         let slot = self
             .handle_index_to_table_index(idx)
             .and_then(|i| self.slots.get_mut(i));
         match slot {
             None | Some(VMHandleTableSlot::Free { .. }) => bail!("unknown handle index {idx}"),
-            Some(slot) => Ok(slot),
+            Some(slot) => Ok((slot, &self.owner)),
         }
     }
 
@@ -206,9 +218,11 @@ impl HandleTable {
     /// Returns an error if `idx` is out-of-bounds or doesn't point to a
     /// resource of the appropriate type.
     pub fn resource_rep(&mut self, idx: TypedResourceIndex) -> Result<u32> {
-        match self.get_mut(idx.raw_index())? {
-            VMHandleTableSlot::ResourceOwn { resource, .. }
-            | VMHandleTableSlot::ResourceBorrow { resource, .. } => resource.rep(&idx),
+        match self.get_mut_and_owner(idx.raw_index())? {
+            (VMHandleTableSlot::ResourceOwn { resource, .. }, owner)
+            | (VMHandleTableSlot::ResourceBorrow { resource, .. }, owner) => {
+                resource.rep(owner, &idx)
+            }
             _ => bail!("index is not a resource"),
         }
     }
@@ -246,17 +260,23 @@ impl HandleTable {
         idx: TypedResourceIndex,
         counter: Option<&mut HandleCounter>,
     ) -> Result<u32> {
-        match self.get_mut(idx.raw_index())? {
-            VMHandleTableSlot::ResourceOwn {
-                resource,
-                lend_count,
-            }
-            | VMHandleTableSlot::ResourceBorrow {
-                resource,
-                lend_count,
-                ..
-            } => {
-                let rep = resource.rep(&idx)?;
+        match self.get_mut_and_owner(idx.raw_index())? {
+            (
+                VMHandleTableSlot::ResourceOwn {
+                    resource,
+                    lend_count,
+                },
+                owner,
+            )
+            | (
+                VMHandleTableSlot::ResourceBorrow {
+                    resource,
+                    lend_count,
+                    ..
+                },
+                owner,
+            ) => {
+                let rep = resource.rep(owner, &idx)?;
                 if let Some(counter) = counter {
                     let Some(new_lend_count) = lend_count.checked_add(1) else {
                         bail!("cannot lend resource: too many active lends")
@@ -296,25 +316,31 @@ impl HandleTable {
     /// resource (own or borrow) which is currently lent out, or points to a
     /// resource of the wrong type.
     pub fn remove_resource(&mut self, idx: TypedResourceIndex) -> Result<RemovedResource> {
-        let ret = match self.get_mut(idx.raw_index())? {
-            VMHandleTableSlot::ResourceOwn {
-                resource,
-                lend_count,
-            } => {
+        let ret = match self.get_mut_and_owner(idx.raw_index())? {
+            (
+                VMHandleTableSlot::ResourceOwn {
+                    resource,
+                    lend_count,
+                },
+                owner,
+            ) => {
                 if *lend_count != 0 {
                     bail!("cannot remove owned resource while borrowed")
                 }
                 RemovedResource::Own {
-                    rep: resource.rep(&idx)?,
+                    rep: resource.rep(owner, &idx)?,
                 }
             }
-            VMHandleTableSlot::ResourceBorrow {
-                resource,
-                scope,
-                lend_count,
-            } => {
+            (
+                VMHandleTableSlot::ResourceBorrow {
+                    resource,
+                    scope,
+                    lend_count,
+                },
+                owner,
+            ) => {
                 // Ensure the drop is done with the right type
-                resource.rep(&idx)?;
+                resource.rep(owner, &idx)?;
                 if *lend_count != 0 {
                     bail!("cannot remove borrowed resource while it is lent out")
                 }
@@ -707,12 +733,16 @@ impl HandleTableInsertion<'_> {
 }
 
 /// A table of guest threads, which compiled code never reads.
-#[derive(Default)]
 #[cfg(feature = "component-model-async")]
 pub struct ThreadHandleTable(HandleTable);
 
 #[cfg(feature = "component-model-async")]
 impl ThreadHandleTable {
+    /// Creates an empty table owned by the store whose effects `owner` holds.
+    pub fn new(owner: &LibcallEffectsSlot) -> Self {
+        ThreadHandleTable(HandleTable::new(owner))
+    }
+
     /// Inserts the guest thread `rep` into this table, returning the index it
     /// now resides at.
     pub fn guest_thread_insert(&mut self, counter: &mut HandleCounter, rep: u32) -> Result<u32> {

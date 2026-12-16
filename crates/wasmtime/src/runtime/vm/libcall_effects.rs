@@ -299,6 +299,19 @@ impl<S: CheckedStorage, F: CheckedFieldName> Checked<S, F> {
     }
 }
 
+impl<S, F> Checked<S, F> {
+    /// Create a field holding `storage`, for use in constants.
+    ///
+    /// This is unchecked: a constant is checked wherever it is copied to.
+    #[inline]
+    pub const fn new_const(storage: S) -> Self {
+        Checked {
+            storage,
+            field: PhantomData,
+        }
+    }
+}
+
 impl<S: Copy, F> Clone for Checked<S, F> {
     #[inline]
     fn clone(&self) -> Self {

@@ -24,7 +24,9 @@ use super::{ComponentInstance, HandleCounter, HandleTable, HandleTableInsertion,
 use crate::bail_bug;
 use crate::component::store::ComponentTaskState;
 use crate::prelude::*;
-use crate::runtime::vm::{VMResourceIndex, VMScope, VMStoreContext, VMTypedResource};
+use crate::runtime::vm::{
+    LibcallEffectsSlot, VMResourceIndex, VMScope, VMStoreContext, VMTypedResource,
+};
 use core::error::Error;
 use core::fmt;
 use core::mem;
@@ -47,6 +49,9 @@ use wasmtime_environ::component::TypeResourceTableIndex;
 /// on and to centralize handling of the state related to resources due to how
 /// critical it is for correctness.
 pub struct ResourceTables<'a> {
+    /// The effects slot of the store that owns these tables.
+    pub libcall_effects: &'a LibcallEffectsSlot,
+
     /// Runtime state for all resources defined in a component.
     ///
     /// This is required whenever a `TypeResourceTableIndex`, for example, is
@@ -152,7 +157,7 @@ impl CallContext {
 impl ResourceTables<'_> {
     fn insertion_for_resource(&mut self, resource: &VMTypedResource) -> HandleTableInsertion<'_> {
         let counter = &mut *self.handle_counter;
-        match resource.component_ty() {
+        match resource.component_ty(self.libcall_effects) {
             // SAFETY: the host table is never published to compiled code.
             None => unsafe { self.host_table.insert_unpublished(counter) },
             Some(ty) => {
@@ -341,7 +346,7 @@ impl ResourceTables<'_> {
             .table_for_index(&index)
             .0
             .resource_lend_deferred(index)?;
-        *slot = VMResourceIndex::new(index);
+        *slot = VMResourceIndex::new(self.libcall_effects, index);
         *lazy_lenders_len += 1;
         Ok(Some(rep))
     }
@@ -375,7 +380,7 @@ impl ResourceTables<'_> {
         }
 
         for lender in lazy_lenders {
-            let index = lender.get();
+            let index = lender.get(self.libcall_effects);
             let (table, counter) = self.table_for_index(&index);
             table.resource_lend(counter, index)?;
             self.task_state.call_context(scope)?.lenders.push(index)?;
