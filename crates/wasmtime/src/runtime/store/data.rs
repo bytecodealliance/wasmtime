@@ -22,13 +22,13 @@ pub struct StoreData {
 }
 
 impl StoreData {
-    pub fn new(engine: &Engine) -> Result<StoreData> {
+    pub fn new(engine: &Engine, libcall_effects: &vm::LibcallEffectsSlot) -> Result<StoreData> {
         #[cfg(not(feature = "component-model"))]
-        let _ = engine;
+        let _ = (engine, libcall_effects);
         Ok(StoreData {
             id: StoreId::allocate(),
             #[cfg(feature = "component-model")]
-            components: crate::component::ComponentStoreData::new(engine)?,
+            components: crate::component::ComponentStoreData::new(engine, libcall_effects)?,
         })
     }
 

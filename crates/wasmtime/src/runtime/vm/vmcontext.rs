@@ -496,6 +496,7 @@ macro_rules! define_vm_types {
                 }
 
                 #[doc = concat!("Names for the fields of `", stringify!($Name), "`.")]
+                $($cfg)*
                 pub mod $snake {
                     $(
                         #[doc = concat!(

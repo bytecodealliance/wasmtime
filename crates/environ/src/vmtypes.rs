@@ -622,9 +622,10 @@ macro_rules! for_each_vm_type {
             ///
             /// This is the raw version of `TypedResourceIndex` that is exposed to Wasm
             /// code; use `VMResourceIndex::{new,get}` to convert.
-            #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+            #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_resource_index]
+            #[checked]
             pub struct VMResourceIndex {
                 /// The raw `TypeResourceTableIndex`, or `u32::MAX` for a host resource.
                 pub(crate) ty: u32,
@@ -635,9 +636,10 @@ macro_rules! for_each_vm_type {
 
             /// A resource's type and "rep", as stored in a `VMHandleTableSlot`.
             #[cfg(feature = "component-model")]
-            #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+            #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_typed_resource]
+            #[checked]
             pub struct VMTypedResource {
                 /// The raw `TypeResourceTableIndex`, or `u32::MAX` for a host resource.
                 pub(crate) ty: u32,

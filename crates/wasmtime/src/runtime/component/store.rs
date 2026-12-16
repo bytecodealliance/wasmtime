@@ -1,10 +1,10 @@
 use crate::prelude::*;
 use crate::runtime::component::{HostResourceData, Instance};
 use crate::runtime::vm;
-use crate::runtime::vm::VMResourceIndex;
 use crate::runtime::vm::component::{
     CallContext, ComponentInstance, HandleCounter, HandleTable, OwnedComponentInstance,
 };
+use crate::runtime::vm::{LibcallEffectsSlot, VMResourceIndex};
 use crate::store::{StoreData, StoreId, StoreOpaque};
 use crate::vm::VMScope;
 use crate::vm::component::ScopeKind;
@@ -77,6 +77,10 @@ pub struct ComponentStoreData {
     /// Caps the size of the allocations made on the host to this amount
     /// effectively.
     hostcall_fuel: usize,
+
+    /// The store's `StoreOpaque::libcall_effects`, kept here too so that it
+    /// can be borrowed alongside the rest of this data.
+    libcall_effects: LibcallEffectsSlot,
 }
 
 /// State tracking for tasks within components.
@@ -102,12 +106,15 @@ pub struct RuntimeInstance {
 }
 
 impl ComponentStoreData {
-    pub fn new(engine: &Engine) -> Result<ComponentStoreData> {
+    pub fn new(
+        engine: &Engine,
+        libcall_effects: &LibcallEffectsSlot,
+    ) -> Result<ComponentStoreData> {
         Ok(ComponentStoreData {
             instances: Default::default(),
             has_components: false,
             num_component_instances: 0,
-            component_host_table: Default::default(),
+            component_host_table: HandleTable::new(libcall_effects),
             handle_counter: HandleCounter::new(DEFAULT_MAX_COMPONENT_HANDLES),
             host_resource_data: Default::default(),
             task_state: if engine.tunables().concurrency_support {
@@ -127,6 +134,7 @@ impl ComponentStoreData {
             },
             hostcall_fuel: DEFAULT_HOSTCALL_FUEL,
             lazy_lenders: try_new::<Box<_>>([VMResourceIndex::EMPTY; LAZY_LENDERS_CAPACITY])?,
+            libcall_effects: libcall_effects.clone(),
         })
     }
 
@@ -153,6 +161,7 @@ impl ComponentStoreData {
         });
         (
             vm::component::ResourceTables {
+                libcall_effects: &self.libcall_effects,
                 host_table: &mut self.component_host_table,
                 handle_counter: &mut self.handle_counter,
                 task_state: &mut self.task_state,
@@ -482,6 +491,7 @@ impl StoreOpaque {
         &mut HandleTable,
         &mut HandleCounter,
         &mut HostResourceData,
+        &LibcallEffectsSlot,
         Pin<&mut ComponentInstance>,
     ) {
         let instance = instance.id();
@@ -492,6 +502,7 @@ impl StoreOpaque {
             &mut data.component_host_table,
             &mut data.handle_counter,
             &mut data.host_resource_data,
+            &data.libcall_effects,
             data.instances[instance.instance]
                 .as_mut()
                 .unwrap()
