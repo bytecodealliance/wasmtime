@@ -818,6 +818,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_handle_table]
+            #[checked]
             pub struct VMHandleTable {
                 /// Pointer to the slots.
                 pub base: VmPtr<VMHandleTableSlot>,

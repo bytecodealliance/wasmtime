@@ -1,6 +1,6 @@
 use super::{TransmitLocalStateKind, TypedResourceIndex};
 use crate::prelude::TryVec;
-use crate::runtime::vm::libcall_effects::LibcallEffectsSlot;
+use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsSlot};
 use crate::vm::{
     VMHandleTable, VMHandleTableSlot, VMScope, VMTransmitLocalState, VMTypedResource, VmPtr, VmSafe,
 };
@@ -128,8 +128,11 @@ impl HandleTable {
     pub fn vmhandletable(&mut self) -> VMHandleTable {
         // An empty `TryVec`'s pointer dangles, but then `current_slots` is 0.
         VMHandleTable {
-            base: VmPtr::from(NonNull::new(self.slots.as_mut_ptr()).unwrap()),
-            current_slots: self.slots.len(),
+            base: Checked::new(
+                &self.owner,
+                VmPtr::from(NonNull::new(self.slots.as_mut_ptr()).unwrap()),
+            ),
+            current_slots: Checked::new(&self.owner, self.slots.len()),
         }
     }
 
