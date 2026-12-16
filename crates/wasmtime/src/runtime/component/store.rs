@@ -114,7 +114,7 @@ impl ComponentStoreData {
             instances: Default::default(),
             has_components: false,
             num_component_instances: 0,
-            component_host_table: HandleTable::new(libcall_effects),
+            component_host_table: HandleTable::new_unpublished(libcall_effects),
             handle_counter: HandleCounter::new(DEFAULT_MAX_COMPONENT_HANDLES),
             host_resource_data: Default::default(),
             task_state: if engine.tunables().concurrency_support {
