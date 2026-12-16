@@ -124,9 +124,23 @@ macro_rules! foreach_builtin_component_function {
             // Same as `resource_transfer_borrow` but for when the destination
             // instance owns the resource, in which case it receives the
             // representation directly and no destination table is involved.
+            #[effects(writes(
+                VMStoreContext::current_thread,
+                VMStoreContext::component_context,
+                VMStoreContext::lazy_lenders_len,
+                VMResourceIndex::ty,
+                VMResourceIndex::index,
+                VMHandleTableSlot::payload,
+            ))]
             resource_transfer_borrow_to_owner(vmctx: vmctx, src_table: u32, src_idx: u32) -> u64;
 
             enter_sync_call(vmctx: vmctx, callee_async: u32, callee_instance: u32) -> bool;
+            #[effects(writes(
+                VMStoreContext::current_thread,
+                VMStoreContext::component_context,
+                VMStoreContext::lazy_lenders_len,
+                VMHandleTableSlot::payload,
+            ))]
             exit_sync_call(vmctx: vmctx) -> bool;
 
             // Returns the store's hostcall fuel.
@@ -266,4 +280,21 @@ macro_rules! foreach_builtin_component_function {
 declare_builtin_index! {
     /// An index type for component builtin functions.
     pub struct ComponentBuiltinFunctionIndex: foreach_builtin_component_function;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ComponentBuiltinFunctionIndex;
+
+    /// `effects()` looks its builtin up by index, so check that the table lines
+    /// up with the declarations on both sides of a declared builtin.
+    #[test]
+    fn effects_are_indexed_by_builtin() {
+        let declared = ComponentBuiltinFunctionIndex::exit_sync_call();
+        assert!(declared.effects().writes.is_some());
+        for i in [declared.index() - 1, declared.index() + 1] {
+            let other = ComponentBuiltinFunctionIndex::from_u32(i);
+            assert!(other.effects().is_all(), "{other:?}");
+        }
+    }
 }

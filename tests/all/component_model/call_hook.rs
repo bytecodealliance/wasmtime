@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{self, Poll};
 use wasmtime::component::*;
-use wasmtime::{CallHook, CallHookHandler, Engine, Result, Store, StoreHookState, bail};
+use wasmtime::{CallHook, CallHookHandler, Config, Engine, Result, Store, StoreHookState, bail};
 
 // Crate a synchronous Func, call it directly:
 #[test]
@@ -718,5 +718,151 @@ async fn concurrent_behavior_balanced() -> Result<()> {
     assert_eq!(store.data().calls_into_wasm, 4);
     assert_eq!(store.data().returns_from_wasm, 4);
 
+    Ok(())
+}
+
+/// An async call hook that yields to the executor on every event.
+struct YieldingHook;
+
+#[async_trait::async_trait]
+impl CallHookHandler<()> for YieldingHook {
+    async fn handle_call_event(&self, _: StoreHookState<'_, ()>, _: CallHook) -> Result<()> {
+        tokio::task::yield_now().await;
+        Ok(())
+    }
+}
+
+/// `$A` calls `$B` synchronously, and `$B` calls a host import, which forces
+/// the adapter's `exit-sync-call` into its out-of-line libcall.
+const SYNC_CALL_INTO_HOST_WAT: &str = r#"
+(component
+  (import "host" (func $host))
+
+  (component $B
+    (import "host" (func $h))
+    (core func $hl (canon lower (func $h)))
+    (core module $m
+      (import "" "h" (func $h))
+      (func (export "f") call $h))
+    (core instance $i (instantiate $m (with "" (instance (export "h" (func $hl))))))
+    (func (export "f") (canon lift (core func $i "f"))))
+  (instance $b (instantiate $B (with "host" (func $host))))
+
+  (component $A
+    (import "f" (func $f))
+    (core func $fl (canon lower (func $f)))
+    (core module $m
+      (import "" "f" (func $f))
+      (func (export "run") call $f))
+    (core instance $i (instantiate $m (with "" (instance (export "f" (func $fl))))))
+    (func (export "run") (canon lift (core func $i "run"))))
+  (instance $a (instantiate $A (with "f" (func $b "f"))))
+
+  (export "run" (func $a "run")))
+"#;
+
+/// `$B` lends `$A` a borrow of `$A`'s own resource, so the adapter calls the
+/// `resource.transfer-borrow-to-owner` libcall.
+const BORROW_TO_OWNER_WAT: &str = r#"
+(component
+  (component $A
+    (type $t' (resource (rep i32)))
+    (export $t "t" (type $t'))
+    (core func $ctor (canon resource.new $t))
+    (core module $m
+      (func (export "[method]t.get") (param i32) (result i32) (local.get 0)))
+    (core instance $i (instantiate $m))
+    (func (export "[constructor]t") (param "x" u32) (result (own $t))
+      (canon lift (core func $ctor)))
+    (func (export "[method]t.get") (param "self" (borrow $t)) (result u32)
+      (canon lift (core func $i "[method]t.get"))))
+  (instance $a (instantiate $A))
+
+  (component $B
+    (import "a" (instance $i
+      (export "t" (type $t (sub resource)))
+      (export "[constructor]t" (func (param "x" u32) (result (own $t))))
+      (export "[method]t.get" (func (param "self" (borrow $t)) (result u32)))))
+    (alias export $i "t" (type $t))
+    (alias export $i "[constructor]t" (func $ctor))
+    (alias export $i "[method]t.get" (func $get))
+    (core func $ctor' (canon lower (func $ctor)))
+    (core func $get' (canon lower (func $get)))
+    (core func $drop (canon resource.drop $t))
+    (core module $m
+      (import "" "ctor" (func $ctor (param i32) (result i32)))
+      (import "" "get" (func $get (param i32) (result i32)))
+      (import "" "drop" (func $drop (param i32)))
+      (func (export "run") (result i32)
+        (local $h i32) (local $v i32)
+        (local.set $h (call $ctor (i32.const 42)))
+        (local.set $v (call $get (local.get $h)))
+        (call $drop (local.get $h))
+        (local.get $v)))
+    (core instance $i2 (instantiate $m (with "" (instance
+      (export "ctor" (func $ctor'))
+      (export "get" (func $get'))
+      (export "drop" (func $drop))))))
+    (func (export "run") (result u32)
+      (canon lift (core func $i2 "run"))))
+  (instance $b (instantiate $B (with "a" (instance $a))))
+  (export "run" (func $b "run")))
+"#;
+
+#[tokio::test]
+async fn yielding_async_hook_around_exit_sync_call() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(true);
+    let engine = Engine::new(&config)?;
+    let component = Component::new(&engine, SYNC_CALL_INTO_HOST_WAT)?;
+    let mut linker = Linker::<()>::new(&engine);
+    linker.root().func_wrap("host", |_, (): ()| Ok(()))?;
+
+    let mut store = Store::new(&engine, ());
+    store.call_hook_async(YieldingHook);
+
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call_async(&mut store, ()).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn yielding_async_hook_around_transfer_borrow_to_owner() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+    let component = Component::new(&engine, BORROW_TO_OWNER_WAT)?;
+    let linker = Linker::<()>::new(&engine);
+
+    let mut store = Store::new(&engine, ());
+    store.call_hook_async(YieldingHook);
+
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    let run = instance.get_typed_func::<(), (u32,)>(&mut store, "run")?;
+    let (v,) = run.call_async(&mut store, ()).await?;
+    assert_eq!(v, 42);
+    Ok(())
+}
+
+#[test]
+fn sync_hook_using_another_store_around_transfer_borrow_to_owner() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+    let component = Component::new(&engine, BORROW_TO_OWNER_WAT)?;
+    let linker = Linker::<()>::new(&engine);
+
+    let mut store = Store::new(&engine, ());
+    let hook_engine = engine.clone();
+    store.call_hook(move |_, _| {
+        drop(Store::new(&hook_engine, ()));
+        Ok(())
+    });
+
+    let instance = linker.instantiate(&mut store, &component)?;
+    let run = instance.get_typed_func::<(), (u32,)>(&mut store, "run")?;
+    let (v,) = run.call(&mut store, ())?;
+    assert_eq!(v, 42);
     Ok(())
 }
