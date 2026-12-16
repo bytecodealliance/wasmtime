@@ -21,7 +21,13 @@
 //! Accesses with no alias region use an implicit disjoint "other"
 //! bucket (explicit no-region). That bucket is separate from every
 //! named region for both loads and stores. True fences (atomics,
-//! calls, `fence`, ...) still touch every bucket.
+//! `fence`, calls that may write every region, ...) still touch every
+//! bucket.
+//!
+//! Calls read and write the regions that their signature declares (see
+//! `ir::Signature::reads` and `ir::Signature::writes`), so we can, for
+//! example, forward a store to a load across a call that does not write
+//! the store's region.
 //!
 //! Given that this non-aliasing property is provided by the CLIF
 //! producer, we can compute a *may-alias* property: one load or store
@@ -96,81 +102,20 @@ use crate::{
     dominator_tree::DominatorTree,
     flowgraph::ControlFlowGraph,
     inst_predicates::{
-        inst_addr_offset_type, inst_store_data, is_volatile_access, visit_block_succs,
+        has_memory_fence_semantics, inst_addr_offset_type, inst_store_data, is_volatile_access,
+        visit_block_succs,
     },
     ir::{
-        AliasRegion, Block, Endianness, Function, Inst, MemFlagsData, Opcode, Type, Value,
+        AliasRegion, AliasRegionSetRef, Block, Endianness, Function, Inst, Opcode, Type, Value,
         immediates::Offset32,
     },
     post_dominator_tree::PostDominatorTree,
     trace,
 };
+use alloc::vec::Vec;
 use core::cmp::Ordering;
-use cranelift_entity::{EntityRef, SecondaryMap};
+use cranelift_entity::{EntityRef, EntitySet, SecondaryMap};
 use smallvec::SmallVec;
-
-/// Determine whether this opcode behaves as a memory fence, i.e.,
-/// prohibits any moving of memory accesses across it.
-fn has_memory_fence_semantics(op: Opcode) -> bool {
-    match op {
-        Opcode::AtomicRmw
-        | Opcode::AtomicCas
-        | Opcode::AtomicLoad
-        | Opcode::AtomicStore
-        | Opcode::Fence
-        | Opcode::StackSwitch
-        | Opcode::Debugtrap
-        | Opcode::SequencePoint => true,
-        Opcode::Call | Opcode::CallIndirect | Opcode::TryCall | Opcode::TryCallIndirect => true,
-        _ => false,
-    }
-}
-
-/// A description of which alias region(s) can an instruction observe.
-enum AliasRegionsObserved {
-    /// All alias regions.
-    All,
-    /// Just the given alias region.
-    Just(AliasRegion),
-    /// The implicit disjoint "other" region used by regionless accesses.
-    Other,
-    /// No alias regions observed.
-    None,
-}
-
-/// Which alias region(s) can an instruction observe?
-///
-/// `memflags` must be the instruction's memflags, if it has any.
-fn alias_regions_observed(
-    func: &Function,
-    inst: Inst,
-    opcode: Opcode,
-    memflags: Option<MemFlagsData>,
-) -> AliasRegionsObserved {
-    debug_assert_eq!(func.dfg.insts[inst].opcode(), opcode);
-    debug_assert_eq!(func.dfg.insts[inst].memflags_data(&func.dfg), memflags);
-    if opcode.is_return()
-        || opcode.is_call()
-        || opcode == Opcode::InterruptPoll
-        || opcode.can_trap()
-        // NB: the `opcode.can_trap()` check above only covers explicitly
-        // trapping instructions (like `trap` and `trapz`), not loads/stores
-        // that can implicitly trap; we check those via their memflags.
-        || memflags.and_then(|flags| flags.trap_code()).is_some()
-    {
-        return AliasRegionsObserved::All;
-    }
-
-    if opcode.can_load() {
-        if let Some(region) = memflags.and_then(|flags| flags.alias_region()) {
-            AliasRegionsObserved::Just(region)
-        } else {
-            AliasRegionsObserved::Other
-        }
-    } else {
-        AliasRegionsObserved::None
-    }
-}
 
 /// Who was the observer of some store instruction?
 ///
@@ -324,130 +269,52 @@ struct LastStores {
     /// accesses).
     other: LastStore,
 
-    /// The last true fence (atomics, calls, explicit `fence`, ...).
+    /// The last true fence (atomics, calls that may write every region,
+    /// explicit `fence`, ...).
     ///
     /// Applies to every named region and to `other`.
     last_fence: LastStore,
 }
 
-/// What effect does an instruction have on the last-store state?
-///
-/// This factors out the shared logic between `LastStores::update` and
-/// `LastStores::observe_inst` so they can't drift apart from each other.
-enum InstEffect {
-    /// A memory fence: it observes every region and then clobbers all of them.
-    Fence,
-
-    /// An explicitly-trapping instruction: it observes every region, but
-    /// clobbers none of them.
-    Trap,
-
-    /// A store to a particular named alias region.
-    Store {
-        /// The alias region this store writes.
-        region: AliasRegion,
-        /// Whether this store can trap.
-        can_trap: bool,
-    },
-
-    /// A store with no alias region: writes only the implicit disjoint
-    /// "other" bucket.
-    StoreOther {
-        /// Whether this store can trap.
-        can_trap: bool,
-    },
-
-    /// An instruction that clobbers nothing and observes the given regions.
-    Observes(AliasRegionsObserved),
-}
-
-/// Determine what effect the given instruction has on the last-store state.
-fn classify(func: &Function, inst: Inst) -> InstEffect {
-    let opcode = func.dfg.insts[inst].opcode();
-
-    if has_memory_fence_semantics(opcode) {
-        return InstEffect::Fence;
-    }
-
-    // Explicitly trapping instructions (`trap`, `trapz`, `udiv`,
-    // `uadd_overflow_trap`, etc... but not loads/stores that can implicitly
-    // trap): allow store-to-load forwarding across these instructions, but do
-    // not eliminate dead stores across them, as that would change the state of
-    // memory on trap. We do this by marking every last-store as observed, but
-    // not clearing our last-store information.
-    if opcode.can_trap() {
-        return InstEffect::Trap;
-    }
-
-    // A volatile access must stay as written, in order with the accesses
-    // around it: treat it as a fence, which observes every earlier store (so
-    // that none of them is removed as dead across it) and forgets everything
-    // known about memory (so that nothing is forwarded across it). Only loads
-    // and stores can be volatile, so rather than looking up every
-    // instruction's memflags up here, we check for it below, where we already
-    // look them up.
-
-    // Store instructions: update the last-store information for this
-    // instruction's alias region, or the implicit "other" bucket when none is
-    // set (explicit no-region).
-    if opcode.can_store() {
-        // A non-volatile store with no memflags / no alias region writes only
-        // "other". Volatile accesses remain fences over every region.
-        let Some(memflags) = func.dfg.insts[inst].memflags() else {
-            return InstEffect::StoreOther { can_trap: false };
-        };
-        let memflags = func.dfg.mem_flags[memflags];
-        if memflags.volatile() {
-            return InstEffect::Fence;
-        }
-        let Some(region) = memflags.alias_region() else {
-            return InstEffect::StoreOther {
-                can_trap: memflags.trap_code().is_some(),
-            };
-        };
-
-        return InstEffect::Store {
-            region,
-            can_trap: memflags.trap_code().is_some(),
-        };
-    }
-
-    // Everything else, loads included. Look up the memflags once: a volatile
-    // load is a fence too, and otherwise they tell us which, if any, alias
-    // regions this instruction observes.
-    let memflags = func.dfg.insts[inst].memflags_data(&func.dfg);
-    if memflags.is_some_and(|flags| flags.volatile()) {
-        return InstEffect::Fence;
-    }
-    InstEffect::Observes(alias_regions_observed(func, inst, opcode, memflags))
-}
-
 impl LastStores {
     /// Advance this state across the given instruction.
     fn update(&mut self, func: &Function, inst: Inst) {
-        match classify(func, inst) {
-            InstEffect::Fence => {
-                self.regions.clear();
-                self.other = LastStore::NoStore;
+        self.update_with_writes(func, inst, func.dfg.inst_writes_regions(inst));
+    }
 
-                // NB: unlike every region slot, `self.last_fence` is *not*
-                // observed by a fence; see `observe_inst`.
-                self.last_fence = inst.into();
+    /// Like `update`, but with `inst`'s already-computed
+    /// `DataFlowGraph::inst_writes_regions`.
+    fn update_with_writes(&mut self, func: &Function, inst: Inst, writes: AliasRegionSetRef<'_>) {
+        match writes {
+            // Fast paths for the common cases.
+            AliasRegionSetRef::None => return,
+            AliasRegionSetRef::Just(region) => {
+                self.set_slot(region, inst);
+                return;
             }
+            _ => {}
+        }
 
-            // Trapping instructions and pure observers leave every slot alone.
-            InstEffect::Trap | InstEffect::Observes(_) => {}
+        if writes.is_all() {
+            self.regions.clear();
+            self.other = LastStore::NoStore;
+            self.last_fence = inst.into();
+            return;
+        }
 
-            InstEffect::Store {
-                region,
-                can_trap: _,
-            } => {
-                self.regions[region] = inst.into();
-            }
+        for region in writes.iter(&func.dfg) {
+            self.set_slot(region, inst);
+        }
+    }
 
-            InstEffect::StoreOther { can_trap: _ } => {
-                self.other = inst.into();
-            }
+    /// Record `inst` as the last store to `region`.
+    ///
+    /// `None` selects the implicit disjoint "other" region.
+    #[inline]
+    fn set_slot(&mut self, region: Option<AliasRegion>, inst: Inst) {
+        match region {
+            Some(r) => self.regions[r] = inst.into(),
+            None => self.other = inst.into(),
         }
     }
 
@@ -456,132 +323,98 @@ impl LastStores {
     ///
     /// This reads the state as of just before the instruction, so it must be
     /// called before `update` for the given instruction.
-    fn observe_inst(&self, func: &Function, inst: Inst, observed: &mut FxHashMap<Inst, Observer>) {
-        match classify(func, inst) {
-            InstEffect::Fence => {
-                // A fence can observe every region, so every store we are
-                // currently tracking becomes observed.
-                for (_region, slot) in self.regions.iter() {
-                    observe(func, observed, *slot, inst);
-                }
-                observe(func, observed, self.other, inst);
-
-                // NB: `self.last_fence` is *not* observed here.
+    ///
+    /// `writes` must be `inst`'s `DataFlowGraph::inst_writes_regions`.
+    ///
+    /// Returns whether the instruction observed every slot.
+    fn observe_inst(
+        &self,
+        func: &Function,
+        inst: Inst,
+        writes: AliasRegionSetRef<'_>,
+        observed: &mut FxHashMap<Inst, Observer>,
+    ) -> bool {
+        // NB: the `None` and `Just` cases are equivalent to the general loops
+        // below, but faster for these common cases.
+        match func.dfg.inst_reads_regions(inst) {
+            AliasRegionSetRef::None => {}
+            AliasRegionSetRef::Just(region) => {
+                observe(func, observed, self.last_store_for_region(region), inst);
             }
-
-            InstEffect::Trap => self.observe_others(func, observed, None, inst),
-
-            InstEffect::Store { region, can_trap } => {
-                observe(func, observed, self.regions[region], inst);
-
-                // If this store can trap, then we need to observe all other
-                // alias regions, to ensure that their state is preserved in the
-                // case that this store traps (similar to the `InstEffect::Trap`
-                // handling above).
-                //
-                // This prevents removing the first store in the following
-                // snippet, for example:
-                //
-                //     store notrap region0 v0, v3+8
-                //     store user42 region1 v1, v4+16
-                //     store notrap region0 v2, v3+8
-                //
-                //     ==/==>
-                //
-                //     store user42 region1 v1, v4+16
-                //     store notrap region0 v2, v3+8
-                //
-                // Removing it would be invalid because it drops a memory store
-                // to `v3+8` that would otherwise have been performed when
-                // writing to `v4+16` traps.
-                //
-                // On the other hand, if it cannot trap, then we need to observe
-                // all the regions whose last-store *can* trap so that we don't
-                // allow a non-trapping store to effectively be moved ahead of a
-                // trapping store:
-                //
-                //     store user42 region0 v0, v3+8
-                //     store notrap region1 v1, v4+16
-                //     store user42 region0 v2, v3+8
-                //
-                //     ==/==>
-                //
-                //     store notrap region1 v1, v4+16
-                //     store user42 region0 v2, v3+8
-                //
-                // In this case, removing the first store would mean that when
-                // writing to `v3+8` traps, we would incorrectly store to
-                // `v4+16`, when we otherwise wouldn't have.
-                if can_trap {
-                    self.observe_others(func, observed, Some(region), inst);
-                } else {
-                    self.observe_trapping_others(func, observed, Some(region), inst);
+            reads if reads.is_all() => {
+                // This observes every slot, which includes everything that
+                // the writes below could observe.
+                self.observe_all(func, observed, inst);
+                return true;
+            }
+            reads => {
+                for region in reads.iter(&func.dfg) {
+                    observe(func, observed, self.last_store_for_region(region), inst);
                 }
             }
-
-            InstEffect::StoreOther { can_trap } => {
-                observe(func, observed, self.other, inst);
-                if can_trap {
-                    self.observe_others(func, observed, None, inst);
-                } else {
-                    self.observe_trapping_others(func, observed, None, inst);
-                }
-            }
-
-            InstEffect::Observes(AliasRegionsObserved::All) => {
-                self.observe_others(func, observed, None, inst)
-            }
-            InstEffect::Observes(AliasRegionsObserved::Just(region)) => {
-                observe(
-                    func,
-                    observed,
-                    self.last_store_for_region(Some(region)),
-                    inst,
-                );
-                observe(func, observed, self.last_fence, inst);
-            }
-            InstEffect::Observes(AliasRegionsObserved::Other) => {
-                observe(func, observed, self.last_store_for_region(None), inst);
-            }
-            InstEffect::Observes(AliasRegionsObserved::None) => {}
         }
+
+        // A write observes the last store to each region it writes. For a
+        // store, that is the store it might make dead, which dead-store
+        // elimination allows. For a fence, that is every region.
+        match writes {
+            AliasRegionSetRef::None => return false,
+            AliasRegionSetRef::Just(region) => {
+                observe(func, observed, self.slot(region), inst);
+            }
+            writes if writes.is_none() => return false,
+            writes => {
+                for region in writes.iter(&func.dfg) {
+                    observe(func, observed, self.slot(region), inst);
+                }
+            }
+        }
+
+        // A write must also observe every other region's last store if that
+        // store can trap, so that we don't allow the write to effectively be
+        // moved ahead of the trapping store:
+        //
+        //     store user42 region0 v0, v3+8
+        //     store notrap region1 v1, v4+16
+        //     store user42 region0 v2, v3+8
+        //
+        //     ==/==>
+        //
+        //     store notrap region1 v1, v4+16
+        //     store user42 region0 v2, v3+8
+        //
+        // Removing the first store would mean that when writing to `v3+8`
+        // traps, we would incorrectly store to `v4+16`, when we otherwise
+        // wouldn't have.
+        //
+        // Conversely, a write that can itself trap reads every region (see
+        // `DataFlowGraph::inst_reads_regions`), ensuring their state is
+        // preserved in case it traps.
+        self.observe_trapping(func, observed, inst);
+        false
     }
 
-    /// Mark the last store to every named region except for `excluding` (if
-    /// given), as well as the "other" region and the last fence, as observed.
-    ///
-    /// `None` excludes nothing. [`Self::observe_trapping_others`] uses the
-    /// other convention, where `None` means the "other" region.
-    fn observe_others(
+    /// Mark the last store to every named region, the "other" region, and the
+    /// last fence as observed.
+    fn observe_all(
         &self,
         func: &Function,
         observed_stores: &mut FxHashMap<Inst, Observer>,
-        excluding: Option<AliasRegion>,
         observer: Inst,
     ) {
-        for (region, slot) in self.regions.iter() {
-            if excluding.is_none_or(|r| r != region) {
-                observe(func, observed_stores, *slot, observer);
-            }
+        for (_region, slot) in self.regions.iter() {
+            observe(func, observed_stores, *slot, observer);
         }
         observe(func, observed_stores, self.other, observer);
         observe(func, observed_stores, self.last_fence, observer);
     }
 
-    /// Mark the last store to every region whose last store can trap, except
-    /// for `excluding`, as observed.
-    ///
-    /// `excluding == None` is the implicit "other" region: every named region
-    /// is considered and `other` is not. A `Some` region is skipped, and
-    /// `other` is still considered. The last fence is always considered.
-    ///
-    /// This is not the same convention as [`Self::observe_others`], where
-    /// `None` excludes nothing.
-    fn observe_trapping_others(
+    /// Mark the last store to every region (including "other") and the last
+    /// fence as observed, when that store can trap.
+    fn observe_trapping(
         &self,
         func: &Function,
         observed_stores: &mut FxHashMap<Inst, Observer>,
-        excluding: Option<AliasRegion>,
         observer: Inst,
     ) {
         let can_trap = |slot: LastStore| {
@@ -589,16 +422,22 @@ impl LastStores {
                 .is_some_and(|s| func.dfg.insts[s].memflags_trap_code(&func.dfg).is_some())
         };
 
-        for (region, slot) in self.regions.iter() {
-            if excluding.is_none_or(|r| r != region) && can_trap(*slot) {
+        let slots = self.regions.values().chain([&self.other, &self.last_fence]);
+        for slot in slots {
+            if can_trap(*slot) {
                 observe(func, observed_stores, *slot, observer);
             }
         }
-        if excluding.is_some() && can_trap(self.other) {
-            observe(func, observed_stores, self.other, observer);
-        }
-        if can_trap(self.last_fence) {
-            observe(func, observed_stores, self.last_fence, observer);
+    }
+
+    /// Get the raw contents of `region`'s slot, without falling back to the
+    /// last fence.
+    ///
+    /// `None` selects the implicit disjoint "other" region.
+    fn slot(&self, region: Option<AliasRegion>) -> LastStore {
+        match region {
+            Some(r) => self.regions[r],
+            None => self.other,
         }
     }
 
@@ -608,11 +447,7 @@ impl LastStores {
     /// accesses. A slot that is still [`LastStore::NoStore`] falls back to the
     /// last fence, which is what last (may have) written it.
     fn last_store_for_region(&self, region: Option<AliasRegion>) -> LastStore {
-        let last_store = match region {
-            Some(r) => self.regions[r],
-            None => self.other,
-        };
-        match last_store {
+        match self.slot(region) {
             // Nothing has written this region since the last fence, so the
             // fence is what last (may have) written it.
             LastStore::NoStore => self.last_fence,
@@ -672,6 +507,22 @@ impl LastStores {
         } else {
             LastStore::NoStore
         }
+    }
+
+    /// Overwrite `self` with a copy of `src`, reusing `self`'s allocation.
+    fn copy_from(&mut self, src: &LastStores) {
+        let LastStores {
+            regions,
+            other,
+            last_fence,
+        } = self;
+        regions.clear();
+        regions.resize(src.regions.keys().len());
+        for (dst, src) in regions.values_mut().zip(src.regions.values()) {
+            *dst = *src;
+        }
+        *other = src.other;
+        *last_fence = src.last_fence;
     }
 
     /// Meet `self` with `rhs`, placing the result in `self`.
@@ -864,7 +715,9 @@ pub struct AliasAnalysis<'a> {
     observed_stores: FxHashMap<Inst, Observer>,
 
     /// Input state to a basic block.
-    block_input: FxHashMap<Block, LastStores>,
+    ///
+    /// `None` for blocks that are unreachable.
+    block_input: SecondaryMap<Block, Option<LastStores>>,
 
     /// Known memory-value equivalences.
     ///
@@ -875,13 +728,21 @@ pub struct AliasAnalysis<'a> {
     /// The scopes currently on the dominator-tree path we are walking.
     scopes: SmallVec<[Scope; 8]>,
 
+    /// Previously used `LastStores` whose allocations we can reuse.
+    stores_pool: Vec<LastStores>,
+
     /// Counter for minting fresh extent tokens.
     next_extent: u32,
 
-    /// Regions written by each block before optimization, so eliminated stores
-    /// remain conservatively accounted for. `None` means a fence can clobber
-    /// every region.
-    block_clobbers: SecondaryMap<Block, Option<FxHashSet<AliasRegion>>>,
+    /// Regions written by each reachable block before optimization, so
+    /// eliminated stores remain conservatively accounted for, as a range of
+    /// `clobbered_regions`. `None` means a fence can clobber every region.
+    ///
+    /// Computed alongside the last-store fixpoint.
+    block_clobbers: SecondaryMap<Block, Option<(usize, usize)>>,
+
+    /// The regions that `block_clobbers` ranges index into.
+    clobbered_regions: Vec<AliasRegion>,
 
     /// Reusable set of regions written along the paths being searched.
     clobbers_scratch: FxHashSet<AliasRegion>,
@@ -919,33 +780,17 @@ impl<'a> AliasAnalysis<'a> {
         trace!("alias analysis input is:\n{func:?}");
         assert!(domtree.is_valid());
 
-        let block_clobbers = func
-            .layout
-            .blocks()
-            .map(|block| {
-                let mut regions = FxHashSet::default();
-                for inst in func.layout.block_insts(block) {
-                    match classify(func, inst) {
-                        InstEffect::Fence => return (block, None),
-                        InstEffect::Store { region, .. } => {
-                            regions.insert(region);
-                        }
-                        _ => {}
-                    }
-                }
-                (block, Some(regions))
-            })
-            .collect();
-
         let mut analysis = AliasAnalysis {
             domtree,
             post_dom_tree: None,
             observed_stores: FxHashMap::default(),
-            block_input: FxHashMap::default(),
+            block_input: SecondaryMap::with_capacity(func.dfg.num_blocks()),
             mem_values: FxHashMap::default(),
             scopes: SmallVec::new(),
+            stores_pool: Vec::new(),
             next_extent: 0,
-            block_clobbers,
+            block_clobbers: SecondaryMap::with_capacity(func.dfg.num_blocks()),
+            clobbered_regions: Vec::new(),
             clobbers_scratch: FxHashSet::default(),
             pending_scratch: SmallVec::new(),
             visited_scratch: FxHashSet::default(),
@@ -992,7 +837,7 @@ impl<'a> AliasAnalysis<'a> {
 
     fn compute_block_input_states(&mut self, func: &Function) {
         let entry = func.layout.entry_block().unwrap();
-        self.block_input.insert(entry, LastStores::default());
+        self.block_input[entry] = Some(LastStores::default());
 
         // Seed the worklist in reverse post-order (well, post order, but
         // visited in reverse due to popping). This visits a block's
@@ -1002,30 +847,59 @@ impl<'a> AliasAnalysis<'a> {
         let mut queue = self.domtree.cfg_postorder().to_vec();
         let mut queue_set: FxHashSet<Block> = queue.iter().copied().collect();
 
+        // Blocks whose `block_clobbers` we have computed. We compute them on
+        // each block's first visit, which happens before any optimization.
+        // Every block that `clobbers_since` consults is reachable and so
+        // visited at least once.
+        let mut clobbers_computed = EntitySet::<Block>::new();
+
+        // Scratch space for each block's state as we walk it.
+        let mut state = LastStores::default();
+
         while let Some(block) = queue.pop() {
             queue_set.remove(&block);
 
-            let Some(mut state) = self.block_input.get(&block).cloned() else {
+            let Some(input) = &self.block_input[block] else {
                 // Nothing has propagated into this block yet, so there is
                 // nothing to propagate out of it. If/when some predecessor gets
                 // state to propagate to this block, it will be re-enqueued.
                 continue;
             };
+            state.copy_from(input);
 
             trace!("analyzing {block:?}");
             trace!("    initial block state = {state:?}");
 
+            // The start of this block's range in `clobbered_regions`, while we
+            // are computing its clobbers.
+            let mut clobbers_start = clobbers_computed
+                .insert(block)
+                .then(|| self.clobbered_regions.len());
+
             for inst in func.layout.block_insts(block) {
                 trace!("    analyzing {inst:?}: {}", func.dfg.display_inst(inst));
-                state.update(func, inst);
+                let writes = func.dfg.inst_writes_regions(inst);
+                if let Some(start) = clobbers_start {
+                    if !record_clobbers(&mut self.clobbered_regions, start, writes, func) {
+                        // A fence can clobber every region, which `None`
+                        // represents.
+                        self.clobbered_regions.truncate(start);
+                        clobbers_start = None;
+                    }
+                }
+                state.update_with_writes(func, inst, writes);
                 trace!("    updated state = {state:?}");
             }
 
+            if let Some(start) = clobbers_start {
+                self.block_clobbers[block] = Some((start, self.clobbered_regions.len()));
+            }
+
             visit_block_succs(func, block, |_inst, succ, _from_table| {
-                let updated = match self.block_input.get_mut(&succ) {
+                let updated = match &mut self.block_input[succ] {
                     Some(succ_state) => succ_state.meet_from(&state),
-                    None => {
-                        self.block_input.insert(succ, state.clone());
+                    succ_state @ None => {
+                        *succ_state = Some(state.clone());
                         true
                     }
                 };
@@ -1056,7 +930,12 @@ impl<'a> AliasAnalysis<'a> {
         // block ordering -- but that shouldn't matter if we _actually_ computed
         // an order-independent result! This is a convenient little foil to our
         // worklist's deterministic ordering.
-        for (&block, input) in &self.block_input {
+        let block_input: FxHashMap<Block, &LastStores> = self
+            .block_input
+            .iter()
+            .filter_map(|(block, input)| Some((block, input.as_ref()?)))
+            .collect();
+        for (&block, &input) in &block_input {
             // Compute the output state for this block.
             let mut state = input.clone();
             for inst in func.layout.block_insts(block) {
@@ -1078,7 +957,7 @@ impl<'a> AliasAnalysis<'a> {
         }
 
         // Our expected results should match our actual results.
-        for (&block, input) in &self.block_input {
+        for (&block, &input) in &block_input {
             assert_eq!(
                 expected.get(&block),
                 Some(input),
@@ -1087,7 +966,7 @@ impl<'a> AliasAnalysis<'a> {
         }
         assert_eq!(
             expected.len(),
-            self.block_input.len(),
+            block_input.len(),
             "last-store analysis and its verifier disagree on which blocks are reachable",
         );
     }
@@ -1102,7 +981,7 @@ impl<'a> AliasAnalysis<'a> {
             .map(|pred| pred.block)
             // Skip unreachable predecessors. Our fixpoint never propagates
             // state out of them.
-            .filter(|pred| self.block_input.contains_key(pred));
+            .filter(|pred| self.block_input[*pred].is_some());
         let first = preds.next()?;
         preds.all(|pred| pred == first).then_some(first)
     }
@@ -1119,17 +998,35 @@ impl<'a> AliasAnalysis<'a> {
     fn compute_observed_stores(&mut self, func: &Function) {
         let mut observed_stores = FxHashMap::default();
 
+        // Scratch space for each block's state as we walk it.
+        let mut state = LastStores::default();
+
         for block in func.layout.blocks() {
             // Ignore unreachable blocks.
-            if !self.block_input.contains_key(&block) {
+            let Some(input) = &self.block_input[block] else {
                 continue;
-            }
+            };
 
             // Compute this block's final state.
-            let mut state = self.block_input_stores(block);
+            state.copy_from(input);
+
+            // How many distinct instructions have observed every slot since
+            // the slots last changed. Once two have, every store in the slots
+            // is observed by `Observer::Many`, so further observations cannot
+            // change anything until some slot changes.
+            let mut num_observed_all = 0;
+
             for inst in func.layout.block_insts(block) {
-                state.observe_inst(func, inst, &mut observed_stores);
-                state.update(func, inst);
+                let writes = func.dfg.inst_writes_regions(inst);
+                if num_observed_all < 2
+                    && state.observe_inst(func, inst, writes, &mut observed_stores)
+                {
+                    num_observed_all += 1;
+                }
+                if !writes.is_none() {
+                    num_observed_all = 0;
+                }
+                state.update_with_writes(func, inst, writes);
             }
 
             visit_block_succs(func, block, |branch, succ, _from_table| {
@@ -1139,16 +1036,15 @@ impl<'a> AliasAnalysis<'a> {
                 // infinite loop. Therefore, we observe every store in
                 // `LastStores` on retreating edges.
                 if self.domtree.is_retreating_edge(block, succ) {
-                    state.observe_others(func, &mut observed_stores, None, branch);
+                    state.observe_all(func, &mut observed_stores, branch);
                     return;
                 }
 
                 // When a predecessor and successor disagree on the last store
                 // to a region, we need to mark the predecessor's last store as
                 // observed, so that dead-store elimination cannot remove it.
-                let succ_input = self
-                    .block_input
-                    .get(&succ)
+                let succ_input = self.block_input[succ]
+                    .as_ref()
                     .expect("successors of a reachable block are reachable");
 
                 let observer = func.layout.block_insts(succ).next().unwrap();
@@ -1196,10 +1092,12 @@ impl<'a> AliasAnalysis<'a> {
     }
 
     /// Get the solved last-store state on entry to the given block.
-    fn block_input_stores(&self, block: Block) -> LastStores {
-        match self.block_input.get(&block) {
-            Some(input) => input.clone(),
-            None => LastStores::default(),
+    ///
+    /// Writes the state into `dst`, to reuse its allocation.
+    fn block_input_stores(&self, block: Block, dst: &mut LastStores) {
+        match &self.block_input[block] {
+            Some(input) => dst.copy_from(input),
+            None => dst.copy_from(&LastStores::default()),
         }
     }
 
@@ -1220,16 +1118,16 @@ impl<'a> AliasAnalysis<'a> {
         debug_assert!(visited.is_empty());
         pending.extend(cfg.pred_iter(block).map(|p| p.block));
         while let Some(pred) = pending.pop() {
-            if pred == dominator || !self.block_input.contains_key(&pred) || !visited.insert(pred) {
+            if pred == dominator || self.block_input[pred].is_none() || !visited.insert(pred) {
                 continue;
             }
             if visited.len() > 64 {
                 return false;
             }
-            let Some(Some(regions)) = self.block_clobbers.get(pred) else {
+            let Some(&Some((start, end))) = self.block_clobbers.get(pred) else {
                 return false;
             };
-            clobbers.extend(regions.iter().copied());
+            clobbers.extend(self.clobbered_regions[start..end].iter().copied());
             pending.extend(cfg.pred_iter(pred).map(|p| p.block));
         }
         true
@@ -1329,11 +1227,10 @@ impl<'a> AliasAnalysis<'a> {
                 // block's sole predecessor and immediate dominator.
                 debug_assert_eq!(self.domtree.idom(block), Some(parent.block));
 
-                let stores = parent
-                    .exit_state
-                    .as_ref()
-                    .expect("`finish_scope` is always called before descending into a child scope")
-                    .clone();
+                let mut stores = self.stores_pool.pop().unwrap_or_default();
+                stores.copy_from(parent.exit_state.as_ref().expect(
+                    "`finish_scope` is always called before descending into a child scope",
+                ));
                 (stores, parent.extent, parent.region_extents.clone())
             }
 
@@ -1342,7 +1239,8 @@ impl<'a> AliasAnalysis<'a> {
             _ => {
                 self.next_extent += 1;
                 let extent = self.next_extent;
-                let stores = self.block_input_stores(block);
+                let mut stores = self.stores_pool.pop().unwrap_or_default();
+                self.block_input_stores(block, &mut stores);
                 let region_extents = self.compute_region_extents(cfg, block, &stores, extent);
                 (stores, extent, region_extents)
             }
@@ -1393,9 +1291,13 @@ impl<'a> AliasAnalysis<'a> {
 
     /// Leave the scope of the block most recently passed to `push_scope`.
     pub fn pop_scope(&mut self) {
-        self.scopes
+        let scope = self
+            .scopes
             .pop()
             .expect("`pop_scope` without a matching `push_scope`");
+        if let Some(stores) = scope.exit_state {
+            self.stores_pool.push(stores);
+        }
     }
 
     /// Process one instruction.
@@ -1693,7 +1595,10 @@ impl<'a> AliasAnalysis<'a> {
         #[cfg(debug_assertions)]
         {
             let mut new_observations = FxHashMap::default();
-            state.stores.observe_inst(func, inst, &mut new_observations);
+            let writes = func.dfg.inst_writes_regions(inst);
+            state
+                .stores
+                .observe_inst(func, inst, writes, &mut new_observations);
             for observed in new_observations.keys() {
                 debug_assert!(
                     self.observed_stores.contains_key(observed),
@@ -1778,6 +1683,37 @@ impl<'a> AliasAnalysis<'a> {
             stack.extend(children.into_iter().rev().map(BlockStackEntry::Visit));
         }
     }
+}
+
+/// Append the regions in `writes` to the block clobbers in `regions` that
+/// begin at `start`.
+///
+/// Returns `false`, without appending anything, if `writes` is every region.
+fn record_clobbers(
+    regions: &mut Vec<AliasRegion>,
+    start: usize,
+    writes: AliasRegionSetRef<'_>,
+    func: &Function,
+) -> bool {
+    // Skip immediately repeated regions, which are common and cheap to catch.
+    // Other duplicates are harmless.
+    let mut push = |region| {
+        if regions[start..].last() != Some(&region) {
+            regions.push(region);
+        }
+    };
+    match writes {
+        // Fast paths for the common cases.
+        AliasRegionSetRef::None | AliasRegionSetRef::Just(None) => {}
+        AliasRegionSetRef::Just(Some(region)) => push(region),
+        writes if writes.is_all() => return false,
+        writes => {
+            for region in writes.iter(&func.dfg).flatten() {
+                push(region);
+            }
+        }
+    }
+    true
 }
 
 /// Get the explicitly-specified byte order of the given memory access,

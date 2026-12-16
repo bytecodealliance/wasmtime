@@ -421,16 +421,15 @@ fn define_control_flow(
             Operand::new("next_load_ptr", iAddr).with_doc("memory location to load from next time")
         ])
         .can_load()
-        // It may transfer control to something that may store. Declaring this
-        // makes us a memory fence.
+        // It may transfer control to something that may store. It is also a
+        // memory fence; see `has_memory_fence_semantics`.
         .can_store()
+        .can_trap()
         // The universe of possible side effects is wide open. Control may never
         // even return to this point. When this instruction is used to trigger
         // preemption, we certainly do not want it hoisted or deduplicated via
         // GVN.
         .other_side_effects(),
-        // If `load` is not `can_trap()`, this isn't either.
-        //
         // This cannot use `side_effects_idempotent()`: its purpose is to allow
         // deduplication or LICM of redundant instructions. The decision made by
         // `interrupt_poll` (implicitly, via trap) is determined by the flags on
