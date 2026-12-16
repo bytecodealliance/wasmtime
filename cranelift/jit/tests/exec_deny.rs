@@ -33,11 +33,7 @@ fn builder() -> Option<JITBuilder> {
 fn compile_and_finalize(builder: JITBuilder) -> ModuleResult<()> {
     let mut module = JITModule::new(builder);
 
-    let sig = Signature {
-        params: vec![],
-        returns: vec![],
-        call_conv: CallConv::SystemV,
-    };
+    let sig = Signature::new(CallConv::SystemV);
     let func_id = module.declare_function("abc", Linkage::Local, &sig)?;
 
     let mut ctx = Context::new();
