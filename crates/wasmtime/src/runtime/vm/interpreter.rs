@@ -417,6 +417,7 @@ impl InterpreterRef<'_> {
                 (
                     $(
                         $( #[cfg($attr:meta)] )?
+                        $( #[effects $effects:tt] )?
                         $name:ident($($pname:ident: $param:ident ),* ) $(-> $result:ident)?;
                     )*
                 ) => {

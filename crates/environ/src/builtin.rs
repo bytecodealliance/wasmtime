@@ -276,6 +276,8 @@ macro_rules! declare_builtin_index {
             $for_each_builtin!(define_ctor_name);
 
             $for_each_builtin!(declare_builtin_index_constructors);
+
+            $for_each_builtin!(define_builtin_effects);
         }
 
         // Builtins are reached by indexing the array of function pointers that
@@ -316,6 +318,53 @@ macro_rules! define_ctor_name {
             unreachable!()
         }
     }
+}
+
+/// Helper macro used by the above macro.
+#[allow(
+    unused_macro_rules,
+    reason = "the arms for declared effects are unused while no builtin declares any"
+)]
+macro_rules! define_builtin_effects {
+    (
+        $(
+            $( #[cfg($cfg:meta)] )?
+            $( #[effects( $($effects:tt)* )] )?
+            $name:ident( $( $pname:ident: $param:ident ),* ) $( -> $result:ident )?;
+        )*
+    ) => {
+        /// Returns the effects that this builtin's libcall declares, or
+        /// `LibcallEffects::ALL` if it declares none.
+        #[inline]
+        pub fn effects(&self) -> &'static $crate::LibcallEffects {
+            const EFFECTS: &[$crate::LibcallEffects] = &[
+                $( define_builtin_effects!(@effects $( $($effects)* )?), )*
+            ];
+            &EFFECTS[self.index() as usize]
+        }
+    };
+
+    (@effects) => {
+        $crate::LibcallEffects::ALL
+    };
+    (@effects $( $kind:ident ( $( $ty:ident :: $field:ident ),* $(,)? ) ),* $(,)?) => {{
+        let mut effects = $crate::LibcallEffects::ALL;
+        $(
+            define_builtin_effects!(
+                @set effects $kind [
+                    $( $crate::VmField::$ty($crate::vm_field::$ty::$field) ),*
+                ]
+            );
+        )*
+        effects
+    }};
+
+    (@set $effects:ident reads [ $($field:expr),* ]) => {
+        $effects.reads = Some(&[ $($field),* ]);
+    };
+    (@set $effects:ident writes [ $($field:expr),* ]) => {
+        $effects.writes = Some(&[ $($field),* ]);
+    };
 }
 
 /// Helper macro used by the above macro.
