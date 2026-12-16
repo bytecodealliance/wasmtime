@@ -95,6 +95,19 @@ pub use self::types_builder::*;
 
 /// Helper macro, like `foreach_transcoder`, to iterate over builtins for
 /// components unrelated to transcoding.
+///
+/// Each builtin may be preceded by a `#[cfg(...)]` attribute and then an
+/// `#[effects(reads(...), writes(...))]` attribute. The latter declares the
+/// fields of `#[checked]` `VM*` types that the builtin's libcall may read and
+/// write, as `VMFoo::field` paths, letting compiled code optimize memory
+/// accesses around calls to it; see `LibcallEffects`. Either list may be
+/// omitted, in which case the libcall may read (or write) anything.
+///
+/// A builtin may declare `writes` only if every write its libcall makes to
+/// state that compiled code can see is to a field of a `#[checked]` type.
+/// Compiled code assumes nothing else changes across the call, but debug
+/// builds only check `#[checked]` fields, so writes to anything else, such as
+/// linear memory, globals, tables or GC objects, would miscompile silently.
 #[macro_export]
 macro_rules! foreach_builtin_component_function {
     ($mac:ident) => {

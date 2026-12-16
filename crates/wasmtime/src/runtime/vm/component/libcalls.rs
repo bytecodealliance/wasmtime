@@ -89,6 +89,7 @@ mod trampolines {
         (
             $(
                 $( #[cfg($attr:meta)] )?
+                $( #[effects $effects:tt] )?
                 $name:ident( vmctx: vmctx $(, $pname:ident: $param:ident )* ) $( -> $result:ident )?;
             )*
         ) => (
