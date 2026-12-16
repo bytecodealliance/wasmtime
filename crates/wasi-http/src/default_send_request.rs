@@ -6,10 +6,44 @@ use core::task::{Poll, ready};
 use http::uri::Scheme;
 use http::{Request, Response};
 use http_body::Body;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
+
+/// A Tokio runtime on its own dedicated OS thread, used to drive the actual
+/// connect/handshake/send work for outgoing requests.
+///
+/// Callers of this module (for example a C API embedding driven through
+/// wasmtime's component-model-async fiber machinery) may have no Tokio
+/// runtime entered on their own thread, and may not be able to safely enter
+/// one there either: entering a runtime's thread-local context around a
+/// fiber stack-switch has been observed to corrupt the fiber resume on at
+/// least one platform. Routing the Tokio-dependent work through
+/// [`tokio::runtime::Handle::spawn`] onto a runtime that always owns its own
+/// thread, and only polling the resulting `JoinHandle` from the caller's
+/// thread, avoids entering any runtime context there at all.
+fn background_runtime_handle() -> tokio::runtime::Handle {
+    static HANDLE: OnceLock<tokio::runtime::Handle> = OnceLock::new();
+    HANDLE
+        .get_or_init(|| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .name("wasmtime-wasi-http-tokio".to_string())
+                .spawn(move || {
+                    let rt = tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .build()
+                        .expect("failed to build the wasi-http background Tokio runtime");
+                    let _ = tx.send(rt.handle().clone());
+                    rt.block_on(std::future::pending::<()>());
+                })
+                .expect("failed to spawn the wasi-http background Tokio thread");
+            rx.recv()
+                .expect("wasi-http background Tokio thread did not report its handle")
+        })
+        .clone()
+}
 
 trait TokioStream: AsyncRead + AsyncWrite + Send + Sync + Unpin + 'static {
     fn boxed(self) -> Box<dyn TokioStream>
@@ -70,6 +104,29 @@ pub async fn default_send_request(
 ///
 /// [`rustls-platform-verifier`]: https://docs.rs/rustls-platform-verifier
 pub async fn default_send_request_with_tls_config(
+    req: Request<impl Body<Data = Bytes, Error = Error> + Send + 'static>,
+    options: Option<RequestOptions>,
+    tls_config: Arc<rustls::ClientConfig>,
+) -> Result<
+    (
+        Response<impl Body<Data = Bytes, Error = Error>>,
+        impl Future<Output = Result<(), Error>> + Send,
+    ),
+    Error,
+> {
+    background_runtime_handle()
+        .spawn(async move {
+            default_send_request_on_background_runtime(req, options, tls_config).await
+        })
+        .await
+        .unwrap_or_else(|err| {
+            Err(Error::InternalError(Some(format!(
+                "wasi-http background Tokio task panicked: {err}"
+            ))))
+        })
+}
+
+async fn default_send_request_on_background_runtime(
     mut req: Request<impl Body<Data = Bytes, Error = Error> + Send + 'static>,
     options: Option<RequestOptions>,
     tls_config: Arc<rustls::ClientConfig>,

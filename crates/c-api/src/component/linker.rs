@@ -305,6 +305,15 @@ pub unsafe extern "C" fn wasmtime_component_linker_add_wasi_http_async(
 }
 
 #[unsafe(no_mangle)]
+#[cfg(all(feature = "wasi-http", feature = "component-model-async"))]
+pub unsafe extern "C" fn wasmtime_component_linker_add_wasi_http_p3(
+    linker: &mut wasmtime_component_linker_t,
+) -> Option<Box<wasmtime_error_t>> {
+    let result = wasmtime_wasi_http::p3::add_to_linker(&mut linker.linker);
+    crate::handle_result(result, |_| ())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wasmtime_component_linker_define_unknown_imports_as_traps(
     linker: &mut wasmtime_component_linker_t,
     component: &wasmtime_component_t,

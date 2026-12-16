@@ -31,7 +31,7 @@ wat = { workspace = true, optional = true }
 # Optional dependencies for the `wasi` feature
 tokio = { workspace = true, optional = true, features = ["fs"] }
 wasmtime-wasi = { workspace = true, optional = true, features = ["p1"] }
-wasmtime-wasi-http = { workspace = true, optional = true, features = ["p2", "default-send-request"] }
+wasmtime-wasi-http = { workspace = true, optional = true, features = ["p2", "p3", "default-send-request"] }
 wasmtime-wasi-io = { workspace = true, optional = true, features = ["std"] }
 async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }

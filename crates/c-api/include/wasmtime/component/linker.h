@@ -299,6 +299,18 @@ wasmtime_component_linker_add_wasip2_async(wasmtime_component_linker_t *linker);
 WASM_API_EXTERN wasmtime_error_t *wasmtime_component_linker_add_wasi_http_async(
     wasmtime_component_linker_t *linker);
 
+/**
+ * \brief Add wasip3's `wasi:http` interfaces (`client`/`types`) into the
+ * \p linker provided.
+ *
+ * Unlike #wasmtime_component_linker_add_wasi_http_async, which covers
+ * wasip2's stable preview2 `wasi:http`, this adds the wasip3 (0.3)
+ * `wasi:http` world. Call #wasmtime_context_set_wasi_http on the same store
+ * before instantiating a component that imports it.
+ */
+WASM_API_EXTERN wasmtime_error_t *
+wasmtime_component_linker_add_wasi_http_p3(wasmtime_component_linker_t *linker);
+
 #endif // WASMTIME_FEATURE_WASI_HTTP
 
 #endif // WASMTIME_FEATURE_COMPONENT_MODEL_ASYNC
