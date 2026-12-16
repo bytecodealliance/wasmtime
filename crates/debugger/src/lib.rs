@@ -615,10 +615,22 @@ mod test {
     use super::*;
     use wasmtime::*;
 
+    /// Whether this build and target can replay: replay requires a native
+    /// compilation target (not Pulley).
+    #[cfg(feature = "rr")]
+    fn replay_supported() -> bool {
+        let mut config = Config::new();
+        config.rr(Some(RrConfig::Replaying));
+        Engine::new(&config).is_ok()
+    }
+
     #[cfg(feature = "rr")]
     #[tokio::test(flavor = "multi_thread")]
     #[cfg_attr(miri, ignore)]
     async fn replay_debugging() -> wasmtime::Result<()> {
+        if !replay_supported() {
+            return Ok(());
+        }
         let _ = env_logger::try_init();
         let wat = r#"
             (module
@@ -686,6 +698,9 @@ mod test {
     #[tokio::test(flavor = "multi_thread")]
     #[cfg_attr(miri, ignore)]
     async fn replay_interrupt() -> wasmtime::Result<()> {
+        if !replay_supported() {
+            return Ok(());
+        }
         let wat = r#"
             (module
               (func (export "main") (result i32)
