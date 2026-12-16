@@ -597,6 +597,31 @@ fn run_cwasm() -> Result<()> {
     Ok(())
 }
 
+// Function names from the name section are untrusted input. A name containing
+// a path separator used to make `--emit-clif` panic (or write outside the
+// requested directory) instead of creating the dump next to the others.
+#[test]
+fn emit_clif_sanitizes_function_names() -> Result<()> {
+    let td = TempDir::new()?;
+    let wasm = td.path().join("slash.wasm");
+    std::fs::write(
+        &wasm,
+        wat::parse_str(r#"(module (func $"a/b" (export "f") (result i32) i32.const 1))"#)?,
+    )?;
+    let clif = td.path().join("clif");
+    let cwasm = td.path().join("foo.cwasm");
+    run_wasmtime(&[
+        "compile",
+        "--emit-clif",
+        clif.to_str().unwrap(),
+        "-o",
+        cwasm.to_str().unwrap(),
+        wasm.to_str().unwrap(),
+    ])?;
+    assert!(clif.join("wasm[0]--function[0]--a-b.clif").is_file());
+    Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn hello_wasi_snapshot0_from_stdin() -> Result<()> {

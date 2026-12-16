@@ -2202,6 +2202,23 @@ struct FunctionCompiler<'a> {
     cx: Box<CompilerContext>,
 }
 
+/// The file stem used for a CLIF dump of `symbol`.
+///
+/// Symbols are derived from the Wasm name section and from generated
+/// trampoline names, so they are untrusted input. Replace characters that
+/// would create a path or that are not valid in a file name on every
+/// supported host so that each dump stays a single entry in the
+/// `--emit-clif` directory.
+fn clif_file_stem(symbol: &str) -> String {
+    symbol
+        .chars()
+        .map(|c| match c {
+            ':' | '/' | '\\' | '<' | '>' | '"' | '|' | '?' | '*' => '-',
+            c => c,
+        })
+        .collect()
+}
+
 impl FunctionCompiler<'_> {
     fn builder(&mut self, func: ir::Function) -> (FunctionBuilder<'_>, ir::Block) {
         self.cx.codegen_context.func = func;
@@ -2217,6 +2234,34 @@ impl FunctionCompiler<'_> {
         builder.ensure_inserted_block();
         builder.seal_block(block0);
         (builder, block0)
+    }
+
+    /// Writes the CLIF dump for `symbol` into `dir`.
+    fn write_clif_file(
+        dir: &path::Path,
+        symbol: &str,
+        func: &ir::Function,
+    ) -> Result<(), CompileError> {
+        use std::io::Write;
+
+        let mut path = dir.join(clif_file_stem(symbol));
+        path.set_extension("clif");
+
+        let result = (|| -> std::io::Result<()> {
+            let mut output = std::fs::File::create(&path)?;
+            write!(
+                output,
+                ";; Intermediate Representation of function <{symbol}>:\n",
+            )?;
+            write!(output, "{}", func.display())?;
+            Ok(())
+        })();
+        result.map_err(|error| {
+            CompileError::Codegen(format!(
+                "failed to write CLIF file `{}`: {error}",
+                path.display()
+            ))
+        })
     }
 
     fn finish(self, symbol: &str) -> Result<CompiledFunction, CompileError> {
@@ -2239,22 +2284,16 @@ impl FunctionCompiler<'_> {
         let compilation_result =
             compile_maybe_cached(context, isa, self.cx.incremental_cache_ctx.as_mut());
 
-        if let Some(path) = &self.compiler.clif_dir {
-            use std::io::Write;
-
-            let mut path = path.join(symbol.replace(":", "-"));
-            path.set_extension("clif");
-
-            let mut output = std::fs::File::create(path).unwrap();
-            write!(
-                output,
-                ";; Intermediate Representation of function <{symbol}>:\n",
-            )
-            .unwrap();
-            write!(output, "{}", context.func.display()).unwrap();
-        }
+        // Emit the CLIF dump before propagating a codegen error so that it is
+        // available for debugging, but report a failed dump only after the
+        // codegen error has been reported.
+        let clif_result = match &self.compiler.clif_dir {
+            Some(dir) => Self::write_clif_file(dir, symbol, &context.func),
+            None => Ok(()),
+        };
 
         let compiled_code = compilation_result?;
+        clif_result?;
 
         // Give wasm functions, user defined code, a "preferred" alignment
         // instead of the minimum alignment as this can help perf in niche
@@ -2499,4 +2538,19 @@ fn save_last_wasm_exit_fp_and_pc<O>(
 fn key_to_name(key: FuncKey) -> ir::UserFuncName {
     let (namespace, index) = key.into_raw_parts();
     ir::UserFuncName::User(ir::UserExternalName { namespace, index })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clif_file_stem;
+
+    #[test]
+    fn clif_file_stem_sanitizes_path_separators() {
+        assert_eq!(
+            clif_file_stem("wasm[0]::function[0]::a/b"),
+            "wasm[0]--function[0]--a-b"
+        );
+        assert_eq!(clif_file_stem(r"a\b:c"), "a-b-c");
+        assert_eq!(clif_file_stem("../../etc/passwd"), "..-..-etc-passwd");
+    }
 }
