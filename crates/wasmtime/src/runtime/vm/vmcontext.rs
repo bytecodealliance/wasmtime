@@ -365,6 +365,7 @@ macro_rules! define_vm_types {
         $(#[derive($($d:ident),*)])?
         #[repr(C, $tag:ident)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis enum $Name:ident {
             $(
                 $(#[doc = $vdoc:literal])*
@@ -426,6 +427,7 @@ macro_rules! define_vm_types {
         $(#[derive($($d:ident),*)])?
         #[repr($($repr:tt)*)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis struct $Name:ident {
             $(
                 $(#[doc = $fdoc:literal])*

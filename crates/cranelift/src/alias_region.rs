@@ -1098,6 +1098,7 @@ macro_rules! define_vm_type_alias_region_helpers {
         $(#[derive($($d:ident),*)])?
         #[repr($($repr:tt)*)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis $kind:ident $Name:ident {
             $($body:tt)*
         }

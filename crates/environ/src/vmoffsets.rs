@@ -504,6 +504,7 @@ macro_rules! define_vm_type_offsets {
         $(#[derive($($d:ident),*)])?
         #[repr($($repr:tt)*)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis $kind:ident $Name:ident {
             $($body:tt)*
         }
@@ -682,6 +683,7 @@ macro_rules! define_ptr_size_vm_type_accessors {
         $(#[derive($($d:ident),*)])?
         #[repr($($repr:tt)*)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis $kind:ident $Name:ident {
             $($body:tt)*
         }
