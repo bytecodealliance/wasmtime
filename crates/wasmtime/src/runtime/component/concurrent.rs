@@ -2014,12 +2014,12 @@ impl StoreOpaque {
             // referent is still valid and exclusively ours to read.
             let deferred = unsafe { ptr.as_non_null().as_ref() };
             frames.push((
-                deferred.callee_async != 0,
-                deferred.callee_instance,
-                deferred.saved_context,
-                deferred.lazy_lenders_start,
+                deferred.callee_async.get(&*self) != 0,
+                deferred.callee_instance.get(&*self),
+                deferred.saved_context.get(&*self),
+                deferred.lazy_lenders_start.get(&*self),
             ));
-            cur = deferred.parent;
+            cur = deferred.parent.get(&*self);
         }
 
         // Mark the current thread forced *before* replaying so that any

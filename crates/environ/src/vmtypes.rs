@@ -36,7 +36,8 @@
 ///   `snake_case`, used to generate accessor method names.
 ///
 /// * An optional `#[checked]` attribute, marking a type whose fields libcalls
-///   may name in their declared effects. See `VmField`.
+///   may name in their declared effects (see `VmField`). In debug builds, the
+///   runtime checks accesses of these fields against those declarations.
 ///
 /// Each field may be preceded by doc-comment attributes and, optionally, these
 /// marker attributes, in this order:
@@ -837,6 +838,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug)]
             #[repr(C)]
             #[snake_name = vm_deferred_thread]
+            #[checked]
             pub struct VMDeferredThread {
                 /// The previous value of `VMStoreContext::current_thread`.
                 pub parent: VMLazyThread,

@@ -5,6 +5,7 @@ mod vm_host_func_context;
 
 pub use self::vm_host_func_context::VMArrayCallHostFuncContext;
 use crate::prelude::*;
+use crate::runtime::vm::libcall_effects::{Checked, CheckedFieldName};
 use crate::runtime::vm::{InterpreterRef, VMGcRef, VmPtr, VmSafe, f32x4, f64x2, i8x16};
 use crate::store::StoreOpaque;
 use crate::vm::stack_switching::{VMContinuationStack, VMStackState};
@@ -421,13 +422,112 @@ macro_rules! define_vm_types {
         );
     };
 
+    // A `#[checked]` struct: wrap each field so that its accesses are checked
+    // against the current libcall's declared effects, and define the marker
+    // types naming its fields. See `libcall_effects`.
     (@munch { $($defs:tt)* } { $($tests:tt)* }
         $(#[doc = $sdoc:literal])*
         $(#[cfg($($scfg:tt)*)])?
         $(#[derive($($d:ident),*)])?
         #[repr($($repr:tt)*)]
         #[snake_name = $snake:ident]
-        $(#[checked])?
+        #[checked]
+        $svis:vis struct $Name:ident { $($body:tt)* }
+        $($rest:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields
+            [ { $($defs)* } { $($tests)* } $($rest)* ]
+            [
+                $(#[doc = $sdoc])*
+                $(#[cfg($($scfg)*)])?
+                $(#[derive($($d),*)])?
+                #[repr($($repr)*)]
+            ]
+            [ $(#[cfg($($scfg)*)])? ]
+            $svis $Name $snake
+            [] [] []
+            $($body)*
+        );
+    };
+
+    // Peel the fields off a `#[checked]` struct one at a time, accumulating the
+    // wrapped field definitions, the names of the fields that get a
+    // `CheckedFieldName` marker, and the names of all fields for the layout
+    // test.
+    //
+    // There is no arm for `#[aggregate]` fields yet; no checked type has one.
+    (@checked_fields $k:tt $attrs:tt $cfg:tt $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+        $(#[doc = $fdoc:literal])*
+        $(#[indexed])?
+        $(#[readonly])?
+        $(#[can_move])?
+        $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields $k $attrs $cfg $svis $Name $snake
+            [
+                $($fields)*
+                $(#[doc = $fdoc])*
+                $fvis $fname: Checked<$fty, $snake::$fname>,
+            ]
+            [ $($markers)* $fname ]
+            [ $($names)* $fname ]
+            $($body)*
+        );
+    };
+    (@checked_fields
+        [ { $($defs:tt)* } { $($tests:tt)* } $($rest:tt)* ]
+        [ $($attrs:tt)* ]
+        [ $($cfg:tt)* ]
+        $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+    ) => {
+        define_vm_types!(
+            @munch
+            {
+                $($defs)*
+
+                $($attrs)*
+                $svis struct $Name {
+                    $($fields)*
+                }
+
+                #[doc = concat!("Names for the fields of `", stringify!($Name), "`.")]
+                pub mod $snake {
+                    $(
+                        #[doc = concat!(
+                            "Names `", stringify!($Name), "::", stringify!($markers), "`."
+                        )]
+                        #[allow(non_camel_case_types, reason = "named after the field")]
+                        pub struct $markers;
+
+                        impl super::CheckedFieldName for $markers {
+                            const FIELD: wasmtime_environ::VmField =
+                                wasmtime_environ::VmField::$Name(
+                                    wasmtime_environ::vm_field::$Name::$markers,
+                                );
+                        }
+                    )*
+                }
+            }
+            {
+                $($tests)*
+
+                define_vm_types!(@test [ $($cfg)* ] $Name $snake [ $($names)* ]);
+            }
+            $($rest)*
+        );
+    };
+
+    (@munch { $($defs:tt)* } { $($tests:tt)* }
+        $(#[doc = $sdoc:literal])*
+        $(#[cfg($($scfg:tt)*)])?
+        $(#[derive($($d:ident),*)])?
+        #[repr($($repr:tt)*)]
+        #[snake_name = $snake:ident]
         $svis:vis struct $Name:ident {
             $(
                 $(#[doc = $fdoc:literal])*
