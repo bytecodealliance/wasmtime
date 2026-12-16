@@ -1,6 +1,7 @@
 test interpret
 test run
 target x86_64
+target riscv64
 
 ;; These tests execute the folded lowerings of `usub_overflow`,
 ;; `sadd_overflow` and `ssub_overflow` where the flags output is consumed
