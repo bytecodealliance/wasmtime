@@ -52,6 +52,7 @@ mod union_find;
 mod vmctxtypes;
 #[macro_use]
 mod vmtypes;
+pub mod vm_field;
 mod vmoffsets;
 mod wasm_error;
 
@@ -75,6 +76,7 @@ pub use crate::string_pool::{Atom, StringPool};
 pub use crate::trap_encoding::*;
 pub use crate::tunables::*;
 pub use crate::types::*;
+pub use crate::vm_field::{LibcallEffects, VmField};
 pub use crate::vmctxtypes::{ArrayOffsets, VmctxArrayIndex};
 pub use crate::vmoffsets::*;
 pub use crate::wasm_error::*;

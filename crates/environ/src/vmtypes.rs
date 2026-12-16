@@ -35,6 +35,9 @@
 /// * A `#[snake_name = <ident>]` attribute giving the type's name in
 ///   `snake_case`, used to generate accessor method names.
 ///
+/// * An optional `#[checked]` attribute, marking a type whose fields libcalls
+///   may name in their declared effects. See `VmField`.
+///
 /// Each field may be preceded by doc-comment attributes and, optionally, these
 /// marker attributes, in this order:
 ///
