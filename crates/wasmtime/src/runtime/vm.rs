@@ -62,6 +62,7 @@ mod export;
 mod gc;
 mod imports;
 mod instance;
+mod libcall_effects;
 mod memory;
 mod mmap_vec;
 #[cfg(has_virtual_memory)]
@@ -114,6 +115,7 @@ pub use crate::runtime::vm::instance::{
     PoolConcurrencyLimitError, PoolingAllocatorMetrics, PoolingInstanceAllocator,
 };
 pub use crate::runtime::vm::interpreter::*;
+pub use crate::runtime::vm::libcall_effects::{LibcallEffectsRef, LibcallEffectsSlot};
 #[cfg(feature = "debug")]
 pub use crate::runtime::vm::memory::WATCH_DEBUG;
 pub use crate::runtime::vm::memory::{Memory, ShadowMemory, SharedMemory};

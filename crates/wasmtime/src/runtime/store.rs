@@ -88,9 +88,9 @@ use crate::runtime::vm::VMContRef;
 use crate::runtime::vm::mpk::ProtectionKey;
 use crate::runtime::vm::{
     self, ExportMemory, GcStore, Imports, InstanceAllocationRequest, InstanceAllocator,
-    InstanceHandle, Interpreter, InterpreterRef, ModuleRuntimeInfo, OnDemandInstanceAllocator,
-    SendSyncPtr, SignalHandler, StoreBox, Unwind, VMContext, VMFuncRef, VMGcRef, VMStore,
-    VMStoreContext,
+    InstanceHandle, Interpreter, InterpreterRef, LibcallEffectsRef, LibcallEffectsSlot,
+    ModuleRuntimeInfo, OnDemandInstanceAllocator, SendSyncPtr, SignalHandler, StoreBox, Unwind,
+    VMContext, VMFuncRef, VMGcRef, VMStore, VMStoreContext,
 };
 use crate::trampoline::VMHostGlobalContext;
 #[cfg(feature = "debug")]
@@ -609,6 +609,9 @@ pub struct StoreOpaque {
     /// enabled, so the key-space is unique for each store.)
     #[cfg(feature = "debug")]
     frame_data_cache: FrameDataCache,
+
+    /// The declared effects of the libcall running on this store, if any.
+    libcall_effects: LibcallEffectsSlot,
 }
 
 /// A stand-in for the state that Wasm execution mutates in a store.
@@ -799,6 +802,7 @@ impl<T> Store<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn try_new(engine: &Engine, data: T) -> Result<Self> {
+        let libcall_effects = LibcallEffectsSlot::new()?;
         let store_data = StoreData::new(engine)?;
         log::trace!("creating new store {:?}", store_data.id());
 
@@ -843,6 +847,7 @@ impl<T> Store<T> {
             breakpoints: Default::default(),
             #[cfg(feature = "debug")]
             frame_data_cache: FrameDataCache::new(),
+            libcall_effects,
         };
         let mut inner = try_new::<Box<_>>(StoreInner {
             inner,
@@ -1676,6 +1681,13 @@ impl StoreOpaque {
 
     pub fn id(&self) -> StoreId {
         self.store_data.id()
+    }
+
+    /// The slot holding the declared effects of the libcall running on this
+    /// store, if any.
+    #[inline]
+    pub(crate) fn libcall_effects(&self) -> &LibcallEffectsSlot {
+        &self.libcall_effects
     }
 
     pub fn bump_resource_counts(&mut self, module: &Module) -> Result<()> {
@@ -2778,6 +2790,55 @@ impl Drop for StoreOpaque {
 
             self.store_data.decrement_allocator_resources(allocator);
         }
+    }
+}
+
+impl<'a> From<&'a StoreOpaque> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a StoreOpaque) -> Self {
+        store.libcall_effects().into()
+    }
+}
+
+impl<'a> From<&'a mut StoreOpaque> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a mut StoreOpaque) -> Self {
+        store.libcall_effects().into()
+    }
+}
+
+impl<'a> From<&'a dyn VMStore> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a dyn VMStore) -> Self {
+        (**store).libcall_effects().into()
+    }
+}
+
+impl<'a> From<&'a mut dyn VMStore> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a mut dyn VMStore) -> Self {
+        (**store).libcall_effects().into()
+    }
+}
+
+impl<'a, T: 'static> From<&'a Store<T>> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a Store<T>) -> Self {
+        store.inner.libcall_effects().into()
+    }
+}
+
+impl<'a, T: 'static> From<&'a mut Store<T>> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a mut Store<T>) -> Self {
+        store.inner.libcall_effects().into()
+    }
+}
+
+impl<'a, T: 'static> From<&'a StoreContextMut<'_, T>> for LibcallEffectsRef<'a> {
+    #[inline]
+    fn from(store: &'a StoreContextMut<'_, T>) -> Self {
+        store.0.libcall_effects().into()
     }
 }
 

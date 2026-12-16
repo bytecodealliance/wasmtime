@@ -83,7 +83,9 @@ wasmtime_environ::foreach_builtin_component_function!(define_builtins);
 /// implementation following this submodule.
 mod trampolines {
     use super::{ComponentInstance, VMComponentContext};
+    use crate::runtime::vm::libcall_effects::LibcallEffectsGuard;
     use core::ptr::NonNull;
+    use wasmtime_environ::component::ComponentBuiltinFunctionIndex;
 
     macro_rules! shims {
         (
@@ -105,6 +107,14 @@ mod trampolines {
 
                         let ret = unsafe {
                             ComponentInstance::enter_host_from_wasm(vmctx, |store, instance| {
+                                // Installed in here, not around the whole
+                                // call, so that the store's call hooks, which
+                                // run around this closure and whose effects
+                                // the libcall cannot declare, are unrestricted.
+                                let _effects = LibcallEffectsGuard::new(
+                                    store.libcall_effects(),
+                                    ComponentBuiltinFunctionIndex::$name().effects(),
+                                );
                                 shims!(@invoke $name(store, instance,) $($pname)*)
                             })
                         };
