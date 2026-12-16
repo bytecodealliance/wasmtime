@@ -927,13 +927,14 @@ const DEFAULT_CLOBBERS: PRegSet = PRegSet::empty()
     .with(pv_reg(31));
 
 const ALL_CLOBBERS: PRegSet = PRegSet::empty()
-    // Specials: x0 is the zero register; x1 is the return address; x2 is SP.
+    // Specials: x0 is the zero register; x1 is the return address; x2 is SP;
+    // x8 is FP (it is saved/restored by the prologue/epilogue as part of the
+    // frame setup, and must not be treated as a clobber).
     .with(px_reg(3))
     .with(px_reg(4))
     .with(px_reg(5))
     .with(px_reg(6))
     .with(px_reg(7))
-    .with(px_reg(8))
     .with(px_reg(9))
     .with(px_reg(10))
     .with(px_reg(11))
