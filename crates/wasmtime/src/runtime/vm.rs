@@ -62,7 +62,7 @@ mod export;
 mod gc;
 mod imports;
 mod instance;
-mod libcall_effects;
+pub(crate) mod libcall_effects;
 mod memory;
 mod mmap_vec;
 #[cfg(has_virtual_memory)]

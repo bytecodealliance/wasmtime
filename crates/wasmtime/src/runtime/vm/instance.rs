@@ -6,6 +6,7 @@ use crate::code::ModuleWithCode;
 use crate::module::ModuleRegistry;
 use crate::prelude::*;
 use crate::runtime::vm::export::{Export, ExportMemory};
+use crate::runtime::vm::libcall_effects;
 use crate::runtime::vm::memory::Memory;
 use crate::runtime::vm::table::{Table, TableElementType};
 use crate::runtime::vm::vmcontext::{
@@ -14,8 +15,9 @@ use crate::runtime::vm::vmcontext::{
     VMTableDefinition, VMTableImport, VMTagDefinition, VMTagImport,
 };
 use crate::runtime::vm::{
-    CallKind, GcStore, HostResult, Imports, ModuleRuntimeInfo, SendSyncPtr, VMGcRef, VMGlobalKind,
-    VMStore, VMStoreRawPtr, VmPtr, VmSafe, WasmFault, catch_unwind_and_record_trap,
+    CallKind, GcStore, HostResult, Imports, LibcallEffectsRef, ModuleRuntimeInfo, SendSyncPtr,
+    VMGcRef, VMGlobalKind, VMStore, VMStoreRawPtr, VmPtr, VmSafe, WasmFault,
+    catch_unwind_and_record_trap,
 };
 use crate::store::{InstanceId, StoreId, StoreInstanceId, StoreOpaque, StoreResourceLimiter};
 use crate::vm::{VMWasmCallFunction, ValRaw};
@@ -552,15 +554,21 @@ impl Instance {
 
     /// Return a pointer to the global epoch counter used by this instance.
     #[cfg(target_has_atomic = "64")]
-    pub fn epoch_ptr(self: Pin<&mut Self>) -> &mut Option<VmPtr<AtomicU64>> {
+    pub fn epoch_ptr<'a>(
+        self: Pin<&mut Self>,
+        store: impl Into<LibcallEffectsRef<'a>>,
+    ) -> &mut Option<VmPtr<AtomicU64>> {
         let offset = self.offsets().ptr.vmctx().epoch_ptr();
-        unsafe { self.vmctx_plus_offset_mut(offset) }
+        unsafe { self.vmctx_plus_offset_mut(store, offset) }
     }
 
     /// Return a pointer to the collector-specific heap data.
-    pub fn gc_heap_data(self: Pin<&mut Self>) -> &mut Option<VmPtr<u8>> {
+    pub fn gc_heap_data<'a>(
+        self: Pin<&mut Self>,
+        store: impl Into<LibcallEffectsRef<'a>>,
+    ) -> &mut Option<VmPtr<u8>> {
         let offset = self.offsets().ptr.vmctx().gc_heap_data();
-        unsafe { self.vmctx_plus_offset_mut(offset) }
+        unsafe { self.vmctx_plus_offset_mut(store, offset) }
     }
 
     pub(crate) unsafe fn set_store(mut self: Pin<&mut Self>, store: &StoreOpaque) {
@@ -572,24 +580,25 @@ impl Instance {
                 .write(Some(store.vm_store_context_ptr().into()));
             #[cfg(target_has_atomic = "64")]
             {
-                *self.as_mut().epoch_ptr() =
+                *self.as_mut().epoch_ptr(store) =
                     Some(NonNull::from(store.engine().epoch_counter()).into());
             }
 
             if self.env_module().needs_gc_heap {
-                self.as_mut().set_gc_heap(Some(store.unwrap_gc_store()));
+                self.as_mut()
+                    .set_gc_heap(store, Some(store.unwrap_gc_store()));
             } else {
-                self.as_mut().set_gc_heap(None);
+                self.as_mut().set_gc_heap(store, None);
             }
         }
     }
 
-    unsafe fn set_gc_heap(self: Pin<&mut Self>, gc_store: Option<&GcStore>) {
+    unsafe fn set_gc_heap(self: Pin<&mut Self>, store: &StoreOpaque, gc_store: Option<&GcStore>) {
         if let Some(gc_store) = gc_store {
-            *self.gc_heap_data() =
+            *self.gc_heap_data(store) =
                 Some(unsafe { gc_store.gc_heap.get().vmctx_gc_heap_data().into() });
         } else {
-            *self.gc_heap_data() = None;
+            *self.gc_heap_data(store) = None;
         }
     }
 
@@ -783,6 +792,7 @@ impl Instance {
     /// successful.
     pub(crate) async fn memory_grow(
         mut self: Pin<&mut Self>,
+        store: LibcallEffectsRef<'_>,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         idx: DefinedMemoryIndex,
         delta: u64,
@@ -792,7 +802,7 @@ impl Instance {
         // SAFETY: this is the safe wrapper around `Memory::grow` because it
         // automatically updates the `VMMemoryDefinition` in this instance after
         // a growth operation below.
-        let result = unsafe { memory.grow(delta, limiter).await };
+        let result = unsafe { memory.grow(store, delta, limiter).await };
 
         // Update the state used by a non-shared Wasm memory in case the base
         // pointer and/or the length changed.
@@ -825,6 +835,7 @@ impl Instance {
     /// elements with an appropriately typed value.
     pub(crate) unsafe fn defined_table_grow_unchecked(
         mut self: Pin<&mut Self>,
+        store: LibcallEffectsRef<'_>,
         table_index: DefinedTableIndex,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         new_size: usize,
@@ -833,7 +844,7 @@ impl Instance {
         // SAFETY: updating the `VMContext` table pointers and such is done
         // below, and the responsibility of filling in the new table elements
         // is forwarded to the caller.
-        let result = unsafe { table.grow_unchecked(limiter, new_size)? };
+        let result = unsafe { table.grow_unchecked(store, limiter, new_size)? };
         let element = table.vmtable();
         self.set_table(table_index, element);
         Ok(result)
@@ -1826,10 +1837,12 @@ pub unsafe trait InstanceLayout {
     /// # Safety
     ///
     /// See the safety documentation of `vmctx_plus_offset_raw`.
-    unsafe fn vmctx_plus_offset_mut<T: VmSafe>(
+    unsafe fn vmctx_plus_offset_mut<'a, T: VmSafe>(
         self: Pin<&mut Self>,
+        store: impl Into<LibcallEffectsRef<'a>>,
         offset: impl Into<u32>,
     ) -> &mut T {
+        libcall_effects::deny(store, "writing a vmctx field");
         // SAFETY: this method has the same safety requirements as
         // `vmctx_plus_offset_raw`.
         unsafe { self.vmctx_plus_offset_raw(offset).as_mut() }

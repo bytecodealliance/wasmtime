@@ -26,6 +26,7 @@ use crate::WasmBacktrace;
 #[cfg(has_native_signals)]
 use crate::runtime::module::lookup_code;
 use crate::runtime::store::{ExecutorRef, StoreOpaque};
+use crate::runtime::vm::libcall_effects;
 use crate::runtime::vm::sys::traphandlers;
 use crate::runtime::vm::{
     InterpreterRef, LibcallEffectsRef, LibcallEffectsSlot, VMContext, VMStore, VMStoreContext,
@@ -626,6 +627,7 @@ pub fn catch_traps<F>(
 where
     F: FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 {
+    libcall_effects::deny(&*store, "entering Wasm");
     let caller = store.default_caller();
 
     let result =

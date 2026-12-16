@@ -397,7 +397,9 @@ impl Table {
             // success, are filled in with an appropriately typed value. That's
             // done below in `_fill`.
             Some(new_size) => unsafe {
+                let libcall_effects = store.libcall_effects().clone();
                 self.instance.get_mut(store).defined_table_grow_unchecked(
+                    (&libcall_effects).into(),
                     self.index,
                     limiter.as_mut(),
                     new_size,

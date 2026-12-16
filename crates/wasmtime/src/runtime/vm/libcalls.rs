@@ -266,12 +266,13 @@ fn memory_grow(
         growth => growth,
     };
     let result = block_on!(store, async |store, _| {
+        let libcall_effects = store.libcall_effects().clone();
         let instance = store.instance_mut(instance);
         let module = instance.env_module();
         let page_size_log2 = module.memories[module.memory_index(memory_index)].page_size_log2;
 
         let result = instance
-            .memory_grow(limiter, memory_index, delta)
+            .memory_grow((&libcall_effects).into(), limiter, memory_index, delta)
             .await?
             .map(|size_in_bytes| AllocationSize(size_in_bytes >> page_size_log2));
 
@@ -407,10 +408,12 @@ unsafe fn table_grow(
         Ok(match new_size {
             Some(new_size) => {
                 let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+                let libcall_effects = store.libcall_effects().clone();
                 // SAFETY: compiled code fills in the new elements after this
                 // libcall returns.
                 unsafe {
                     store.instance_mut(instance).defined_table_grow_unchecked(
+                        (&libcall_effects).into(),
                         defined_table_index,
                         limiter.as_mut(),
                         new_size,
