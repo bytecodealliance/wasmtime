@@ -686,6 +686,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug)]
             #[repr(C, u32)]
             #[snake_name = vm_handle_table_slot]
+            #[checked]
             pub enum VMHandleTableSlot {
                 /// An unallocated slot, holding the index of the next free slot.
                 #[snake_name = free]
