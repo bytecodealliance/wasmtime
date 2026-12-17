@@ -1,6 +1,6 @@
 ## 48.0.12
 
-Unreleased.
+Released 2026-12-17.
 
 ### Fixed
 
