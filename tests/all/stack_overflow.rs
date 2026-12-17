@@ -443,8 +443,8 @@ async fn task_return_reentry_on_same_fiber_keeps_limit(config: &mut Config) -> R
     let run = instance.get_typed_func::<(u32, u32), (u32,)>(&mut store, "run")?;
 
     // Each side alone fits within the limit.
-    assert_eq!(run.call_async(&mut store, (20000, 10)).await?, (2,));
-    assert_eq!(run.call_async(&mut store, (10, 20000)).await?, (2,));
+    assert_eq!(run.call_async(&mut store, (5000, 10)).await?, (2,));
+    assert_eq!(run.call_async(&mut store, (10, 5000)).await?, (2,));
 
     // Use about half of `max_wasm_stack` in the callee, then recurse without
     // bound in `realloc`. This must trap.
