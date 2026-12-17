@@ -3303,6 +3303,10 @@
 
 ;;;; Rules for `sadd_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(rule 3 (lower i @ (sadd_overflow (ty_32_or_64 ty) x y))
+        (if-let false (second_result_used i))
+        (output_pair (add ty x y) (value_regs_invalid)))
+
 ;; sxt{b,h} a_ext, a
 ;; add out, a_ext, b, sxt{b,h}
 ;; cmp out, out, sxt{b,h}
@@ -3323,6 +3327,10 @@
 
 ;;;; Rules for `usub_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(rule 3 (lower i @ (usub_overflow (ty_32_or_64 ty) x y))
+        (if-let false (second_result_used i))
+        (output_pair (sub ty x y) (value_regs_invalid)))
+
 ;; uxt{b,h} a_ext, a
 ;; sub out, a_ext, b, ext{b,h}
 ;; cmp out, out, uxt{b,h}
@@ -3342,6 +3350,10 @@
       (overflow_op_128 x y (ALUOp.SubS) (ALUOp.SbcS) (Cond.Lo)))
 
 ;;;; Rules for `ssub_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule 3 (lower i @ (ssub_overflow (ty_32_or_64 ty) x y))
+        (if-let false (second_result_used i))
+        (output_pair (sub ty x y) (value_regs_invalid)))
 
 ;; sxt{b,h} a_ext, a
 ;; sub out, a_ext, b, sxt{b,h}

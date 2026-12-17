@@ -5229,8 +5229,8 @@
 (rule 3 (is_nonzero val @ (value_type $I8))
   (CondResult.Cond (tst_imm $I32 val (u64_into_imm_logic $I32 255)) (Cond.Ne)))
 
-;; Use of the flags output of `uadd_overflow` can produce a `Cond` and
-;; give an opportunistic def of the other output.
+;; The overflow output of an add or sub can use the condition flags directly
+;; and opportunistically define the arithmetic result.
 (rule 4
       (is_nonzero
        (is_second_result uadd @ (uadd_overflow (ty_32_or_64 ty) x y)))
@@ -5239,6 +5239,33 @@
         (CondResult.Cond
          (produces_flags_opportunistic_def producer sum_value)
          (Cond.Hs))))
+
+(rule 4
+      (is_nonzero
+       (is_second_result sadd @ (sadd_overflow (ty_32_or_64 ty) x y)))
+      (if-let (first_result sum_value) sadd)
+      (let ((producer ProducesFlags (alu_rrr_with_flags_paired ty x y (ALUOp.AddS))))
+        (CondResult.Cond
+         (produces_flags_opportunistic_def producer sum_value)
+         (Cond.Vs))))
+
+(rule 4
+      (is_nonzero
+       (is_second_result usub @ (usub_overflow (ty_32_or_64 ty) x y)))
+      (if-let (first_result diff_value) usub)
+      (let ((producer ProducesFlags (alu_rrr_with_flags_paired ty x y (ALUOp.SubS))))
+        (CondResult.Cond
+         (produces_flags_opportunistic_def producer diff_value)
+         (Cond.Lo))))
+
+(rule 4
+      (is_nonzero
+       (is_second_result ssub @ (ssub_overflow (ty_32_or_64 ty) x y)))
+      (if-let (first_result diff_value) ssub)
+      (let ((producer ProducesFlags (alu_rrr_with_flags_paired ty x y (ALUOp.SubS))))
+        (CondResult.Cond
+         (produces_flags_opportunistic_def producer diff_value)
+         (Cond.Vs))))
 
 ;; Use of the flags output of `umul_overflow`/`smul_overflow` can produce a
 ;; `Cond` and give an opportunistic def of the other output. The multiply does
