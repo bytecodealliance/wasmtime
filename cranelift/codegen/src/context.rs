@@ -286,19 +286,33 @@ impl Context {
     /// Afterwards, no value has the `needs_stack_map` attribute, so later
     /// optimizations are free to merge values with and without it.
     ///
+    /// When the `safepoint_checker` setting is enabled, the result is checked
+    /// with the safepoint checker.
+    ///
     /// This is a no-op if no value has the `needs_stack_map` attribute. It is
     /// run by [`Context::optimize`], and is public only for testing purposes.
     pub fn insert_safepoint_spills(&mut self, isa: &dyn TargetIsa) -> CodegenResult<()> {
         if !self.func.dfg.has_stack_map_values() {
             return Ok(());
         }
+        let original = isa.flags().safepoint_checker().then(|| self.func.clone());
         {
             let _tt = timing::safepoint_spilling();
             self.safepoint_spiller
                 .run(&mut self.func, isa.pointer_type());
         }
         self.verify_if(isa)?;
+        if let Some(original) = original {
+            self.check_safepoint_spills(&original)?;
+        }
         self.func.dfg.clear_stack_map_values();
+        Ok(())
+    }
+
+    /// Check that `self.func` is a correct spilling of `original`.
+    fn check_safepoint_spills(&self, original: &Function) -> CodegenResult<()> {
+        let _tt = timing::safepoint_checker();
+        crate::safepoints::checker::check(original, &self.func)?;
         Ok(())
     }
 
