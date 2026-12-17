@@ -11,6 +11,7 @@ target pulley32
 target pulley32be
 target pulley64
 target pulley64be
+target armv7 has_idiv
 
 function %or_and_y_with_not_y(i8, i8) -> i8 {
 block0(v0: i8, v1: i8):
