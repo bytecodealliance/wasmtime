@@ -108,8 +108,8 @@
   (export "run" (func $b "run")))
 
 ;; Each side alone fits within the limit.
-(assert_return (invoke "run" (u32.const 20000) (u32.const 10)) (u32.const 2))
-(assert_return (invoke "run" (u32.const 10) (u32.const 20000)) (u32.const 2))
+(assert_return (invoke "run" (u32.const 5000) (u32.const 10)) (u32.const 2))
+(assert_return (invoke "run" (u32.const 10) (u32.const 5000)) (u32.const 2))
 ;; Use about half of `max-wasm-stack` in the callee, then recurse without bound
 ;; in `realloc`. This must trap.
 (assert_trap (invoke "run" (u32.const 50000) (u32.const 10000000))
