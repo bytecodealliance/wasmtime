@@ -1905,7 +1905,7 @@ where
         }
 
         builder.seal_all_blocks();
-        builder.finalize(self.isa.frontend_config());
+        builder.finalize();
 
         Ok(func)
     }

@@ -1850,9 +1850,9 @@ where
 /// The Wasm-to-CLIF translation in `crates/cranelift/*` tags 100% of the memory
 /// instructions it emits (loads, stores, and atomics) with an alias region.
 /// This helper upholds that invariant; it is called at each
-/// `FunctionBuilder::finalize` site, after finalization so that the stack-map
-/// spills inserted by the safepoint pass (tagged via the
-/// `FunctionBuilder::make_stack_map_alias_region` hook) are checked too.
+/// `FunctionBuilder::finalize` site. Stack-map spills and reloads are inserted
+/// later, during compilation, and tagged via the
+/// `Context::set_stack_map_alias_region` hook.
 pub(crate) fn debug_assert_all_mem_insts_have_alias_regions(func: &ir::Function) {
     if cfg!(debug_assertions) {
         for block in func.layout.blocks() {

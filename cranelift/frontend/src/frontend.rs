@@ -1,9 +1,9 @@
 //! A frontend for building Cranelift IR from other languages.
 use crate::ssa::{SSABuilder, SideEffects};
 use crate::variable::Variable;
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::vec;
 use core::fmt::{self, Debug};
-use cranelift_codegen::cursor::{Cursor, CursorPosition, FuncCursor};
+use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::entity::{EntityRef, EntitySet, PrimaryMap, SecondaryMap};
 use cranelift_codegen::ir;
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -16,10 +16,6 @@ use cranelift_codegen::ir::{
 };
 use cranelift_codegen::isa::TargetFrontendConfig;
 use cranelift_codegen::packed_option::PackedOption;
-use cranelift_codegen::traversals::Dfs;
-use smallvec::SmallVec;
-
-mod safepoints;
 
 /// Structure used for translating a series of functions into Cranelift IR.
 ///
@@ -31,7 +27,6 @@ pub struct FunctionBuilderContext {
     ssa: SSABuilder,
     status: SecondaryMap<Block, BlockStatus>,
     variables: PrimaryMap<Variable, Type>,
-    safepoints: safepoints::SafepointSpiller,
 }
 
 /// Temporary object used to build a single Cranelift IR [`Function`].
@@ -70,13 +65,10 @@ impl FunctionBuilderContext {
             ssa,
             status,
             variables,
-            safepoints,
         } = self;
         ssa.clear();
         status.clear();
         variables.clear();
-        safepoints.clear();
-        safepoints.make_alias_region = None;
     }
 
     fn is_empty(&self) -> bool {
@@ -426,11 +418,12 @@ impl<'a> FunctionBuilder<'a> {
     /// Declare that all uses of the given variable must be included in stack
     /// map metadata.
     ///
-    /// All values that are uses of this variable will be spilled to the stack
-    /// before each safepoint and reloaded afterwards. Stack maps allow the
-    /// garbage collector to identify the on-stack GC roots. Between spilling
-    /// the stack and it being reloading again, the stack can be updated to
-    /// facilitate moving GCs.
+    /// All values that are uses of this variable will have the
+    /// `[[stack_map]]` attribute, so that codegen spills them to the stack
+    /// before each safepoint and reloads them afterwards. Stack maps allow the garbage
+    /// collector to identify the on-stack GC roots. Between spilling the stack
+    /// and it being reloading again, the stack can be updated to facilitate
+    /// moving GCs.
     ///
     /// This must be called before any definition of the variable.
     ///
@@ -545,11 +538,11 @@ impl<'a> FunctionBuilder<'a> {
     /// Declare that the given value is a GC reference that requires inclusion
     /// in a stack map when it is live across GC safepoints.
     ///
-    /// All values that are uses of this variable will be spilled to the stack
-    /// before each safepoint and reloaded afterwards. Stack maps allow the
-    /// garbage collector to identify the on-stack GC roots. Between spilling
-    /// the stack and it being reloading again, the stack can be updated to
-    /// facilitate moving GCs.
+    /// This gives the value the `[[stack_map]]` attribute, so that codegen
+    /// spills it to the stack before each safepoint and reloads it afterwards.
+    /// Stack maps allow the garbage collector to identify the on-stack GC
+    /// roots. Between spilling the stack and it being reloading again, the
+    /// stack can be updated to facilitate moving GCs.
     ///
     /// # Panics
     ///
@@ -557,12 +550,13 @@ impl<'a> FunctionBuilder<'a> {
     pub fn declare_value_needs_stack_map(&mut self, val: Value) {
         log::trace!("declare_value_needs_stack_map({val:?})");
 
-        // We rely on these properties in `insert_safepoint_spills`.
+        // The verifier requires these properties of `[[stack_map]]` values.
         let size = self.func.dfg.value_type(val).bytes();
         assert!(size <= 16);
         assert!(size.is_power_of_two());
 
-        self.func_ctx.ssa.stack_map_values_mut().insert(val);
+        let val = self.func.dfg.resolve_aliases(val);
+        self.func.dfg.set_needs_stack_map(val);
     }
 
     /// Creates a jump table in the function, to be used by [`br_table`](InstBuilder::br_table) instructions.
@@ -678,35 +672,11 @@ impl<'a> FunctionBuilder<'a> {
         }
     }
 
-    /// Configure a callback that assigns an alias region to the loads and
-    /// stores inserted when spilling and reloading values that are live across
-    /// safepoints.
-    ///
-    /// The callback is given the function's [`ir::AliasRegionTable`] (so it can
-    /// intern a region), along with the type, stack slot, and offset of the
-    /// spill/reload being emitted, and returns the alias region to attach to
-    /// that load or store (or `None` to leave it unannotated).
-    pub fn make_stack_map_alias_region(
-        &mut self,
-        make_alias_region: Box<
-            dyn Fn(
-                    &mut ir::AliasRegionTable,
-                    ir::Type,
-                    ir::StackSlot,
-                    u32,
-                ) -> Option<ir::AliasRegion>
-                + Send
-                + Sync,
-        >,
-    ) {
-        self.func_ctx.safepoints.make_alias_region = Some(make_alias_region);
-    }
-
     /// Declare that translation of the current function is complete.
     ///
     /// This resets the state of the [`FunctionBuilderContext`] in preparation to
     /// be used for another function.
-    pub fn finalize(mut self, frontend_config: TargetFrontendConfig) {
+    pub fn finalize(self) {
         // Check that all the `Block`s are filled and sealed.
         #[cfg(debug_assertions)]
         {
@@ -736,15 +706,12 @@ impl<'a> FunctionBuilder<'a> {
             }
         }
 
-        // If we have any values that need inclusion in stack maps, then we need
-        // to run our pass to spill those values to the stack at safepoints and
-        // generate stack maps.
-        if !self.func_ctx.ssa.stack_map_values().is_empty() {
-            self.func_ctx.safepoints.run(
-                &mut self.func,
-                self.func_ctx.ssa.stack_map_values(),
-                frontend_config.pointer_type(),
-            );
+        // Give the values bound to needs-stack-map variables the `[[stack_map]]`
+        // attribute.
+        // Codegen spills them across safepoints.
+        for val in self.func_ctx.ssa.stack_map_values().iter() {
+            let val = self.func.dfg.resolve_aliases(val);
+            self.func.dfg.set_needs_stack_map(val);
         }
 
         // Clear the state (but preserve the allocated buffers) in preparation
@@ -1322,7 +1289,7 @@ mod tests {
                 builder.seal_all_blocks();
             }
 
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         let flags = settings::Flags::new(settings::builder());
@@ -1388,7 +1355,7 @@ mod tests {
             builder.ins().return_(&[size]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1443,7 +1410,7 @@ block0:
             builder.ins().return_(&[dest]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1495,7 +1462,7 @@ block0:
             builder.ins().return_(&[dest]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1539,7 +1506,7 @@ block0:
             builder.ins().return_(&[dest]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1578,7 +1545,7 @@ block0:
             builder.ins().return_(&[dest]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1639,7 +1606,7 @@ block0:
             builder.ins().return_(&[cmp]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1848,7 +1815,7 @@ block0:
             builder.ins().return_(&[ret]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1881,7 +1848,7 @@ block0:
             builder.ins().return_(&[a, b, c]);
 
             builder.seal_all_blocks();
-            builder.finalize(systemv_frontend_config());
+            builder.finalize();
         }
 
         check(
@@ -1954,7 +1921,7 @@ block0:
         builder.ins().return_(&[]);
 
         builder.seal_all_blocks();
-        builder.finalize(systemv_frontend_config());
+        builder.finalize();
 
         let flags = cranelift_codegen::settings::Flags::new(cranelift_codegen::settings::builder());
         let ctx = cranelift_codegen::Context::for_function(func);
@@ -2029,7 +1996,7 @@ block0:
         builder.ins().return_(&[ret_val]);
 
         builder.seal_all_blocks();
-        builder.finalize(systemv_frontend_config());
+        builder.finalize();
 
         let flags = cranelift_codegen::settings::Flags::new(cranelift_codegen::settings::builder());
         let ctx = cranelift_codegen::Context::for_function(func);
@@ -2055,6 +2022,736 @@ block2:
 block3(v3: i32):
     return v3
 }",
+        );
+    }
+}
+
+/// Tests that the values bound to needs-stack-map variables have the
+/// `[[stack_map]]` attribute. Codegen's `test safepoints` filetests cover
+/// spilling them.
+#[cfg(test)]
+mod stack_map_tests {
+    use super::*;
+    use alloc::string::ToString;
+    use cranelift_codegen::isa::CallConv;
+
+    fn import_func(
+        builder: &mut FunctionBuilder,
+        params: impl IntoIterator<Item = ir::Type>,
+        results: impl IntoIterator<Item = ir::Type>,
+    ) -> ir::FuncRef {
+        let index = u32::try_from(builder.func.dfg.ext_funcs.len()).unwrap();
+
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index,
+            });
+        let name = ir::ExternalName::user(name);
+
+        let mut signature = Signature::new(CallConv::SystemV);
+        signature
+            .params
+            .extend(params.into_iter().map(|ty| AbiParam::new(ty)));
+        signature
+            .returns
+            .extend(results.into_iter().map(|ty| AbiParam::new(ty)));
+        let signature = builder.func.import_signature(signature);
+
+        builder.import_function(ir::ExtFuncData {
+            name,
+            signature,
+            colocated: true,
+            patchable: false,
+        })
+    }
+
+    #[test]
+    fn vars_block_params_and_needs_stack_map() {
+        let _ = env_logger::try_init();
+
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params.push(AbiParam::new(ir::types::I32));
+        sig.returns.push(AbiParam::new(ir::types::I32));
+
+        let mut fn_ctx = FunctionBuilderContext::new();
+        let mut func = Function::with_name_signature(ir::UserFuncName::testcase("sample"), sig);
+        let mut builder = FunctionBuilder::new(&mut func, &mut fn_ctx);
+
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index: 0,
+            });
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params.push(AbiParam::new(ir::types::I32));
+        let signature = builder.func.import_signature(sig);
+        let func_ref = builder.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
+
+        // Use a variable, create a control flow diamond so that the variable
+        // forces a block parameter on the control join point, and make sure
+        // that we get stack maps for all the appropriate uses of the variable
+        // in all blocks, as well as that we are reusing stack slots for each of
+        // the values.
+        //
+        //                        block0:
+        //                          x := needs stack map
+        //                          call $foo(x)
+        //                          br_if v0, block1, block2
+        //
+        //
+        //     block1:                                     block2:
+        //       call $foo(x)                                call $foo(x)
+        //       call $foo(x)                                call $foo(x)
+        //       x := new needs stack map                    x := new needs stack map
+        //       call $foo(x)                                call $foo(x)
+        //       jump block3                                 jump block3
+        //
+        //
+        //                        block3:
+        //                          call $foo(x)
+        //                          return x
+
+        let x = builder.declare_var(ir::types::I32);
+        builder.declare_var_needs_stack_map(x);
+
+        let block0 = builder.create_block();
+        let block1 = builder.create_block();
+        let block2 = builder.create_block();
+        let block3 = builder.create_block();
+
+        builder.append_block_params_for_function_params(block0);
+        builder.switch_to_block(block0);
+        let v0 = builder.func.dfg.block_params(block0)[0];
+        let val = builder.ins().iconst(ir::types::I32, 42);
+        builder.def_var(x, val);
+        {
+            let x = builder.use_var(x);
+            builder.ins().call(func_ref, &[x]);
+        }
+        builder.ins().brif(v0, block1, &[], block2, &[]);
+
+        builder.switch_to_block(block1);
+        {
+            let x = builder.use_var(x);
+            builder.ins().call(func_ref, &[x]);
+            builder.ins().call(func_ref, &[x]);
+        }
+        let val = builder.ins().iconst(ir::types::I32, 36);
+        builder.def_var(x, val);
+        {
+            let x = builder.use_var(x);
+            builder.ins().call(func_ref, &[x]);
+        }
+        builder.ins().jump(block3, &[]);
+
+        builder.switch_to_block(block2);
+        {
+            let x = builder.use_var(x);
+            builder.ins().call(func_ref, &[x]);
+            builder.ins().call(func_ref, &[x]);
+        }
+        let val = builder.ins().iconst(ir::types::I32, 36);
+        builder.def_var(x, val);
+        {
+            let x = builder.use_var(x);
+            builder.ins().call(func_ref, &[x]);
+        }
+        builder.ins().jump(block3, &[]);
+
+        builder.switch_to_block(block3);
+        let x = builder.use_var(x);
+        builder.ins().call(func_ref, &[x]);
+        builder.ins().return_(&[x]);
+
+        builder.seal_all_blocks();
+        builder.finalize();
+
+        assert_eq_output!(
+            func.display().to_string(),
+            r#"
+function %sample(i32) -> i32 system_v {
+    sig0 = (i32) system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0: i32):
+    v1 [[stack_map]] = iconst.i32 42
+    v2 -> v1
+    v4 -> v1
+    call fn0(v1)  ; v1 = 42
+    brif v0, block1, block2
+
+block1:
+    call fn0(v2)  ; v2 = 42
+    call fn0(v2)  ; v2 = 42
+    v3 [[stack_map]] = iconst.i32 36
+    call fn0(v3)  ; v3 = 36
+    jump block3(v3)  ; v3 = 36
+
+block2:
+    call fn0(v4)  ; v4 = 42
+    call fn0(v4)  ; v4 = 42
+    v5 [[stack_map]] = iconst.i32 36
+    call fn0(v5)  ; v5 = 36
+    jump block3(v5)  ; v5 = 36
+
+block3(v6 [[stack_map]]: i32):
+    call fn0(v6)
+    return v6
+}
+            "#
+        );
+    }
+
+    #[test]
+    fn var_needs_stack_map() {
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params
+            .push(AbiParam::new(cranelift_codegen::ir::types::I32));
+        sig.returns
+            .push(AbiParam::new(cranelift_codegen::ir::types::I32));
+
+        let mut fn_ctx = FunctionBuilderContext::new();
+        let mut func = Function::with_name_signature(ir::UserFuncName::testcase("sample"), sig);
+        let mut builder = FunctionBuilder::new(&mut func, &mut fn_ctx);
+
+        let var = builder.declare_var(cranelift_codegen::ir::types::I32);
+        builder.declare_var_needs_stack_map(var);
+
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index: 0,
+            });
+        let signature = builder
+            .func
+            .import_signature(Signature::new(CallConv::SystemV));
+        let func_ref = builder.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
+
+        let block0 = builder.create_block();
+        builder.append_block_params_for_function_params(block0);
+        builder.switch_to_block(block0);
+
+        let arg = builder.func.dfg.block_params(block0)[0];
+        builder.def_var(var, arg);
+
+        builder.ins().call(func_ref, &[]);
+
+        let val = builder.use_var(var);
+        builder.ins().return_(&[val]);
+
+        builder.seal_all_blocks();
+        builder.finalize();
+
+        assert_eq_output!(
+            func.display().to_string(),
+            r#"
+function %sample(i32) -> i32 system_v {
+    sig0 = () system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0 [[stack_map]]: i32):
+    call fn0()
+    return v0
+}
+            "#
+        );
+    }
+
+    #[test]
+    fn issue_10397_stack_map_vars_and_indirect_block_params() {
+        let _ = env_logger::try_init();
+
+        let mut sig = Signature::new(CallConv::SystemV);
+        if false {
+            sig.params.push(AbiParam::new(ir::types::I32));
+        }
+
+        let mut fn_ctx = FunctionBuilderContext::new();
+        let mut func = Function::with_name_signature(ir::UserFuncName::testcase("f"), sig);
+        let mut builder = FunctionBuilder::new(&mut func, &mut fn_ctx);
+
+        let alloc_struct = import_func(&mut builder, None, Some(ir::types::I32));
+        let alloc_array = import_func(&mut builder, None, Some(ir::types::I32));
+        let array_init_elem = import_func(&mut builder, [ir::types::I32, ir::types::I32], None);
+        let type_of = import_func(&mut builder, Some(ir::types::I32), Some(ir::types::I32));
+        let ref_test = import_func(
+            &mut builder,
+            vec![ir::types::I32, ir::types::I32],
+            Some(ir::types::I32),
+        );
+        let access_array = import_func(&mut builder, Some(ir::types::I32), None);
+        let should_continue_inner_loop = import_func(&mut builder, None, Some(ir::types::I32));
+        let access_struct = import_func(&mut builder, Some(ir::types::I32), None);
+        let should_return = import_func(&mut builder, None, Some(ir::types::I32));
+
+        // This test exercises the combination of declaring stack maps and when
+        // we need to insert block params during SSA construction. The following
+        // CLIF uses vars in such a way that it will ultimately require that we
+        // insert block params. However, some of the inserted block params are
+        // only ever used in such a way that they are passed as arguments to
+        // *other* blocks. That is, there are regions where we never use them
+        // directly, and therefore, if we are only declaring that the variable's
+        // values need inclusion in stack maps on direct uses, we will
+        // completely miss these inserted block params. That leads to incomplete
+        // stack maps, which leads to collecting objects too early, which leads
+        // to use-after-free bugs.
+        //
+        // After inserting safepoint spills and stack map annotations to the
+        // following pseudo-CLIF, we should have stack map entries for the
+        // `live: {...}` annotations (or an over-approximation of that
+        // annotation).
+        //
+        //     block_entry:
+        //       v0 = call alloc_struct()                          ;; live: {}
+        //       define var_struct = v0
+        //       jump block_outer_loop_head
+        //
+        //     block_outer_loop_head:
+        //       v1 = call alloc_array()                           ;; live: {struct}
+        //       define var_array = v1
+        //       v2 = iconst.i32 0
+        //       jump block_array_init_loop_head(v2)
+        //
+        //     block_array_init_loop_head(v3):
+        //       v4 = iconst.i32 1
+        //       v5 = icmp ult v3, v4
+        //       br_if v5, block_array_init_loop_body, block_array_init_loop_done
+        //
+        //     block_array_init_loop_body:
+        //       call array_init_elem(v1, v4)                      ;; live: {struct, array}
+        //       v6 = iconst.i32 1
+        //       v7 = iadd v4, v6
+        //       jump block_array_init_loop_head(v7)
+        //
+        //     block_array_init_loop_done:
+        //       jump block_inner_loop_head
+        //
+        //     block_inner_loop_head:
+        //       v8 = use var_array
+        //       v9 = iconst.i32 0
+        //       v10 = icmp eq v8, v9
+        //       br_if v10, block_ref_test_done(v9), block_ref_test_non_null
+        //
+        //     block_ref_test_non_null:
+        //       v11 = call type_of(v8)                            ;; live: {struct, array}
+        //       v12 = iconst.i32 0xbeefbeef
+        //       v13 = icmp eq v11, v12
+        //       v14 = iconst.i31 1
+        //       br_if v13, block_ref_test_done(v14), block_ref_test_slow
+        //
+        //     block_ref_test_slow:
+        //       v15 = call ref_test(v8, v12)                      ;; live: {struct, array}
+        //       jump block_ref_test_done(v15)
+        //
+        //     block_ref_test_done(v16):
+        //       trapz v16, user1
+        //       define var_array = v8
+        //       call access_array(v8)                             ;; live: {struct}
+        //       v17 = call should_continue_inner_loop()           ;; live: {struct}
+        //       br_if v17, block_inner_loop_head, block_after_inner_loop
+        //
+        //     block_after_inner_loop:
+        //       v18 = use var_struct
+        //       call access_struct(v18)                           ;; live: {struct}
+        //       v19 = call should_return()                        ;; live: {struct}
+        //       br_if v19, block_return, block_outer_loop_head
+        //
+        //     block_return:
+        //       return
+
+        let var_struct = builder.declare_var(cranelift_codegen::ir::types::I32);
+        builder.declare_var_needs_stack_map(var_struct);
+
+        let var_array = builder.declare_var(cranelift_codegen::ir::types::I32);
+        builder.declare_var_needs_stack_map(var_array);
+
+        let block_entry = builder.create_block();
+        let block_outer_loop_head = builder.create_block();
+        let block_array_init_loop_head = builder.create_block();
+        let block_array_init_loop_body = builder.create_block();
+        let block_array_init_loop_done = builder.create_block();
+        let block_inner_loop_head = builder.create_block();
+        let block_ref_test_non_null = builder.create_block();
+        let block_ref_test_slow = builder.create_block();
+        let block_ref_test_done = builder.create_block();
+        let block_after_inner_loop = builder.create_block();
+        let block_return = builder.create_block();
+
+        builder.append_block_params_for_function_params(block_entry);
+        builder.switch_to_block(block_entry);
+        builder.seal_block(block_entry);
+        let call_inst = builder.ins().call(alloc_struct, &[]);
+        let v0 = builder.func.dfg.first_result(call_inst);
+        builder.def_var(var_struct, v0);
+        builder.ins().jump(block_outer_loop_head, &[]);
+
+        builder.switch_to_block(block_outer_loop_head);
+        let call_inst = builder.ins().call(alloc_array, &[]);
+        let v1 = builder.func.dfg.first_result(call_inst);
+        builder.def_var(var_array, v1);
+        let v2 = builder.ins().iconst(ir::types::I32, 0);
+        builder.ins().jump(block_array_init_loop_head, &[v2.into()]);
+
+        builder.switch_to_block(block_array_init_loop_head);
+        let v3 = builder.append_block_param(block_array_init_loop_head, ir::types::I32);
+        let v4 = builder.ins().iconst(ir::types::I32, 1);
+        let v5 = builder
+            .ins()
+            .icmp(ir::condcodes::IntCC::UnsignedLessThan, v3, v4);
+        builder.ins().brif(
+            v5,
+            block_array_init_loop_body,
+            &[],
+            block_array_init_loop_done,
+            &[],
+        );
+
+        builder.switch_to_block(block_array_init_loop_body);
+        builder.seal_block(block_array_init_loop_body);
+        builder.ins().call(array_init_elem, &[v1, v4]);
+        let v6 = builder.ins().iconst(ir::types::I32, 1);
+        let v7 = builder.ins().iadd(v4, v6);
+        builder.ins().jump(block_array_init_loop_head, &[v7.into()]);
+        builder.seal_block(block_array_init_loop_head);
+
+        builder.switch_to_block(block_array_init_loop_done);
+        builder.seal_block(block_array_init_loop_done);
+        builder.ins().jump(block_inner_loop_head, &[]);
+
+        builder.switch_to_block(block_inner_loop_head);
+        let v8 = builder.use_var(var_array);
+        let v9 = builder.ins().iconst(ir::types::I32, 0);
+        let v10 = builder.ins().icmp(ir::condcodes::IntCC::Equal, v8, v9);
+        builder.ins().brif(
+            v10,
+            block_ref_test_done,
+            &[v9.into()],
+            block_ref_test_non_null,
+            &[],
+        );
+
+        builder.switch_to_block(block_ref_test_non_null);
+        builder.seal_block(block_ref_test_non_null);
+        let call_inst = builder.ins().call(type_of, &[v8]);
+        let v11 = builder.func.dfg.first_result(call_inst);
+        let v12 = builder.ins().iconst(ir::types::I32, 0xbeefbeef);
+        let v13 = builder.ins().icmp(ir::condcodes::IntCC::Equal, v11, v12);
+        let v14 = builder.ins().iconst(ir::types::I32, 1);
+        builder.ins().brif(
+            v13,
+            block_ref_test_done,
+            &[v14.into()],
+            block_ref_test_slow,
+            &[],
+        );
+
+        builder.switch_to_block(block_ref_test_slow);
+        builder.seal_block(block_ref_test_slow);
+        let call_inst = builder.ins().call(ref_test, &[v8, v12]);
+        let v15 = builder.func.dfg.first_result(call_inst);
+        builder.ins().jump(block_ref_test_done, &[v15.into()]);
+
+        builder.switch_to_block(block_ref_test_done);
+        let v16 = builder.append_block_param(block_ref_test_done, ir::types::I32);
+        builder.seal_block(block_ref_test_done);
+        builder.ins().trapz(v16, ir::TrapCode::user(1).unwrap());
+        builder.def_var(var_array, v8);
+        builder.ins().call(access_array, &[v8]);
+        let call_inst = builder.ins().call(should_continue_inner_loop, &[]);
+        let v17 = builder.func.dfg.first_result(call_inst);
+        builder
+            .ins()
+            .brif(v17, block_inner_loop_head, &[], block_after_inner_loop, &[]);
+        builder.seal_block(block_inner_loop_head);
+
+        builder.switch_to_block(block_after_inner_loop);
+        builder.seal_block(block_after_inner_loop);
+        let v18 = builder.use_var(var_struct);
+        builder.ins().call(access_struct, &[v18]);
+        let call_inst = builder.ins().call(should_return, &[]);
+        let v19 = builder.func.dfg.first_result(call_inst);
+        builder
+            .ins()
+            .brif(v19, block_return, &[], block_outer_loop_head, &[]);
+        builder.seal_block(block_outer_loop_head);
+
+        builder.switch_to_block(block_return);
+        builder.seal_block(block_return);
+        builder.ins().return_(&[]);
+
+        builder.finalize();
+        assert_eq_output!(
+            func.display().to_string(),
+            r#"
+function %f() system_v {
+    sig0 = () -> i32 system_v
+    sig1 = () -> i32 system_v
+    sig2 = (i32, i32) system_v
+    sig3 = (i32) -> i32 system_v
+    sig4 = (i32, i32) -> i32 system_v
+    sig5 = (i32) system_v
+    sig6 = () -> i32 system_v
+    sig7 = (i32) system_v
+    sig8 = () -> i32 system_v
+    fn0 = colocated u0:0 sig0
+    fn1 = colocated u0:1 sig1
+    fn2 = colocated u0:2 sig2
+    fn3 = colocated u0:3 sig3
+    fn4 = colocated u0:4 sig4
+    fn5 = colocated u0:5 sig5
+    fn6 = colocated u0:6 sig6
+    fn7 = colocated u0:7 sig7
+    fn8 = colocated u0:8 sig8
+
+block0:
+    v0 [[stack_map]] = call fn0()
+    jump block1(v0)
+
+block1(v22 [[stack_map]]: i32):
+    v21 -> v22
+    v1 [[stack_map]] = call fn1()
+    v8 -> v1
+    v18 -> v1
+    v2 = iconst.i32 0
+    jump block2(v2)  ; v2 = 0
+
+block2(v3: i32):
+    v4 = iconst.i32 1
+    v5 = icmp ult v3, v4  ; v4 = 1
+    brif v5, block3, block4
+
+block3:
+    call fn2(v1, v4)  ; v4 = 1
+    v6 = iconst.i32 1
+    v7 = iadd.i32 v4, v6  ; v4 = 1, v6 = 1
+    jump block2(v7)
+
+block4:
+    jump block5(v22)
+
+block5(v20 [[stack_map]]: i32):
+    v19 -> v20
+    v9 = iconst.i32 0
+    v10 = icmp.i32 eq v8, v9  ; v9 = 0
+    brif v10, block8(v9), block6  ; v9 = 0
+
+block6:
+    v11 = call fn3(v8)
+    v12 = iconst.i32 -1091584273
+    v13 = icmp eq v11, v12  ; v12 = -1091584273
+    v14 = iconst.i32 1
+    brif v13, block8(v14), block7  ; v14 = 1
+
+block7:
+    v15 = call fn4(v8, v12)  ; v12 = -1091584273
+    jump block8(v15)
+
+block8(v16: i32):
+    trapz v16, user1
+    call fn5(v8)
+    v17 = call fn6()
+    brif v17, block5(v19), block9
+
+block9:
+    call fn7(v20)
+    v23 = call fn8()
+    brif v23, block10, block1(v19)
+
+block10:
+    return
+}
+            "#
+        );
+    }
+
+    #[test]
+    fn rewrite_uses_of_alias_values() {
+        let _ = env_logger::try_init();
+
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params.push(AbiParam::new(ir::types::I32));
+        let mut fn_ctx = FunctionBuilderContext::new();
+        let mut func = Function::with_name_signature(ir::UserFuncName::testcase("sample"), sig);
+        let mut builder = FunctionBuilder::new(&mut func, &mut fn_ctx);
+
+        // fn0: () -> i32 (returns a gc ref)
+        let name0 = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index: 0,
+            });
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.returns.push(AbiParam::new(ir::types::I32));
+        let signature = builder.func.import_signature(sig);
+        let fn0 = builder.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name0),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
+
+        // fn1: (i32) -> () (consumes a gc ref)
+        let name1 = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index: 1,
+            });
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.params.push(AbiParam::new(ir::types::I32));
+        let signature = builder.func.import_signature(sig);
+        let fn1 = builder.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name1),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
+
+        let var = builder.declare_var(ir::types::I32);
+        builder.declare_var_needs_stack_map(var);
+
+        let block0 = builder.create_block();
+        let block1 = builder.create_block();
+        let block2 = builder.create_block();
+
+        builder.append_block_params_for_function_params(block0);
+        builder.switch_to_block(block0);
+        let v0 = builder.func.dfg.block_params(block0)[0];
+        let inst = builder.ins().call(fn0, &[]);
+        let v1 = builder.func.dfg.first_result(inst);
+        builder.def_var(var, v1);
+        builder.ins().brif(v0, block1, &[], block2, &[]);
+
+        builder.switch_to_block(block1);
+        builder.def_var(var, v1);
+        builder.ins().jump(block2, &[]);
+
+        builder.switch_to_block(block2);
+        let v2 = builder.use_var(var);
+        builder.ins().call(fn1, &[v2]);
+        let v3 = builder.use_var(var);
+        builder.ins().call(fn1, &[v3]);
+        builder.ins().return_(&[]);
+
+        builder.seal_all_blocks();
+
+        builder.finalize();
+
+        // The SSA construction / `Variable` infrastructure makes this value
+        // into an alias. But it is also an alias of a value that needs
+        // inclusion in stack maps, so we should reload it from the stack before
+        // it is passed into `fn1` in the disassembly below, rather than pass
+        // the original or aliased value directly.
+        assert!(func.dfg.value_is_alias(v3));
+        assert_eq_output!(
+            func.display().to_string(),
+            r#"
+function %sample(i32) system_v {
+    sig0 = () -> i32 system_v
+    sig1 = (i32) system_v
+    fn0 = colocated u0:0 sig0
+    fn1 = colocated u0:1 sig1
+
+block0(v0: i32):
+    v1 [[stack_map]] = call fn0()
+    v2 -> v1
+    brif v0, block1, block2
+
+block1:
+    jump block2
+
+block2:
+    call fn1(v2)
+    call fn1(v2)
+    return
+}
+            "#
+        );
+    }
+
+    #[test]
+    fn var_redefined_in_same_block_keeps_earlier_value_in_stack_map() {
+        let mut sig = Signature::new(CallConv::SystemV);
+        sig.returns
+            .push(AbiParam::new(cranelift_codegen::ir::types::I32));
+        sig.returns
+            .push(AbiParam::new(cranelift_codegen::ir::types::I32));
+
+        let mut fn_ctx = FunctionBuilderContext::new();
+        let mut func = Function::with_name_signature(ir::UserFuncName::testcase("sample"), sig);
+        let mut builder = FunctionBuilder::new(&mut func, &mut fn_ctx);
+
+        let var = builder.declare_var(cranelift_codegen::ir::types::I32);
+        builder.declare_var_needs_stack_map(var);
+
+        let name = builder
+            .func
+            .declare_imported_user_function(ir::UserExternalName {
+                namespace: 0,
+                index: 0,
+            });
+        let signature = builder
+            .func
+            .import_signature(Signature::new(CallConv::SystemV));
+        let func_ref = builder.import_function(ir::ExtFuncData {
+            name: ir::ExternalName::user(name),
+            signature,
+            colocated: true,
+            patchable: false,
+        });
+
+        let block0 = builder.create_block();
+        builder.switch_to_block(block0);
+
+        // First definition of `var`. Read it out (giving us an SSA
+        // value `v1` that we'll keep live across the safepoint below).
+        let v1 = builder.ins().iconst(ir::types::I32, 11);
+        builder.def_var(var, v1);
+        let v1_use = builder.use_var(var);
+
+        // Redefining `var` must keep `v1`'s `[[stack_map]]` attribute.
+        let v2 = builder.ins().iconst(ir::types::I32, 22);
+        builder.def_var(var, v2);
+        let v2_use = builder.use_var(var);
+
+        // Safepoint at which both `v1_use` (= v1) and `v2_use` (= v2)
+        // must be live and listed in the stack map.
+        builder.ins().call(func_ref, &[]);
+
+        builder.ins().return_(&[v1_use, v2_use]);
+
+        builder.seal_all_blocks();
+        builder.finalize();
+
+        assert_eq_output!(
+            func.display().to_string(),
+            r#"
+function %sample() -> i32, i32 system_v {
+    sig0 = () system_v
+    fn0 = colocated u0:0 sig0
+
+block0:
+    v0 [[stack_map]] = iconst.i32 11
+    v1 [[stack_map]] = iconst.i32 22
+    call fn0()
+    return v0, v1  ; v0 = 11, v1 = 22
+}
+            "#
         );
     }
 }

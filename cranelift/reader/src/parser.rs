@@ -2155,7 +2155,7 @@ impl<'a> Parser<'a> {
             // between the parsing of value aliases and the parsing of instructions.
             //
             // inst-results ::= Value(v) { "," Value(v) }
-            let results = self.parse_inst_results()?;
+            let (results, stack_map_results) = self.parse_inst_results()?;
 
             for result in &results {
                 while ctx.function.dfg.num_values() <= result.index() {
@@ -2165,12 +2165,21 @@ impl<'a> Parser<'a> {
 
             match self.token() {
                 Some(Token::Arrow) => {
+                    if !stack_map_results.is_empty() {
+                        return err!(
+                            self.loc,
+                            "value aliases cannot have the `[[stack_map]]` attribute"
+                        );
+                    }
                     self.consume();
                     self.parse_value_alias(&results, ctx)?;
                 }
                 Some(Token::Equal) => {
                     self.consume();
                     self.parse_instruction(&results, srcloc, debug_tags, ctx, block)?;
+                    for v in stack_map_results {
+                        ctx.function.dfg.set_needs_stack_map(v);
+                    }
                 }
                 _ if !results.is_empty() => return err!(self.loc, "expected -> or ="),
                 _ => self.parse_instruction(&results, srcloc, debug_tags, ctx, block)?,
@@ -2210,15 +2219,16 @@ impl<'a> Parser<'a> {
 
     // Parse a single block parameter declaration, and append it to `block`.
     //
-    // block-param ::= * Value(v) ":" Type(t) arg-loc?
-    // arg-loc ::= "[" value-location "]"
+    // block-param ::= * Value(v) [stack-map-attr] ":" Type(t)
     //
     fn parse_block_param(&mut self, ctx: &mut Context, block: Block) -> ParseResult<()> {
-        // block-param ::= * Value(v) ":" Type(t) arg-loc?
+        // block-param ::= * Value(v) [stack-map-attr] ":" Type(t)
         let v = self.match_value("block argument must be a value")?;
         let v_location = self.loc;
+        // block-param ::= Value(v) * [stack-map-attr] ":" Type(t)
+        let needs_stack_map = self.optional_stack_map_attr()?;
         self.match_token(Token::Colon, "expected ':' after block argument")?;
-        // block-param ::= Value(v) ":" * Type(t) arg-loc?
+        // block-param ::= Value(v) [stack-map-attr] ":" * Type(t)
         while ctx.function.dfg.num_values() <= v.index() {
             ctx.function.dfg.make_invalid_value_for_parser();
         }
@@ -2227,34 +2237,60 @@ impl<'a> Parser<'a> {
         // Allocate the block argument.
         ctx.function.dfg.append_block_param_for_parser(block, t, v);
         ctx.map.def_value(v, v_location)?;
+        if needs_stack_map {
+            ctx.function.dfg.set_needs_stack_map(v);
+        }
 
         Ok(())
     }
 
-    // Parse instruction results and return them.
+    // Parse an optional `[[stack_map]]` attribute on a value definition.
     //
-    // inst-results ::= Value(v) { "," Value(v) }
+    // stack-map-attr ::= "[" "[" "stack_map" "]" "]"
     //
-    fn parse_inst_results(&mut self) -> ParseResult<SmallVec<[Value; 1]>> {
+    fn optional_stack_map_attr(&mut self) -> ParseResult<bool> {
+        if !self.optional(Token::LBracket) {
+            return Ok(false);
+        }
+        self.match_token(Token::LBracket, "expected `[[stack_map]]`")?;
+        self.match_token(Token::Identifier("stack_map"), "expected `[[stack_map]]`")?;
+        self.match_token(Token::RBracket, "expected `[[stack_map]]`")?;
+        self.match_token(Token::RBracket, "expected `[[stack_map]]`")?;
+        Ok(true)
+    }
+
+    // Parse instruction results and return them, along with the subset of them
+    // that have the `[[stack_map]]` attribute.
+    //
+    // inst-results ::= Value(v) [stack-map-attr] { "," Value(v) [stack-map-attr] }
+    //
+    fn parse_inst_results(&mut self) -> ParseResult<(SmallVec<[Value; 1]>, SmallVec<[Value; 1]>)> {
         // Result value numbers.
         let mut results = SmallVec::new();
+        let mut stack_map_results = SmallVec::new();
 
         // instruction  ::=  * [inst-results "="] Opcode(opc) ["." Type] ...
-        // inst-results ::= * Value(v) { "," Value(v) }
+        // inst-results ::= * Value(v) [stack-map-attr] { "," Value(v) [stack-map-attr] }
         if let Some(Token::Value(v)) = self.token() {
             self.consume();
 
             results.push(v);
+            if self.optional_stack_map_attr()? {
+                stack_map_results.push(v);
+            }
 
-            // inst-results ::= Value(v) * { "," Value(v) }
+            // inst-results ::= Value(v) [stack-map-attr] * { "," Value(v) [stack-map-attr] }
             while self.optional(Token::Comma) {
-                // inst-results ::= Value(v) { "," * Value(v) }
+                // inst-results ::= Value(v) [stack-map-attr] { "," * Value(v) [stack-map-attr] }
                 let v = self.match_value("expected result value")?;
                 results.push(v);
+                if self.optional_stack_map_attr()? {
+                    stack_map_results.push(v);
+                }
             }
         }
 
-        Ok(results)
+        Ok((results, stack_map_results))
     }
 
     // Parse a value alias, and append it to `block`.
@@ -3167,6 +3203,50 @@ mod tests {
             }
             _ => panic!("expected value: {v3}"),
         }
+    }
+
+    #[test]
+    fn stack_map_attrs() {
+        let text = "function %f(i32) system_v {
+    sig0 = () -> i32, i32 system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0 [[stack_map]]: i32):
+    v1 [[stack_map]], v2 = call fn0()
+    v3, v4 [[stack_map]] = call fn0()
+    jump block1(v0)
+
+block1(v5: i32):
+    return
+}
+";
+        let func = parse_functions(text).unwrap().pop().unwrap();
+        let with_attr: Vec<_> = func
+            .dfg
+            .stack_map_values()
+            .iter()
+            .map(|v| v.to_string())
+            .collect();
+        assert_eq!(with_attr, ["v0", "v1", "v4"]);
+        assert_eq!(func.display().to_string(), text);
+    }
+
+    #[test]
+    fn stack_map_attr_on_alias() {
+        let err = Parser::new(
+            "function %f() system_v {
+             block0:
+               v0 = iconst.i32 0
+               v1 [[stack_map]] -> v0
+               return
+             }",
+        )
+        .parse_function()
+        .unwrap_err();
+        assert_eq!(
+            err.message,
+            "value aliases cannot have the `[[stack_map]]` attribute"
+        );
     }
 
     #[test]

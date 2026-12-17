@@ -149,11 +149,7 @@ fn switch_error() {
         bcx.ins().return_(&[r]);
 
         bcx.seal_all_blocks();
-        bcx.finalize(cranelift_codegen::isa::TargetFrontendConfig {
-            default_call_conv: CallConv::SystemV,
-            pointer_width: target_lexicon::PointerWidth::U64,
-            page_size_align_log2: 12,
-        });
+        bcx.finalize();
     }
 
     let flags = settings::Flags::new(settings::builder());
@@ -305,7 +301,7 @@ fn aarch64_colocated_data_symbol_reloc() {
         bcx.ins().return_(&[addr]);
 
         bcx.seal_all_blocks();
-        bcx.finalize(module.target_config());
+        bcx.finalize();
     }
 
     module.define_function(func_id, &mut ctx).unwrap();
@@ -368,7 +364,7 @@ fn x86_64_colocated_symbol_address_uses_non_branch_relocation() {
                 .symbol_value(module.target_config().pointer_type(), data);
             bcx.ins().return_(&[address]);
             bcx.seal_all_blocks();
-            bcx.finalize(module.target_config());
+            bcx.finalize();
         }
         module.define_function(func_id, &mut ctx).unwrap();
 
@@ -458,7 +454,7 @@ mod eh_frame {
             bcx.switch_to_block(block);
             bcx.ins().return_(&[]);
             bcx.seal_all_blocks();
-            bcx.finalize(module.target_config());
+            bcx.finalize();
         }
         module.define_function(func_id, &mut ctx).unwrap();
         func_id
@@ -652,7 +648,7 @@ mod eh_frame {
             bcx.switch_to_block(block);
             bcx.ins().return_(&[]);
             bcx.seal_all_blocks();
-            bcx.finalize(module.target_config());
+            bcx.finalize();
         }
         module.define_function(func_id, &mut ctx).unwrap();
 

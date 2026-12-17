@@ -1,0 +1,43 @@
+test safepoints
+target x86_64
+
+; `v0` is not live within a single iteration after the call to `fn1`, but it
+; is live across the whole loop because the next iteration uses it.
+
+function %loops_and_partially_live_values(i32) system_v {
+    sig0 = () system_v
+    sig1 = (i32) system_v
+    fn0 = colocated u0:0 sig0
+    fn1 = colocated u1:1 sig1
+
+block0(v0 [[stack_map]]: i32):
+    jump block1
+
+block1:
+    call fn0()
+    call fn1(v0)
+    call fn0()
+    jump block1
+}
+
+; function %loops_and_partially_live_values(i32) system_v {
+;     ss0 = explicit_slot 4, align = 4
+;     sig0 = () system_v
+;     sig1 = (i32) system_v
+;     fn0 = colocated u0:0 sig0
+;     fn1 = colocated u1:1 sig1
+;
+; block0(v0: i32):
+;     v3 = stack_addr.i64 ss0
+;     store notrap aligned v0, v3
+;     jump block1
+;
+; block1:
+;     call fn0(), stack_map=[i32 @ ss0+0]
+;     v1 = stack_addr.i64 ss0
+;     v2 = load.i32 notrap aligned v1
+;     call fn1(v2), stack_map=[i32 @ ss0+0]
+;     call fn0(), stack_map=[i32 @ ss0+0]
+;     jump block1
+; }
+

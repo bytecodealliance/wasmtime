@@ -1,0 +1,49 @@
+test safepoints
+target x86_64
+
+; Stack-map values passed as `try_call` edge arguments are live across the
+; call, and are reloaded on each edge after it (see #14452).
+
+function %try_call_edge_args() system_v {
+    sig0 = () -> i32 system_v
+    fn0 = colocated u0:0 sig0
+
+block0:
+    v4 [[stack_map]] = call fn0()
+    try_call fn0(), sig0, block1(ret0, v4), [ default: block2(exn0, v4) ]
+
+block1(v0: i32, v1 [[stack_map]]: i32):
+    return
+
+block2(v2: i64, v3 [[stack_map]]: i32):
+    return
+}
+
+; function %try_call_edge_args() system_v {
+;     ss0 = explicit_slot 4, align = 4
+;     sig0 = () -> i32 system_v
+;     fn0 = colocated u0:0 sig0
+;
+; block0:
+;     v4 = call fn0()
+;     v11 = stack_addr.i64 ss0
+;     store notrap aligned v4, v11
+;     try_call fn0(), sig0, block4(ret0), [ default: block3(exn0) ], stack_map=[i32 @ ss0+0]
+;
+; block3(v5: i64):
+;     v6 = stack_addr.i64 ss0
+;     v7 = load.i32 notrap aligned v6
+;     jump block2(v5, v7)
+;
+; block4(v8: i32):
+;     v9 = stack_addr.i64 ss0
+;     v10 = load.i32 notrap aligned v9
+;     jump block1(v8, v10)
+;
+; block1(v0: i32, v1: i32):
+;     return
+;
+; block2(v2: i64, v3: i32):
+;     return
+; }
+

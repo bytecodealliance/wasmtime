@@ -14,18 +14,20 @@ use crate::dominator_tree::DominatorTree;
 use crate::egraph::EgraphPass;
 use crate::flowgraph::ControlFlowGraph;
 use crate::inline::{Inline, do_inlining};
-use crate::ir::Function;
+use crate::ir::{self, Function};
 use crate::isa::TargetIsa;
 use crate::loop_analysis::LoopAnalysis;
 use crate::machinst::{CompiledCode, CompiledCodeStencil};
 use crate::nan_canonicalization::do_nan_canonicalization;
 use crate::remove_constant_phis::do_remove_constant_phis;
 use crate::result::{CodegenResult, CompileResult};
+use crate::safepoints::SafepointSpiller;
 use crate::settings::{FlagsOrIsa, OptLevel};
 use crate::trace;
 use crate::unreachable_code::eliminate_unreachable_code;
 use crate::verifier::{VerifierErrors, VerifierResult, verify_context};
 use crate::{CompileError, timing};
+use alloc::boxed::Box;
 #[cfg(feature = "souper-harvest")]
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -57,6 +59,13 @@ pub struct Context {
 
     /// Reused register allocator context.
     pub(crate) regalloc_ctx: regalloc2::Ctx,
+
+    /// Reused safepoint spiller.
+    safepoint_spiller: SafepointSpiller,
+
+    /// Embedder callback assigning alias regions to safepoint spills and
+    /// reloads. See `set_stack_map_alias_region`.
+    stack_map_alias_region: Option<Box<crate::safepoints::MakeStackMapAliasRegion>>,
 }
 
 impl Context {
@@ -81,6 +90,8 @@ impl Context {
             compiled_code: None,
             want_disasm: false,
             regalloc_ctx: regalloc2::Ctx::default(),
+            safepoint_spiller: SafepointSpiller::default(),
+            stack_map_alias_region: None,
         }
     }
 
@@ -92,6 +103,8 @@ impl Context {
         self.loop_analysis.clear();
         self.compiled_code = None;
         self.want_disasm = false;
+        self.safepoint_spiller.clear();
+        self.stack_map_alias_region = None;
     }
 
     /// Returns the compilation result for this function, available after any `compile` function
@@ -185,6 +198,8 @@ impl Context {
 
         self.verify_if(isa)?;
 
+        self.insert_safepoint_spills(isa)?;
+
         self.compute_cfg();
         self.compute_domtree();
         self.eliminate_unreachable_code(isa)?;
@@ -268,6 +283,58 @@ impl Context {
         } else {
             Err(errors)
         }
+    }
+
+    /// Configure a callback that assigns an alias region to the loads and
+    /// stores inserted when spilling and reloading `[[stack_map]]` values
+    /// around safepoints.
+    ///
+    /// The callback is given the function's [`ir::AliasRegionTable`] (so it can
+    /// intern a region), along with the type, stack slot, and offset of the
+    /// spill or reload being emitted, and returns the alias region to attach
+    /// to that load or store (or `None` to leave it unannotated).
+    ///
+    /// This configuration is reset by [`Context::clear`].
+    pub fn set_stack_map_alias_region(
+        &mut self,
+        make_alias_region: Box<
+            dyn Fn(
+                    &mut ir::AliasRegionTable,
+                    ir::Type,
+                    ir::StackSlot,
+                    u32,
+                ) -> Option<ir::AliasRegion>
+                + Send
+                + Sync,
+        >,
+    ) {
+        self.stack_map_alias_region = Some(make_alias_region);
+    }
+
+    /// Spill values with the `[[stack_map]]` attribute to the stack before
+    /// each safepoint they are live across, reload them afterwards, and record
+    /// their stack slots in those safepoints' stack maps.
+    ///
+    /// Afterwards, no value has the `[[stack_map]]` attribute, so later
+    /// optimizations are free to merge values with and without it.
+    ///
+    /// This is a no-op if no value has the `[[stack_map]]` attribute. It is run
+    /// by [`Context::optimize`], and is public only for testing purposes.
+    pub fn insert_safepoint_spills(&mut self, isa: &dyn TargetIsa) -> CodegenResult<()> {
+        if !self.func.dfg.has_stack_map_values() {
+            return Ok(());
+        }
+        {
+            let _tt = timing::safepoint_spilling();
+            self.safepoint_spiller.run(
+                &mut self.func,
+                isa.pointer_type(),
+                self.stack_map_alias_region.as_deref(),
+            );
+        }
+        self.verify_if(isa)?;
+        self.func.dfg.clear_stack_map_values();
+        Ok(())
     }
 
     /// Run the verifier only if the `enable_verifier` setting is true.

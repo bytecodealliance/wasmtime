@@ -1593,7 +1593,7 @@ impl ComponentCompiler for Compiler {
             TrampolineKind::Trampoline(trampoline_index),
         );
         c.translate(&component.trampolines[trampoline_index]);
-        c.builder.finalize(c.isa.frontend_config());
+        c.builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -1680,7 +1680,7 @@ impl ComponentCompiler for Compiler {
             None => c.abi_store_results(&[]),
         }
 
-        c.builder.finalize(c.isa.frontend_config());
+        c.builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );

@@ -33,6 +33,17 @@ where
     }
 }
 
+impl<K: EntityRef> core::hash::Hash for EntitySet<K> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        // Hash the elements, not the underlying bitset, whose capacity may
+        // vary between sets with the same elements.
+        self.len().hash(state);
+        for k in self.iter() {
+            k.index().hash(state);
+        }
+    }
+}
+
 impl<K: EntityRef> Default for EntitySet<K> {
     fn default() -> Self {
         Self {

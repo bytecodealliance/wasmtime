@@ -432,6 +432,29 @@ block3:
 
 Indirect function calls use a signature declared in the preamble.
 
+### Safepoints and stack maps
+
+Non-tail calls and `interrupt_poll` are *safepoints*: points where a garbage
+collector may run. Values that are GC roots must have the `[[stack_map]]`
+attribute where they are defined, either as instruction results or as block
+parameters:
+
+```
+v3 [[stack_map]], v4 = call fn0(v0)
+
+block5(v8 [[stack_map]]: i32):
+```
+
+A `[[stack_map]]` value's type must be a power-of-two size of at most 16
+bytes. A block parameter that receives a `[[stack_map]]` argument must itself
+have the `[[stack_map]]` attribute, because the attribute does not flow through
+block calls. Before optimizing a function, Cranelift spills each
+`[[stack_map]]` value that is live across a safepoint to a stack slot, reloads
+it from that slot afterwards, and records the slot in the safepoint's stack map
+(for example, `call fn0(), stack_map=[i32 @ ss0+0]`), and then removes every
+`[[stack_map]]` attribute. Stack maps let the collector find on-stack GC roots
+and update them when it moves objects.
+
 ## Memory
 
 Cranelift provides fully general `load` and `store` instructions for accessing
