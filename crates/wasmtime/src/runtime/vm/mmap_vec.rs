@@ -193,19 +193,7 @@ impl MmapVec {
     pub(crate) fn from_file_with_alignment(file: File, alignment: usize) -> Result<MmapVec> {
         #[cfg(not(has_virtual_memory))]
         {
-            use std::io::{Read, Seek};
-
-            let mut file = file;
-            let len = usize::try_from(file.metadata()?.len())?;
-            if len == 0 || Layout::from_size_align(len, alignment).is_err() {
-                crate::bail!("invalid file size for code allocation: {len}");
-            }
-            // Like mmap, load from offset zero even for an already open file.
-            file.rewind()?;
-            let mut bytes = Self::with_capacity_and_alignment(len, alignment)?;
-            // SAFETY: this allocation is private and has not been published.
-            file.read_exact(unsafe { bytes.as_mut_slice() })?;
-            Ok(bytes)
+            Self::read_file(file, alignment)
         }
         #[cfg(has_virtual_memory)]
         {
@@ -216,6 +204,23 @@ impl MmapVec {
             let len = mmap.len();
             Ok(MmapVec::new_mmap(mmap, len))
         }
+    }
+
+    #[cfg(all(feature = "std", any(not(has_virtual_memory), test)))]
+    fn read_file(mut file: File, alignment: usize) -> Result<MmapVec> {
+        use core::alloc::Layout;
+        use std::io::{Read, Seek};
+
+        let len = usize::try_from(file.metadata()?.len())?;
+        if len == 0 || Layout::from_size_align(len, alignment).is_err() {
+            crate::bail!("invalid file size for code allocation: {len}");
+        }
+        // Like mmap, load from offset zero even for an already open file.
+        file.rewind()?;
+        let mut bytes = Self::with_capacity_and_alignment(len, alignment)?;
+        // SAFETY: this allocation is private and has not been published.
+        file.read_exact(unsafe { bytes.as_mut_slice() })?;
+        Ok(bytes)
     }
 
     /// Makes the specified `range` within this `mmap` to be read/execute.
@@ -397,10 +402,27 @@ mod tests {
         assert_eq!(mmap[2], 3);
     }
 
+    // Exercise the file-reading fallback even when the host can mmap files.
+    #[test]
+    #[cfg(feature = "std")]
+    #[cfg_attr(miri, ignore)]
+    fn read_file_without_mapping() {
+        use std::io::Write;
+
+        let mut file = tempfile::tempfile().unwrap();
+        let data = b"unaligned file length";
+        file.write_all(data).unwrap();
+        // Leave the cursor at EOF to check that the entire file is loaded.
+        let bytes = MmapVec::read_file(file, 64).unwrap();
+        assert_eq!(&bytes[..], data);
+        assert_eq!(bytes.as_ptr() as usize % 64, 0);
+        assert!(bytes.original_file().is_none());
+    }
+
     #[test]
     fn alignment() {
         let mmap = MmapVec::with_capacity_and_alignment(10, 4096).unwrap();
-        let raw_ptr = &mmap[0] as *const _ as usize;
-        assert_eq!(raw_ptr & (4096 - 1), 0);
+        let raw_ptr = mmap.as_ptr() as usize;
+        assert_eq!(raw_ptr % 4096, 0);
     }
 }

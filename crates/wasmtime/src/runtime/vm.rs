@@ -177,6 +177,10 @@ cfg_select! {
 }
 
 /// Source of data used for [`MemoryImage`]
+#[cfg_attr(
+    not(has_virtual_memory),
+    expect(dead_code, reason = "only used by copy-on-write memory images")
+)]
 pub trait ModuleMemoryImageSource: Send + Sync + 'static {
     /// Returns this image's slice of all wasm data for a module which is then
     /// further sub-sliced for a particular initialization segment.
