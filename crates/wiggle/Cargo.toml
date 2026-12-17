@@ -5,7 +5,7 @@ authors = ["Pat Hickey <phickey@fastly.com>", "Jakub Konka <kubkonk@jakubkonka.c
 edition.workspace = true
 rust-version.workspace = true
 license = "Apache-2.0 WITH LLVM-exception"
-description = "Runtime components of wiggle code generator"
+description = "Runtime support for wasmtime-wasi's witx-based WASIp0 and WASIp1 bindings"
 categories = ["wasm"]
 keywords = ["webassembly", "wasm"]
 repository = "https://github.com/bytecodealliance/wasmtime"
@@ -16,50 +16,18 @@ workspace = true
 
 [dependencies]
 thiserror = { workspace = true }
-witx = { version = "0.9.1", optional = true }
-wiggle-macro = { workspace = true }
 tracing = { workspace = true }
 bitflags = { workspace = true }
 wasmtime = { workspace = true, optional = true }
 wasmtime-environ = { workspace = true }
 
 [dev-dependencies]
-wiggle-test = { path = "test-helpers" }
-proptest = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread","time", "macros"] }
 # Explicitly enable default features so that tests pass even testing only this
 # crate in isolation and we can't accidentally rely on cargo feature resolution
 # to enable the runtime and compiler.
 wasmtime = { workspace = true, features = ["default"] }
 
-[[test]]
-name = "atoms_async"
-path = "tests/atoms_async.rs"
-required-features = ["wasmtime_async"]
-
-[[test]]
-name = "wasmtime_async"
-path = "tests/wasmtime_async.rs"
-required-features = ["wasmtime_async", "wasmtime/wat"]
-
-[[test]]
-name = "wasmtime_sync"
-path = "tests/wasmtime_sync.rs"
-required-features = ["wasmtime/wat"]
-
-[[test]]
-name = "wasmtime_integration"
-path = "tests/wasmtime_integration.rs"
-required-features = ["wasmtime/wat"]
-
-
 [features]
-# The wiggle proc-macro emits some code (inside `pub mod metadata`) guarded
-# by the `wiggle_metadata` feature flag. We use this feature flag so that
-# users of wiggle are not forced to take a direct dependency on the `witx`
-# crate unless they want it.
-wiggle_metadata = ['witx', "wiggle-macro/wiggle_metadata"]
-
 # The `tracing` crate can use the `log` ecosystem of backends with this
 # non-default feature. We don't need to provide this by default, but its
 # useful for users that don't want to use `tracing-subscriber` to get
@@ -67,9 +35,6 @@ wiggle_metadata = ['witx', "wiggle-macro/wiggle_metadata"]
 tracing_log = [ "tracing/log" ]
 
 # This feature enables integration with wasmtime.
-wasmtime = ["dep:wasmtime"]
+wasmtime = ["dep:wasmtime", "wasmtime/runtime"]
 
-# Support for async in the wasmtime crates.
-wasmtime_async = [ "wasmtime/async" ]
-
-default = ["wiggle_metadata", "wasmtime", "wasmtime_async" ]
+default = ["wasmtime"]

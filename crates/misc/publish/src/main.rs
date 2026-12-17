@@ -53,9 +53,6 @@ const CRATES_TO_PUBLISH: &[&str] = &[
     // Cranelift crates that use Wasmtime unwinder.
     "cranelift-jit",
     "cranelift",
-    // wiggle
-    "wiggle-generate",
-    "wiggle-macro",
     // wasmtime
     "wasmtime-internal-versioned-export-macros",
     "wasmtime-internal-wit-bindgen",

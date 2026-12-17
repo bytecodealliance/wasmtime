@@ -23,45 +23,9 @@ pub fn add_to_linker_sync<T: Send + 'static>(
     sync::add_wasi_unstable_to_linker(linker, f)
 }
 
-wiggle::from_witx!({
-    witx: ["witx/p0/wasi_unstable.witx"],
-    async: {
-        wasi_unstable::{
-            fd_advise, fd_close, fd_datasync, fd_fdstat_get, fd_filestat_get, fd_filestat_set_size,
-            fd_filestat_set_times, fd_read, fd_pread, fd_seek, fd_sync, fd_readdir, fd_write,
-            fd_pwrite, poll_oneoff, path_create_directory, path_filestat_get,
-            path_filestat_set_times, path_link, path_open, path_readlink, path_remove_directory,
-            path_rename, path_symlink, path_unlink_file, fd_renumber
-        }
-    },
-    errors: { errno => trappable Error },
-});
-
-mod sync {
-    use std::future::Future;
-    use wasmtime::Result;
-
-    wiggle::wasmtime_integration!({
-        witx: ["witx/p0/wasi_unstable.witx"],
-        target: super,
-        block_on[in_tokio]: {
-            wasi_unstable::{
-                fd_advise, fd_close, fd_datasync, fd_fdstat_get, fd_filestat_get, fd_filestat_set_size,
-                fd_filestat_set_times, fd_read, fd_pread, fd_seek, fd_sync, fd_readdir, fd_write,
-                fd_pwrite, poll_oneoff, path_create_directory, path_filestat_get,
-                path_filestat_set_times, path_link, path_open, path_readlink, path_remove_directory,
-                path_rename, path_symlink, path_unlink_file, fd_renumber
-            }
-        },
-        errors: { errno => trappable Error },
-    });
-
-    // Small wrapper around `in_tokio` to add a `Result` layer which is always
-    // `Ok`
-    fn in_tokio<F: Future>(future: F) -> Result<F::Output> {
-        Ok(crate::runtime::in_tokio(future))
-    }
-}
+mod sync;
+pub mod types;
+pub mod wasi_unstable;
 
 impl wiggle::GuestErrorType for types::Errno {
     fn success() -> Self {

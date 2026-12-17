@@ -209,18 +209,6 @@ audited_as = "52.0.0-rc.1"
 version = "53.0.0-dev"
 audited_as = "52.0.0-rc.1"
 
-[[unpublished.wiggle-generate]]
-version = "53.0.0-dev"
-audited_as = "52.0.0-rc.1"
-
-[[unpublished.wiggle-macro]]
-version = "53.0.0-dev"
-audited_as = "52.0.0-rc.1"
-
-[[unpublished.wiggle-test]]
-version = "0.0.0"
-audited_as = "0.1.0"
-
 [[unpublished.winch-codegen]]
 version = "53.0.0-dev"
 audited_as = "52.0.0-rc.1"
@@ -1390,23 +1378,6 @@ version = "52.0.0-rc.1"
 when = "2026-12-05"
 trusted-publisher = "github:bytecodealliance/wasmtime"
 
-[[publisher.wiggle-generate]]
-version = "52.0.0-rc.1"
-when = "2026-12-05"
-trusted-publisher = "github:bytecodealliance/wasmtime"
-
-[[publisher.wiggle-macro]]
-version = "52.0.0-rc.1"
-when = "2026-12-05"
-trusted-publisher = "github:bytecodealliance/wasmtime"
-
-[[publisher.wiggle-test]]
-version = "0.1.0"
-when = "2020-03-12"
-user-id = 18162
-user-login = "pchickey"
-user-name = "Pat Hickey"
-
 [[publisher.winapi-util]]
 version = "0.1.5"
 when = "2020-04-20"
@@ -1588,13 +1559,6 @@ trusted-publisher = "github:bytecodealliance/wasm-tools"
 version = "0.264.0"
 when = "2026-12-02"
 trusted-publisher = "github:bytecodealliance/wasm-tools"
-
-[[publisher.witx]]
-version = "0.9.1"
-when = "2021-06-22"
-user-id = 1
-user-login = "alexcrichton"
-user-name = "Alex Crichton"
 
 [[publisher.zmij]]
 version = "1.0.23"

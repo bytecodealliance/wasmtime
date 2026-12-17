@@ -1,18 +1,11 @@
 # wiggle
 
-Wiggle is a code generator for the host side of a `witx` interface. It is
-invoked as a Rust procedural macro.
+Runtime support for the host side of `witx` interfaces, used by the WASIp0 and
+WASIp1 implementations in
+[wasmtime-wasi](https://github.com/bytecodealliance/wasmtime/tree/main/crates/wasi).
 
-Wiggle is not specialized to any particular WebAssembly runtime. It is usable
-in at least Wasmtime and Lucet.
-
-## Learning more
-
-Read the docs on [docs.rs](https://docs.rs/wiggle/).
-
-There are child crates for [integrating with Wasmtime](https://github.com/bytecodealliance/wasmtime/tree/main/crates/wiggle) (this crate), and [Lucet](https://github.com/bytecodealliance/lucet/tree/main/lucet-wiggle).
-
-The [wasi-common crate](https://github.com/bytecodealliance/wasmtime/tree/main/crates/wasi-common) is implemented using Wiggle and the [wasmtime-wasi
-crate](https://github.com/bytecodealliance/wasmtime/tree/main/crates/wasi) integrates wasi-common with the Wasmtime engine.
-
-Andrew Brown wrote a great [blog post](https://bytecodealliance.org/articles/implementing-wasi-nn-in-wasmtime) on using Wiggle with Wasmtime.
+Wiggle used to include a code generator, the `wiggle::from_witx!` and
+`wiggle::wasmtime_integration!` macros (the `wiggle-macro` and
+`wiggle-generate` crates). The code they generated for wasmtime-wasi is now
+checked in as ordinary source, and the generator was removed. Wasmtime 52 is
+the last release that includes it.

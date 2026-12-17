@@ -326,8 +326,6 @@ wasmtime-wizer = { path = "crates/wizer", version = "53.0.0-dev" }
 # Miscellaneous crates without a `wasmtime-*` prefix in their name but still
 # used in the `wasmtime-*` family of crates depending on various features/etc.
 wiggle = { path = "crates/wiggle", version = "=53.0.0-dev", default-features = false }
-wiggle-macro = { path = "crates/wiggle/macro", version = "=53.0.0-dev" }
-wiggle-generate = { path = "crates/wiggle/generate", version = "=53.0.0-dev" }
 pulley-interpreter = { path = 'pulley', version = "=53.0.0-dev" }
 pulley-macros = { path = 'pulley/macros', version = "=53.0.0-dev" }
 

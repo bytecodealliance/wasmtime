@@ -1695,7 +1695,7 @@ notes = "The Bytecode Alliance is the author of this crate."
 [[wildcard-audits.wiggle-test]]
 who = "Bobby Holley <bobbyholley@gmail.com>"
 criteria = "safe-to-deploy"
-user-id = 18162 # Pat Hickey (pchickey)
+user-id = 18162
 start = "2020-03-12"
 end = "2025-07-30"
 notes = "The Bytecode Alliance is the author of this crate."

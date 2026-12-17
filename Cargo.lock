@@ -2083,7 +2083,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_derive",
- "wast 264.0.0",
+ "wast",
 ]
 
 [[package]]
@@ -2091,12 +2091,6 @@ name = "lazy_static"
 version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2abad23fbc42b3700f2f279844dc832adb2b2eb069b2df918f455c4e18cc646"
-
-[[package]]
-name = "leb128"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "884e2677b40cc8c339eaefcb701c32ef1fd2493d71118dc0ca4b6a736c93bd67"
 
 [[package]]
 name = "leb128fmt"
@@ -4282,7 +4276,7 @@ dependencies = [
  "wasmtime-wasi-tls",
  "wasmtime-wast",
  "wasmtime-wizer",
- "wast 264.0.0",
+ "wast",
  "wat",
  "windows-sys 0.101.0",
  "wit-component 0.264.0",
@@ -4808,7 +4802,7 @@ dependencies = [
  "tokio",
  "wasmparser 0.264.0",
  "wasmtime",
- "wast 264.0.0",
+ "wast",
 ]
 
 [[package]]
@@ -4832,15 +4826,6 @@ dependencies = [
 
 [[package]]
 name = "wast"
-version = "35.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ef140f1b49946586078353a453a1d28ba90adfc54dde75710bc1931de204d68"
-dependencies = [
- "leb128",
-]
-
-[[package]]
-name = "wast"
 version = "264.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "398d8ec24feb170a7225c6111ed41b3a25ed592c1fdd12671669036570352ef5"
@@ -4859,7 +4844,7 @@ version = "1.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "503b6b35edf5f4dd672a2a3104a377744f340d65d10d4214546fe6892f956f93"
 dependencies = [
- "wast 264.0.0",
+ "wast",
 ]
 
 [[package]]
@@ -4888,50 +4873,10 @@ name = "wiggle"
 version = "53.0.0-dev"
 dependencies = [
  "bitflags 2.11.1",
- "proptest",
  "thiserror 2.0.17",
- "tokio",
  "tracing",
  "wasmtime",
  "wasmtime-environ",
- "wiggle-macro",
- "wiggle-test",
- "witx",
-]
-
-[[package]]
-name = "wiggle-generate"
-version = "53.0.0-dev"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "wasmtime-environ",
- "witx",
-]
-
-[[package]]
-name = "wiggle-macro"
-version = "53.0.0-dev"
-dependencies = [
- "quote",
- "syn 3.0.10",
- "wiggle",
- "wiggle-generate",
-]
-
-[[package]]
-name = "wiggle-test"
-version = "0.0.0"
-dependencies = [
- "env_logger",
- "proptest",
- "thiserror 2.0.17",
- "tracing",
- "tracing-subscriber",
- "wasmtime",
- "wiggle",
 ]
 
 [[package]]
@@ -5287,18 +5232,6 @@ dependencies = [
  "serde_json",
  "unicode-ident",
  "wasmparser 0.264.0",
-]
-
-[[package]]
-name = "witx"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e366f27a5cabcddb2706a78296a40b8fcc451e1a6aba2fc1d94b4a01bdaaef4b"
-dependencies = [
- "anyhow",
- "log",
- "thiserror 1.0.65",
- "wast 35.0.2",
 ]
 
 [[package]]

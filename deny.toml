@@ -39,8 +39,10 @@ skip = [
     { name = "cpufeatures", reason = "requires an update to `sha2` which pulls in a lot of other dependencies which doesn't seem worth it" },
     { name = "itertools", reason = "`criterion` and `bindgen`, which `wasmtime-bench-util` depends on, need an older version" },
     { name = "windows-sys", reason = "takes forever for all crates to update" },
+    { name = "syn", version = "2", reason = "still used in many dependencies although ecosystem is slowly moving to 3" },
+    { name = "thiserror", version = "1", reason = "used by filecheck" },
+    { name = "thiserror-impl", version = "1", reason = "used by filecheck" },
 ]
 skip-tree = [
-    { name = "witx", depth = 20, reason = "dep will never update again" },
     { name = "backtrace", reason = "waiting to update windows-sys dep" },
 ]

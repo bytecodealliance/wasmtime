@@ -211,15 +211,6 @@ audit-as-crates-io = true
 [policy.wiggle]
 audit-as-crates-io = true
 
-[policy.wiggle-generate]
-audit-as-crates-io = true
-
-[policy.wiggle-macro]
-audit-as-crates-io = true
-
-[policy.wiggle-test]
-audit-as-crates-io = true
-
 [policy.winch-codegen]
 audit-as-crates-io = true
 
