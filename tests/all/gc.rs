@@ -4105,8 +4105,12 @@ fn assert_gc_keeps_wasm_stack_roots(
         // A nested call into Wasm keeps the stack limit computed for the
         // outer one, which was relative to the original thread's stack. Make
         // it generous enough to disable the limit so the other thread can run Wasm.
-        config.async_stack_size(usize::MAX);
-        config.max_wasm_stack(usize::MAX / 2);
+        // Pulley runs Wasm on its own stack, allocated up front with
+        // `max_wasm_stack` bytes, so only do this for native code.
+        if !Engine::default().is_pulley() {
+            config.async_stack_size(usize::MAX);
+            config.max_wasm_stack(usize::MAX / 2);
+        }
         let engine = Engine::new(&config)?;
         let module = Module::new(&engine, wat)?;
 

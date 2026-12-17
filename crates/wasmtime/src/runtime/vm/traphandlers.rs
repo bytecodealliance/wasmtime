@@ -589,10 +589,14 @@ where
 {
     let caller = store.0.default_caller();
 
-    let count = store.0.vm_store_context_mut().activation_count.get_mut();
+    // Note that, like `stack_limit` in `EntryStoreContext::enter_wasm`, this
+    // is updated through `vm_store_context` and the field's `UnsafeCell`
+    // rather than through `vm_store_context_mut`, which would invalidate the
+    // pointer to the `VMStoreContext` that compiled Wasm uses.
+    let count = store.0.vm_store_context().activation_count.get();
     #[cfg(debug_assertions)]
-    let activation_count = *count;
-    *count += 1;
+    let activation_count = unsafe { *count };
+    unsafe { *count += 1 };
 
     let result =
         CallThreadState::new(store.0, old_state, uncaught_exception).with(|_cx| {
@@ -603,10 +607,10 @@ where
             }
         });
 
-    let count = store.0.vm_store_context_mut().activation_count.get_mut();
+    let count = store.0.vm_store_context().activation_count.get();
     #[cfg(debug_assertions)]
-    debug_assert_eq!(*count, activation_count + 1);
-    *count -= 1;
+    debug_assert_eq!(unsafe { *count }, activation_count + 1);
+    unsafe { *count -= 1 };
 
     // Wasm has returned, unwound or trapped back to the host.
     store.0.on_wasm_to_host_transition();
