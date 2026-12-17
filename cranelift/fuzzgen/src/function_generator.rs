@@ -673,8 +673,6 @@ fn valid_for_target(triple: &Triple, op: Opcode, args: &[Type], rets: &[Type]) -
                 args,
                 rets,
                 // TODO
-                (Opcode::UmulOverflow | Opcode::SmulOverflow),
-                // TODO
                 (
                     Opcode::Udiv | Opcode::Sdiv | Opcode::Urem | Opcode::Srem,
                     &[I128, I128]

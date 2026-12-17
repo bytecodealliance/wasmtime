@@ -2,6 +2,7 @@ test run
 test interpret
 target x86_64
 target aarch64
+target riscv64
 
 ;; These tests execute the folded lowerings of `umul_overflow`/`smul_overflow`
 ;; where the flags output is consumed by a `select` or `brif` instead of being

@@ -687,6 +687,41 @@
 (rule 4 (lower (umulhi (ty_supported_vec ty) x (splat _ y)))
   (rv_vmulhu_vx x y (unmasked) ty))
 
+;;;; Rules for `{u,s}mul_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl lower_umul_overflow (bool Type Value Value) InstOutput)
+(rule (lower_umul_overflow false (fits_in_64 _) x y)
+  (output_pair (rv_mul x y) (value_regs_invalid)))
+(rule (lower_umul_overflow true (fits_in_32 ty) x y)
+  (let ((r XReg (rv_mul (zext x) (zext y)))
+        (of XReg (rv_snez (rv_srli r (imm_from_bits (ty_bits ty))))))
+    (output_pair r of)))
+(rule 1 (lower_umul_overflow true $I64 x y)
+  (let ((lo XReg (rv_mul x y))
+        (hi XReg (rv_mulhu x y)))
+    (output_pair lo (rv_snez hi))))
+
+(decl lower_smul_overflow (bool Type Value Value) InstOutput)
+(rule (lower_smul_overflow false (fits_in_64 _) x y)
+  (output_pair (rv_mul x y) (value_regs_invalid)))
+(rule (lower_smul_overflow true (fits_in_32 ty) x y)
+  (let ((r XReg (rv_mul (sext x) (sext y)))
+        (shift Imm12 (imm_from_bits (u64_wrapping_sub 64 (ty_bits ty))))
+        (trunc_sext XReg (rv_srai (rv_slli r shift) shift))
+        (of XReg (rv_snez (rv_xor r trunc_sext))))
+    (output_pair r of)))
+(rule 1 (lower_smul_overflow true $I64 x y)
+  (let ((lo XReg (rv_mul x y))
+        (hi XReg (rv_mulh x y))
+        (sign XReg (rv_srai lo (imm12_const 63)))
+        (of XReg (rv_snez (rv_xor hi sign))))
+    (output_pair lo of)))
+
+(rule (lower i @ (umul_overflow ty x y))
+  (lower_umul_overflow (second_result_used i) ty x y))
+(rule (lower i @ (smul_overflow ty x y))
+  (lower_smul_overflow (second_result_used i) ty x y))
+
 ;;;; Rules for `udiv` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule 0 (lower (udiv (fits_in_16 ty) x y))
