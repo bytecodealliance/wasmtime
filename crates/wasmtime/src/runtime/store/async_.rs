@@ -194,7 +194,16 @@ impl StoreOpaque {
         // call mutable methods on `self`.
         let mut roots = core::mem::take(&mut self.gc_roots_list);
 
-        self.trace_roots_async(&mut roots).await;
+        if let Err(crate::runtime::vm::ActivationsOnOtherThread) =
+            self.trace_roots_async(&mut roots).await
+        {
+            // Can't collect now, so reset roots for a later GC which will
+            // hopefully be run on the original thread and succeed.
+            log::trace!("============ Skipping GC: Wasm stack roots incomplete ===========");
+            roots.clear();
+            self.gc_roots_list = roots;
+            return;
+        }
         self.unwrap_gc_store_mut()
             .gc_async(unsafe { roots.iter() })
             .await;
@@ -217,7 +226,10 @@ impl StoreOpaque {
     }
 
     #[cfg(feature = "gc")]
-    async fn trace_roots_async(&mut self, gc_roots_list: &mut crate::runtime::vm::GcRootsList) {
+    async fn trace_roots_async(
+        &mut self,
+        gc_roots_list: &mut crate::runtime::vm::GcRootsList,
+    ) -> Result<(), crate::runtime::vm::ActivationsOnOtherThread> {
         use crate::runtime::vm::Yield;
 
         log::trace!("Begin trace GC roots");
@@ -225,13 +237,14 @@ impl StoreOpaque {
         // We shouldn't have any leftover, stale GC roots.
         assert!(gc_roots_list.is_empty());
 
-        self.trace_wasm_stack_roots(gc_roots_list);
+        self.trace_wasm_stack_roots(gc_roots_list)?;
         Yield::new().await;
         self.trace_vmctx_roots(gc_roots_list);
         Yield::new().await;
         self.trace_user_roots(gc_roots_list);
 
-        log::trace!("End trace GC roots")
+        log::trace!("End trace GC roots");
+        Ok(())
     }
 
     /// Yields execution to the caller on out-of-gas or epoch interruption.

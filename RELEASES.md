@@ -1,3 +1,19 @@
+## 36.0.25
+
+Released 2026-12-17.
+
+### Fixed
+
+* GC on another thread misses Wasm stack roots and corrupts GC heap leading to
+  host panic
+  [GHSA-2fwf-9c8x-wc25](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-2fwf-9c8x-wc25)
+
+* Nested Wasm entry on an async fiber gets a fresh stack limit, guest can abort
+  host
+  [GHSA-gcf4-4grr-pjg8](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-gcf4-4grr-pjg8)
+
+--------------------------------------------------------------------------------
+
 ## 36.0.24
 
 Released 2026-12-04.

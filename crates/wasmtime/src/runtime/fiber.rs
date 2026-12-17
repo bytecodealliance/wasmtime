@@ -586,6 +586,13 @@ struct FiberResumeState {
     /// This is swapped with `StoreOpaque::executor` whenever this fiber is
     /// resumed, suspended, or resolved.
     executor: Executor,
+
+    /// The number of this store's activations in `tls`.
+    ///
+    /// These are added to `VMStoreContext::activation_count` when the fiber is
+    /// resumed and their `CallThreadState`s are pushed onto the current
+    /// thread's TLS list, and removed again when it suspends.
+    activation_count: usize,
 }
 
 impl FiberResumeState {
@@ -605,10 +612,14 @@ impl FiberResumeState {
             .unwrap_or(ptr::null_mut()..ptr::null_mut());
         let mut executor = self.executor;
         store.swap_executor(&mut executor);
+        let count = store.vm_store_context_mut().activation_count.get_mut();
+        let activation_count = *count;
+        *count += self.activation_count;
         PriorFiberResumeState {
             tls,
             mpk,
             executor,
+            activation_count,
             stack_limit: store.replace_stack_limit(self.stack_limit),
             async_guard_range: store.replace_async_guard_range(async_guard_range),
 
@@ -622,6 +633,7 @@ impl FiberResumeState {
 
     fn dispose(self) {
         self.tls.assert_null();
+        assert_eq!(self.activation_count, 0);
     }
 }
 
@@ -664,6 +676,8 @@ struct PriorFiberResumeState {
     current_suspend: Option<NonNull<WasmtimeSuspend>>,
     current_future_cx: Option<NonNull<Context<'static>>>,
     executor: Executor,
+    /// `VMStoreContext::activation_count` from before the fiber was resumed.
+    activation_count: usize,
 }
 
 impl PriorFiberResumeState {
@@ -685,11 +699,18 @@ impl PriorFiberResumeState {
         let mut executor = self.executor;
         store.swap_executor(&mut executor);
 
+        // Any of this store's activations that are still around were pushed by
+        // the fiber since it was resumed and were just popped into `tls`.
+        let count = store.vm_store_context_mut().activation_count.get_mut();
+        let activation_count = *count - self.activation_count;
+        *count = self.activation_count;
+
         FiberResumeState {
             tls,
             mpk,
             executor,
             stack_limit: store.replace_stack_limit(self.stack_limit),
+            activation_count,
         }
     }
 }
@@ -836,6 +857,7 @@ pub(crate) fn make_fiber<'a>(
             },
             stack_limit: usize::MAX,
             executor,
+            activation_count: 0,
         }),
         engine,
         id,
