@@ -1,0 +1,113 @@
+//! Saturating arithmetic.
+
+use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
+
+/// Saturating add/subtract flavours (`op rd, rm, rn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "standard Arm mnemonics")]
+pub enum QOp {
+    Qadd,
+    Qsub,
+    Qdadd,
+    Qdsub,
+}
+
+/// `qadd`/`qsub`/`qdadd`/`qdsub rd, rm, rn` -- QADD, QSUB, QDADD, QDSUB, ARM
+/// ARM encoding A1.
+#[derive(Clone, Copy, Debug)]
+pub struct Qarith {
+    /// The operation.
+    pub op: QOp,
+    /// The destination register.
+    pub rd: Gpr,
+    /// The first operand (`rm` in the manual's syntax).
+    pub rm: Gpr,
+    /// The second operand.
+    pub rn: Gpr,
+}
+
+impl Qarith {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        let template = match self.op {
+            QOp::Qadd => 0x0100_0050,
+            QOp::Qsub => 0x0120_0050,
+            QOp::Qdadd => 0x0140_0050,
+            QOp::Qdsub => 0x0160_0050,
+        };
+        COND_AL | template | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
+    }
+}
+impl Qarith {
+    /// ARM ARM encoding T1.
+    fn t1(&self) -> Thumb {
+        let op2 = match self.op {
+            QOp::Qadd => 0x80,
+            QOp::Qdadd => 0x90,
+            QOp::Qsub => 0xa0,
+            QOp::Qdsub => 0xb0,
+        };
+        wide(
+            0xfa80 | self.rn.bits(),
+            0xf000 | (self.rd.bits() << 8) | op2 | self.rm.bits(),
+        )
+    }
+}
+impl_encode!(Qarith, a1, t1);
+
+/// Saturate flavours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(missing_docs, reason = "standard Arm mnemonics")]
+pub enum SatOp {
+    Ssat,
+    Usat,
+    Ssat16,
+    Usat16,
+}
+
+/// `ssat`/`usat`/`ssat16`/`usat16 rd, #sat_bits, rm` (no shift) -- SSAT, USAT,
+/// SSAT16, USAT16, ARM ARM encoding A1.
+#[derive(Clone, Copy, Debug)]
+pub struct Sat {
+    /// The operation.
+    pub op: SatOp,
+    /// The destination register.
+    pub rd: Gpr,
+    /// The saturation bit position as written in assembly syntax.
+    pub sat_bits: u8,
+    /// The source register.
+    pub rm: Gpr,
+}
+
+impl Sat {
+    /// ARM ARM encoding A1.
+    fn a1(&self) -> u32 {
+        let (template, signed) = match self.op {
+            SatOp::Ssat => (0x06a0_0010, true),
+            SatOp::Usat => (0x06e0_0010, false),
+            SatOp::Ssat16 => (0x06a0_0f30, true),
+            SatOp::Usat16 => (0x06e0_0f30, false),
+        };
+        // Signed operations encode `sat_bits - 1`; unsigned encode `sat_bits`.
+        let sat = u32::from(self.sat_bits);
+        let field = if signed { sat - 1 } else { sat };
+        COND_AL | template | (field << 16) | (self.rd.bits() << 12) | self.rm.bits()
+    }
+}
+impl Sat {
+    /// ARM ARM encoding T1 (SSAT, USAT, no shift) / T1 (SSAT16, USAT16); the
+    /// source register is in the first halfword.
+    fn t1(&self) -> Thumb {
+        let (hw1, signed, sixteen) = match self.op {
+            SatOp::Ssat => (0xf300, true, false),
+            SatOp::Usat => (0xf380, false, false),
+            SatOp::Ssat16 => (0xf320, true, true),
+            SatOp::Usat16 => (0xf3a0, false, true),
+        };
+        let sat = u32::from(self.sat_bits);
+        let field = if signed { sat - 1 } else { sat };
+        debug_assert!(!sixteen || field < 16);
+        wide(hw1 | self.rm.bits(), (self.rd.bits() << 8) | field)
+    }
+}
+impl_encode!(Sat, a1, t1);
