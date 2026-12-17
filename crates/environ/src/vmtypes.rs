@@ -498,6 +498,16 @@ macro_rules! for_each_vm_type {
                 /// feature to keep `VMOffsets` unconditional.
                 pub replay_control: Option<VmPtr<VMReplayControl>>,
 
+                /// The number of this store's `CallThreadState` activations
+                /// that are currently in some thread's TLS list.
+                ///
+                /// Incremented and decremented around each call into Wasm, and
+                /// adjusted by the activations on a fiber when it is resumed or
+                /// suspended. A stack walk compares this with the number of the
+                /// store's activations in the current thread's TLS list to
+                /// detect activations on another thread's stack.
+                pub activation_count: UnsafeCell<usize>,
+
                 /// Nonzero while the store records its execution.
                 ///
                 /// Trampolines compiled for record/replay engines check it
