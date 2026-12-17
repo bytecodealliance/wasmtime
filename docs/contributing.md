@@ -39,24 +39,35 @@ PRs, so we want to focus our time and energy on reviewing PRs from people who
 demonstrate they have thought about our project.
 
 If you are a human who would like to contribute to Wasmtime, we're asking that
-you start a conversation in a suitable channel of the [Bytecode Alliance Zulip]
-and describe your goals and what sort of contribution you'd like to make. When
-doing so, please don't use any kind of AI-generated text. (Using an AI tool to
-translate from another language to English is allowed, but only if you are
-writing the original text yourself.) We don't want this to be a super high bar
-for anyone to clear, just demonstrate to us that you are putting the sort of
-mental effort into understanding our project and your contribution that we
-could take for granted when receiving a PR in the pre-AI era.
+you [open an issue on the Wasmtime repo introducing yourself], to describe your
+goals and what sort of contribution you'd like to make. When doing so, please
+don't use any kind of AI-generated text - we will be highly inclined to deny
+any such requests. Using an AI tool to translate from
+another language to English is allowed, but only if you are writing the
+original text yourself, so in those cases please attach your human-written
+text in a `<details>` block for attestation.
 
-Once you have engaged with the Wasmtime community on Zulip and a maintainer has
-asked you to open a PR, that maintainer can leave a `/vouch` comment on the PR,
-which will have our automation re-open your PR (if it was closed) and add
-you to our approved contributor allowlist.
+[open an issue on the Wasmtime repo introducing yourself]: https://github.com/bytecodealliance/wasmtime/issues/new?template=contributor-introduction.md
+
+Wasmtime maintainers may review your GitHub profile to see if you have a
+history of thoughtful contributions we are seeking on other projects, so if
+you have a brand new or private GitHub profile, we may seek additional
+information or deny your request.
+
+We don't want this to be a super high bar for anyone to clear, just
+demonstrate to us that you are putting the sort of mental effort into
+understanding our project and your contribution that we could take for granted
+when receiving a PR in the pre-AI era.
+
+Wasmtime maintainers will approve your introduction issue using a `/vouch` command,
+which add you to an allowlist for making contributions to Wasmtime. Until your
+issue is approved, automation will automatically close all PRs that you open.
+After you have been approved, you may reopen any PRs closed by that
+automation.
 
 [home-grown automation]: https://github.com/bytecodealliance/approved-contributors
 [Bytecode Alliance]: https://bytecodealliance.org
 [extractive contributions]: https://github.com/bytecodealliance/governance/blob/main/AI_TOOL_POLICY.md#extractive-contributions
-[Bytecode Alliance Zulip]: https://bytecodealliance.zulipchat.com/
 
 ## Join Our Chat
 
