@@ -281,6 +281,11 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
         self.order[i]
     }
 
+    /// The registered objects, in the order in which they were created.
+    pub fn values(&self) -> impl Iterator<Item = T> + '_ {
+        self.order.iter().map(|id| self[*id])
+    }
+
     pub fn find(&self, key: &K) -> Option<EntityId<I>> {
         self.position(key).map(|i| self.order[i])
     }

@@ -34,8 +34,6 @@
 //!   call the host again and again; until we take the next snapshot
 //!   and re-mark everything clean again.
 
-#![allow(dead_code, reason = "replay's checkpoints do not use all of these yet")]
-
 use super::radix_tree::{RadixKey, RadixTree};
 use crate::prelude::*;
 use crate::runtime::vm::WATCH_CLEAN;

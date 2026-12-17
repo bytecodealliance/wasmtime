@@ -114,4 +114,11 @@ impl StoreOpaque {
         let image = self.rr_with_memory(position, |history, memory| history.checkpoint(memory))?;
         Ok(image.unwrap())
     }
+
+    /// Restores the memory at `position` (see [`Histories`]) to `image`, which
+    /// its history captured.
+    pub(super) fn rr_restore_memory(&mut self, position: usize, image: &Image) -> Result<()> {
+        self.rr_with_memory(position, |history, memory| history.restore(memory, image))?;
+        Ok(())
+    }
 }

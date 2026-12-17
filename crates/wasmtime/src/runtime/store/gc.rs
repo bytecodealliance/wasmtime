@@ -1424,6 +1424,61 @@ fn should_collect_first(
     predicted_usage < allocatable_bytes / 2
 }
 
+/// The state of a store's GC heap at a record/replay checkpoint.
+#[cfg(feature = "rr")]
+pub(crate) struct RrGcImage {
+    /// A copy of the heap's bytes.
+    bytes: crate::prelude::TryVec<u8>,
+    heap: alloc::boxed::Box<dyn core::any::Any + Send + Sync>,
+    last_post_gc_allocated_bytes: Option<usize>,
+    /// The store's pending exception, a root into the heap: an exception that
+    /// the guest threw and that reached the host.
+    pending_exception: Option<u32>,
+}
+
+#[cfg(feature = "rr")]
+impl StoreOpaque {
+    /// Captures the GC heap for a record/replay checkpoint. With GC enabled,
+    /// this allocates the GC heap if needed, so that every checkpoint has one
+    /// to restore.
+    pub(crate) fn rr_gc_checkpoint(&mut self) -> Result<Option<RrGcImage>> {
+        if !self.engine().features().gc_types() {
+            return Ok(None);
+        }
+        vm::assert_ready(self.ensure_gc_store(None))?;
+        let gc = self.gc_store.as_ref().unwrap();
+        let heap = gc.gc_heap.get().heap_slice();
+        let mut bytes = crate::prelude::TryVec::with_capacity(heap.len())?;
+        bytes.extend_from_slice(heap)?;
+        Ok(Some(RrGcImage {
+            bytes,
+            heap: gc.gc_heap.get().rr_save()?,
+            last_post_gc_allocated_bytes: gc.last_post_gc_allocated_bytes,
+            pending_exception: self
+                .gc_data
+                .pending_exception
+                .as_ref()
+                .map(|r| r.as_raw_u32()),
+        }))
+    }
+
+    /// Restores the GC heap from a record/replay checkpoint, invalidating
+    /// `Unrooted` references (as any mutation of the heap does).
+    pub(crate) fn rr_gc_restore(&mut self, image: &RrGcImage) -> Result<()> {
+        self.gc_roots().debug_assert_no_heap_roots();
+        let gc = self.gc_store.as_mut().unwrap();
+        let heap = gc.gc_heap.get_mut();
+        heap.rr_restore(&*image.heap, image.bytes.len())?;
+        heap.heap_slice_mut().copy_from_slice(&image.bytes);
+        *self.vm_store_context.gc_heap.get_mut() = heap.vmmemory();
+        gc.last_post_gc_allocated_bytes = image.last_post_gc_allocated_bytes;
+        // The restored heap accounts for the root as it was at the checkpoint
+        // (e.g. in reference counts), so replace it without barriers.
+        self.gc_data.pending_exception = image.pending_exception.and_then(VMGcRef::from_raw_u32);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::should_collect_first;
