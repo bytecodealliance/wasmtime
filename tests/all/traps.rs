@@ -1845,8 +1845,12 @@ fn backtrace_with_activations_on_other_thread() -> Result<()> {
     // so Wasm on another thread's (lower) stack would overflow immediately.
     // Put the limit far enough below the current stack to cover any other
     // thread's stack, without underflowing the limit computation.
-    let approx_sp = &config as *const Config as usize;
-    config.max_wasm_stack(approx_sp / 2);
+    // Pulley runs Wasm on its own stack, allocated up front with
+    // `max_wasm_stack` bytes, so only do this for native code.
+    if !Engine::default().is_pulley() {
+        let approx_sp = &config as *const Config as usize;
+        config.max_wasm_stack(approx_sp / 2);
+    }
     let engine = Engine::new(&config)?;
     let mut store = Store::new(&engine, ());
     let module = Module::new(
