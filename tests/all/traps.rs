@@ -1892,3 +1892,64 @@ fn test_wasm_backtrace_max_frames() -> Result<()> {
 
     Ok(())
 }
+
+/// Check that we can still get a backtrace when reentering on a new thread and
+/// that it contains activations from the new thread.
+#[test]
+#[cfg_attr(miri, ignore)]
+fn backtrace_with_activations_on_other_thread() -> Result<()> {
+    let mut config = Config::new();
+    // Pulley runs Wasm on its own stack, allocated up front with
+    // `max_wasm_stack` bytes, so only do this for native code.
+    if !Engine::default().is_pulley() {
+        config.async_stack_size(usize::MAX);
+        config.max_wasm_stack(usize::MAX / 2);
+    }
+    let engine = Engine::new(&config)?;
+    let mut store = Store::new(&engine, ());
+    let module = Module::new(
+        &engine,
+        r#"
+            (module
+                (import "" "reenter" (func $reenter))
+                (import "" "capture" (func $capture))
+                (func $outer (export "outer") call $reenter)
+                (func $inner (export "inner") call $capture)
+            )
+        "#,
+    )?;
+
+    let mut linker = Linker::new(&engine);
+    // `reenter` will call `inner` on a new thread.
+    linker.func_wrap("", "reenter", |mut caller: Caller<'_, ()>| {
+        std::thread::scope(|s| {
+            s.spawn(|| -> Result<()> {
+                let inner = caller.get_export("inner").unwrap().into_func().unwrap();
+                inner.typed::<(), ()>(&caller)?.call(&mut caller, ())
+            })
+            .join()
+            .unwrap()
+        })
+    })?;
+    // `capture` sends a backtrace over the channel.
+    let (tx, rx) = std::sync::mpsc::channel();
+    linker.func_wrap("", "capture", move |caller: Caller<'_, ()>| {
+        tx.send(WasmBacktrace::force_capture(&caller)).unwrap();
+    })?;
+    let instance = linker.instantiate(&mut store, &module)?;
+    let outer = instance.get_typed_func::<(), ()>(&mut store, "outer")?;
+    outer.call(&mut store, ())?;
+
+    let trace = rx.try_recv().unwrap();
+    // `inner` must be in the backtrace because it was run on a new thread, but
+    // `outer` won't be because it's on the old thread.
+    assert!(
+        trace
+            .frames()
+            .iter()
+            .any(|f| f.func_name() == Some("inner")),
+        "{trace:?}"
+    );
+
+    Ok(())
+}

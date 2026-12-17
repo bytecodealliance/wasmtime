@@ -1,3 +1,23 @@
+## 51.0.2
+
+Released 2026-12-17.
+
+### Fixed
+
+* GC on another thread misses Wasm stack roots and corrupts GC heap leading to
+  host panic
+  [GHSA-2fwf-9c8x-wc25](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-2fwf-9c8x-wc25)
+
+* Winch: `table.copy`, `table.fill` and `table.init` desynchronise the native
+  stack pointer, which can let a guest corrupt host memory
+  [GHSA-pjcp-54pf-p75p](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-pjcp-54pf-p75p)
+
+* Nested Wasm entry on an async fiber gets a fresh stack limit, guest can abort
+  host
+  [GHSA-gcf4-4grr-pjg8](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-gcf4-4grr-pjg8)
+
+--------------------------------------------------------------------------------
+
 ## 51.0.1
 
 Released 2026-12-04.
