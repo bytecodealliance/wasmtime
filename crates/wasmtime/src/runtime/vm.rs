@@ -47,6 +47,7 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 use core::pin::pin;
 use core::ptr::NonNull;
+#[cfg(has_virtual_memory)]
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::task::{Context, Poll, Waker};
 use wasmtime_environ::error::OutOfMemory;
@@ -123,8 +124,13 @@ pub use crate::runtime::vm::provenance::*;
 #[cfg(feature = "stack-switching")]
 pub use crate::runtime::vm::stack_switching::*;
 pub use crate::runtime::vm::store_box::*;
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", has_virtual_memory))]
 pub use crate::runtime::vm::sys::mmap::open_file_for_mmap;
+#[cfg(all(feature = "std", not(has_virtual_memory)))]
+pub fn open_file_for_mmap(path: &std::path::Path) -> Result<std::fs::File> {
+    use crate::prelude::Context as _;
+    std::fs::File::open(path).context("failed to open file")
+}
 #[cfg(has_host_compiler_backend)]
 pub use crate::runtime::vm::sys::unwind::UnwindRegistration;
 pub use crate::runtime::vm::table::{Table, TableElementType};

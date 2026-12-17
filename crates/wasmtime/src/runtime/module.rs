@@ -354,14 +354,17 @@ impl Module {
     /// referenced must remain unchanged and a valid precompiled module for the
     /// entire lifetime of the [`Module`] returned. Any changes to the file on
     /// disk may change future instantiations of the module to be incorrect.
-    /// This is because the file is mapped into memory and lazily loaded pages
+    /// On systems with virtual memory, the file is mapped and lazily loaded pages
     /// reflect the current state of the file, not necessarily the original
     /// state of the file.
     #[cfg(all(feature = "std", any(feature = "cranelift", feature = "winch")))]
     pub unsafe fn from_trusted_file(engine: &Engine, file: impl AsRef<Path>) -> Result<Module> {
         let open_file = open_file_for_mmap(file.as_ref())?;
-        let mmap = crate::runtime::vm::MmapVec::from_file(open_file)?;
-        if &mmap[0..4] == b"\x7fELF" {
+        let mmap = crate::runtime::vm::MmapVec::from_file_with_alignment(
+            open_file,
+            engine.required_code_alignment(),
+        )?;
+        if mmap.starts_with(b"\x7fELF") {
             let code = engine.load_code(mmap, ObjectKind::Module)?;
             return Module::from_parts(engine, code, None);
         }
@@ -464,7 +467,7 @@ impl Module {
     /// referenced must remain unchanged and a valid precompiled module for the
     /// entire lifetime of the [`Module`] returned. Any changes to the file on
     /// disk may change future instantiations of the module to be incorrect.
-    /// This is because the file is mapped into memory and lazily loaded pages
+    /// On systems with virtual memory, the file is mapped and lazily loaded pages
     /// reflect the current state of the file, not necessarily the original
     /// state of the file.
     #[cfg(feature = "std")]
@@ -488,7 +491,7 @@ impl Module {
     ///
     /// [`deserialize_file`]: Module::deserialize_file
     ///
-    /// Note that the corresponding will be mapped as private writeable
+    /// With virtual memory the file is mapped as private writable
     /// (copy-on-write) and executable. For `windows` this means the file needs
     /// to be opened with at least `FILE_GENERIC_READ | FILE_GENERIC_EXECUTE`
     /// [`access_mode`].
