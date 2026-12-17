@@ -1,0 +1,230 @@
+test compile precise-output
+target arm
+
+;; Without `has_idiv`: the trap checks and an inline shift-subtract loop.
+
+function %udiv(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = udiv v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r6, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   udivrem32 r0, r6, r1, r3, r2
+;   add sp, sp, #4
+;   pop {r6, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r6, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   cmp r1, #0
+;   bne #0x18
+;   udf #0 ; trap: int_divz
+;   cmp r1, #0
+;   blt #0x4c
+;   mov r6, #0
+;   mov r3, #0x20
+;   adcs r0, r0, r0
+;   adc r6, r6, r6
+;   subs r2, r6, r1
+;   movhs r6, r2
+;   sub r3, r3, #1
+;   teq r3, #0
+;   bne #0x28
+;   adc r0, r0, r0
+;   b #0x60
+;   subs r2, r0, r1
+;   mov r6, r0
+;   movhs r6, r2
+;   mov r0, #0
+;   adc r0, r0, #0
+;   add sp, sp, #4
+;   pop {r6, fp, pc}
+
+function %sdiv(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = sdiv v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   eor r2, r0, #2147483648
+;   add r3, r1, #1
+;   orrs r2, r2, r3
+;   bne 1f ; udf ; 1: ; int_ovf
+;   asr r2, r0, #31
+;   asr r3, r1, #31
+;   eor r0, r0, r2
+;   sub r0, r0, r2
+;   eor r1, r1, r3
+;   sub r4, r1, r3
+;   eor r1, r2, r3
+;   udivrem32 r0, r5, r4, r3, r2
+;   eor r0, r0, r1
+;   sub r0, r0, r1
+;   pop {r4, r5, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block1: ; offset 0x8
+;   cmp r1, #0
+;   bne #0x14
+;   udf #0 ; trap: int_divz
+;   eor r2, r0, #0x80000000
+;   add r3, r1, #1
+;   orrs r2, r2, r3
+;   bne #0x28
+;   udf #0 ; trap: int_ovf
+;   asr r2, r0, #0x1f
+;   asr r3, r1, #0x1f
+;   eor r0, r0, r2
+;   sub r0, r0, r2
+;   eor r1, r1, r3
+;   sub r4, r1, r3
+;   eor r1, r2, r3
+;   cmp r4, #0
+;   blt #0x78
+;   mov r5, #0
+;   mov r3, #0x20
+;   adcs r0, r0, r0
+;   adc r5, r5, r5
+;   subs r2, r5, r4
+;   movhs r5, r2
+;   sub r3, r3, #1
+;   teq r3, #0
+;   bne #0x54
+;   adc r0, r0, r0
+;   b #0x8c
+;   subs r2, r0, r4
+;   mov r5, r0
+;   movhs r5, r2
+;   mov r0, #0
+;   adc r0, r0, #0
+;   eor r0, r0, r1
+;   sub r0, r0, r1
+;   pop {r4, r5, fp, pc}
+
+function %urem(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = urem v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r9, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   mov r9, r0
+;   udivrem32 r9, r0, r1, r3, r2
+;   add sp, sp, #4
+;   pop {r9, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {sb, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   cmp r1, #0
+;   bne #0x18
+;   udf #0 ; trap: int_divz
+;   mov sb, r0
+;   cmp r1, #0
+;   blt #0x50
+;   mov r0, #0
+;   mov r3, #0x20
+;   adcs sb, sb, sb
+;   adc r0, r0, r0
+;   subs r2, r0, r1
+;   movhs r0, r2
+;   sub r3, r3, #1
+;   teq r3, #0
+;   bne #0x2c
+;   adc sb, sb, sb
+;   b #0x64
+;   subs r2, sb, r1
+;   mov r0, sb
+;   movhs r0, r2
+;   mov sb, #0
+;   adc sb, sb, #0
+;   add sp, sp, #4
+;   pop {sb, fp, pc}
+
+function %srem(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = srem v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block0:
+;   cmp r1, #0
+;   bne 1f ; udf ; 1: ; int_divz
+;   asr r2, r0, #31
+;   asr r3, r1, #31
+;   eor r0, r0, r2
+;   sub r0, r0, r2
+;   eor r1, r1, r3
+;   sub r1, r1, r3
+;   udivrem32 r0, r5, r1, r4, r3
+;   eor r0, r5, r2
+;   sub r0, r0, r2
+;   pop {r4, r5, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r4, r5, fp, lr}
+;   add fp, sp, #8
+; block1: ; offset 0x8
+;   cmp r1, #0
+;   bne #0x14
+;   udf #0 ; trap: int_divz
+;   asr r2, r0, #0x1f
+;   asr r3, r1, #0x1f
+;   eor r0, r0, r2
+;   sub r0, r0, r2
+;   eor r1, r1, r3
+;   sub r1, r1, r3
+;   cmp r1, #0
+;   blt #0x60
+;   mov r5, #0
+;   mov r4, #0x20
+;   adcs r0, r0, r0
+;   adc r5, r5, r5
+;   subs r3, r5, r1
+;   movhs r5, r3
+;   sub r4, r4, #1
+;   teq r4, #0
+;   bne #0x3c
+;   adc r0, r0, r0
+;   b #0x74
+;   subs r3, r0, r1
+;   mov r5, r0
+;   movhs r5, r3
+;   mov r0, #0
+;   adc r0, r0, #0
+;   eor r0, r5, r2
+;   sub r0, r0, r2
+;   pop {r4, r5, fp, pc}
+

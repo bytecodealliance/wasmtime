@@ -656,6 +656,7 @@ dependencies = [
  "anyhow",
  "bumpalo",
  "capstone",
+ "cranelift-assembler-arm32",
  "cranelift-assembler-x64",
  "cranelift-bforest",
  "cranelift-bitset",

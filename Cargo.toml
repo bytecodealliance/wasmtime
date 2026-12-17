@@ -186,7 +186,6 @@ opt-level = 0
 resolver = '2'
 members = [
   "cranelift",
-  "cranelift/assembler-arm32",
   "cranelift/assembler-x64/fuzz",
   "cranelift/isle/fuzz",
   "cranelift/isle/islec",
@@ -332,6 +331,7 @@ pulley-macros = { path = 'pulley/macros', version = "=53.0.0-dev" }
 
 # Cranelift crates in this workspace
 cranelift-assembler-x64 = { path = "cranelift/assembler-x64", version = "0.140.0-dev" }
+cranelift-assembler-arm32 = { path = "cranelift/assembler-arm32", version = "0.140.0-dev" }
 cranelift-codegen = { path = "cranelift/codegen", version = "0.140.0-dev", default-features = false, features = ["unwind"] }
 cranelift-frontend = { path = "cranelift/frontend", version = "0.140.0-dev" }
 cranelift-entity = { path = "cranelift/entity", version = "0.140.0-dev" }

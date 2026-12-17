@@ -1,0 +1,161 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %trapz_i8(i8) -> i8 {
+block0(v0: i8):
+    trapz v0, user1
+    return v0
+}
+; run: %trapz_i8(0x1) == 1
+; run: %trapz_i8(0xff) == -1
+; run: %trapz_i8(0x80) == -128
+function %trapnz_i8(i8) -> i8 {
+block0(v0: i8):
+    trapnz v0, user1
+    return v0
+}
+; run: %trapnz_i8(0x0) == 0
+function %trapz_i16(i16) -> i16 {
+block0(v0: i16):
+    trapz v0, user1
+    return v0
+}
+; run: %trapz_i16(0x1) == 1
+; run: %trapz_i16(0xffff) == -1
+; run: %trapz_i16(0x8000) == -32768
+function %trapnz_i16(i16) -> i16 {
+block0(v0: i16):
+    trapnz v0, user1
+    return v0
+}
+; run: %trapnz_i16(0x0) == 0
+function %trapz_i32(i32) -> i32 {
+block0(v0: i32):
+    trapz v0, user1
+    return v0
+}
+; run: %trapz_i32(0x1) == 1
+; run: %trapz_i32(0xffffffff) == -1
+; run: %trapz_i32(0x80000000) == -2147483648
+function %trapnz_i32(i32) -> i32 {
+block0(v0: i32):
+    trapnz v0, user1
+    return v0
+}
+; run: %trapnz_i32(0x0) == 0
+function %trapz_icmp_eq(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp eq v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_eq(0x0, 0x0) == 0
+; run: %trapz_icmp_eq(0x5, 0x5) == 5
+function %trapz_icmp_ne(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ne v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_ne(0x1, 0x2) == 1
+; run: %trapz_icmp_ne(0x2, 0x1) == 2
+; run: %trapz_icmp_ne(0xffffffff, 0x1) == -1
+; run: %trapz_icmp_ne(0x1, 0xffffffff) == 1
+; run: %trapz_icmp_ne(0x80000000, 0x7fffffff) == -2147483648
+function %trapz_icmp_slt(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp slt v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_slt(0x1, 0x2) == 1
+; run: %trapz_icmp_slt(0xffffffff, 0x1) == -1
+; run: %trapz_icmp_slt(0x80000000, 0x7fffffff) == -2147483648
+function %trapz_icmp_ult(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ult v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_ult(0x1, 0x2) == 1
+; run: %trapz_icmp_ult(0x1, 0xffffffff) == 1
+function %trapz_icmp_sge(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp sge v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_sge(0x0, 0x0) == 0
+; run: %trapz_icmp_sge(0x2, 0x1) == 2
+; run: %trapz_icmp_sge(0x1, 0xffffffff) == 1
+; run: %trapz_icmp_sge(0x5, 0x5) == 5
+function %trapz_icmp_ugt(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ugt v0, v1
+    trapz v2, user1
+    return v0
+}
+; run: %trapz_icmp_ugt(0x2, 0x1) == 2
+; run: %trapz_icmp_ugt(0xffffffff, 0x1) == -1
+; run: %trapz_icmp_ugt(0x80000000, 0x7fffffff) == -2147483648
+function %trapnz_icmp_eq(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp eq v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_eq(0x1, 0x2) == 1
+; run: %trapnz_icmp_eq(0x2, 0x1) == 2
+; run: %trapnz_icmp_eq(0xffffffff, 0x1) == -1
+; run: %trapnz_icmp_eq(0x1, 0xffffffff) == 1
+; run: %trapnz_icmp_eq(0x80000000, 0x7fffffff) == -2147483648
+function %trapnz_icmp_ne(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ne v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_ne(0x0, 0x0) == 0
+; run: %trapnz_icmp_ne(0x5, 0x5) == 5
+function %trapnz_icmp_slt(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp slt v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_slt(0x0, 0x0) == 0
+; run: %trapnz_icmp_slt(0x2, 0x1) == 2
+; run: %trapnz_icmp_slt(0x1, 0xffffffff) == 1
+; run: %trapnz_icmp_slt(0x5, 0x5) == 5
+function %trapnz_icmp_ult(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ult v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_ult(0x0, 0x0) == 0
+; run: %trapnz_icmp_ult(0x2, 0x1) == 2
+; run: %trapnz_icmp_ult(0xffffffff, 0x1) == -1
+; run: %trapnz_icmp_ult(0x5, 0x5) == 5
+; run: %trapnz_icmp_ult(0x80000000, 0x7fffffff) == -2147483648
+function %trapnz_icmp_sge(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp sge v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_sge(0x1, 0x2) == 1
+; run: %trapnz_icmp_sge(0xffffffff, 0x1) == -1
+; run: %trapnz_icmp_sge(0x80000000, 0x7fffffff) == -2147483648
+function %trapnz_icmp_ugt(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = icmp ugt v0, v1
+    trapnz v2, user1
+    return v0
+}
+; run: %trapnz_icmp_ugt(0x0, 0x0) == 0
+; run: %trapnz_icmp_ugt(0x1, 0x2) == 1
+; run: %trapnz_icmp_ugt(0x1, 0xffffffff) == 1
+; run: %trapnz_icmp_ugt(0x5, 0x5) == 5

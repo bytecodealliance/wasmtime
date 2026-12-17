@@ -1,0 +1,78 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %rotl_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32(0xdeadbeef, 0x0) == -559038737
+; run: %rotl_i32(0xdeadbeef, 0x1) == -1118077473
+; run: %rotl_i32(0xdeadbeef, 0x4) == -354685187
+; run: %rotl_i32(0xdeadbeef, 0x1f) == -279519369
+; run: %rotl_i32(0xdeadbeef, 0x20) == -559038737
+; run: %rotl_i32(0xdeadbeef, 0x21) == -1118077473
+; run: %rotl_i32(0xdeadbeef, 0xffffffff) == -279519369
+; run: %rotl_i32(0x1, 0x1f) == -2147483648
+; run: %rotl_i32(0x1, 0x20) == 1
+; run: %rotl_i32(0x1, 0x21) == 2
+; run: %rotl_i32(0x1, 0xffffffff) == -2147483648
+; run: %rotl_i32(0xffffffff, 0x5) == -1
+; run: %rotl_i32(0x80000000, 0x1) == 1
+; run: %rotl_i32(0x0, 0x7) == 0
+function %rotl_i32_c0(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 0
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c0(0x1) == 1
+; run: %rotl_i32_c0(0x80000000) == -2147483648
+; run: %rotl_i32_c0(0xdeadbeef) == -559038737
+function %rotl_i32_c1(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 1
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c1(0x1) == 2
+; run: %rotl_i32_c1(0x80000000) == 1
+; run: %rotl_i32_c1(0xdeadbeef) == -1118077473
+function %rotl_i32_c5(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 5
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c5(0x1) == 32
+; run: %rotl_i32_c5(0x80000000) == 16
+; run: %rotl_i32_c5(0xdeadbeef) == -709370373
+function %rotl_i32_c31(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 31
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c31(0x1) == -2147483648
+; run: %rotl_i32_c31(0x80000000) == 1073741824
+; run: %rotl_i32_c31(0xdeadbeef) == -279519369
+function %rotl_i32_c32(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 32
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c32(0x1) == 1
+; run: %rotl_i32_c32(0x80000000) == -2147483648
+; run: %rotl_i32_c32(0xdeadbeef) == -559038737
+function %rotl_i32_c33(i32) -> i32 {
+block0(v0: i32):
+    v1 = iconst.i32 33
+    v2 = rotl v0, v1
+    return v2
+}
+; run: %rotl_i32_c33(0x1) == 2
+; run: %rotl_i32_c33(0x80000000) == 1
+; run: %rotl_i32_c33(0xdeadbeef) == -1118077473

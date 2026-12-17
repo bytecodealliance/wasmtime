@@ -1,0 +1,265 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %smax_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = smax v0, v1
+    return v2
+}
+; run: %smax_i8(0x0, 0x0) == 0
+; run: %smax_i8(0x0, 0x1) == 1
+; run: %smax_i8(0x0, 0x80) == 0
+; run: %smax_i8(0x1, 0x0) == 1
+; run: %smax_i8(0x1, 0xff) == 1
+; run: %smax_i8(0xff, 0x0) == 0
+; run: %smax_i8(0xff, 0x1) == 1
+; run: %smax_i8(0xff, 0xff) == -1
+; run: %smax_i8(0xff, 0x80) == -1
+; run: %smax_i8(0x7f, 0xff) == 127
+; run: %smax_i8(0x7f, 0x80) == 127
+; run: %smax_i8(0x80, 0x0) == 0
+; run: %smax_i8(0x80, 0xff) == -1
+; run: %smax_i8(0x80, 0x7f) == 127
+
+function %smin_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = smin v0, v1
+    return v2
+}
+; run: %smin_i8(0x0, 0x0) == 0
+; run: %smin_i8(0x0, 0x1) == 0
+; run: %smin_i8(0x0, 0x80) == -128
+; run: %smin_i8(0x1, 0x0) == 0
+; run: %smin_i8(0x1, 0xff) == -1
+; run: %smin_i8(0xff, 0x0) == -1
+; run: %smin_i8(0xff, 0x1) == -1
+; run: %smin_i8(0xff, 0xff) == -1
+; run: %smin_i8(0xff, 0x80) == -128
+; run: %smin_i8(0x7f, 0xff) == -1
+; run: %smin_i8(0x7f, 0x80) == -128
+; run: %smin_i8(0x80, 0x0) == -128
+; run: %smin_i8(0x80, 0xff) == -128
+; run: %smin_i8(0x80, 0x7f) == -128
+
+function %umax_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = umax v0, v1
+    return v2
+}
+; run: %umax_i8(0x0, 0x0) == 0
+; run: %umax_i8(0x0, 0x1) == 1
+; run: %umax_i8(0x0, 0x80) == -128
+; run: %umax_i8(0x1, 0x0) == 1
+; run: %umax_i8(0x1, 0xff) == -1
+; run: %umax_i8(0xff, 0x0) == -1
+; run: %umax_i8(0xff, 0x1) == -1
+; run: %umax_i8(0xff, 0xff) == -1
+; run: %umax_i8(0xff, 0x80) == -1
+; run: %umax_i8(0x7f, 0xff) == -1
+; run: %umax_i8(0x7f, 0x80) == -128
+; run: %umax_i8(0x80, 0x0) == -128
+; run: %umax_i8(0x80, 0xff) == -1
+; run: %umax_i8(0x80, 0x7f) == -128
+
+function %umin_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = umin v0, v1
+    return v2
+}
+; run: %umin_i8(0x0, 0x0) == 0
+; run: %umin_i8(0x0, 0x1) == 0
+; run: %umin_i8(0x0, 0x80) == 0
+; run: %umin_i8(0x1, 0x0) == 0
+; run: %umin_i8(0x1, 0xff) == 1
+; run: %umin_i8(0xff, 0x0) == 0
+; run: %umin_i8(0xff, 0x1) == 1
+; run: %umin_i8(0xff, 0xff) == -1
+; run: %umin_i8(0xff, 0x80) == -128
+; run: %umin_i8(0x7f, 0xff) == 127
+; run: %umin_i8(0x7f, 0x80) == 127
+; run: %umin_i8(0x80, 0x0) == 0
+; run: %umin_i8(0x80, 0xff) == -128
+; run: %umin_i8(0x80, 0x7f) == 127
+
+function %smax_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = smax v0, v1
+    return v2
+}
+; run: %smax_i16(0x0, 0x0) == 0
+; run: %smax_i16(0x0, 0x1) == 1
+; run: %smax_i16(0x0, 0x8000) == 0
+; run: %smax_i16(0x1, 0x0) == 1
+; run: %smax_i16(0x1, 0xffff) == 1
+; run: %smax_i16(0xffff, 0x0) == 0
+; run: %smax_i16(0xffff, 0x1) == 1
+; run: %smax_i16(0xffff, 0xffff) == -1
+; run: %smax_i16(0xffff, 0x8000) == -1
+; run: %smax_i16(0x7fff, 0xffff) == 32767
+; run: %smax_i16(0x7fff, 0x8000) == 32767
+; run: %smax_i16(0x8000, 0x0) == 0
+; run: %smax_i16(0x8000, 0xffff) == -1
+; run: %smax_i16(0x8000, 0x7fff) == 32767
+; run: %smax_i16(0x1234, 0xabcd) == 4660
+; run: %smax_i16(0xabcd, 0x1234) == 4660
+
+function %smin_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = smin v0, v1
+    return v2
+}
+; run: %smin_i16(0x0, 0x0) == 0
+; run: %smin_i16(0x0, 0x1) == 0
+; run: %smin_i16(0x0, 0x8000) == -32768
+; run: %smin_i16(0x1, 0x0) == 0
+; run: %smin_i16(0x1, 0xffff) == -1
+; run: %smin_i16(0xffff, 0x0) == -1
+; run: %smin_i16(0xffff, 0x1) == -1
+; run: %smin_i16(0xffff, 0xffff) == -1
+; run: %smin_i16(0xffff, 0x8000) == -32768
+; run: %smin_i16(0x7fff, 0xffff) == -1
+; run: %smin_i16(0x7fff, 0x8000) == -32768
+; run: %smin_i16(0x8000, 0x0) == -32768
+; run: %smin_i16(0x8000, 0xffff) == -32768
+; run: %smin_i16(0x8000, 0x7fff) == -32768
+; run: %smin_i16(0x1234, 0xabcd) == -21555
+; run: %smin_i16(0xabcd, 0x1234) == -21555
+
+function %umax_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = umax v0, v1
+    return v2
+}
+; run: %umax_i16(0x0, 0x0) == 0
+; run: %umax_i16(0x0, 0x1) == 1
+; run: %umax_i16(0x0, 0x8000) == -32768
+; run: %umax_i16(0x1, 0x0) == 1
+; run: %umax_i16(0x1, 0xffff) == -1
+; run: %umax_i16(0xffff, 0x0) == -1
+; run: %umax_i16(0xffff, 0x1) == -1
+; run: %umax_i16(0xffff, 0xffff) == -1
+; run: %umax_i16(0xffff, 0x8000) == -1
+; run: %umax_i16(0x7fff, 0xffff) == -1
+; run: %umax_i16(0x7fff, 0x8000) == -32768
+; run: %umax_i16(0x8000, 0x0) == -32768
+; run: %umax_i16(0x8000, 0xffff) == -1
+; run: %umax_i16(0x8000, 0x7fff) == -32768
+; run: %umax_i16(0x1234, 0xabcd) == -21555
+; run: %umax_i16(0xabcd, 0x1234) == -21555
+
+function %umin_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = umin v0, v1
+    return v2
+}
+; run: %umin_i16(0x0, 0x0) == 0
+; run: %umin_i16(0x0, 0x1) == 0
+; run: %umin_i16(0x0, 0x8000) == 0
+; run: %umin_i16(0x1, 0x0) == 0
+; run: %umin_i16(0x1, 0xffff) == 1
+; run: %umin_i16(0xffff, 0x0) == 0
+; run: %umin_i16(0xffff, 0x1) == 1
+; run: %umin_i16(0xffff, 0xffff) == -1
+; run: %umin_i16(0xffff, 0x8000) == -32768
+; run: %umin_i16(0x7fff, 0xffff) == 32767
+; run: %umin_i16(0x7fff, 0x8000) == 32767
+; run: %umin_i16(0x8000, 0x0) == 0
+; run: %umin_i16(0x8000, 0xffff) == -32768
+; run: %umin_i16(0x8000, 0x7fff) == 32767
+; run: %umin_i16(0x1234, 0xabcd) == 4660
+; run: %umin_i16(0xabcd, 0x1234) == 4660
+
+function %smax_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = smax v0, v1
+    return v2
+}
+; run: %smax_i32(0x0, 0x0) == 0
+; run: %smax_i32(0x0, 0x1) == 1
+; run: %smax_i32(0x0, 0x80000000) == 0
+; run: %smax_i32(0x1, 0x0) == 1
+; run: %smax_i32(0x1, 0xffffffff) == 1
+; run: %smax_i32(0xffffffff, 0x0) == 0
+; run: %smax_i32(0xffffffff, 0x1) == 1
+; run: %smax_i32(0xffffffff, 0xffffffff) == -1
+; run: %smax_i32(0xffffffff, 0x80000000) == -1
+; run: %smax_i32(0x7fffffff, 0xffffffff) == 2147483647
+; run: %smax_i32(0x7fffffff, 0x80000000) == 2147483647
+; run: %smax_i32(0x80000000, 0x0) == 0
+; run: %smax_i32(0x80000000, 0xffffffff) == -1
+; run: %smax_i32(0x80000000, 0x7fffffff) == 2147483647
+; run: %smax_i32(0x12345678, 0xdeadbeef) == 305419896
+; run: %smax_i32(0xdeadbeef, 0x12345678) == 305419896
+; run: %smax_i32(0xffff, 0x8000) == 65535
+
+function %smin_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = smin v0, v1
+    return v2
+}
+; run: %smin_i32(0x0, 0x0) == 0
+; run: %smin_i32(0x0, 0x1) == 0
+; run: %smin_i32(0x0, 0x80000000) == -2147483648
+; run: %smin_i32(0x1, 0x0) == 0
+; run: %smin_i32(0x1, 0xffffffff) == -1
+; run: %smin_i32(0xffffffff, 0x0) == -1
+; run: %smin_i32(0xffffffff, 0x1) == -1
+; run: %smin_i32(0xffffffff, 0xffffffff) == -1
+; run: %smin_i32(0xffffffff, 0x80000000) == -2147483648
+; run: %smin_i32(0x7fffffff, 0xffffffff) == -1
+; run: %smin_i32(0x7fffffff, 0x80000000) == -2147483648
+; run: %smin_i32(0x80000000, 0x0) == -2147483648
+; run: %smin_i32(0x80000000, 0xffffffff) == -2147483648
+; run: %smin_i32(0x80000000, 0x7fffffff) == -2147483648
+; run: %smin_i32(0x12345678, 0xdeadbeef) == -559038737
+; run: %smin_i32(0xdeadbeef, 0x12345678) == -559038737
+; run: %smin_i32(0xffff, 0x8000) == 32768
+
+function %umax_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = umax v0, v1
+    return v2
+}
+; run: %umax_i32(0x0, 0x0) == 0
+; run: %umax_i32(0x0, 0x1) == 1
+; run: %umax_i32(0x0, 0x80000000) == -2147483648
+; run: %umax_i32(0x1, 0x0) == 1
+; run: %umax_i32(0x1, 0xffffffff) == -1
+; run: %umax_i32(0xffffffff, 0x0) == -1
+; run: %umax_i32(0xffffffff, 0x1) == -1
+; run: %umax_i32(0xffffffff, 0xffffffff) == -1
+; run: %umax_i32(0xffffffff, 0x80000000) == -1
+; run: %umax_i32(0x7fffffff, 0xffffffff) == -1
+; run: %umax_i32(0x7fffffff, 0x80000000) == -2147483648
+; run: %umax_i32(0x80000000, 0x0) == -2147483648
+; run: %umax_i32(0x80000000, 0xffffffff) == -1
+; run: %umax_i32(0x80000000, 0x7fffffff) == -2147483648
+; run: %umax_i32(0x12345678, 0xdeadbeef) == -559038737
+; run: %umax_i32(0xdeadbeef, 0x12345678) == -559038737
+; run: %umax_i32(0xffff, 0x8000) == 65535
+
+function %umin_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = umin v0, v1
+    return v2
+}
+; run: %umin_i32(0x0, 0x0) == 0
+; run: %umin_i32(0x0, 0x1) == 0
+; run: %umin_i32(0x0, 0x80000000) == 0
+; run: %umin_i32(0x1, 0x0) == 0
+; run: %umin_i32(0x1, 0xffffffff) == 1
+; run: %umin_i32(0xffffffff, 0x0) == 0
+; run: %umin_i32(0xffffffff, 0x1) == 1
+; run: %umin_i32(0xffffffff, 0xffffffff) == -1
+; run: %umin_i32(0xffffffff, 0x80000000) == -2147483648
+; run: %umin_i32(0x7fffffff, 0xffffffff) == 2147483647
+; run: %umin_i32(0x7fffffff, 0x80000000) == 2147483647
+; run: %umin_i32(0x80000000, 0x0) == 0
+; run: %umin_i32(0x80000000, 0xffffffff) == -2147483648
+; run: %umin_i32(0x80000000, 0x7fffffff) == 2147483647
+; run: %umin_i32(0x12345678, 0xdeadbeef) == 305419896
+; run: %umin_i32(0xdeadbeef, 0x12345678) == 305419896
+; run: %umin_i32(0xffff, 0x8000) == 32768
+
