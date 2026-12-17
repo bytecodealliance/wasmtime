@@ -11,6 +11,7 @@ use core::sync::atomic::AtomicBool;
 use core::task::Poll;
 
 mod activation;
+mod image;
 mod init;
 mod stop;
 
