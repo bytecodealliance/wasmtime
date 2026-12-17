@@ -56,7 +56,7 @@ pub trait GuestType: Sized {
 /// that the `GuestPtr::as_slice` methods are safe, notably that the
 /// representation on the host matches the guest and all bit patterns are
 /// valid. This trait should only ever be implemented by
-/// wiggle_generate-produced code.
+/// types whose host and guest representations are identical.
 pub unsafe trait GuestTypeTransparent: GuestType {}
 
 macro_rules! integer_primitives {

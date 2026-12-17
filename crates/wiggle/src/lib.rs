@@ -6,15 +6,9 @@ use std::ops::Range;
 use std::str;
 use wasmtime_environ::error::{Result, bail};
 
-pub use wiggle_macro::from_witx;
-
 pub use wasmtime_environ::error;
-pub use wiggle_macro::wasmtime_integration;
 
 pub use bitflags;
-
-#[cfg(feature = "wiggle_metadata")]
-pub use witx;
 
 mod guest_error;
 mod guest_type;
