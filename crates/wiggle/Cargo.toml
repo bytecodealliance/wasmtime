@@ -35,6 +35,6 @@ wasmtime = { workspace = true, features = ["default"] }
 tracing_log = [ "tracing/log" ]
 
 # This feature enables integration with wasmtime.
-wasmtime = ["dep:wasmtime"]
+wasmtime = ["dep:wasmtime", "wasmtime/runtime"]
 
 default = ["wasmtime"]
