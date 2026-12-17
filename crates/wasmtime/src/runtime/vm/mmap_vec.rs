@@ -180,22 +180,42 @@ impl MmapVec {
         }
     }
 
-    /// Creates a new `MmapVec` which is the given `File` mmap'd into memory.
-    ///
-    /// This function will determine the file's size and map the full contents
-    /// into memory. This will return an error if the file is too large to be
-    /// fully mapped into memory.
-    ///
-    /// The file is mapped into memory with a "private mapping" meaning that
-    /// changes are not persisted back to the file itself and are only visible
-    /// within this process.
+    /// Loads the whole file into a private mapping or an owned allocation.
+    /// Changes to the returned bytes are not persisted to the file.
     #[cfg(feature = "std")]
     pub fn from_file(file: File) -> Result<MmapVec> {
-        let file = Arc::new(file);
-        let mmap = Mmap::from_file(Arc::clone(&file))
-            .with_context(move || format!("failed to create mmap for file {file:?}"))?;
-        let len = mmap.len();
-        Ok(MmapVec::new_mmap(mmap, len))
+        Self::from_file_with_alignment(file, 1)
+    }
+
+    /// Like [`Self::from_file`], with the alignment required by a custom code
+    /// publisher when virtual memory is unavailable.
+    #[cfg(feature = "std")]
+    pub(crate) fn from_file_with_alignment(file: File, alignment: usize) -> Result<MmapVec> {
+        #[cfg(not(has_virtual_memory))]
+        {
+            use std::io::{Read, Seek};
+
+            let mut file = file;
+            let len = usize::try_from(file.metadata()?.len())?;
+            if len == 0 || Layout::from_size_align(len, alignment).is_err() {
+                crate::bail!("invalid file size for code allocation: {len}");
+            }
+            // Like mmap, load from offset zero even for an already open file.
+            file.rewind()?;
+            let mut bytes = Self::with_capacity_and_alignment(len, alignment)?;
+            // SAFETY: this allocation is private and has not been published.
+            file.read_exact(unsafe { bytes.as_mut_slice() })?;
+            Ok(bytes)
+        }
+        #[cfg(has_virtual_memory)]
+        {
+            let _ = alignment; // File mappings are already page-aligned.
+            let file = Arc::new(file);
+            let mmap = Mmap::from_file(Arc::clone(&file))
+                .with_context(move || format!("failed to create mmap for file {file:?}"))?;
+            let len = mmap.len();
+            Ok(MmapVec::new_mmap(mmap, len))
+        }
     }
 
     /// Makes the specified `range` within this `mmap` to be read/execute.

@@ -946,7 +946,7 @@ impl Engine {
     /// Returns the required alignment for a code image, if we
     /// allocate in a way that is not a system `mmap()` that naturally
     /// aligns it.
-    fn required_code_alignment(&self) -> usize {
+    pub(crate) fn required_code_alignment(&self) -> usize {
         self.custom_code_memory()
             .map(|c| c.required_alignment())
             .unwrap_or(1)
@@ -996,7 +996,7 @@ impl Engine {
         unsafe { self.load_code(crate::runtime::vm::MmapVec::from_raw(memory)?, expected) }
     }
 
-    /// Like `load_code_bytes`, but creates a mmap from a file on disk.
+    /// Like `load_code_bytes`, but loads a file, mapping it when possible.
     #[cfg(feature = "std")]
     pub(crate) fn load_code_file(
         &self,
@@ -1004,8 +1004,11 @@ impl Engine {
         expected: ObjectKind,
     ) -> Result<Arc<crate::CodeMemory>> {
         self.load_code(
-            crate::runtime::vm::MmapVec::from_file(file)
-                .with_context(|| "Failed to create file mapping".to_string())?,
+            crate::runtime::vm::MmapVec::from_file_with_alignment(
+                file,
+                self.required_code_alignment(),
+            )
+            .with_context(|| "Failed to load code from file".to_string())?,
             expected,
         )
     }
