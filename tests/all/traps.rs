@@ -1884,8 +1884,12 @@ fn test_wasm_backtrace_max_frames() -> Result<()> {
 #[cfg_attr(miri, ignore)]
 fn backtrace_with_activations_on_other_thread() -> Result<()> {
     let mut config = Config::new();
-    config.async_stack_size(usize::MAX);
-    config.max_wasm_stack(usize::MAX / 2);
+    // Pulley runs Wasm on its own stack, allocated up front with
+    // `max_wasm_stack` bytes, so only do this for native code.
+    if !Engine::default().is_pulley() {
+        config.async_stack_size(usize::MAX);
+        config.max_wasm_stack(usize::MAX / 2);
+    }
     let engine = Engine::new(&config)?;
     let mut store = Store::new(&engine, ());
     let module = Module::new(
