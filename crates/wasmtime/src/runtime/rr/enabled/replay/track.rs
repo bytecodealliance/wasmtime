@@ -2,12 +2,17 @@
 
 use super::super::*;
 use super::image::{History, Image, Tracked};
-use wasmtime_environ::collections::TryBTreeMap;
 
 /// The histories of memories that have been checkpointed.
 pub(crate) struct Histories {
-    /// Each memory's history, which is taken out while it is in use.
-    memories: TryBTreeMap<MemoryId, Option<History>>,
+    /// The history of each memory that has one, by the memory's position in
+    /// the order in which memories were created (see `Entities::order`).
+    ///
+    /// A memory's history starts at its first checkpoint, and checkpoints
+    /// capture memories in that order, so the memories that have histories
+    /// are always the first ones in it. A history is taken out (`None`) while
+    /// it is in use (see `StoreOpaque::rr_with_memory`).
+    memories: TryVec<Option<History>>,
     /// The granularity at which writes to memories are tracked.
     pub page_size: usize,
 }
@@ -15,7 +20,7 @@ pub(crate) struct Histories {
 impl Default for Histories {
     fn default() -> Self {
         Histories {
-            memories: TryBTreeMap::new(),
+            memories: TryVec::new(),
             page_size: 4096,
         }
     }
@@ -57,20 +62,21 @@ impl StoreOpaque {
         &mut self.rr_session().mode.replaying().histories
     }
 
-    /// Runs `f` on the history of a memory, if it has one.
+    /// Runs `f` on the history of the memory at `position` (see
+    /// [`Histories`]), if it has one.
     fn rr_with_memory<R>(
         &mut self,
-        id: MemoryId,
+        position: usize,
         f: impl FnOnce(&mut History, &mut dyn Tracked) -> Result<R>,
     ) -> Result<Option<R>> {
-        let Some(slot) = self.rr_histories().memories.get_mut(id) else {
+        let Some(slot) = self.rr_histories().memories.get_mut(position) else {
             return Ok(None);
         };
         let mut history = slot.take().expect("history is in use");
-        let memory = self.rr_objects().memories[id];
+        let objects = &self.rr_objects().memories;
+        let memory = objects[objects.id_at(position)];
         let result = f(&mut history, &mut TrackedMemory(self, memory));
-        // This does not allocate, as the memory has an entry.
-        *self.rr_histories().memories.get_mut(id).unwrap() = Some(history);
+        self.rr_histories().memories[position] = Some(history);
         result.map(Some)
     }
 
@@ -79,27 +85,33 @@ impl StoreOpaque {
         if !self.rr.replaying() {
             return Ok(());
         }
-        let Some(id) = self.rr_objects().find_memory(self, memory) else {
+        let Some(position) = self.rr_objects().memory_position(self, memory) else {
             bail!("write to an unregistered memory");
         };
-        self.rr_with_memory(id, |history, memory| history.write(memory, range))?;
+        self.rr_with_memory(position, |history, memory| history.write(memory, range))?;
         Ok(())
     }
 
-    /// Captures the contents of a memory, starting to track its writes if this
-    /// is its first checkpoint.
-    pub(super) fn rr_checkpoint_memory(&mut self, id: MemoryId) -> Result<Image> {
-        if !self.rr_histories().memories.contains_key(id) {
-            let memory = self.rr_objects().memories[id];
+    /// Captures the contents of the memory at `position` (see [`Histories`]),
+    /// starting to track its writes if this is its first checkpoint, which
+    /// must be after all of the memories before it have had theirs.
+    pub(super) fn rr_checkpoint_memory(&mut self, position: usize) -> Result<Image> {
+        let started = self.rr_histories().memories.len();
+        if position == started {
+            let objects = &self.rr_objects().memories;
+            let memory = objects[objects.id_at(position)];
             ensure!(
                 memory.vm_shadow(self).is_some(),
                 "replay checkpoints do not support this memory"
             );
+            self.rr_histories().memories.reserve(1)?;
             let page_size = self.rr_histories().page_size;
             let history = History::new(page_size, &mut TrackedMemory(self, memory));
-            self.rr_histories().memories.insert(id, Some(history))?;
+            self.rr_histories().memories.push(Some(history))?;
+        } else if position > started {
+            crate::bail_bug!("memory checkpointed before an earlier memory");
         }
-        let image = self.rr_with_memory(id, |history, memory| history.checkpoint(memory))?;
+        let image = self.rr_with_memory(position, |history, memory| history.checkpoint(memory))?;
         Ok(image.unwrap())
     }
 }

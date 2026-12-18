@@ -27,9 +27,7 @@ impl Replayer {
         let store: &mut StoreOpaque = self.store.as_context_mut().0;
         let mut memories = TryVec::new();
         for i in 0..store.rr_objects().memories.len() {
-            let id = store.rr_objects().memories.id_at(i);
-            let image = store.rr_checkpoint_memory(id)?;
-            memories.push(image)?;
+            memories.push(store.rr_checkpoint_memory(i)?)?;
         }
         Ok(Checkpoint { memories })
     }

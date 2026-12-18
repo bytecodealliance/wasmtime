@@ -227,7 +227,8 @@ impl Index<FuncId> for Funcs {
 /// that identifies an object of the kind within its store.
 pub(super) struct Entities<I, T, K> {
     by_id: TryHashMap<EntityId<I>, T>,
-    by_key: TryHashMap<K, EntityId<I>>,
+    /// The position in `order` of each object, by its key.
+    by_key: TryHashMap<K, usize>,
     /// The IDs of all registered objects, in the order in which they were
     /// created (registered).
     ///
@@ -281,6 +282,12 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
     }
 
     pub fn find(&self, key: &K) -> Option<EntityId<I>> {
+        self.position(key).map(|i| self.order[i])
+    }
+
+    /// The position of an object in the order in which objects were created
+    /// (see `order`), by its key.
+    pub fn position(&self, key: &K) -> Option<usize> {
         self.by_key.get(key).copied()
     }
 
@@ -294,7 +301,7 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
         self.order.reserve(1)?;
         let previous = self.by_id.insert(id, object)?;
         debug_assert!(previous.is_none(), "duplicate object ID");
-        self.by_key.insert(key, id)?;
+        self.by_key.insert(key, self.order.len())?;
         self.order.push(id)?;
         Ok(())
     }
@@ -449,6 +456,12 @@ impl Objects {
 
     pub fn find_memory(&self, store: &StoreOpaque, memory: Memory) -> Option<MemoryId> {
         self.memories.find(&memory.hash_key(store))
+    }
+
+    /// The position of a memory in the order in which memories were created
+    /// (see `Entities::order`).
+    pub fn memory_position(&self, store: &StoreOpaque, memory: Memory) -> Option<usize> {
+        self.memories.position(&memory.hash_key(store))
     }
 
     #[cfg(feature = "component-model")]

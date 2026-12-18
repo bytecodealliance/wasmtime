@@ -1458,7 +1458,7 @@ fn watched_write(
 
 /// Notes during replay, for checkpoints, a write of `len` bytes to a
 /// linear memory, if any of the bytes are clean (see `WATCH_CLEAN`).
-fn rr_memory_write(
+fn rr_replay_memory_write(
     store: &mut dyn VMStore,
     instance: InstanceId,
     memory: u32,

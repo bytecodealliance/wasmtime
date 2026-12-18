@@ -22,12 +22,12 @@ pub const WATCH_DEBUG: u8 = 1 << 0;
 /// This marks *clean* pages, rather than dirty ones, so that the common case
 /// costs nothing extra: compiled code calls the watchpoint builtin only when a
 /// store's shadow bytes are nonzero. The first store to a clean page takes that
-/// slow path, where the builtin's replay trampoline calls `rr_memory_write`,
+/// slow path, where the builtin's replay trampoline calls `rr_replay_memory_write`,
 /// which reports the write to the memory's history and clears this bit for the
 /// whole page. Later stores to the page, until the next checkpoint marks it
 /// clean again, then see a zero shadow (unless a debugger also watches the
 /// bytes) and stay in compiled code. Bulk writes such as `memory.fill` always
-/// call their builtin, and so `rr_memory_write`, which checks this bit.
+/// call their builtin, and so `rr_replay_memory_write`, which checks this bit.
 pub const WATCH_CLEAN: u8 = 1 << 1;
 
 /// The shadow of a linear memory: one byte per byte of the memory.

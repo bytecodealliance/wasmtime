@@ -596,6 +596,47 @@ impl Compiler {
         builder.seal_block(done);
     }
 
+    /// In the replay trampoline of a watchpoint builtin (`memory_watch_store`
+    /// or `memory_watch_range`, whose arguments are `args`), calls
+    /// `rr_replay_memory_write` to track the write for checkpoints, just
+    /// before it happens.
+    ///
+    /// This must come after the watchpoint builtin, and after any stop there
+    /// (see `replay_yield_if_stopped`), as the host may have taken or
+    /// restored a checkpoint while replay was stopped. So it can't be folded
+    /// into the watchpoint builtin: it has to observe what the debugger did
+    /// while stopped, and stay logically as close to the actual store as
+    /// possible. (Folding it in would need either a "pending write" or a
+    /// "pending watchpoint" that is reported late in some circumstances, and
+    /// invariants spread across the replayer.)
+    fn replay_memory_write<O: GetPtrSize>(
+        &self,
+        builder: &mut FunctionBuilder<'_>,
+        alias_regions: &mut AliasRegions<O>,
+        sigs: &BuiltinFunctionSignatures,
+        vmctx: ir::Value,
+        args: &[ir::Value],
+    ) {
+        let memory = args[1];
+        let addr = args[2];
+        // `memory_watch_store`'s length is a `u32`.
+        let len = match builder.func.dfg.value_type(args[3]) {
+            ir::types::I64 => args[3],
+            _ => builder.ins().uextend(ir::types::I64, args[3]),
+        };
+        let write = BuiltinFunctionIndex::rr_replay_memory_write();
+        let call = self.call_builtin(
+            builder,
+            alias_regions,
+            vmctx,
+            &[vmctx, memory, addr, len],
+            write,
+            sigs.host_signature(write),
+        );
+        let succeeded = builder.func.dfg.inst_results(call)[0];
+        self.raise_if_host_trapped(builder, alias_regions, vmctx, succeeded);
+    }
+
     /// Suspend a replay activation by calling the fiber switch routine named by
     /// its `VMReplayControl`. This returns when the driver resumes it.
     fn replay_yield<O: GetPtrSize>(
@@ -739,38 +780,11 @@ impl Compiler {
             self.replay_yield_if_stopped(&mut builder, &mut alias_regions, vmctx);
         }
 
-        // During replay, a write to a linear memory is also tracked
-        // for checkpoints, just before it happens: after the
-        // watchpoint builtin, and after any stop there, as the host
-        // may have taken or restored a checkpoint while replay was
-        // stopped. We thus can't fold this into the main hostcall:
-        // the action that we need to do here has to observe what the
-        // debugger watchpoint handler, if any, did, and has to stay
-        // as logically "close to the actual store" as possible. (If
-        // we try to do that fold, we end up with either a "pending
-        // store" or a "pending watchpoint" that has to be replayed in
-        // certain circumstances, and weird distributed invariants.)
         if self.tunables.rr == Some(RrConfig::Replaying)
             && (builtin_func_index == BuiltinFunctionIndex::memory_watch_store()
                 || builtin_func_index == BuiltinFunctionIndex::memory_watch_range())
         {
-            let memory = args[1];
-            let addr = args[2];
-            let len = match builder.func.dfg.value_type(args[3]) {
-                ir::types::I64 => args[3],
-                _ => builder.ins().uextend(ir::types::I64, args[3]),
-            };
-            let write = BuiltinFunctionIndex::rr_memory_write();
-            let call = self.call_builtin(
-                &mut builder,
-                &mut alias_regions,
-                vmctx,
-                &[vmctx, memory, addr, len],
-                write,
-                sigs.host_signature(write),
-            );
-            let succeeded = builder.func.dfg.inst_results(call)[0];
-            self.raise_if_host_trapped(&mut builder, &mut alias_regions, vmctx, succeeded);
+            self.replay_memory_write(&mut builder, &mut alias_regions, &sigs, vmctx, &args);
         }
 
         // And finally, return all the results of this libcall.
