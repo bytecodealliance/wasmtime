@@ -32,6 +32,35 @@ impl Histories {
     }
 }
 
+/// A GC heap's memory, which the heap tracks itself (see `GcHeap::rr_parts`).
+impl Tracked for crate::runtime::vm::Memory {
+    fn bytes_mut(&mut self) -> &mut [u8] {
+        let definition = self.vmmemory();
+        // SAFETY: the memory's first `current_length` bytes are accessible,
+        // and are only borrowed through `self`.
+        unsafe {
+            core::slice::from_raw_parts_mut(definition.base.as_ptr(), definition.current_length())
+        }
+    }
+
+    fn shadow_mut(&mut self) -> &mut [u8] {
+        match crate::runtime::vm::Memory::shadow_mut(self) {
+            Some(shadow) => shadow.bytes_mut(),
+            None => &mut [],
+        }
+    }
+
+    fn set_shadow_fill(&mut self, fill: u8) {
+        if let Some(shadow) = crate::runtime::vm::Memory::shadow_mut(self) {
+            shadow.set_fill(fill);
+        }
+    }
+
+    fn resize(&mut self, len: usize) -> Result<()> {
+        self.rr_resize(len)
+    }
+}
+
 struct TrackedMemory<'a>(&'a mut StoreOpaque, Memory);
 
 impl Tracked for TrackedMemory<'_> {
@@ -106,7 +135,7 @@ impl StoreOpaque {
             );
             self.rr_histories().memories.reserve(1)?;
             let page_size = self.rr_histories().page_size;
-            let history = History::new(page_size, &mut TrackedMemory(self, memory));
+            let history = History::new(page_size, &mut TrackedMemory(self, memory))?;
             self.rr_histories().memories.push(Some(history))?;
         } else if position > started {
             crate::bail_bug!("memory checkpointed before an earlier memory");

@@ -20,6 +20,7 @@ mod track;
 
 use activation::{Activation, Serial, Trampolines, Yield};
 pub use checkpoint::Checkpoint;
+pub(crate) use image::{History, Image};
 use objects::{GlobalId, MemoryId, RecordedModule};
 #[cfg(feature = "debug")]
 use stop::RaiseEvent;

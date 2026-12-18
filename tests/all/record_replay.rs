@@ -4373,6 +4373,96 @@ async fn rewinding_hides_objects_that_are_not_created_yet() -> Result<()> {
     Ok(())
 }
 
+/// Every kind of write to the GC heap, by compiled code and by the collector,
+/// is tracked for checkpoints. With tiny checkpoint pages, nearly every write
+/// is alone in its page, so a write that went unreported would leave a page
+/// that a checkpoint thinks is unchanged, which debug builds check (see
+/// `History`), and restoring would not put back.
+#[cfg(feature = "gc")]
+#[tokio::test]
+async fn checkpoints_track_every_write_to_the_gc_heap() -> Result<()> {
+    let mut modules = Modules::default();
+    const WAT: &str = r#"
+    (module
+      (type $s (struct (field (mut i32)) (field (mut (ref null $s)))))
+      (type $a (array (mut i32)))
+      (type $r (array (mut (ref null $s))))
+      (global $keep (mut (ref null $s)) (ref.null $s))
+      (global $keep_array (mut (ref null $r)) (ref.null $r))
+      ;; Written by every call, as only arrays from earlier calls can be.
+      (global $old (mut (ref null $a)) (ref.null $a))
+      (data $d "\01\02\03\04\05\06\07\08\09\0a\0b\0c\0d\0e\0f\10")
+      (elem $e (ref null $s) (item (ref.null $s)) (item (ref.null $s)))
+      (func (export "run") (param $k i32) (result i32)
+        (local $x (ref null $s)) (local $y (ref null $s))
+        (local $a (ref null $a)) (local $b (ref null $a)) (local $r (ref null $r))
+        (local $i i32)
+        (if (ref.is_null (global.get $old))
+          (then (global.set $old (array.new_default $a (i32.const 16)))))
+        (local.set $x (struct.new $s (local.get $k) (global.get $keep)))
+        (local.set $y (struct.new $s (i32.const 7) (local.get $x)))
+        (struct.set $s 0 (local.get $x) (i32.add (local.get $k) (i32.const 1)))
+        (struct.set $s 1 (local.get $y) (global.get $keep))
+        (global.set $keep (local.get $y))
+        (local.set $a (array.new $a (local.get $k) (i32.const 16)))
+        (local.set $b (array.new_default $a (i32.const 16)))
+        (array.set $a (local.get $a) (i32.const 3) (i32.const 99))
+        (array.fill $a (local.get $b) (i32.const 2) (local.get $k) (i32.const 5))
+        (array.copy $a $a (local.get $b) (i32.const 8) (local.get $a) (i32.const 0) (i32.const 6))
+        (local.set $r (array.new_fixed $r 2 (local.get $x) (local.get $y)))
+        (array.set $r (local.get $r) (i32.const 0) (local.get $y))
+        (array.copy $r $r (local.get $r) (i32.const 1) (local.get $r) (i32.const 0) (i32.const 1))
+        (global.set $keep_array (local.get $r))
+        ;; Bulk writes, to new arrays and to one from an earlier call.
+        (drop (array.new_data $a $d (i32.const 0) (i32.const 4)))
+        (drop (array.new_elem $r $e (i32.const 0) (i32.const 2)))
+        (array.copy $a $a (global.get $old) (i32.const 4) (local.get $a) (i32.const 0) (i32.const 3))
+        (array.init_data $a $d (global.get $old) (i32.const 10) (i32.const 0) (i32.const 2))
+        (array.set $a (global.get $old) (i32.and (local.get $k) (i32.const 15)) (local.get $k))
+        ;; Garbage, to collect.
+        loop
+          (drop (array.new $a (i32.const -1) (i32.const 64)))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if 0 (i32.lt_u (local.get $i) (i32.const 300)))
+        end
+        (i32.add
+          (struct.get $s 0 (local.get $x))
+          (array.get $a (local.get $b) (i32.const 10)))))
+    "#;
+    for collector in [
+        Collector::DeferredReferenceCounting,
+        Collector::Copying,
+        Collector::Null,
+    ] {
+        let recording = gc_engine(RrConfig::Recording, collector)?;
+        let mut store = Store::new_recording(&recording, ())?;
+        let module = modules.compile(&recording, WAT)?;
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let run = instance.get_typed_func::<i32, i32>(&mut store, "run")?;
+        let steps = if collector == Collector::Null { 3 } else { 20 };
+        for k in 0..steps {
+            run.call(&mut store, k)?;
+            record_step(&mut store, k)?;
+        }
+        let trace = store.finish_recording()?;
+
+        let engine = gc_engine(RrConfig::Replaying, collector)?;
+        let mut replay = modules.new_replay_with(&engine, &trace)?;
+        replay.set_checkpoint_page_size(8)?;
+        let mut checkpoints = vec![replay.checkpoint()?];
+        while let ReplayStop::Output { .. } = replay.run().await? {
+            checkpoints.push(replay.checkpoint()?);
+        }
+        // Replay checks each call's result against the trace.
+        let n = checkpoints.len();
+        for k in [n / 2, 0, n - 2, 1, n / 2] {
+            replay.restore(&checkpoints[k])?;
+            replay_output(&mut replay).await?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(feature = "gc")]
 #[tokio::test]
 async fn rewinding_past_objects_that_refer_to_the_gc_heap() -> Result<()> {

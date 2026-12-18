@@ -199,6 +199,11 @@ struct DrcHeap {
     /// easier borrow-checker management.
     tracing_allocs: Option<TracingAllocs>,
 
+    /// The history of the contents of `memory` for record/replay checkpoints
+    /// (see `GcHeap::rr_parts`).
+    #[cfg(feature = "rr")]
+    rr_history: Option<crate::rr::History>,
+
     /// The rest of the heap's state.
     state: DrcHeapState,
 }
@@ -300,6 +305,8 @@ impl DrcHeap {
                 large_array_dec_ref_stack: Vec::with_capacity(1),
                 to_dealloc: Vec::with_capacity(1),
             }),
+            #[cfg(feature = "rr")]
+            rr_history: None,
             state: DrcHeapState {
                 no_gc_count: 0,
                 vmctx_data: Box::default(),
@@ -322,7 +329,7 @@ impl DrcHeap {
         if cfg!(gc_zeal) {
             let index = usize::try_from(index.get())?;
             let alloc_size = usize::try_from(alloc_size)?;
-            self.heap_slice_mut()[index..][..alloc_size].fill(POISON);
+            self.heap_range_mut(index..index + alloc_size)?.fill(POISON);
         }
 
         self.allocated_bytes -= usize::try_from(alloc_size)?;
@@ -976,7 +983,10 @@ unsafe impl GcHeap for DrcHeap {
         // Poison the entire heap so any access to uninitialized memory is
         // detectable.
         if cfg!(gc_zeal) {
-            self.heap_slice_mut().fill(POISON);
+            let len = self.heap_slice().len();
+            self.heap_range_mut(0..len)
+                .expect("poisoning a new GC heap")
+                .fill(POISON);
         }
     }
 
@@ -988,6 +998,8 @@ unsafe impl GcHeap for DrcHeap {
             memory,
             vmmemory,
             trace_infos,
+            #[cfg(feature = "rr")]
+            rr_history,
             state:
                 DrcHeapState {
                     no_gc_count,
@@ -1003,6 +1015,11 @@ unsafe impl GcHeap for DrcHeap {
         *vmmemory = None;
         *allocated_bytes = 0;
         trace_infos.clear();
+        #[cfg(feature = "rr")]
+        {
+            // The history is of this memory's contents.
+            *rr_history = None;
+        }
 
         debug_assert!(tracing_allocs.is_some());
         if let Some(allocs) = tracing_allocs {
@@ -1290,9 +1307,10 @@ unsafe impl GcHeap for DrcHeap {
         if cfg!(gc_zeal) {
             let old_cap = self.free_list.as_ref().unwrap().current_capacity();
             let new_bytes = usize::try_from(delta_bytes_grown).unwrap();
-            let slice = self.heap_slice_mut();
-            if old_cap + new_bytes <= slice.len() {
-                slice[old_cap..old_cap + new_bytes].fill(POISON);
+            if old_cap + new_bytes <= self.heap_slice().len() {
+                self.heap_range_mut(old_cap..old_cap + new_bytes)
+                    .expect("poisoning grown GC heap")
+                    .fill(POISON);
             }
         }
 
@@ -1305,9 +1323,10 @@ unsafe impl GcHeap for DrcHeap {
     #[cfg(feature = "rr")]
     fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>> {
         let DrcHeap {
-            // The checkpoint copies the storage's bytes itself.
+            // The checkpoint captures the storage's contents with its history.
             memory: _,
             vmmemory: _,
+            rr_history: _,
             // This is empty between collections.
             tracing_allocs: _,
             // These only grow (see `DrcHeapState`).
@@ -1318,15 +1337,19 @@ unsafe impl GcHeap for DrcHeap {
     }
 
     #[cfg(feature = "rr")]
-    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync), len: usize) -> Result<()> {
+    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync)) -> Result<()> {
         let saved = saved
             .downcast_ref::<DrcHeapState>()
             .ok_or_else(|| format_err!("GC heap checkpoint from another collector"))?;
-        let memory = self.memory.as_mut().unwrap();
-        memory.rr_resize(len)?;
-        self.vmmemory = Some(memory.vmmemory());
+        // Restoring the memory's contents may have resized it.
+        self.vmmemory = Some(self.memory.as_ref().unwrap().vmmemory());
         self.state.rr_copy_from(saved);
         Ok(())
+    }
+
+    #[cfg(feature = "rr")]
+    fn rr_parts(&mut self) -> Option<(&mut crate::vm::Memory, &mut Option<crate::rr::History>)> {
+        Some((self.memory.as_mut()?, &mut self.rr_history))
     }
 
     #[inline]

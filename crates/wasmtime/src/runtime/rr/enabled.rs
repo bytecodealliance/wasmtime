@@ -24,6 +24,7 @@ use objects::{FuncId, MemoryId, Objects, RecordedCall};
 use output::OutputReceiver;
 pub use output::{OutputSink, record_output};
 pub use replay::{Checkpoint, Replay, ReplayStop};
+pub(crate) use replay::{History, Image};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
 const NOT_RECORDED: u32 = u32::MAX;

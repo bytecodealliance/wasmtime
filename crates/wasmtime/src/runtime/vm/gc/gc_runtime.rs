@@ -448,21 +448,34 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
     /// If/when exposing this `VMMemoryDefinition` to Wasm, it is your
     /// responsibility to ensure that you do not do that in such a way as to
     /// violate Rust's borrowing rules (e.g. make sure there is no active
-    /// `heap_slice_mut()` call at the same time) and that if this GC heap is
+    /// `heap_slice_mut_untracked()` call at the same time) and that if this GC heap is
     /// resized (and its base potentially moves) then that Wasm gets a new,
     /// updated `VMMemoryDefinition` record.
     fn vmmemory(&self) -> VMMemoryDefinition;
 
-    /// Captures this heap's state other than the bytes of its memory, for
+    /// Captures this heap's state other than the contents of its memory, for
     /// record/replay checkpoints. Only called between collections.
     #[cfg(feature = "rr")]
     fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>>;
 
-    /// Restores state captured by `rr_save`, resizing this heap's memory to
-    /// `len` bytes. The caller restores the memory's bytes and updates any
-    /// `VMMemoryDefinition` copies.
+    /// Restores state captured by `rr_save`, after `rr_restore_memory` has
+    /// restored the contents of this heap's memory. The caller updates any
+    /// copies of the memory's `VMMemoryDefinition`.
     #[cfg(feature = "rr")]
-    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync), len: usize) -> Result<()>;
+    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync)) -> Result<()>;
+
+    /// This heap's memory, if it is attached, and the history of its contents
+    /// that record/replay checkpoints keep (see `rr::History`), which the heap
+    /// holds for them, once there has been a checkpoint.
+    ///
+    /// Every write to the memory, by the host or by compiled code, must be
+    /// reported to the history before it happens, with `rr_note_write`, while
+    /// there is one. The provided methods that give mutable access to the heap
+    /// (`index_mut`, `gc_object_data_mut`, `heap_range_mut`, and
+    /// `heap_copy_within`) do this; `heap_slice_mut_untracked`, which they are
+    /// built on, does not.
+    #[cfg(feature = "rr")]
+    fn rr_parts(&mut self) -> Option<(&mut crate::vm::Memory, &mut Option<crate::rr::History>)>;
 
     /// Get a slice of the raw bytes of the GC heap.
     #[inline]
@@ -474,8 +487,14 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
     }
 
     /// Get a mutable slice of the raw bytes of the GC heap.
+    ///
+    /// Writes through this slice are not reported to record/replay's
+    /// tracking of the heap's contents (see `rr_parts`), so this is
+    /// only for the provided methods below that report them
+    /// first. Use those instead. (We cannot make this private to
+    /// enforce this because it's a trait method.)
     #[inline]
-    fn heap_slice_mut(&mut self) -> &mut [u8] {
+    fn heap_slice_mut_untracked(&mut self) -> &mut [u8] {
         let vmmemory = self.vmmemory();
         let ptr = vmmemory.base.as_ptr();
         let len = vmmemory.current_length();
@@ -484,6 +503,103 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
 
     ////////////////////////////////////////////////////////////////////////////
     // Provided helper methods.
+
+    /// Get a mutable slice of `range` of the raw bytes of the GC heap, for
+    /// writing, which is reported to record/replay's tracking of the heap's
+    /// contents (see `rr_parts`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `range` is out of bounds, or on allocation failure.
+    fn heap_range_mut(&mut self, range: Range<usize>) -> Result<&mut [u8]> {
+        #[cfg(feature = "rr")]
+        self.rr_note_write(range.clone())?;
+        match self.heap_slice_mut_untracked().get_mut(range) {
+            Some(slice) => Ok(slice),
+            None => bail_bug!("gc heap range out of bounds"),
+        }
+    }
+
+    /// Copies the bytes of `src` in the GC heap to `dst`, like
+    /// `slice::copy_within`, reporting the write to record/replay's tracking
+    /// of the heap's contents (see `rr_parts`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either range is out of bounds, or on allocation
+    /// failure.
+    fn heap_copy_within(&mut self, src: Range<usize>, dst: usize) -> Result<()> {
+        let len = src.end.saturating_sub(src.start);
+        let heap_len = self.heap_slice().len();
+        if src.start > src.end
+            || src.end > heap_len
+            || dst.checked_add(len).is_none_or(|end| end > heap_len)
+        {
+            bail_bug!("gc heap range out of bounds");
+        }
+        #[cfg(feature = "rr")]
+        self.rr_note_write(dst..dst + len)?;
+        self.heap_slice_mut_untracked().copy_within(src, dst);
+        Ok(())
+    }
+
+    /// Notes that `range` of this heap is about to be written, for
+    /// record/replay's tracking of the heap's contents (see `rr_parts`), if
+    /// there is any and the write is to a page that has not been written since
+    /// the last checkpoint.
+    #[cfg(feature = "rr")]
+    #[inline]
+    fn rr_note_write(&mut self, range: Range<usize>) -> Result<()> {
+        let Some((memory, Some(history))) = self.rr_parts() else {
+            return Ok(());
+        };
+        // As in compiled code, only a write to a clean page is reported: once
+        // a page is written, the rest of its writes until the next checkpoint
+        // are not.
+        let Some(shadow) = memory.shadow() else {
+            return Ok(());
+        };
+        let shadow = shadow.bytes();
+        let range = range.start.min(shadow.len())..range.end.min(shadow.len());
+        let clean = shadow[range.clone()]
+            .iter()
+            .any(|byte| byte & crate::vm::WATCH_CLEAN != 0);
+        if clean {
+            history.write(memory, range)?;
+        }
+        Ok(())
+    }
+
+    /// Captures the contents of this heap's memory for a record/replay
+    /// checkpoint, starting to track writes to it if this is its first, with
+    /// pages of `page_size` bytes.
+    #[cfg(feature = "rr")]
+    fn rr_checkpoint_memory(&mut self, page_size: usize) -> Result<crate::rr::Image> {
+        let Some((memory, history)) = self.rr_parts() else {
+            bail_bug!("checkpoint of a detached GC heap");
+        };
+        let history = match history {
+            Some(history) => history,
+            None => {
+                ensure!(
+                    memory.shadow().is_some(),
+                    "replay checkpoints do not support this GC heap"
+                );
+                history.insert(crate::rr::History::new(page_size, memory)?)
+            }
+        };
+        history.checkpoint(memory)
+    }
+
+    /// Restores the contents of this heap's memory to `image`, which
+    /// `rr_checkpoint_memory` captured.
+    #[cfg(feature = "rr")]
+    fn rr_restore_memory(&mut self, image: &crate::rr::Image) -> Result<()> {
+        let Some((memory, Some(history))) = self.rr_parts() else {
+            bail_bug!("restore of a GC heap that has no checkpoint");
+        };
+        history.restore(memory, image)
+    }
 
     /// Index into this heap and get a shared reference to the `T` that `gc_ref`
     /// points to.
@@ -529,8 +645,10 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
         let start = gc_ref.heap_index()?.get();
         let start = usize::try_from(start)?;
         let len = mem::size_of::<T>();
+        #[cfg(feature = "rr")]
+        self.rr_note_write(start..start.saturating_add(len))?;
         let slice = match self
-            .heap_slice_mut()
+            .heap_slice_mut_untracked()
             .get_mut(start..)
             .and_then(|s| s.get_mut(..len))
         {
@@ -582,11 +700,7 @@ pub unsafe trait GcHeap: 'static + Send + Sync {
     /// `i31ref`.
     fn gc_object_data_mut(&mut self, gc_ref: &VMGcRef) -> Result<&mut VMGcObjectData> {
         let range = self.object_range(gc_ref)?;
-        let data = match self.heap_slice_mut().get_mut(range) {
-            Some(data) => data,
-            None => bail_bug!("gc object out of bounds"),
-        };
-        Ok(data.into())
+        Ok(self.heap_range_mut(range)?.into())
     }
 }
 

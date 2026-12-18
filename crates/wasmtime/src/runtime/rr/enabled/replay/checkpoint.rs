@@ -3,9 +3,11 @@
 //! A checkpoint captures the state of the replay itself, including each
 //! activation's stack, and of everything that the guest can change.
 //!
-//! Linear memories are captured incrementally, sharing unchanged pages with
-//! earlier checkpoints (see `image`). Everything else (tables, globals, segments
-//! and the GC heap) is simply copied whole.
+//! Linear memories and the GC heap are captured incrementally, sharing
+//! unchanged pages with earlier checkpoints (see `image`): every write to them,
+//! by compiled code or by the host, is tracked. Everything else (tables,
+//! globals, segments, and the GC heap's own state, such as its free list) is
+//! simply copied whole.
 //!
 //! Restoring puts all of this back in place, at the same addresses, so that the
 //! restored stacks remain valid. Activations that have finished are therefore
@@ -185,7 +187,8 @@ impl Replay {
             segments.push(instance.id.get_mut(store).rr_save_segments()?)?;
         }
 
-        let gc = store.rr_gc_checkpoint()?;
+        let page_size = store.rr_session().mode.replaying().histories.page_size;
+        let gc = store.rr_gc_checkpoint(page_size)?;
 
         let live = try_new::<Arc<_>>(())?;
         self.checkpoints

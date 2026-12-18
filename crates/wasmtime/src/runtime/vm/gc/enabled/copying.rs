@@ -275,6 +275,11 @@ struct CopyingHeap {
     /// memory is taken and updated when the memory is replaced.
     vmmemory: Option<VMMemoryDefinition>,
 
+    /// The history of the contents of `memory` for record/replay checkpoints
+    /// (see `GcHeap::rr_parts`).
+    #[cfg(feature = "rr")]
+    rr_history: Option<crate::rr::History>,
+
     /// The rest of the heap's state.
     state: CopyingHeapState,
 }
@@ -393,6 +398,8 @@ impl CopyingHeap {
             trace_infos: TraceInfos::new(),
             memory: None,
             vmmemory: None,
+            #[cfg(feature = "rr")]
+            rr_history: None,
             state: CopyingHeapState {
                 no_gc_count: 0,
                 vmctx_data: VMCopyingHeapDataCell::default(),
@@ -645,19 +652,11 @@ survived collection, since the active space is the same size as the idle space",
         let from_start = usize::try_from(from_index)?;
         let to_start = usize::try_from(to_index)?;
         let size_usize = usize::try_from(size)?;
-        let heap = self.heap_slice_mut();
-        if heap
-            .get(from_start..)
-            .and_then(|s| s.get(..size_usize))
-            .is_none()
-            || heap
-                .get(to_start..)
-                .and_then(|s| s.get(..size_usize))
-                .is_none()
-        {
-            bail_bug!("corrupt gc heap");
-        }
-        heap.copy_within(from_start..from_start + size_usize, to_start);
+        let from_end = match from_start.checked_add(size_usize) {
+            Some(end) => end,
+            None => bail_bug!("corrupt gc heap"),
+        };
+        self.heap_copy_within(from_start..from_end, to_start)?;
 
         // Set the forwarding ref in the old (idle-space) object.
         self.index_mut(header_and_forwarding_ref(from_ref))?
@@ -768,7 +767,8 @@ survived collection, since the active space is the same size as the idle space",
             debug_assert!(self.is_in_active_space(new_ref.heap_index()?.get()));
             // Write the new reference back.
             let new_raw = new_ref.as_raw_u32().to_le_bytes();
-            self.heap_slice_mut()[field_start..field_end].copy_from_slice(&new_raw);
+            self.heap_range_mut(field_start..field_end)?
+                .copy_from_slice(&new_raw);
         }
 
         Ok(())
@@ -789,7 +789,12 @@ unsafe impl GcHeap for CopyingHeap {
         self.initialize_semi_spaces();
 
         if cfg!(gc_zeal) {
-            self.heap_slice_mut().fill(POISON);
+            // A new heap has no record/replay history to report this to yet,
+            // so this neither allocates nor fails.
+            let len = self.heap_slice().len();
+            self.heap_range_mut(0..len)
+                .expect("poisoning a new GC heap")
+                .fill(POISON);
         }
     }
 
@@ -803,6 +808,8 @@ unsafe impl GcHeap for CopyingHeap {
             memory,
             vmmemory,
             trace_infos,
+            #[cfg(feature = "rr")]
+            rr_history,
             state:
                 CopyingHeapState {
                     no_gc_count,
@@ -825,6 +832,11 @@ unsafe impl GcHeap for CopyingHeap {
         *active_extern_ref_set_head = None;
         *idle_extern_ref_set_head = None;
         trace_infos.clear();
+        #[cfg(feature = "rr")]
+        {
+            // The history is of this memory's contents.
+            *rr_history = None;
+        }
 
         memory.take().unwrap()
     }
@@ -1082,9 +1094,10 @@ unsafe impl GcHeap for CopyingHeap {
     #[cfg(feature = "rr")]
     fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>> {
         let CopyingHeap {
-            // The checkpoint copies the storage's bytes itself.
+            // The checkpoint captures the storage's contents with its history.
             memory: _,
             vmmemory: _,
+            rr_history: _,
             // These only grow (see `CopyingHeapState`).
             trace_infos: _,
             state,
@@ -1093,15 +1106,19 @@ unsafe impl GcHeap for CopyingHeap {
     }
 
     #[cfg(feature = "rr")]
-    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync), len: usize) -> Result<()> {
+    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync)) -> Result<()> {
         let saved = saved
             .downcast_ref::<CopyingHeapState>()
             .ok_or_else(|| format_err!("GC heap checkpoint from another collector"))?;
-        let memory = self.memory.as_mut().unwrap();
-        memory.rr_resize(len)?;
-        self.vmmemory = Some(memory.vmmemory());
+        // Restoring the memory's contents may have resized it.
+        self.vmmemory = Some(self.memory.as_ref().unwrap().vmmemory());
         self.state.rr_copy_from(saved);
         Ok(())
+    }
+
+    #[cfg(feature = "rr")]
+    fn rr_parts(&mut self) -> Option<(&mut crate::vm::Memory, &mut Option<crate::rr::History>)> {
+        Some((self.memory.as_mut()?, &mut self.rr_history))
     }
 
     fn needs_gc_before_next_growth(&self) -> bool {
@@ -1129,10 +1146,11 @@ unsafe impl GcHeap for CopyingHeap {
 
         // Poison the newly-grown region.
         if cfg!(gc_zeal) && delta_bytes_grown > 0 {
-            let slice = self.heap_slice_mut();
-            let len = slice.len();
+            let len = self.heap_slice().len();
             let delta_bytes_grown = usize::try_from(delta_bytes_grown).unwrap();
-            slice[len - delta_bytes_grown..].fill(POISON);
+            self.heap_range_mut(len - delta_bytes_grown..len)
+                .expect("poisoning grown GC heap")
+                .fill(POISON);
         }
     }
 
@@ -1300,7 +1318,7 @@ impl CopyingCollection<'_, '_> {
         if cfg!(gc_zeal) {
             let idle_start = usize::try_from(self.heap.idle_space_start).unwrap();
             let idle_end = usize::try_from(self.heap.idle_space_end).unwrap();
-            self.heap.heap_slice_mut()[idle_start..idle_end].fill(POISON);
+            self.heap.heap_range_mut(idle_start..idle_end)?.fill(POISON);
         }
 
         log::trace!("End copying collection");
