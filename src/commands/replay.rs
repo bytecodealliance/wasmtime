@@ -8,7 +8,7 @@ use crate::rr::files::{BUNDLE_MODULES, BUNDLE_TRACE};
 use crate::rr::{BundleModules, EXIT_CODE, STDERR, STDOUT};
 use clap::Parser;
 use std::path::{Path, PathBuf};
-use wasmtime::rr::{ReplayStop, Replayer, Trace, checksum_hex, core_modules};
+use wasmtime::rr::{Replay, ReplayStop, Trace, checksum_hex, core_modules};
 use wasmtime::{CodeBuilder, Engine, Result, RrConfig, bail, error::Context as _, format_err};
 use wasmtime_cli_flags::CommonOptions;
 
@@ -72,16 +72,16 @@ impl ReplayCommand {
         let engine = Engine::new(&config)?;
         let (trace, bytecode) =
             load_replay(&self.common, &engine, &self.trace, &self.wasm_binaries)?;
-        let mut replayer = Replayer::new(&engine, trace)?;
+        let mut replay = Replay::new(&engine, trace)?;
         for wasm in &bytecode {
-            replayer.add_bytecode(wasm)?;
+            replay.add_bytecode(wasm)?;
         }
 
         // A debugger runs the replay itself, continuing past its output, which
         // is printed again as without one.
         #[cfg(feature = "debug")]
         if let Some(mut debug_run) = debug_run {
-            let debuggee = wasmtime_debugger::Debuggee::new_replay(replayer);
+            let debuggee = wasmtime_debugger::Debuggee::new_replay(replay);
             let output = std::sync::Arc::new(replayed_output);
             debug_run.run_debugger(debuggee, Some(output)).await?;
             return Ok(());
@@ -89,7 +89,7 @@ impl ReplayCommand {
 
         // Print the recorded output again.
         loop {
-            match replayer.run().await? {
+            match replay.run().await? {
                 ReplayStop::Finished => break,
                 ReplayStop::Output { channel, bytes } => replayed_output(channel, &bytes)?,
                 _ => {}

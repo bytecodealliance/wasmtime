@@ -1,7 +1,7 @@
 #![cfg(arc_try_new)]
 
 use std::sync::Arc;
-use wasmtime::rr::{OutputSink, ReplayStop, Replayer, Trace, record_output};
+use wasmtime::rr::{OutputSink, Replay, ReplayStop, Trace, record_output};
 use wasmtime::{Caller, Config, Engine, Func, Instance, Module, Result, RrConfig, Store};
 use wasmtime_fuzzing::oom::OomTest;
 
@@ -84,7 +84,7 @@ async fn replay_output() -> Result<()> {
     config.concurrency_support(false);
     config.rr(Some(RrConfig::Recording));
     // A trace of only output, as replaying modules compiles them, which is not
-    // yet free of infallible allocation; for the same reason, the replayer,
+    // yet free of infallible allocation; for the same reason, the replay,
     // which compiles trampolines, is created outside of the OOM test.
     let mut store = Store::new_recording(&Engine::new(&config)?, ())?;
     record_output(&mut store, 0, b"direct")?;
@@ -95,11 +95,11 @@ async fn replay_output() -> Result<()> {
 
     OomTest::new()
         .test_with_reuse_async(
-            async || Replayer::new(&engine, trace.clone()),
-            async |replayer: &mut Replayer| {
+            async || Replay::new(&engine, trace.clone()),
+            async |replay: &mut Replay| {
                 let mut outputs = 0;
                 loop {
-                    match replayer.run().await? {
+                    match replay.run().await? {
                         ReplayStop::Finished => break,
                         ReplayStop::Output { .. } => outputs += 1,
                         stop => panic!("unexpected replay stop: {stop:?}"),

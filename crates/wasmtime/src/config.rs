@@ -3724,7 +3724,7 @@ impl Config {
         Ok(())
     }
 
-    /// Enables recording (`Store::new_recording`) or replay (`rr::Replayer`),
+    /// Enables recording (`Store::new_recording`) or replay (`rr::Replay`),
     /// or with `None` (the default) neither.
     ///
     /// Compiled artifacts are specific to this setting: for example, a module

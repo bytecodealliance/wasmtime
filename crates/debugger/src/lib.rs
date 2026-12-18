@@ -23,7 +23,7 @@ use tokio::{
     task::JoinHandle,
 };
 #[cfg(feature = "rr")]
-use wasmtime::rr::{ReplayStop, Replayer};
+use wasmtime::rr::{Replay, ReplayStop};
 use wasmtime::{
     AsContextMut, DebugEvent, DebugHandler, Engine, ExnRef, Result, Store, StoreContextMut, Trap,
     Unrooted, WatchpointHit,
@@ -540,29 +540,29 @@ impl Debuggee<()> {
     /// The replay pauses at each output of the program that it reaches, such
     /// as its standard output, which [`Debuggee::run`] returns as
     /// [`DebugRunResult::Output`] for the embedder to show again.
-    pub fn new_replay(mut replayer: Replayer) -> Debuggee<()> {
-        let engine = replayer.store().engine().clone();
+    pub fn new_replay(mut replay: Replay) -> Debuggee<()> {
+        let engine = replay.store().engine().clone();
         Self::spawn(engine, move |handler| async move {
-            let result = Self::replay(&mut replayer, handler).await;
-            (Target::Replay(replayer, Replayer::store), result)
+            let result = Self::replay(&mut replay, handler).await;
+            (Target::Replay(replay, Replay::store), result)
         })
     }
 
-    async fn replay(replayer: &mut Replayer, handler: Handler<()>) -> Result<()> {
-        replayer.preload_modules()?;
-        replayer.set_interrupt_flag(handler.0.interrupt_pending.clone());
+    async fn replay(replay: &mut Replay, handler: Handler<()>) -> Result<()> {
+        replay.preload_modules()?;
+        replay.set_interrupt_flag(handler.0.interrupt_pending.clone());
         let mut result = DebugRunResult::Breakpoint;
         loop {
-            handler.pause(DebuggeeStore::replay(replayer), result).await;
+            handler.pause(DebuggeeStore::replay(replay), result).await;
             result = loop {
-                break match replayer.run().await? {
+                break match replay.run().await? {
                     ReplayStop::Finished => return Ok(()),
                     ReplayStop::Breakpoint => DebugRunResult::Breakpoint,
                     ReplayStop::Interrupted => DebugRunResult::EpochYield,
                     ReplayStop::Watchpoint(hit) => DebugRunResult::Watchpoint(hit),
                     ReplayStop::Trap(trap) => DebugRunResult::Trap(trap),
                     ReplayStop::HostcallError => DebugRunResult::HostcallError,
-                    ReplayStop::Exception => match replayer.pending_exception() {
+                    ReplayStop::Exception => match replay.pending_exception() {
                         Some(exn) => DebugRunResult::Exception(exn),
                         None => continue,
                     },
@@ -657,9 +657,9 @@ mod test {
         let mut config = Config::new();
         config.rr(Some(RrConfig::Replaying)).guest_debug(true);
         let engine = Engine::new(&config)?;
-        let mut replayer = rr::Replayer::new(&engine, trace)?;
-        replayer.add_bytecode(wat.as_bytes())?;
-        let mut debuggee = Debuggee::new_replay(replayer);
+        let mut replay = rr::Replay::new(&engine, trace)?;
+        replay.add_bytecode(wat.as_bytes())?;
+        let mut debuggee = Debuggee::new_replay(replay);
         // The trace's module is available at the initial pause.
         let modules = debuggee
             .with_store(|mut store| {
@@ -727,9 +727,9 @@ mod test {
             .guest_debug(true)
             .epoch_interruption(true);
         let engine = Engine::new(&config)?;
-        let mut replayer = rr::Replayer::new(&engine, trace)?;
-        replayer.add_bytecode(wat.as_bytes())?;
-        let mut debuggee = Debuggee::new_replay(replayer);
+        let mut replay = rr::Replay::new(&engine, trace)?;
+        replay.add_bytecode(wat.as_bytes())?;
+        let mut debuggee = Debuggee::new_replay(replay);
         // Wait for the initial pause, then interrupt, as the debugger API's
         // `interrupt` does.
         debuggee.with_store(|_| ()).await?;

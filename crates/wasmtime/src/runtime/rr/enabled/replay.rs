@@ -29,13 +29,13 @@ pub(super) use track::Histories;
 /// Replays a trace, one stop at a time, without calling the original host
 /// functions.
 ///
-/// Replay reconstructs everything in the trace in a store that the replayer
-/// owns, which can be inspected with [`Replayer::store`]. The store has no host
+/// A replay reconstructs everything in the trace in a store that it owns,
+/// which can be inspected with [`Replay::store`]. The store has no host
 /// data, as there are no host functions to use it. Replay checks everything
 /// that the guest does that the host can observe: the functions that it calls,
 /// their arguments, and its results and traps. Any divergence from the trace is
 /// an error, while a guest trap that was recorded is not.
-pub struct Replayer {
+pub struct Replay {
     store: Store<()>,
     trampolines: Trampolines,
     bytecode: Bytecode,
@@ -79,15 +79,15 @@ impl core::fmt::Display for AtRecord {
     }
 }
 
-/// Why [`Replayer::run`] returned.
+/// Why [`Replay::run`] returned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ReplayStop {
     /// The entire trace was replayed.
     Finished,
     /// Guest code reached a breakpoint or single-stepped, as set with
-    /// [`Replayer::edit_breakpoints`]. The stopped frames are available from
-    /// [`Replayer::debug_exit_frames`].
+    /// [`Replay::edit_breakpoints`]. The stopped frames are available from
+    /// [`Replay::debug_exit_frames`].
     Breakpoint,
     /// Guest code is about to write to memory that is being watched. The write
     /// happens when replay continues.
@@ -96,7 +96,7 @@ pub enum ReplayStop {
     /// Guest code trapped. The trap unwinds when replay continues.
     #[cfg(feature = "debug")]
     Trap(crate::Trap),
-    /// Guest code threw an exception, which [`Replayer::pending_exception`]
+    /// Guest code threw an exception, which [`Replay::pending_exception`]
     /// shows. Handlers for it are searched for when replay continues.
     #[cfg(feature = "debug")]
     Exception,
@@ -105,7 +105,7 @@ pub enum ReplayStop {
     /// when replay continues.
     #[cfg(feature = "debug")]
     HostcallError,
-    /// Replay was interrupted through [`Replayer::set_interrupt_flag`].
+    /// Replay was interrupted through [`Replay::set_interrupt_flag`].
     Interrupted,
     /// Replay reached output that was recorded (see
     /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
@@ -149,9 +149,9 @@ impl Bytecode {
     }
 }
 
-impl Replayer {
+impl Replay {
     /// Starts replaying `trace` in a new store. The trace's modules must be
-    /// provided with [`Replayer::add_bytecode`].
+    /// provided with [`Replay::add_bytecode`].
     ///
     /// # Errors
     ///
@@ -181,7 +181,7 @@ impl Replayer {
         if engine.tunables().epoch_interruption {
             store.as_context_mut().0.set_epoch_deadline(1);
         }
-        Ok(Replayer {
+        Ok(Replay {
             store,
             trampolines,
             bytecode: Bytecode::default(),
@@ -340,7 +340,7 @@ impl Replayer {
     /// The store being replayed into, for inspection.
     ///
     /// Only the replay may change the store's state, so this gives only shared
-    /// access to it, but see [`Replayer::edit_breakpoints`]. A `Replayer` can
+    /// access to it, but see [`Replay::edit_breakpoints`]. A `Replay` can
     /// also be used directly as an [`AsContext`]. GC objects are read as
     /// [`Unrooted`](crate::Unrooted)
     /// references, which are valid until replay continues.
@@ -371,8 +371,8 @@ impl Replayer {
     /// most recently started first. For nested calls, where a host function
     /// calls back into the guest, this is the order of the calls.
     ///
-    /// This is empty unless [`Replayer::run`] stopped within guest code. The
-    /// frames can be inspected with [`Replayer::store`] until replay continues.
+    /// This is empty unless [`Replay::run`] stopped within guest code. The
+    /// frames can be inspected with [`Replay::store`] until replay continues.
     #[cfg(feature = "debug")]
     pub fn debug_exit_frames(&mut self) -> Vec<crate::FrameHandle> {
         let Some(paused) = self.paused else {
@@ -397,7 +397,7 @@ impl Replayer {
     }
 
     /// Looks up a function in `instance`'s function index space, as
-    /// [`Instance::debug_function`] does. See [`Replayer::get_export`].
+    /// [`Instance::debug_function`] does. See [`Replay::get_export`].
     #[cfg(feature = "debug")]
     pub fn debug_function(&mut self, instance: Instance, function_index: u32) -> Option<Func> {
         instance.debug_function(&mut self.store, function_index)
@@ -405,7 +405,7 @@ impl Replayer {
 
     /// Looks up `instance`'s export `name`, as [`Instance::get_export`] does.
     ///
-    /// Functions are initialized lazily, which [`Replayer::store`]'s shared
+    /// Functions are initialized lazily, which [`Replay::store`]'s shared
     /// access does not allow. A replay's functions can be inspected, but not
     /// called.
     pub fn get_export(&mut self, instance: Instance, name: &str) -> Option<Extern> {
@@ -748,7 +748,7 @@ impl Replayer {
 
     /// Drops any exception that the most recent call into Wasm threw to the
     /// host, before guest code starts or returns from a host call, so that
-    /// `Replayer::pending_exception` only shows it until guest code runs
+    /// `Replay::pending_exception` only shows it until guest code runs
     /// again. Otherwise, we would present a stale pending exception upon the
     /// next return.
     ///
@@ -831,10 +831,10 @@ impl Replayer {
 // async executor.
 const _: () = {
     const fn assert_send<T: Send>() {}
-    assert_send::<Replayer>();
+    assert_send::<Replay>();
 };
 
-impl AsContext for Replayer {
+impl AsContext for Replay {
     type Data = ();
 
     fn as_context(&self) -> StoreContext<'_, ()> {
@@ -842,7 +842,7 @@ impl AsContext for Replayer {
     }
 }
 
-impl Drop for Replayer {
+impl Drop for Replay {
     fn drop(&mut self) {
         while let Some(activation) = self.activations.pop() {
             activation.dispose(self.store.as_context_mut().0);
@@ -852,7 +852,7 @@ impl Drop for Replayer {
 
 impl StoreOpaque {
     /// Traces the GC roots in the frames of suspended activations, which are on
-    /// other fibers than the running one, as `Replayer::publish_parked` last
+    /// other fibers than the running one, as `Replay::publish_parked` last
     /// published them.
     pub(crate) fn rr_trace_parked_roots(
         &self,

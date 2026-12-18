@@ -23,7 +23,7 @@ pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
 use output::OutputReceiver;
 pub use output::{OutputSink, record_output};
-pub use replay::{Checkpoint, ReplayStop, Replayer};
+pub use replay::{Checkpoint, Replay, ReplayStop};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
 const NOT_RECORDED: u32 = u32::MAX;
@@ -181,17 +181,17 @@ struct Recording {
 }
 
 /// The state of a store that is replaying that the rest of the runtime needs;
-/// the [`Replayer`] owns everything else.
+/// the [`Replay`] owns everything else.
 struct Replaying {
     trace: Arc<Trace>,
-    /// The offset of the next record in the trace, which both the replayer
+    /// The offset of the next record in the trace, which both the replay
     /// and guest code that is running read records from.
     offset: usize,
     /// The Wasm frames of the activations that are suspended at host calls,
     /// other than the running one, for the garbage collector to trace (see
-    /// `StoreOpaque::rr_trace_parked_roots`). The `Replayer` owns the
+    /// `StoreOpaque::rr_trace_parked_roots`). The `Replay` owns the
     /// activations themselves, so it copies their frames here
-    /// (`Replayer::publish_parked`) before running anything that may collect
+    /// (`Replay::publish_parked`) before running anything that may collect
     /// garbage.
     parked: TryVec<ExitState>,
     /// Why the running activation stopped.
@@ -412,7 +412,7 @@ impl StoreOpaque {
 
     /// Fails replay if a replayed operation failed. This is for operations
     /// in code that runs on an activation, whose errors are raised in the
-    /// guest, from where the replayer cannot tell them apart from guest traps.
+    /// guest, from where the replay cannot tell them apart from guest traps.
     fn rr_fail_on_err<R>(&mut self, result: Result<R>) -> Result<R> {
         if let Err(e) = &result {
             self.rr_session().fail_because("", e);

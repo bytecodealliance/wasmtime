@@ -7,17 +7,17 @@
 use super::image::Image;
 use super::*;
 
-/// A point in a replay, captured by [`Replayer::checkpoint`].
+/// A point in a replay, captured by [`Replay::checkpoint`].
 pub struct Checkpoint {
     #[expect(dead_code, reason = "checkpoints cannot be restored yet")]
     memories: TryVec<Image>,
 }
 
-impl Replayer {
+impl Replay {
     /// Captures the current point of the replay.
     ///
     /// Checkpoints can be taken before replay starts, and whenever
-    /// [`Replayer::run`] has returned without an error.
+    /// [`Replay::run`] has returned without an error.
     pub fn checkpoint(&mut self) -> Result<Checkpoint> {
         ensure!(
             self.observed.is_none() && !self.failed,

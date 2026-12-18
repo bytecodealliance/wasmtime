@@ -545,7 +545,7 @@ impl Compiler {
         })
     }
 
-    /// Yield to the replayer if the running replay activation, if any, has
+    /// Yield to the replay loop if the running replay activation, if any, has
     /// been asked to stop:
     ///
     /// ```ignore
@@ -608,7 +608,7 @@ impl Compiler {
     /// while stopped, and stay logically as close to the actual store as
     /// possible. (Folding it in would need either a "pending write" or a
     /// "pending watchpoint" that is reported late in some circumstances, and
-    /// invariants spread across the replayer.)
+    /// invariants spread across the replay's state.)
     fn replay_memory_write<O: GetPtrSize>(
         &self,
         builder: &mut FunctionBuilder<'_>,
@@ -762,10 +762,10 @@ impl Compiler {
         }
 
         // During replay, a debug event (a breakpoint, watchpoint, trap, or
-        // interrupt at an epoch check) stops the activation by yielding to the replayer
+        // interrupt at an epoch check) stops the activation by yielding to the replay loop
         // once the libcall has returned, so that no host frames remain on the
         // suspended stack. Fuel and epoch checks also yield this way to let the
-        // replayer yield to the async executor.
+        // replay loop yield to the async executor.
         if self.tunables.rr == Some(RrConfig::Replaying)
             && [
                 BuiltinFunctionIndex::breakpoint(),
@@ -1790,7 +1790,7 @@ impl Compiler {
 
         // During replay, raising an error is a debug event (a trap, an
         // exception, or a host call's error), at which the activation stops by
-        // yielding to the replayer before the error unwinds anything, as at a
+        // yielding to the replay loop before the error unwinds anything, as at a
         // breakpoint.
         if self.tunables.rr == Some(RrConfig::Replaying) && self.tunables.debug_guest {
             let event = BuiltinFunctionIndex::rr_raise_event();

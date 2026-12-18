@@ -1,5 +1,5 @@
 use wasmtime::{
-    rr::{ReplayStop, Replayer, Trace},
+    rr::{Replay, ReplayStop, Trace},
     *,
 };
 
@@ -43,33 +43,33 @@ impl Modules {
 
     /// Starts a replay with the bytecode of every module and component compiled
     /// so far.
-    fn replayer(&self, trace: &Trace) -> Result<Replayer> {
-        self.replayer_with(&engine(RrConfig::Replaying)?, trace)
+    fn new_replay(&self, trace: &Trace) -> Result<Replay> {
+        self.new_replay_with(&engine(RrConfig::Replaying)?, trace)
     }
 
-    /// Like `replayer`, with a given replaying engine, skipping any bytecode
+    /// Like `new_replay`, with a given replaying engine, skipping any bytecode
     /// that it rejects (such as components that need features that it does not
     /// enable).
-    fn replayer_with(&self, engine: &Engine, trace: &Trace) -> Result<Replayer> {
-        let mut replayer = Replayer::new(engine, trace.clone())?;
+    fn new_replay_with(&self, engine: &Engine, trace: &Trace) -> Result<Replay> {
+        let mut replay = Replay::new(engine, trace.clone())?;
         for wasm in &self.0 {
-            let _ = replayer.add_bytecode(wasm);
+            let _ = replay.add_bytecode(wasm);
         }
-        Ok(replayer)
+        Ok(replay)
     }
 
     /// Replays an entire trace.
-    async fn replay_all(&self, trace: &Trace) -> Result<Replayer> {
-        let mut replayer = self.replayer(trace)?;
-        assert_eq!(replayer.run().await?, ReplayStop::Finished);
-        Ok(replayer)
+    async fn replay_all(&self, trace: &Trace) -> Result<Replay> {
+        let mut replay = self.new_replay(trace)?;
+        assert_eq!(replay.run().await?, ReplayStop::Finished);
+        Ok(replay)
     }
 
     /// Like `replay_all`, with a given replaying engine.
-    async fn replay_with(&self, engine: &Engine, trace: &Trace) -> Result<Replayer> {
-        let mut replayer = self.replayer_with(engine, trace)?;
-        assert_eq!(replayer.run().await?, ReplayStop::Finished);
-        Ok(replayer)
+    async fn replay_with(&self, engine: &Engine, trace: &Trace) -> Result<Replay> {
+        let mut replay = self.new_replay_with(engine, trace)?;
+        assert_eq!(replay.run().await?, ReplayStop::Finished);
+        Ok(replay)
     }
 }
 
@@ -101,7 +101,7 @@ fn recording_and_replay_require_compatible_engines() -> Result<()> {
 
     let trace = Store::new_recording(&engine(RrConfig::Recording)?, ())?.finish_recording()?;
     for engine in [Engine::default(), engine(RrConfig::Recording)?] {
-        let err = Replayer::new(&engine, trace.clone()).err().unwrap();
+        let err = Replay::new(&engine, trace.clone()).err().unwrap();
         assert!(err.to_string().contains("RrConfig::Replaying"), "{err}");
     }
     Ok(())
@@ -156,7 +156,7 @@ async fn non_nullable_function_references_cross_boundaries() -> Result<()> {
     let trace = store.finish_recording()?;
 
     config.rr(Some(RrConfig::Replaying));
-    let mut replay = Replayer::new(&Engine::new(&config)?, trace)?;
+    let mut replay = Replay::new(&Engine::new(&config)?, trace)?;
     replay.add_bytecode(MODULE.as_bytes())?;
     assert_eq!(replay.run().await?, ReplayStop::Finished);
     Ok(())
@@ -680,8 +680,8 @@ async fn replay_can_be_cancelled_while_the_guest_is_suspended() -> Result<()> {
     // Replays `trace` until it has yielded `polls` times, each time after the
     // epoch advances, which leaves the guest suspended in its loop of 300 host
     // calls: either at a host call or at an epoch check.
-    let partly_replay = |polls| -> Result<Replayer> {
-        let mut replay = modules.replayer_with(&engine, &trace)?;
+    let partly_replay = |polls| -> Result<Replay> {
+        let mut replay = modules.new_replay_with(&engine, &trace)?;
         for _ in 0..polls {
             engine.increment_epoch();
             let mut future = Box::pin(replay.run());
@@ -827,31 +827,31 @@ async fn replay_yields_as_the_epoch_advances() -> Result<()> {
     let engine = epoch_replay_engine()?;
 
     // Replay only yields when the epoch advances.
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
-    let (stop, yields) = count_yields(replayer.run()).await;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
+    let (stop, yields) = count_yields(replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     assert_eq!(yields, 0);
 
     // An epoch that advances before replay runs makes guest code yield once,
     // at its next epoch check, and not again until the epoch advances.
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
     engine.increment_epoch();
-    let (stop, yields) = count_yields(replayer.run()).await;
+    let (stop, yields) = count_yields(replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     assert_eq!(yields, 1);
 
     // Guest code yields at each of its epoch checks, at the function's entry
     // and in each iteration of its loop, if the epoch has advanced.
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
-    let (stop, yields) = count_yields_ticking(&engine, replayer.run()).await;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
+    let (stop, yields) = count_yields_ticking(&engine, replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     assert!(yields >= 10, "{yields}");
 
     // Without epoch interruption, which replaying engines don't enable by
     // default, replay never yields.
     let engine = self::engine(RrConfig::Replaying)?;
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
-    let (stop, yields) = count_yields_ticking(&engine, replayer.run()).await;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
+    let (stop, yields) = count_yields_ticking(&engine, replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     assert_eq!(yields, 0);
     Ok(())
@@ -1276,7 +1276,7 @@ async fn replay_compiles_modules_from_provided_bytecode() -> Result<()> {
     // Without the module's bytecode, replay fails when it reaches the
     // module's instantiation; unrelated bytecode is ignored.
     let unrelated = "(module (func (export \"run\") (result i32) i32.const 8))";
-    let mut replay = Replayer::new(&replaying, trace.clone())?;
+    let mut replay = Replay::new(&replaying, trace.clone())?;
     replay.add_bytecode(unrelated.as_bytes())?;
     let error = replay.run().await.unwrap_err();
     assert!(
@@ -1286,7 +1286,7 @@ async fn replay_compiles_modules_from_provided_bytecode() -> Result<()> {
 
     // Bytecode can be provided in either format.
     for wasm in [wasm.as_bytes(), binary] {
-        let mut replay = Replayer::new(&replaying, trace.clone())?;
+        let mut replay = Replay::new(&replaying, trace.clone())?;
         replay.add_bytecode(unrelated.as_bytes())?;
         replay.add_bytecode(wasm)?;
         assert_eq!(replay.run().await?, ReplayStop::Finished);
@@ -1410,8 +1410,8 @@ async fn successful_guest_growth_must_succeed_in_replay() -> Result<()> {
         .memory_may_move(false)
         .memory_guard_size(0)
         .signals_based_traps(false);
-    let mut replayer = modules.replayer_with(&Engine::new(&config)?, &trace)?;
-    let error = replayer.run().await.unwrap_err();
+    let mut replay = modules.new_replay_with(&Engine::new(&config)?, &trace)?;
+    let error = replay.run().await.unwrap_err();
     assert!(
         format!("{error:#}").contains("failed that succeeded when recorded"),
         "{error:#}"
@@ -1434,11 +1434,11 @@ async fn replays_read_function_tables_and_look_up_functions() -> Result<()> {
     Instance::new(&mut store, &module, &[])?;
     let trace = store.finish_recording()?;
 
-    let mut replayer = modules.replay_all(&trace).await?;
-    let instance = replayer.instances()[0];
+    let mut replay = modules.replay_all(&trace).await?;
+    let instance = replay.instances()[0];
     // Replays initialize tables eagerly, so reading them needs no more than
-    // the replayer's shared access to the store.
-    let s = replayer.store();
+    // the replay's shared access to the store.
+    let s = replay.store();
     let table = instance.get_table(&s, "table").unwrap();
     assert!(
         table
@@ -1452,16 +1452,16 @@ async fn replays_read_function_tables_and_look_up_functions() -> Result<()> {
         .unwrap()
         .unwrap_func()
         .unwrap();
-    // Function exports are initialized lazily, so the replayer looks them up.
-    let f = replayer
+    // Function exports are initialized lazily, so the replay looks them up.
+    let f = replay
         .get_export(instance, "f")
         .unwrap()
         .into_func()
         .unwrap();
-    let s = replayer.store();
+    let s = replay.store();
     assert_eq!(f.ty(&s).params().len(), 1);
     assert_eq!(f.to_raw(&s), element.to_raw(&s));
-    assert!(replayer.get_export(instance, "missing").is_none());
+    assert!(replay.get_export(instance, "missing").is_none());
     Ok(())
 }
 
@@ -2156,7 +2156,7 @@ async fn component_bytecode_provides_its_nested_modules() -> Result<()> {
         trace.module_checksums()?,
         modules.iter().map(|(c, _)| *c).collect::<Vec<_>>()
     );
-    let mut replay = Replayer::new(&engine(RrConfig::Replaying)?, trace)?;
+    let mut replay = Replay::new(&engine(RrConfig::Replaying)?, trace)?;
     replay.add_bytecode(wasm.as_bytes())?;
     assert_eq!(replay.run().await?, ReplayStop::Finished);
     assert_eq!(replay.instances().len(), 2);
@@ -2292,9 +2292,9 @@ fn unrooted_anyref(val: Val) -> Option<Unrooted<AnyRef>> {
 /// The values in the list in the `list` global, read through unrooted
 /// references, which leave the replay's GC roots alone.
 #[cfg(feature = "gc")]
-fn gc_list(replayer: &Replayer) -> Result<Vec<i32>> {
-    let instance = replayer.instances()[0];
-    let store = replayer.store();
+fn gc_list(replay: &Replay) -> Result<Vec<i32>> {
+    let instance = replay.instances()[0];
+    let store = replay.store();
     let list = instance.get_global(&store, "list").unwrap();
     let mut values = Vec::new();
     let mut next = unrooted_anyref(list.get(&store));
@@ -2367,9 +2367,9 @@ async fn guest_exceptions_are_replayed() -> Result<()> {
         // Replay computes the exceptions itself, and has the last one pending,
         // as the call that threw it is the last thing that it replayed.
         let engine = exceptions_engine(RrConfig::Replaying, collector)?;
-        let replayer = modules.replay_with(&engine, &trace).await?;
-        let exn = replayer.pending_exception().unwrap();
-        assert_eq!(exn.field(replayer.store(), 0)?.unwrap_i32(), 8);
+        let replay = modules.replay_with(&engine, &trace).await?;
+        let exn = replay.pending_exception().unwrap();
+        assert_eq!(exn.field(replay.store(), 0)?.unwrap_i32(), 8);
 
         // An exception is no longer pending once guest code runs again, even if
         // the host left it in the store.
@@ -2381,8 +2381,8 @@ async fn guest_exceptions_are_replayed() -> Result<()> {
         nop.call(&mut store, ())?;
         assert!(store.has_pending_exception());
         let trace = store.finish_recording()?;
-        let replayer = modules.replay_with(&engine, &trace).await?;
-        assert!(replayer.pending_exception().is_none());
+        let replay = modules.replay_with(&engine, &trace).await?;
+        assert!(replay.pending_exception().is_none());
     }
     Ok(())
 }
@@ -2415,8 +2415,8 @@ async fn exceptions_that_escape_components_are_replayed() -> Result<()> {
     // runs, the exception just propagates out of the call, as the trace
     // requires. It is left pending alike.
     let engine = exceptions_engine(RrConfig::Replaying, Collector::DeferredReferenceCounting)?;
-    let replayer = modules.replay_with(&engine, &trace).await?;
-    assert!(replayer.pending_exception().is_some());
+    let replay = modules.replay_with(&engine, &trace).await?;
+    assert!(replay.pending_exception().is_some());
     Ok(())
 }
 
@@ -2476,8 +2476,8 @@ async fn gc_heaps_are_replayed() -> Result<()> {
         }
         let trace = store.finish_recording()?;
         let engine = gc_engine(RrConfig::Replaying, collector)?;
-        let replayer = modules.replay_with(&engine, &trace).await?;
-        let list = gc_list(&replayer)?;
+        let replay = modules.replay_with(&engine, &trace).await?;
+        let list = gc_list(&replay)?;
         assert!(list.len() >= 2, "{collector:?}");
         assert!(list[1..].iter().rev().zip(100..).all(|(a, b)| *a == b));
     }
@@ -2540,10 +2540,10 @@ fn record_text(store: impl AsContextMut, stream: u32, text: &str) -> Result<()> 
 
 /// Replays the rest of a trace, returning the output that it reaches, as
 /// `(channel, bytes)`.
-async fn replay_output(replayer: &mut Replayer) -> Result<Vec<(u32, Vec<u8>)>> {
+async fn replay_output(replay: &mut Replay) -> Result<Vec<(u32, Vec<u8>)>> {
     let mut output = Vec::new();
     loop {
-        match replayer.run().await? {
+        match replay.run().await? {
             ReplayStop::Finished => return Ok(output),
             ReplayStop::Output { channel, bytes } => output.push((channel, bytes)),
             stop => bail!("unexpected replay stop: {stop:?}"),
@@ -2553,8 +2553,8 @@ async fn replay_output(replayer: &mut Replayer) -> Result<Vec<(u32, Vec<u8>)>> {
 
 /// Replays the rest of a trace, returning the output that it reaches on the
 /// tests' channels, as `(stream, text)`.
-async fn replay_text(replayer: &mut Replayer) -> Result<Vec<(u32, String)>> {
-    Ok(replay_output(replayer)
+async fn replay_text(replay: &mut Replay) -> Result<Vec<(u32, String)>> {
+    Ok(replay_output(replay)
         .await?
         .into_iter()
         .map(|(channel, bytes)| (channel - TEST_CHANNEL, String::from_utf8(bytes).unwrap()))
@@ -2599,9 +2599,9 @@ async fn output_is_replayed_in_order() -> Result<()> {
     run.call(&mut store, 2)?;
     let trace = store.finish_recording()?;
 
-    let mut replayer = modules.replayer(&trace)?;
-    let seen = replay_text(&mut replayer).await?;
-    drop(replayer);
+    let mut replay = modules.new_replay(&trace)?;
+    let seen = replay_text(&mut replay).await?;
+    drop(replay);
     let text = |stream, text: &str| (stream, text.to_string());
     assert_eq!(
         seen,
@@ -2656,8 +2656,8 @@ async fn output_sinks_record_at_the_next_boundary() -> Result<()> {
     // Recording after the end does nothing.
     record(4, "ignored");
 
-    let mut replayer = modules.replayer(&trace)?;
-    let seen = replay_text(&mut replayer).await?;
+    let mut replay = modules.new_replay(&trace)?;
+    let seen = replay_text(&mut replay).await?;
     // Direct output is recorded immediately; sunk output at the next boundary,
     // which for the last is the end of the recording.
     let streams = seen.iter().map(|(s, _)| *s).collect::<Vec<_>>();
@@ -2670,7 +2670,7 @@ mod wasi {
     use super::replay_output;
     use test_programs_artifacts::*;
     use wasmtime::component::{Component, ResourceTable};
-    use wasmtime::rr::{Replayer, Trace};
+    use wasmtime::rr::{Replay, Trace};
     use wasmtime::{Engine, Result, RrConfig, Store, format_err};
     use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
     use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
@@ -2854,9 +2854,9 @@ mod wasi {
     /// Replays `recorded`, checking that it reaches exactly the recorded output,
     /// and returns the writes that it does, in order.
     async fn check_replay(recorded: &Recorded) -> Result<Vec<Output>> {
-        let mut replayer = Replayer::new(&engine(RrConfig::Replaying), recorded.trace.clone())?;
-        replayer.add_bytecode(&recorded.wasm)?;
-        let writes = replay_output(&mut replayer)
+        let mut replay = Replay::new(&engine(RrConfig::Replaying), recorded.trace.clone())?;
+        replay.add_bytecode(&recorded.wasm)?;
+        let writes = replay_output(&mut replay)
             .await?
             .into_iter()
             .map(|(channel, bytes)| {
@@ -3077,16 +3077,16 @@ fn step(stop: &ReplayStop) -> Option<i32> {
 }
 
 /// Replays to the next stop, which must be a step, returning it.
-async fn run_to_step(replayer: &mut Replayer) -> Result<i32> {
-    let stop = replayer.run().await?;
+async fn run_to_step(replay: &mut Replay) -> Result<i32> {
+    let stop = replay.run().await?;
     step(&stop).ok_or_else(|| format_err!("expected a step, but replay stopped: {stop:?}"))
 }
 
 /// Replays to the next stop other than output, adding the steps that it
 /// passes to `steps`.
-async fn run_past_output(replayer: &mut Replayer, steps: &mut Vec<i32>) -> Result<ReplayStop> {
+async fn run_past_output(replay: &mut Replay, steps: &mut Vec<i32>) -> Result<ReplayStop> {
     loop {
-        let stop = replayer.run().await?;
+        let stop = replay.run().await?;
         match step(&stop) {
             Some(i) => steps.push(i),
             None if matches!(stop, ReplayStop::Output { .. }) => {}
@@ -3105,12 +3105,12 @@ fn debug_engine() -> Result<Engine> {
 /// Where the counter guest is stopped: its function, PC, loop index, and the
 /// replay's view of the counter.
 #[cfg(feature = "debug")]
-fn position(replayer: &mut Replayer) -> Result<(u32, u32, i32, i32)> {
-    let frames = replayer.debug_exit_frames();
+fn position(replay: &mut Replay) -> Result<(u32, u32, i32, i32)> {
+    let frames = replay.debug_exit_frames();
     assert_eq!(frames.len(), 1);
     let frame = &frames[0];
-    let instance = replayer.instances()[0];
-    let store = replayer.store();
+    let instance = replay.instances()[0];
+    let store = replay.store();
     assert!(frame.parent(&store)?.is_none());
     let (func, pc) = frame.wasm_function_index_and_pc(&store)?.unwrap();
     let i = frame.local(&store, 1)?.unwrap_i32();
@@ -3119,9 +3119,9 @@ fn position(replayer: &mut Replayer) -> Result<(u32, u32, i32, i32)> {
         .unwrap()
         .get(&store)
         .unwrap_i32();
-    // The replayer looks up functions, which are initialized lazily.
-    let run = replayer.debug_function(instance, func.as_u32()).unwrap();
-    assert_eq!(run.ty(&replayer.store()).params().len(), 1);
+    // The replay looks up functions, which are initialized lazily.
+    let run = replay.debug_function(instance, func.as_u32()).unwrap();
+    assert_eq!(run.ty(&replay.store()).params().len(), 1);
     Ok((func.as_u32(), pc.raw(), i, count))
 }
 
@@ -3130,15 +3130,15 @@ fn position(replayer: &mut Replayer) -> Result<(u32, u32, i32, i32)> {
 async fn single_stepping_and_breakpoints_on_replay() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_counter(&mut modules, 4)?;
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
 
     // Run until the guest first reports, then single-step it to the end,
     // recording every stop.
-    let mut seen = vec![run_to_step(&mut replayer).await?];
-    replayer.edit_breakpoints(|b| b.single_step(true))?;
+    let mut seen = vec![run_to_step(&mut replay).await?];
+    replay.edit_breakpoints(|b| b.single_step(true))?;
     let mut trail = Vec::new();
-    while run_past_output(&mut replayer, &mut seen).await? == ReplayStop::Breakpoint {
-        trail.push(position(&mut replayer)?);
+    while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
+        trail.push(position(&mut replay)?);
     }
     assert!(trail.len() > 20, "{} steps", trail.len());
     assert_eq!(trail.last().unwrap().3, 4);
@@ -3147,12 +3147,12 @@ async fn single_stepping_and_breakpoints_on_replay() -> Result<()> {
 
     // A breakpoint at a PC in the loop stops replay once per iteration.
     let pc = trail[0].1;
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    let module = replayer.preload_modules()?.pop().unwrap();
-    replayer.edit_breakpoints(|b| b.add_breakpoint(&module, ModulePC::new(pc)))?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let module = replay.preload_modules()?.pop().unwrap();
+    replay.edit_breakpoints(|b| b.add_breakpoint(&module, ModulePC::new(pc)))?;
     let mut hits = Vec::new();
-    while run_past_output(&mut replayer, &mut vec![]).await? == ReplayStop::Breakpoint {
-        hits.push(position(&mut replayer)?);
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        hits.push(position(&mut replay)?);
     }
     assert!(hits.iter().all(|h| h.1 == pc));
     let iterations = hits.iter().map(|h| h.2).collect::<Vec<_>>();
@@ -3167,22 +3167,22 @@ async fn debugging_nested_activations_through_host_frames() -> Result<()> {
     let (mut record, run, _) = nested(&mut modules)?;
     run.typed::<(), i32>(&record)?.call(&mut record, ())?;
     let trace = record.finish_recording()?;
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    replayer.edit_breakpoints(|b| b.single_step(true))?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.edit_breakpoints(|b| b.single_step(true))?;
 
     // Each stop's defined functions, innermost first: `callback` is 0, `fail`
     // is 1, and `run` is 2.
-    fn stack(replayer: &mut Replayer) -> Result<Vec<u32>> {
-        let frames = replayer.debug_exit_frames();
-        let store = replayer.store();
+    fn stack(replay: &mut Replay) -> Result<Vec<u32>> {
+        let frames = replay.debug_exit_frames();
+        let store = replay.store();
         frames
             .iter()
             .map(|f| Ok(f.wasm_function_index_and_pc(&store)?.unwrap().0.as_u32()))
             .collect()
     }
     let mut stacks = Vec::new();
-    while replayer.run().await? == ReplayStop::Breakpoint {
-        stacks.push(stack(&mut replayer)?);
+    while replay.run().await? == ReplayStop::Breakpoint {
+        stacks.push(stack(&mut replay)?);
     }
     // Callbacks from the host function are separate activations, shown
     // beneath the stopped one.
@@ -3197,17 +3197,17 @@ async fn debugging_nested_activations_through_host_frames() -> Result<()> {
 async fn watchpoints_stop_replay_before_writes() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_pages(&mut modules)?;
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    assert_eq!(run_to_step(&mut replayer).await?, 0);
-    let instance = replayer.instances()[0];
-    let memory = instance.get_memory(replayer.store(), "memory").unwrap();
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    assert_eq!(run_to_step(&mut replay).await?, 0);
+    let instance = replay.instances()[0];
+    let memory = instance.get_memory(replay.store(), "memory").unwrap();
     // Step 1's store, and the second instance's data segment.
-    replayer.edit_breakpoints(|b| b.watch(memory, 8192..8194))?;
-    replayer.edit_breakpoints(|b| b.watch(memory, 150_002..150_010))?;
+    replay.edit_breakpoints(|b| b.watch(memory, 8192..8194))?;
+    replay.edit_breakpoints(|b| b.watch(memory, 150_002..150_010))?;
 
     let mut hits = Vec::new();
     loop {
-        match replayer.run().await? {
+        match replay.run().await? {
             ReplayStop::Watchpoint(hit) => {
                 assert_eq!(
                     hit.memory.debug_index_in_store(),
@@ -3215,10 +3215,10 @@ async fn watchpoints_stop_replay_before_writes() -> Result<()> {
                 );
                 // The write has not happened yet.
                 let at = usize::try_from(hit.address)?;
-                let data = memory.data(replayer.store());
+                let data = memory.data(replay.store());
                 assert!(data[at..at + 4].iter().all(|b| *b == 0));
                 // A checkpoint taken here, before the write, does not disturb it.
-                replayer.checkpoint()?;
+                replay.checkpoint()?;
                 hits.push((hit.address, hit.len, hit.value));
             }
             ReplayStop::Output { .. } => {}
@@ -3227,7 +3227,7 @@ async fn watchpoints_stop_replay_before_writes() -> Result<()> {
         }
     }
     assert_eq!(hits, [(8192, 4, Some(2)), (150_000, 3, None)]);
-    let data = memory.data(replayer.store());
+    let data = memory.data(replay.store());
     assert_eq!(&data[8192..8196], &2_u32.to_le_bytes());
     assert_eq!(&data[150_000..150_003], b"xyz");
     Ok(())
@@ -3239,31 +3239,31 @@ async fn preloaded_modules_take_breakpoints_before_replay() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_counter(&mut modules, 4)?;
     // Find a PC in the loop by single-stepping into it.
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    let preloaded = replayer.preload_modules()?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let preloaded = replay.preload_modules()?;
     assert_eq!(preloaded.len(), 1);
-    assert_eq!(run_to_step(&mut replayer).await?, 0);
-    replayer.edit_breakpoints(|b| b.single_step(true))?;
-    assert_eq!(replayer.run().await?, ReplayStop::Breakpoint);
-    let (_, pc, _, _) = position(&mut replayer)?;
+    assert_eq!(run_to_step(&mut replay).await?, 0);
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    assert_eq!(replay.run().await?, ReplayStop::Breakpoint);
+    let (_, pc, _, _) = position(&mut replay)?;
     // While stopped, the store's own debug API sees the stopped frames, in
     // the module that was preloaded.
-    let frames = replayer.debug_exit_frames();
-    let s = replayer.store();
+    let frames = replay.debug_exit_frames();
+    let s = replay.store();
     let instance = frames[0].instance(&s)?;
     assert!(Module::same(instance.module(&s), &preloaded[0]));
-    drop(replayer);
+    drop(replay);
 
     // A breakpoint set in a preloaded module before replay starts is hit.
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    let preloaded = replayer.preload_modules()?;
-    assert_eq!(replayer.store().debug_all_modules().len(), 1);
-    replayer.edit_breakpoints(|b| b.add_breakpoint(&preloaded[0], ModulePC::new(pc)))?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let preloaded = replay.preload_modules()?;
+    assert_eq!(replay.store().debug_all_modules().len(), 1);
+    replay.edit_breakpoints(|b| b.add_breakpoint(&preloaded[0], ModulePC::new(pc)))?;
     assert_eq!(
-        run_past_output(&mut replayer, &mut vec![]).await?,
+        run_past_output(&mut replay, &mut vec![]).await?,
         ReplayStop::Breakpoint
     );
-    assert_eq!(position(&mut replayer)?.1, pc);
+    assert_eq!(position(&mut replay)?.1, pc);
     Ok(())
 }
 
@@ -3297,22 +3297,22 @@ async fn interrupting_replay_with_epochs() -> Result<()> {
         .guest_debug(true)
         .epoch_interruption(true);
     let engine = Engine::new(&config)?;
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
     let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    replayer.set_interrupt_flag(flag.clone());
+    replay.set_interrupt_flag(flag.clone());
     // An interrupt request stops replay at the next epoch check once the
     // epoch advances (in practice, from another thread while replay runs).
     flag.store(true, std::sync::atomic::Ordering::SeqCst);
     engine.increment_epoch();
-    assert_eq!(replayer.run().await?, ReplayStop::Interrupted);
+    assert_eq!(replay.run().await?, ReplayStop::Interrupted);
     assert!(!flag.load(std::sync::atomic::Ordering::SeqCst));
     // Stopped in the function, whose frame can be inspected.
-    let frames = replayer.debug_exit_frames();
+    let frames = replay.debug_exit_frames();
     assert_eq!(frames.len(), 1);
-    frames[0].local(replayer.store(), 1)?.unwrap_i32();
+    frames[0].local(replay.store(), 1)?.unwrap_i32();
     // Epoch ticks without a request do not stop replay.
     engine.increment_epoch();
-    assert_eq!(replayer.run().await?, ReplayStop::Finished);
+    assert_eq!(replay.run().await?, ReplayStop::Finished);
     Ok(())
 }
 
@@ -3359,22 +3359,22 @@ impl DebugHandler for CollectRaised {
 
 /// Replays to the end, collecting the errors that guest code raises.
 #[cfg(feature = "debug")]
-async fn replay_raised(replayer: &mut Replayer) -> Result<Vec<Raised>> {
+async fn replay_raised(replay: &mut Replay) -> Result<Vec<Raised>> {
     let mut raised = Vec::new();
     loop {
-        let stop = replayer.run().await?;
+        let stop = replay.run().await?;
         if stop == ReplayStop::Finished {
             return Ok(raised);
         }
-        let frames = replayer.debug_exit_frames();
+        let frames = replay.debug_exit_frames();
         let (func, pc) = frames[0]
-            .wasm_function_index_and_pc(&replayer.store())?
+            .wasm_function_index_and_pc(&replay.store())?
             .unwrap();
         let (func, pc) = (func.as_u32(), pc.raw());
         raised.push(match stop {
             ReplayStop::Trap(trap) => Raised::Trap(trap, func, pc),
             ReplayStop::Exception => {
-                assert!(replayer.pending_exception().is_some());
+                assert!(replay.pending_exception().is_some());
                 Raised::Exception(func, pc)
             }
             ReplayStop::HostcallError => Raised::HostcallError(func, pc),
@@ -3455,8 +3455,8 @@ async fn replay_stops_where_guest_code_raises_errors() -> Result<()> {
     let trace = store.finish_recording()?;
 
     // Replay stops at the same events, at the same places.
-    let mut replayer = modules.replayer_with(&debug_engine()?, &trace)?;
-    assert_eq!(replay_raised(&mut replayer).await?, live);
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    assert_eq!(replay_raised(&mut replay).await?, live);
 
     // Without guest debugging, it doesn't stop.
     modules.replay_all(&trace).await?;
@@ -3513,15 +3513,15 @@ async fn replay_stops_where_components_throw() -> Result<()> {
     run_throwing_component(&mut store, &component).await?;
     let trace = store.finish_recording()?;
 
-    // Replay calls the core function itself, which throws to the replayer
+    // Replay calls the core function itself, which throws to the replay
     // rather than trapping, but stops at the same event.
     let mut config = Config::new();
     config
         .rr(Some(RrConfig::Replaying))
         .wasm_exceptions(true)
         .guest_debug(true);
-    let mut replayer = modules.replayer_with(&Engine::new(&config)?, &trace)?;
-    assert_eq!(replay_raised(&mut replayer).await?, live);
+    let mut replay = modules.new_replay_with(&Engine::new(&config)?, &trace)?;
+    assert_eq!(replay_raised(&mut replay).await?, live);
     Ok(())
 }
 
@@ -3549,8 +3549,8 @@ fn record_long_spin(modules: &mut Modules) -> Result<Trace> {
 
 /// Replays to the end, returning how many times replay
 /// yielded to the async executor.
-async fn replay_yields(replayer: &mut Replayer) -> Result<usize> {
-    let (stop, yields) = count_yields(replayer.run()).await;
+async fn replay_yields(replay: &mut Replay) -> Result<usize> {
+    let (stop, yields) = count_yields(replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     Ok(yields)
 }
@@ -3560,19 +3560,19 @@ async fn replay_yields_with_epochs() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_long_spin(&mut modules)?;
     // Without epochs, the loop runs to completion without yielding.
-    assert_eq!(replay_yields(&mut modules.replayer(&trace)?).await?, 0);
+    assert_eq!(replay_yields(&mut modules.new_replay(&trace)?).await?, 0);
 
     let mut config = Config::new();
     config
         .rr(Some(RrConfig::Replaying))
         .epoch_interruption(true);
     let engine = Engine::new(&config)?;
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
     // Once the epoch has advanced, the guest yields at its next epoch check,
     // and does not yield again until the epoch advances again.
     engine.increment_epoch();
     engine.increment_epoch();
-    let (stop, yields) = count_yields(replayer.run()).await;
+    let (stop, yields) = count_yields(replay.run()).await;
     assert_eq!(stop?, ReplayStop::Finished);
     assert_eq!(yields, 1);
     Ok(())
@@ -3587,11 +3587,11 @@ async fn replay_cancelled_at_a_yield_continues() -> Result<()> {
         .rr(Some(RrConfig::Replaying))
         .epoch_interruption(true);
     let engine = Engine::new(&config)?;
-    let mut replayer = modules.replayer_with(&engine, &trace)?;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
     for _ in 0..10 {
         // Poll replay until it yields inside the loop, then drop it.
         engine.increment_epoch();
-        let mut run = std::pin::pin!(replayer.run());
+        let mut run = std::pin::pin!(replay.run());
         std::future::poll_fn(|cx| {
             assert!(run.as_mut().poll(cx).is_pending());
             std::task::Poll::Ready(())
@@ -3599,7 +3599,7 @@ async fn replay_cancelled_at_a_yield_continues() -> Result<()> {
         .await;
     }
     // Replay continues where it yielded, reproducing the recorded result.
-    assert_eq!(replayer.run().await?, ReplayStop::Finished);
+    assert_eq!(replay.run().await?, ReplayStop::Finished);
     Ok(())
 }
 #[tokio::test]
@@ -3607,17 +3607,17 @@ async fn checkpoints_at_each_page_size() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_pages(&mut modules)?;
     for page_size in [4096, 64, 1] {
-        let mut replayer = modules.replayer(&trace)?;
-        replayer.set_checkpoint_page_size(page_size)?;
+        let mut replay = modules.new_replay(&trace)?;
+        replay.set_checkpoint_page_size(page_size)?;
         let mut checkpoints = Vec::new();
-        while let ReplayStop::Output { .. } = replayer.run().await? {
-            checkpoints.push(replayer.checkpoint()?);
+        while let ReplayStop::Output { .. } = replay.run().await? {
+            checkpoints.push(replay.checkpoint()?);
         }
         assert_eq!(checkpoints.len(), 6);
-        assert!(set_checkpoint_page_size_fails(&mut replayer));
+        assert!(set_checkpoint_page_size_fails(&mut replay));
         // Tracking writes for checkpoints does not disturb replay.
-        let instance = replayer.instances()[0];
-        let store = replayer.store();
+        let instance = replay.instances()[0];
+        let store = replay.store();
         let end = instance.get_memory(&store, "memory").unwrap().data(&store);
         assert_eq!(&end[150_000..150_003], b"xyz");
         assert_eq!(&end[200_005..200_008], &[6; 3]);
@@ -3625,6 +3625,6 @@ async fn checkpoints_at_each_page_size() -> Result<()> {
     Ok(())
 }
 
-fn set_checkpoint_page_size_fails(replayer: &mut Replayer) -> bool {
-    replayer.set_checkpoint_page_size(128).is_err()
+fn set_checkpoint_page_size_fails(replay: &mut Replay) -> bool {
+    replay.set_checkpoint_page_size(128).is_err()
 }
