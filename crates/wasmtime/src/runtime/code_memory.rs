@@ -123,6 +123,14 @@ impl CodeMemory {
     /// The returned `CodeMemory` manages the internal `MmapVec` and the
     /// `publish` method is used to actually make the memory executable.
     pub fn new(engine: &Engine, mmap: MmapVec) -> Result<Self> {
+        Self::new_impl(engine, mmap, false)
+    }
+
+    pub(crate) fn new_for_inspection(engine: &Engine, mmap: MmapVec) -> Result<Self> {
+        Self::new_impl(engine, mmap, true)
+    }
+
+    fn new_impl(engine: &Engine, mmap: MmapVec, inspect: bool) -> Result<Self> {
         let mmap_data = &*mmap;
         let header = FileHeader64::<Endianness>::parse(mmap_data)
             .map_err(obj::ObjectCrateErrorWrapper)
@@ -212,6 +220,7 @@ impl CodeMemory {
                 }
                 #[cfg(has_host_compiler_backend)]
                 crate::runtime::vm::UnwindRegistration::SECTION_NAME => unwind = range,
+                _ if inspect && matches!(name, ".eh_frame" | ".pdata") => {}
                 obj::ELF_WASM_DATA => wasm_data = range,
                 obj::ELF_WASMTIME_ADDRMAP => address_map_data = range,
                 obj::ELF_WASMTIME_STACK_MAP => stack_map_data = range,

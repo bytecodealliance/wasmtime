@@ -6,7 +6,6 @@
 //! > be aware that your usage of this crate is not supported.
 
 use capstone::arch::BuildsCapstone;
-use object::{Endianness, Object, ObjectSection, read::elf::ElfFile64};
 use serde_derive::Serialize;
 use std::{
     collections::HashMap,
@@ -15,11 +14,8 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
 };
-use wasmtime::{ModuleFunction, Result, ToWasmtimeResult as _};
-use wasmtime_environ::{
-    CompiledFunctionsTable, CompiledModuleInfo, FuncKey, ModuleTypes,
-    component::ComponentArtifacts, demangle_function_name, iterate_address_map, obj, wasmparser,
-};
+use wasmtime::{CodeArtifact, Result, ToWasmtimeResult as _};
+use wasmtime_environ::{demangle_function_name, wasmparser};
 
 pub fn generate(
     config: &wasmtime::Config,
@@ -147,73 +143,23 @@ struct AnnotatedInstruction {
     operands: Option<String>,
 }
 
-fn module_functions<'a>(
-    info: &'a CompiledModuleInfo,
-    table: &'a CompiledFunctionsTable,
-    names: &'a [u8],
-) -> impl Iterator<Item = ModuleFunction> + 'a {
-    let module = info.module.module_index;
-    info.module.defined_func_indices().map(move |defined| {
-        let key = FuncKey::DefinedWasmFunction(module, defined);
-        let loc = table.func_loc(key).unwrap();
-        let index = info.module.func_index(defined);
-        let name = info
-            .func_names
-            .binary_search_by_key(&index, |name| name.idx)
-            .ok()
-            .map(|i| {
-                let name = &info.func_names[i];
-                let bytes = &names[name.offset as usize..][..name.len as usize];
-                std::str::from_utf8(bytes).unwrap().to_owned()
-            });
-        ModuleFunction {
-            module,
-            index,
-            name,
-            offset: loc.start as usize,
-            len: loc.length as usize,
-        }
-    })
-}
-
 fn annotate_asm(
     config: &wasmtime::Config,
     target: &target_lexicon::Triple,
     wasm: &[u8],
 ) -> Result<AnnotatedAsm> {
     let engine = wasmtime::Engine::new(config)?;
-    let is_component = wasmparser::Parser::is_component(wasm);
-    let artifact = if is_component {
+    let bytes = if wasmparser::Parser::is_component(wasm) {
         engine.precompile_component(wasm)?
     } else {
         engine.precompile_module(wasm)?
     };
-    let elf = ElfFile64::<Endianness>::parse(artifact.as_slice())?;
-    let section_data = |name| {
-        elf.section_by_name(name)
-            .map(|section| section.data())
-            .transpose()
-    };
-    let text = section_data(".text")?.unwrap_or_default();
-    let names = section_data(obj::ELF_NAME_DATA)?.unwrap_or_default();
-    let info = section_data(obj::ELF_WASMTIME_INFO)?
-        .ok_or_else(|| wasmtime::format_err!("missing compilation metadata"))?;
-    let functions: Vec<_> = if is_component {
-        let artifacts: ComponentArtifacts = postcard::from_bytes(info)?;
-        artifacts
-            .static_modules
-            .values()
-            .flat_map(|info| module_functions(info, &artifacts.table, names))
-            .collect()
-    } else {
-        let (info, table, _): (CompiledModuleInfo, CompiledFunctionsTable, ModuleTypes) =
-            postcard::from_bytes(info)?;
-        module_functions(&info, &table, names).collect()
-    };
-    let address_map = section_data(obj::ELF_WASMTIME_ADDRMAP)?
-        .and_then(iterate_address_map)
-        .ok_or_else(|| wasmtime::format_err!("address maps must be enabled in the config"))?
-        .map(|(offset, pos)| (offset as usize, pos.file_offset()));
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let text = artifact.text();
+    let address_map = artifact
+        .address_map()
+        .ok_or_else(|| wasmtime::format_err!("address maps must be enabled in the config"))?;
 
     let mut address_map_iter = address_map.peekable();
     let mut current_entry = address_map_iter.next();
@@ -234,8 +180,8 @@ fn annotate_asm(
         current_entry.and_then(|entry| entry.1.map(WasmOffset))
     };
 
-    let functions = functions
-        .into_iter()
+    let functions = artifact
+        .functions()
         .map(|function| {
             let body = &text[function.offset..][..function.len];
 

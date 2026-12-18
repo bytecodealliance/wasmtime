@@ -47,6 +47,15 @@ const VERSION: u8 = 0;
 /// compiler options, etc. If a mismatch is found and the compilation metadata
 /// specified is incompatible then an error is returned.
 pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> Result<()> {
+    postcard::from_bytes::<Metadata<'_>>(check_format(engine, mmap, &expected)?)?
+        .check_compatible(engine)
+}
+
+pub(crate) fn check_format<'a>(
+    engine: &Engine,
+    mmap: &'a [u8],
+    expected: &ObjectKind,
+) -> Result<&'a [u8]> {
     // Parse the input `mmap` as an ELF file and see if the header matches the
     // Wasmtime-generated header. This includes a Wasmtime-specific `os_abi` and
     // the `e_flags` field should indicate whether `expected` matches or not.
@@ -124,7 +133,7 @@ pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> R
             }
         }
     }
-    postcard::from_bytes::<Metadata<'_>>(data)?.check_compatible(engine)
+    Ok(data)
 }
 
 #[cfg(any(feature = "cranelift", feature = "winch"))]

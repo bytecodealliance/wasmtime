@@ -31,6 +31,7 @@ use core::marker;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
+mod artifact;
 mod bug;
 
 #[macro_use]
@@ -87,6 +88,7 @@ cfg_select! {
     }
 }
 
+pub use artifact::CodeArtifact;
 pub use bug::WasmtimeBug;
 pub(crate) use bug::{bail_bug, bug};
 pub use code_memory::CodeMemory;
