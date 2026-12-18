@@ -96,6 +96,60 @@ WASM_API_EXTERN wasmtime_call_future_t *wasmtime_component_func_call_async(
     wasmtime_component_val_t *results, size_t results_size,
     wasmtime_error_t **error_ret);
 
+/**
+ * \brief A call started by #wasmtime_component_func_start_call_concurrent.
+ *
+ * The caller owns this value. Pass it to
+ * #wasmtime_component_func_finish_call_concurrent, or delete it with
+ * #wasmtime_component_func_call_concurrent_delete.
+ */
+typedef struct wasmtime_component_func_call_concurrent_state
+    wasmtime_component_func_call_concurrent_t;
+
+/**
+ * \brief Starts a call to \p func with the \p args given.
+ *
+ * \p results_size must equal the number of results of the function. On
+ * success, \p call_ret receives a call that
+ * #wasmtime_component_func_finish_call_concurrent completes. The function
+ * copies \p args, so the caller can free them after this function returns.
+ *
+ * \return An error if the call cannot start, or NULL on success.
+ */
+WASM_API_EXTERN wasmtime_error_t *wasmtime_component_func_start_call_concurrent(
+    const wasmtime_component_func_t *func, wasmtime_context_t *context,
+    const wasmtime_component_val_t *args, size_t args_size, size_t results_size,
+    wasmtime_component_func_call_concurrent_t **call_ret);
+
+/**
+ * \brief Completes a call started by
+ * #wasmtime_component_func_start_call_concurrent.
+ *
+ * This function takes ownership of \p call. \p results_size must equal the
+ * \p results_size passed to the start function. Wasmtime writes the results to
+ * \p results when the returned future completes successfully. Otherwise it
+ * writes an error to \p error_ret.
+ *
+ * The result is a future that is owned by the caller and must be deleted via
+ * #wasmtime_call_future_delete.
+ *
+ * All parameters to this function must be kept alive and not modified until the
+ * returned #wasmtime_call_future_t is deleted.
+ */
+WASM_API_EXTERN wasmtime_call_future_t *
+wasmtime_component_func_finish_call_concurrent(
+    const wasmtime_component_func_t *func, wasmtime_context_t *context,
+    wasmtime_component_func_call_concurrent_t *call,
+    wasmtime_component_val_t *results, size_t results_size,
+    wasmtime_error_t **error_ret);
+
+/**
+ * \brief Deletes a call that #wasmtime_component_func_finish_call_concurrent
+ * has not consumed.
+ */
+WASM_API_EXTERN void wasmtime_component_func_call_concurrent_delete(
+    wasmtime_component_func_call_concurrent_t *call);
+
 #endif // WASMTIME_FEATURE_COMPONENT_MODEL_ASYNC
 
 #ifdef __cplusplus

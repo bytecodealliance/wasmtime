@@ -282,4 +282,156 @@ TEST(component_async, host_func_async_args_live_until_continuation_done) {
   EXPECT_EQ(results[0].get_u32(), 50);
 }
 
+namespace {
+
+constexpr auto add_component_text = std::string_view{
+    R"END(
+(component
+    (core module $m
+        (func (export "f") (param $x i32) (param $y i32) (result i32)
+            (local.get $x)
+            (local.get $y)
+            (i32.add)
+        )
+    )
+    (core instance $i (instantiate $m))
+    (func $f (param "x" u32) (param "y" u32) (result u32) (canon lift (core func $i "f")))
+    (export "f" (func $f))
+)
+    )END",
+};
+
+struct AddFixture {
+  Engine engine;
+  Store store;
+  Func func;
+
+  AddFixture() : engine(), store(engine), func(make_func()) {}
+
+  Func make_func() {
+    auto context = store.context();
+    auto component = Component::compile(engine, add_component_text).unwrap();
+    auto f = *component.export_index(nullptr, "f");
+    Linker linker(engine);
+    auto instance = linker.instantiate(context, component).unwrap();
+    return *instance.get_func(context, f);
+  }
+};
+
+void poll_to_completion(wasmtime_call_future_t *future) {
+  while (!wasmtime_call_future_poll(future)) {
+  }
+  wasmtime_call_future_delete(future);
+}
+
+} // namespace
+
+TEST(component_async, start_and_finish_call_concurrent) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 2>{uint32_t(34), uint32_t(35)};
+  auto results = std::array<Val, 1>{false};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *start_error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), results.size(), &call);
+  ASSERT_EQ(start_error, nullptr);
+  ASSERT_NE(call, nullptr);
+
+  wasmtime_error_t *error = nullptr;
+  auto *future = wasmtime_component_func_finish_call_concurrent(
+      fx.func.capi(), context.capi(), call, Val::to_capi(results.data()),
+      results.size(), &error);
+  poll_to_completion(future);
+  EXPECT_EQ(error, nullptr);
+  EXPECT_TRUE(results[0].is_u32());
+  EXPECT_EQ(results[0].get_u32(), 69);
+}
+
+TEST(component_async, start_call_concurrent_copies_args) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 2>{uint32_t(1), uint32_t(2)};
+  auto results = std::array<Val, 1>{false};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *start_error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), results.size(), &call);
+  ASSERT_EQ(start_error, nullptr);
+
+  params[0] = uint32_t(100);
+  params[1] = uint32_t(200);
+
+  wasmtime_error_t *error = nullptr;
+  auto *future = wasmtime_component_func_finish_call_concurrent(
+      fx.func.capi(), context.capi(), call, Val::to_capi(results.data()),
+      results.size(), &error);
+  poll_to_completion(future);
+  EXPECT_EQ(error, nullptr);
+  EXPECT_EQ(results[0].get_u32(), 3);
+}
+
+TEST(component_async, start_call_concurrent_wrong_arg_count) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 1>{uint32_t(34)};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), 1, &call);
+  ASSERT_NE(error, nullptr);
+  EXPECT_EQ(call, nullptr);
+  wasmtime_error_delete(error);
+}
+
+TEST(component_async, start_call_concurrent_wrong_result_count) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 2>{uint32_t(34), uint32_t(35)};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), 0, &call);
+  ASSERT_NE(error, nullptr);
+  EXPECT_EQ(call, nullptr);
+  wasmtime_error_delete(error);
+}
+
+TEST(component_async, finish_call_concurrent_result_count_mismatch) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 2>{uint32_t(34), uint32_t(35)};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *start_error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), 1, &call);
+  ASSERT_EQ(start_error, nullptr);
+
+  wasmtime_error_t *error = nullptr;
+  auto *future = wasmtime_component_func_finish_call_concurrent(
+      fx.func.capi(), context.capi(), call, nullptr, 0, &error);
+  poll_to_completion(future);
+  ASSERT_NE(error, nullptr);
+  wasmtime_error_delete(error);
+}
+
+TEST(component_async, delete_unfinished_call_concurrent) {
+  AddFixture fx;
+  auto context = fx.store.context();
+  auto params = std::array<Val, 2>{uint32_t(34), uint32_t(35)};
+
+  wasmtime_component_func_call_concurrent_t *call = nullptr;
+  auto *start_error = wasmtime_component_func_start_call_concurrent(
+      fx.func.capi(), context.capi(), Val::to_capi(params.data()),
+      params.size(), 1, &call);
+  ASSERT_EQ(start_error, nullptr);
+  ASSERT_NE(call, nullptr);
+  wasmtime_component_func_call_concurrent_delete(call);
+}
+
 #endif // WASMTIME_FEATURE_COMPONENT_MODEL_ASYNC
