@@ -150,8 +150,6 @@ encodable!(
     DspLong,
     LoadEx,
     StoreEx,
-    Lda,
-    Stl,
     Barrier,
     Vfp3,
     Vfp2,
@@ -170,7 +168,6 @@ encodable!(
     VcvtToInt,
     VcvtFromInt,
     VmovF64Cond,
-    VminmaxNm,
 );
 
 define_check!(check);
@@ -954,7 +951,6 @@ fn synchronization() {
         };
         check(
             LoadEx {
-                acquire: false,
                 size,
                 rt: t,
                 rn: r(1),
@@ -962,51 +958,13 @@ fn synchronization() {
             &format!("ldrex{sfx} r2{t2}, [r1]"),
         );
         check(
-            LoadEx {
-                acquire: true,
-                size,
-                rt: t,
-                rn: r(1),
-            },
-            &format!("ldaex{sfx} r2{t2}, [r1]"),
-        );
-        check(
             StoreEx {
-                release: false,
                 size,
                 rd: r(4),
                 rt: t,
                 rn: r(1),
             },
             &format!("strex{sfx} r4, r2{t2}, [r1]"),
-        );
-        check(
-            StoreEx {
-                release: true,
-                size,
-                rd: r(4),
-                rt: t,
-                rn: r(1),
-            },
-            &format!("stlex{sfx} r4, r2{t2}, [r1]"),
-        );
-    }
-    for (size, sfx) in [(Size::Byte, "b"), (Size::Half, "h"), (Size::Word, "")] {
-        check(
-            Lda {
-                size,
-                rt: r(2),
-                rn: r(1),
-            },
-            &format!("lda{sfx} r2, [r1]"),
-        );
-        check(
-            Stl {
-                size,
-                rt: r(2),
-                rn: r(1),
-            },
-            &format!("stl{sfx} r2, [r1]"),
         );
     }
     check(Barrier { op: BarrierOp::Dmb }, "dmb sy");
@@ -1212,26 +1170,6 @@ fn vfp() {
         },
         "vmoveq.f64 d1, d2",
     );
-    for (max, name) in [(false, "vminnm"), (true, "vmaxnm")] {
-        check(
-            VminmaxNm {
-                max,
-                d: s(1),
-                n: s(2),
-                m: s(3),
-            },
-            &format!("{name}.f32 s1, s2, s3"),
-        );
-        check(
-            VminmaxNm {
-                max,
-                d: d(1),
-                n: d(2),
-                m: d(3),
-            },
-            &format!("{name}.f64 d1, d2, d3"),
-        );
-    }
 }
 
 #[test]
@@ -2393,7 +2331,6 @@ fn t32_synchronization() {
     for (size, suffix) in [(Size::Word, ""), (Size::Byte, "b"), (Size::Half, "h")] {
         ct(
             LoadEx {
-                acquire: false,
                 size,
                 rt: r(1),
                 rn: r(2),
@@ -2401,17 +2338,7 @@ fn t32_synchronization() {
             &format!("ldrex{suffix} r1, [r2]"),
         );
         ct(
-            LoadEx {
-                acquire: true,
-                size,
-                rt: r(1),
-                rn: r(2),
-            },
-            &format!("ldaex{suffix} r1, [r2]"),
-        );
-        ct(
             StoreEx {
-                release: false,
                 size,
                 rd: r(3),
                 rt: r(1),
@@ -2419,36 +2346,9 @@ fn t32_synchronization() {
             },
             &format!("strex{suffix} r3, r1, [r2]"),
         );
-        ct(
-            StoreEx {
-                release: true,
-                size,
-                rd: r(3),
-                rt: r(1),
-                rn: r(2),
-            },
-            &format!("stlex{suffix} r3, r1, [r2]"),
-        );
-        ct(
-            Lda {
-                size,
-                rt: r(1),
-                rn: r(2),
-            },
-            &format!("lda{suffix} r1, [r2]"),
-        );
-        ct(
-            Stl {
-                size,
-                rt: r(1),
-                rn: r(2),
-            },
-            &format!("stl{suffix} r1, [r2]"),
-        );
     }
     ct(
         LoadEx {
-            acquire: false,
             size: Size::DWord,
             rt: r(2),
             rn: r(1),
@@ -2456,33 +2356,13 @@ fn t32_synchronization() {
         "ldrexd r2, r3, [r1]",
     );
     ct(
-        LoadEx {
-            acquire: true,
-            size: Size::DWord,
-            rt: r(2),
-            rn: r(1),
-        },
-        "ldaexd r2, r3, [r1]",
-    );
-    ct(
         StoreEx {
-            release: false,
             size: Size::DWord,
             rd: r(5),
             rt: r(2),
             rn: r(1),
         },
         "strexd r5, r2, r3, [r1]",
-    );
-    ct(
-        StoreEx {
-            release: true,
-            size: Size::DWord,
-            rd: r(5),
-            rt: r(2),
-            rn: r(1),
-        },
-        "stlexd r5, r2, r3, [r1]",
     );
     ct(Barrier { op: BarrierOp::Dmb }, "dmb sy");
     ct(Barrier { op: BarrierOp::Dsb }, "dsb sy");
@@ -2677,24 +2557,6 @@ fn t32_vfp() {
             m: DReg(2),
         },
         "vmov.f64 d1, d2",
-    );
-    ct(
-        VminmaxNm {
-            max: true,
-            d: s(1),
-            n: s(2),
-            m: s(3),
-        },
-        "vmaxnm.f32 s1, s2, s3",
-    );
-    ct(
-        VminmaxNm {
-            max: false,
-            d: d(1),
-            n: d(2),
-            m: d(3),
-        },
-        "vminnm.f64 d1, d2, d3",
     );
 }
 

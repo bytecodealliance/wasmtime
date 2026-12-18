@@ -1,4 +1,4 @@
-//! Integer division (ARMv7VE / ARMv8, or optional in ARMv7-R/-A).
+//! Integer division (mandatory from ARMv7VE, optional in ARMv7-A/-R; ARMv7-M).
 
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 

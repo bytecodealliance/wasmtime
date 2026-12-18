@@ -10,10 +10,7 @@
 //! Encodings follow the *Arm Architecture Reference Manual, ARMv7-A and
 //! ARMv7-R edition* (Arm DDI 0406C.d) for A32 and T32, and the *ARMv7-M
 //! Architecture Reference Manual* (Arm DDI 0403E) for the M-profile notes
-//! (ARMv7-M / ARMv7-E-M support). The few ARMv8-only instructions (`LDA*`,
-//! `STL*`, `LDAEX*`, `STLEX*`, `VMINNM`/`VMAXNM`) are specified by the *Arm
-//! Architecture Reference Manual for A-profile architecture* (Arm DDI 0487,
-//! AArch32 part) and are marked "ARMv8" in their documentation. The encoding
+//! (ARMv7-M / ARMv7E-M support). The encoding
 //! names used throughout (`A1`, `A2`, `T1`, `T2`, ...) are the manual's own
 //! labels for the encodings of each instruction: `A` encodings are A32, `T`
 //! encodings are T32 (Thumb).
