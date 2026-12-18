@@ -56,8 +56,8 @@ fn t32_mem_imm(base12: u32, base8: u32, rt: Gpr, rn: Gpr, offset: i32) -> Thumb 
 /// encoding A1; T32 encodings T3/T2 (non-negative offset below 4096) and
 /// T4/T3 (negative offset down to -255; see [`ldr_offset_encodable`]).
 ///
-/// Loads a word (or a zero-extended byte) from address `rn + offset` into `rt`; `rn` is not
-/// modified.
+/// Loads a word (or a zero-extended byte) from address `rn + offset` into `rt`;
+/// `rn` is not modified.
 #[derive(Clone, Copy, Debug)]
 pub struct LdrImm {
     /// Load a byte (`ldrb`) instead of a word.
@@ -92,7 +92,8 @@ impl_encode!(LdrImm, a1, t3);
 /// `str{b} rt, [rn, #+/-imm12]` -- STR/STRB (immediate, offset),
 /// encoding A1; T32 as for [`LdrImm`].
 ///
-/// Stores the word (or the low byte) of `rt` to address `rn + offset`; `rn` is not modified.
+/// Stores the word (or the low byte) of `rt` to address `rn + offset`; `rn` is
+/// not modified.
 #[derive(Clone, Copy, Debug)]
 pub struct StrImm {
     /// Store a byte (`strb`) instead of a word.
@@ -138,7 +139,7 @@ fn ldr_str_imm(load: bool, byte: bool, rt: Gpr, rn: Gpr, offset: i32) -> u32 {
         | mag
 }
 
-/// `ldr{b} rt, [rn, rm]` -- LDR/LDRB (register), encoding A1.
+/// `ldr{b} rt, [rn, rm]` -- LDR/LDRB (register), encodings A1 and T2.
 ///
 /// Loads a word (or a zero-extended byte) from address `rn + rm` into `rt`.
 #[derive(Clone, Copy, Debug)]
@@ -171,7 +172,7 @@ impl LdrReg {
 }
 impl_encode!(LdrReg, a1, t2);
 
-/// `str{b} rt, [rn, rm]` -- STR/STRB (register), encoding A1.
+/// `str{b} rt, [rn, rm]` -- STR/STRB (register), encodings A1 and T2.
 ///
 /// Stores the word (or the low byte) of `rt` to address `rn + rm`.
 #[derive(Clone, Copy, Debug)]
@@ -219,8 +220,8 @@ fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr) -> u32 {
 /// The halfword / signed-byte load/store flavours of the "extra load/store"
 /// instruction class.
 ///
-/// `Strh` stores the low halfword of a register; `Ldrh` loads a zero-extended halfword;
-/// `Ldrsb`/`Ldrsh` load a sign-extended byte/halfword.
+/// `Strh` stores the low halfword of a register; `Ldrh` loads a zero-extended
+/// halfword; `Ldrsb`/`Ldrsh` load a sign-extended byte/halfword.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum HalfOp {
@@ -231,10 +232,11 @@ pub enum HalfOp {
 }
 
 /// `ldrh`/`strh`/`ldrsb`/`ldrsh rt, [rn, #+/-imm8]` -- LDRH/STRH/LDRSB/LDRSH
-/// (immediate), encoding A1.
+/// (immediate), encoding A1; T32 encodings T2 (`ldrh`/`strh`) / T1
+/// (`ldrsb`/`ldrsh`), or T3/T2 for a negative offset.
 ///
-/// Loads or stores a halfword or signed byte at address `rn + offset` (see [`HalfOp`]); `rn` is
-/// not modified.
+/// Loads or stores a halfword or signed byte at address `rn + offset` (see
+/// [`HalfOp`]); `rn` is not modified.
 #[derive(Clone, Copy, Debug)]
 pub struct HalfImm {
     /// The operation.
@@ -296,11 +298,11 @@ impl HalfImm {
 impl_encode!(HalfImm, a1, t2);
 
 /// `ldmia`/`stmia rn{!}, {reglist}` -- LDM/STM (increment after),
-/// encoding A1.
+/// encodings A1 and T2.
 ///
-/// Load/store multiple, increment after: the registers in `reg_list` are transferred to/from
-/// consecutive words starting at `rn`, lowest register at the lowest address; with `writeback`,
-/// `rn` is advanced past the block.
+/// Load/store multiple, increment after: the registers in `reg_list` are
+/// transferred to/from consecutive words starting at `rn`, lowest register at
+/// the lowest address; with `writeback`, `rn` is advanced past the block.
 #[derive(Clone, Copy, Debug)]
 pub struct LdmStm {
     /// Load (`ldm`) rather than store (`stm`).
@@ -351,10 +353,12 @@ impl LdmStm {
 }
 impl_encode!(LdmStm, a1, t2);
 
-/// `push {reglist}` (`stmdb sp!`) -- PUSH, encoding A1.
+/// `push {reglist}` (`stmdb sp!`) -- PUSH, encoding A1; T32 encoding T2, or T3
+/// for a single register.
 ///
-/// Stores the registers in `reg_list` to the stack: `sp` is decremented by 4 per register and
-/// the registers are stored at ascending addresses, lowest register at the lowest address.
+/// Stores the registers in `reg_list` to the stack: `sp` is decremented by 4
+/// per register and the registers are stored at ascending addresses, lowest
+/// register at the lowest address.
 #[derive(Clone, Copy, Debug)]
 pub struct Push {
     /// Bit `i` set means register `ri` is pushed.
@@ -382,10 +386,11 @@ impl Push {
 }
 impl_encode!(Push, a1, t2);
 
-/// `pop {reglist}` (`ldmia sp!`) -- POP, encoding A1.
+/// `pop {reglist}` (`ldmia sp!`) -- POP, encoding A1; T32 encoding T2, or T3
+/// for a single register.
 ///
-/// Loads the registers in `reg_list` from the stack and increments `sp` by 4 per register;
-/// loading `pc` branches.
+/// Loads the registers in `reg_list` from the stack and increments `sp` by 4
+/// per register; loading `pc` branches.
 #[derive(Clone, Copy, Debug)]
 pub struct Pop {
     /// Bit `i` set means register `ri` is popped.
@@ -422,7 +427,8 @@ impl_encode!(Pop, a1, t2);
 /// `target - (address + 8)`, T32 `target - Align(address + 4, 4)`; magnitude
 /// below 4096.
 ///
-/// Loads a word from a PC-relative address (the PC base is word-aligned) into `rt`.
+/// Loads a word from a PC-relative address (the PC base is word-aligned) into
+/// `rt`.
 #[derive(Clone, Copy, Debug)]
 pub struct LdrLit {
     /// The destination register.

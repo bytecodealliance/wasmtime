@@ -27,10 +27,12 @@ impl Size {
     }
 }
 
-/// `ldrex{b,h,d} rt, [rn]` -- LDREX, LDREXB, LDREXH, LDREXD, encoding A1.
+/// `ldrex{b,h,d} rt, [rn]` -- LDREX, LDREXB, LDREXH, LDREXD, encodings A1 and
+/// T1.
 ///
-/// Load exclusive: loads from `[rn]` into `rt` (zero-extended for byte and halfword) and marks
-/// the address for exclusive access, so that a later [`StoreEx`] can succeed.
+/// Load exclusive: loads from `[rn]` into `rt` (zero-extended for byte and
+/// halfword) and marks the address for exclusive access, so that a later
+/// [`StoreEx`] can succeed.
 #[derive(Clone, Copy, Debug)]
 pub struct LoadEx {
     /// The access size.
@@ -67,10 +69,11 @@ impl LoadEx {
 }
 impl_encode!(LoadEx, a1, t1);
 
-/// `strex{b,h,d} rd, rt, [rn]` -- STREX, STREXB, STREXH, STREXD, encoding A1.
+/// `strex{b,h,d} rd, rt, [rn]` -- STREX, STREXB, STREXH, STREXD, encodings A1
+/// and T1.
 ///
-/// Store exclusive: stores `rt` to `[rn]` only if the address is still marked exclusive; `rd`
-/// receives 0 on success and 1 if the store was not performed.
+/// Store exclusive: stores `rt` to `[rn]` only if the address is still marked
+/// exclusive; `rd` receives 0 on success and 1 if the store was not performed.
 #[derive(Clone, Copy, Debug)]
 pub struct StoreEx {
     /// The access size.
@@ -118,9 +121,10 @@ impl_encode!(StoreEx, a1, t1);
 
 /// Barrier and monitor-clearing operations.
 ///
-/// `Dmb` data memory barrier (orders memory accesses), `Dsb` data synchronization barrier
-/// (waits for them to complete), `Isb` instruction synchronization barrier (flushes the
-/// pipeline), `Clrex` clears the local exclusive monitor.
+/// `Dmb` data memory barrier (orders memory accesses), `Dsb` data
+/// synchronization barrier (waits for them to complete), `Isb` instruction
+/// synchronization barrier (flushes the pipeline), `Clrex` clears the local
+/// exclusive monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BarrierOp {
@@ -131,9 +135,10 @@ pub enum BarrierOp {
 }
 
 /// `dmb sy` / `dsb sy` / `isb sy` / `clrex` -- DMB, DSB, ISB, CLREX,
-/// encoding A1 (full-system option).
+/// encodings A1 and T1 (full-system option).
 ///
-/// Executes the barrier (`sy` = full system, all access types) or clears the exclusive monitor.
+/// Executes the barrier (`sy` = full system, all access types) or clears the
+/// exclusive monitor.
 #[derive(Clone, Copy, Debug)]
 pub struct Barrier {
     /// The operation.

@@ -2,7 +2,7 @@
 
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
-/// `mul rd, rn, rm` -- MUL, encoding A1.
+/// `mul rd, rn, rm` -- MUL, encodings A1 and T2.
 ///
 /// `rd = (rn * rm)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +32,7 @@ impl Mul {
 }
 impl_encode!(Mul, a1, t2);
 
-/// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, encoding A1.
+/// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, encodings A1 and T1.
 ///
 /// Multiply-accumulate: `rd = (rn * rm + ra)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +70,7 @@ impl Mla {
 }
 impl_encode!(Mla, a1, t1);
 
-/// `mls rd, rn, rm, ra` (`rd = ra - rn * rm`) -- MLS, encoding A1.
+/// `mls rd, rn, rm, ra` (`rd = ra - rn * rm`) -- MLS, encodings A1 and T1.
 ///
 /// Multiply-subtract: `rd = (ra - rn * rm)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
@@ -107,10 +107,10 @@ impl Mls {
 }
 impl_encode!(Mls, a1, t1);
 
-/// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, encoding A1.
+/// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, encodings A1 and T1.
 ///
-/// Long multiply: the 64-bit product of `rn` and `rm` (signed or unsigned) is written to
-/// `rd_hi:rd_lo`; no flags are affected.
+/// Long multiply: the 64-bit product of `rn` and `rm` (signed or unsigned) is
+/// written to `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mull {
     /// Signed (`smull`) rather than unsigned (`umull`).
@@ -154,10 +154,10 @@ impl Mull {
 }
 impl_encode!(Mull, a1, t1);
 
-/// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, encoding A1.
+/// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, encodings A1 and T1.
 ///
-/// Long multiply-accumulate: the 64-bit product of `rn` and `rm` (signed or unsigned) is added
-/// to `rd_hi:rd_lo`; no flags are affected.
+/// Long multiply-accumulate: the 64-bit product of `rn` and `rm` (signed or
+/// unsigned) is added to `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mlal {
     /// Signed (`smlal`) rather than unsigned (`umlal`).

@@ -2,7 +2,7 @@
 
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
-/// `movw rd, #imm16` -- MOV (immediate), encoding A2 (ARMv6T2+).
+/// `movw rd, #imm16` -- MOV (immediate), encodings A2 and T3 (ARMv6T2+).
 ///
 /// Writes the zero-extended 16-bit immediate to `rd`.
 #[derive(Clone, Copy, Debug)]
@@ -43,7 +43,7 @@ fn split16(imm16: u32) -> (u32, u32, u32, u32) {
     )
 }
 
-/// `movt rd, #imm16` -- MOVT, encoding A1 (ARMv6T2+).
+/// `movt rd, #imm16` -- MOVT, encodings A1 and T1 (ARMv6T2+).
 ///
 /// Writes `imm16` to the top halfword of `rd`; the bottom halfword is kept.
 #[derive(Clone, Copy, Debug)]

@@ -4,9 +4,10 @@ use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Single-source bit-manipulation operations (`op rd, rm`).
 ///
-/// Meaning: `Clz` counts leading zero bits; `Rev` reverses the byte order of the word; `Rev16`
-/// reverses the bytes within each halfword; `Rbit` reverses the bit order; `Revsh` reverses the
-/// bytes of the low halfword and sign-extends the result.
+/// Meaning: `Clz` counts leading zero bits; `Rev` reverses the byte order of
+/// the word; `Rev16` reverses the bytes within each halfword; `Rbit` reverses
+/// the bit order; `Revsh` reverses the bytes of the low halfword and
+/// sign-extends the result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BitOp {
@@ -31,9 +32,10 @@ impl BitOp {
 }
 
 /// `clz`/`rev`/`rev16`/`rbit`/`revsh rd, rm` -- CLZ, REV, REV16, RBIT, REVSH,
-/// encoding A1.
+/// encodings A1 and T1 (CLZ, RBIT) / T2 (REV, REV16, REVSH).
 ///
-/// Applies the [`BitOp`] to `rm` and writes the result to `rd`. No flags are affected.
+/// Applies the [`BitOp`] to `rm` and writes the result to `rd`. No flags are
+/// affected.
 #[derive(Clone, Copy, Debug)]
 pub struct BitUnary {
     /// The operation.
@@ -75,10 +77,10 @@ fn lsb_split(lsb: u8) -> (u32, u32) {
     ((lsb >> 2) & 7, lsb & 3)
 }
 
-/// `bfc rd, #lsb, #width` -- BFC, encoding A1.
+/// `bfc rd, #lsb, #width` -- BFC, encodings A1 and T1.
 ///
-/// Bit field clear: clears `width` bits of `rd` starting at bit `lsb`; the other bits of `rd`
-/// are kept.
+/// Bit field clear: clears `width` bits of `rd` starting at bit `lsb`; the
+/// other bits of `rd` are kept.
 #[derive(Clone, Copy, Debug)]
 pub struct Bfc {
     /// The destination register.
@@ -110,10 +112,10 @@ impl Bfc {
 }
 impl_encode!(Bfc, a1, t1);
 
-/// `bfi rd, rn, #lsb, #width` -- BFI, encoding A1.
+/// `bfi rd, rn, #lsb, #width` -- BFI, encodings A1 and T1.
 ///
-/// Bit field insert: copies the low `width` bits of `rn` into `rd` at bit `lsb`; the other bits
-/// of `rd` are kept.
+/// Bit field insert: copies the low `width` bits of `rn` into `rd` at bit
+/// `lsb`; the other bits of `rd` are kept.
 #[derive(Clone, Copy, Debug)]
 pub struct Bfi {
     /// The destination register.
@@ -155,10 +157,11 @@ pub enum BfxOp {
     Ubfx,
 }
 
-/// `sbfx`/`ubfx rd, rn, #lsb, #width` -- SBFX/UBFX, encoding A1.
+/// `sbfx`/`ubfx rd, rn, #lsb, #width` -- SBFX/UBFX, encodings A1 and T1.
 ///
-/// Bit field extract: takes `width` bits of `rn` starting at bit `lsb` and writes them to the
-/// low bits of `rd`, sign-extended (`sbfx`) or zero-extended (`ubfx`).
+/// Bit field extract: takes `width` bits of `rn` starting at bit `lsb` and
+/// writes them to the low bits of `rd`, sign-extended (`sbfx`) or zero-extended
+/// (`ubfx`).
 #[derive(Clone, Copy, Debug)]
 pub struct Bfx {
     /// The operation.
@@ -270,10 +273,11 @@ impl Pkh {
 }
 impl_encode!(Pkh, a1, t1);
 
-/// `sel rd, rn, rm` -- SEL, encoding A1.
+/// `sel rd, rn, rm` -- SEL, encodings A1 and T1.
 ///
-/// Select bytes: each result byte comes from `rn` where the corresponding APSR.GE bit is set,
-/// otherwise from `rm` (GE is set by the parallel add/subtract instructions).
+/// Select bytes: each result byte comes from `rn` where the corresponding
+/// APSR.GE bit is set, otherwise from `rm` (GE is set by the parallel
+/// add/subtract instructions).
 #[derive(Clone, Copy, Debug)]
 pub struct Sel {
     /// The destination register.

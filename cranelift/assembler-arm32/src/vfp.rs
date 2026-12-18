@@ -25,10 +25,10 @@ pub enum Vfp3Op {
 }
 
 /// `vadd`/`vsub`/`vmul`/`vdiv.f32/.f64 vd, vn, vm` -- VADD, VSUB, VMUL, VDIV,
-/// encoding A2 (VFP).
+/// encodings A2 and T2 (VFP).
 ///
-/// Computes `d = n <op> m` in single or double precision (`vsub` is `n - m`, `vdiv` is `n /
-/// m`), rounding per FPSCR.
+/// Computes `d = n <op> m` in single or double precision (`vsub` is `n - m`,
+/// `vdiv` is `n / m`), rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp3 {
     /// The operation.
@@ -79,10 +79,10 @@ pub enum Vfp2Op {
 }
 
 /// `vmov`/`vneg`/`vabs`/`vsqrt.f32/.f64 vd, vm` -- VMOV (register), VNEG, VABS,
-/// VSQRT, encoding A2 (VFP).
+/// VSQRT, encodings A2 and T2 (VFP).
 ///
-/// Computes `d = <op>(m)`: `vmov` copies, `vneg` flips the sign, `vabs` clears the sign,
-/// `vsqrt` takes the square root (rounded per FPSCR).
+/// Computes `d = <op>(m)`: `vmov` copies, `vneg` flips the sign, `vabs` clears
+/// the sign, `vsqrt` takes the square root (rounded per FPSCR).
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp2 {
     /// The operation.
@@ -116,7 +116,7 @@ impl Vfp2 {
 }
 impl_encode!(Vfp2, a2, t_same);
 
-/// `vldr vd, [rn, #+/-imm]` -- VLDR, encoding A1 (double) / A2
+/// `vldr vd, [rn, #+/-imm]` -- VLDR, encodings A1/T1 (double) and A2/T2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
 ///
 /// Loads a floating-point register from address `rn + offset`.
@@ -144,7 +144,7 @@ impl Vldr {
 }
 impl_encode!(Vldr, a2, t_same);
 
-/// `vstr vd, [rn, #+/-imm]` -- VSTR, encoding A1 (double) / A2
+/// `vstr vd, [rn, #+/-imm]` -- VSTR, encodings A1/T1 (double) and A2/T2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
 ///
 /// Stores a floating-point register to address `rn + offset`.
@@ -175,8 +175,8 @@ impl_encode!(Vstr, a2, t_same);
 /// `vpush {d<first>-d<first+count-1>}` -- VPUSH (`vstmdb sp!`),
 /// encoding A1 / T1 (doubleword registers).
 ///
-/// Stores `count` consecutive double registers starting at `first` to the stack, decrementing
-/// `sp` by 8 per register.
+/// Stores `count` consecutive double registers starting at `first` to the
+/// stack, decrementing `sp` by 8 per register.
 #[derive(Clone, Copy, Debug)]
 pub struct Vpush {
     /// The first register of the list.
@@ -200,8 +200,8 @@ impl_encode!(Vpush, a1, t_same);
 /// `vpop {d<first>-d<first+count-1>}` -- VPOP (`vldmia sp!`), encoding
 /// A1 / T1 (doubleword registers).
 ///
-/// Loads `count` consecutive double registers starting at `first` from the stack, incrementing
-/// `sp` by 8 per register.
+/// Loads `count` consecutive double registers starting at `first` from the
+/// stack, incrementing `sp` by 8 per register.
 #[derive(Clone, Copy, Debug)]
 pub struct Vpop {
     /// The first register of the list.
@@ -247,7 +247,7 @@ fn vldr_vstr(load: bool, vd: FReg, rn: Gpr, offset: i32) -> u32 {
 }
 
 /// `vmov sn, rt` -- VMOV (between Arm core register and single-precision
-/// register), encoding A1, core-to-VFP direction.
+/// register), encodings A1 and T1, core-to-VFP direction.
 ///
 /// Copies the core register `rt` into the single-precision register `sn`.
 #[derive(Clone, Copy, Debug)]
@@ -274,7 +274,7 @@ impl VmovToS {
 impl_encode!(VmovToS, a1, t_same);
 
 /// `vmov rt, sn` -- VMOV (between Arm core register and single-precision
-/// register), encoding A1, VFP-to-core direction.
+/// register), encodings A1 and T1, VFP-to-core direction.
 ///
 /// Copies the single-precision register `sn` into the core register `rt`.
 #[derive(Clone, Copy, Debug)]
@@ -301,7 +301,7 @@ impl VmovFromS {
 impl_encode!(VmovFromS, a1, t_same);
 
 /// `vmov dm, rt, rt2` -- VMOV (between two Arm core registers and a
-/// doubleword register), encoding A1, core-to-VFP direction.
+/// doubleword register), encodings A1 and T1, core-to-VFP direction.
 ///
 /// Writes `rt` to the low word and `rt2` to the high word of `dm`.
 #[derive(Clone, Copy, Debug)]
@@ -330,7 +330,7 @@ impl VmovToD {
 impl_encode!(VmovToD, a1, t_same);
 
 /// `vmov rt, rt2, dm` -- VMOV (between two Arm core registers and a
-/// doubleword register), encoding A1, VFP-to-core direction.
+/// doubleword register), encodings A1 and T1, VFP-to-core direction.
 ///
 /// Reads the low word of `dm` into `rt` and the high word into `rt2`.
 #[derive(Clone, Copy, Debug)]
@@ -358,11 +358,11 @@ impl VmovFromD {
 }
 impl_encode!(VmovFromD, a1, t_same);
 
-/// `vmrs APSR_nzcv, fpscr` -- VMRS, encoding A1 (moves the VFP flags to
+/// `vmrs APSR_nzcv, fpscr` -- VMRS, encodings A1 and T1 (moves the VFP flags to
 /// the APSR).
 ///
-/// Copies the FPSCR condition flags N, Z, C, V into the APSR (so that the result of a [`Vcmp`]
-/// can drive conditional execution).
+/// Copies the FPSCR condition flags N, Z, C, V into the APSR (so that the
+/// result of a [`Vcmp`] can drive conditional execution).
 #[derive(Clone, Copy, Debug)]
 pub struct VmrsApsr;
 
@@ -380,11 +380,12 @@ impl VmrsApsr {
 }
 impl_encode!(VmrsApsr, a1, t_same);
 
-/// `vcmp.f32/.f64 vd, vm` -- VCMP (non-signaling), encoding A1/A2.
+/// `vcmp.f32/.f64 vd, vm` -- VCMP (non-signaling), encodings A1/T1 (double) and
+/// A2/T2 (single).
 ///
-/// Compares `d` with `m` and sets the FPSCR condition flags (transfer them with [`VmrsApsr`]);
-/// non-signaling, i.e. quiet NaNs do not raise Invalid Operation (unordered is reported as N=0
-/// Z=0 C=1 V=1).
+/// Compares `d` with `m` and sets the FPSCR condition flags (transfer them with
+/// [`VmrsApsr`]); non-signaling, i.e. quiet NaNs do not raise Invalid Operation
+/// (unordered is reported as N=0 Z=0 C=1 V=1).
 #[derive(Clone, Copy, Debug)]
 pub struct Vcmp {
     /// The first operand.
@@ -410,8 +411,8 @@ impl Vcmp {
 }
 impl_encode!(Vcmp, a1, t_same);
 
-/// `vcvt.f64.f32 dd, sm` -- VCVT (between double-precision and single-precision),
-/// encoding A1 (promote).
+/// `vcvt.f64.f32 dd, sm` -- VCVT (between double-precision and
+/// single-precision), encodings A1 and T1 (promote).
 ///
 /// Converts a single-precision value to double precision (exact).
 #[derive(Clone, Copy, Debug)]
@@ -438,8 +439,8 @@ impl VcvtF32ToF64 {
 }
 impl_encode!(VcvtF32ToF64, a1, t_same);
 
-/// `vcvt.f32.f64 sd, dm` -- VCVT (between double-precision and single-precision),
-/// encoding A1 (demote).
+/// `vcvt.f32.f64 sd, dm` -- VCVT (between double-precision and
+/// single-precision), encodings A1 and T1 (demote).
 ///
 /// Converts a double-precision value to single precision, rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
@@ -467,10 +468,11 @@ impl VcvtF64ToF32 {
 impl_encode!(VcvtF64ToF32, a1, t_same);
 
 /// `vcvt.s32/.u32.f32/.f64 sd, vm` (round toward zero) -- VCVT (between
-/// floating-point and integer), encoding A1.
+/// floating-point and integer), encodings A1 and T1.
 ///
-/// Converts a floating-point value to a signed or unsigned 32-bit integer, rounding toward zero
-/// and saturating (NaN gives 0); the result is held in the single-precision register `d`.
+/// Converts a floating-point value to a signed or unsigned 32-bit integer,
+/// rounding toward zero and saturating (NaN gives 0); the result is held in the
+/// single-precision register `d`.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtToInt {
     /// Signed (`s32`) rather than unsigned (`u32`) result.
@@ -499,10 +501,10 @@ impl VcvtToInt {
 impl_encode!(VcvtToInt, a1, t_same);
 
 /// `vcvt.f32/.f64.s32/.u32 vd, sm` -- VCVT (between floating-point and
-/// integer), encoding A1.
+/// integer), encodings A1 and T1.
 ///
-/// Converts the signed or unsigned 32-bit integer held in the single-precision register `m` to
-/// floating point, rounding per FPSCR.
+/// Converts the signed or unsigned 32-bit integer held in the single-precision
+/// register `m` to floating point, rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtFromInt {
     /// Signed (`s32`) rather than unsigned (`u32`) source.
@@ -531,7 +533,7 @@ impl VcvtFromInt {
 impl_encode!(VcvtFromInt, a1, t_same);
 
 /// `vmov<cond>.f64 dd, dm` -- a conditional double-register move, VMOV
-/// (register), encoding A2.
+/// (register), encodings A2 and T2.
 ///
 /// Copies `m` to `d` if `cond` holds.
 #[derive(Clone, Copy, Debug)]

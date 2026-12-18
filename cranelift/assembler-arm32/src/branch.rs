@@ -106,7 +106,8 @@ impl_encode!(BCond, a1, t3);
 /// `bl <label>` -- BL (immediate), encoding A1 / T1 (32-bit, +/-16
 /// MiB). `offset` as for [`B`].
 ///
-/// Branch with link: writes the return address to `lr`, then branches to the PC-relative target.
+/// Branch with link: writes the return address to `lr`, then branches to the
+/// PC-relative target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bl {
     /// The byte offset.
@@ -129,8 +130,8 @@ impl_encode!(Bl, a1, t1);
 
 /// `bx rm` -- BX, encoding A1 / T1 (16-bit).
 ///
-/// Branches to the address in `rm`; bit 0 selects the instruction set (1 = T32, 0 = A32) of the
-/// target.
+/// Branches to the address in `rm`; bit 0 selects the instruction set (1 = T32,
+/// 0 = A32) of the target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bx {
     /// The target register.
@@ -153,8 +154,9 @@ impl_encode!(Bx, a1, t1);
 /// `blx rm` -- BLX (register), encoding A1 / T1 (16-bit). `rm` must
 /// not be `pc`.
 ///
-/// Branch with link and exchange: writes the return address to `lr`, then branches to the
-/// address in `rm`; bit 0 selects the instruction set (1 = T32, 0 = A32) of the target.
+/// Branch with link and exchange: writes the return address to `lr`, then
+/// branches to the address in `rm`; bit 0 selects the instruction set (1 = T32,
+/// 0 = A32) of the target.
 #[derive(Clone, Copy, Debug)]
 pub struct Blx {
     /// The target register.

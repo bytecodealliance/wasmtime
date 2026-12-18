@@ -4,8 +4,9 @@ use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Saturating add/subtract flavours (`op rd, rm, rn`).
 ///
-/// `Qadd`/`Qsub` add/subtract with signed saturation; `Qdadd`/`Qdsub` first double the second
-/// operand `rn` (with saturation). The Q flag is set if saturation occurs.
+/// `Qadd`/`Qsub` add/subtract with signed saturation; `Qdadd`/`Qdsub` first
+/// double the second operand `rn` (with saturation). The Q flag is set if
+/// saturation occurs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum QOp {
@@ -15,10 +16,12 @@ pub enum QOp {
     Qdsub,
 }
 
-/// `qadd`/`qsub`/`qdadd`/`qdsub rd, rm, rn` -- QADD, QSUB, QDADD, QDSUB, encoding A1.
+/// `qadd`/`qsub`/`qdadd`/`qdsub rd, rm, rn` -- QADD, QSUB, QDADD, QDSUB,
+/// encodings A1 and T1.
 ///
-/// Computes `rd = rm + rn` (`qadd`), `rm - rn` (`qsub`), `rm + sat(2 * rn)` (`qdadd`) or `rm -
-/// sat(2 * rn)` (`qdsub`), saturating to the signed 32-bit range; sets the Q flag if saturated.
+/// Computes `rd = rm + rn` (`qadd`), `rm - rn` (`qsub`), `rm + sat(2 * rn)`
+/// (`qdadd`) or `rm - sat(2 * rn)` (`qdsub`), saturating to the signed 32-bit
+/// range; sets the Q flag if saturated.
 #[derive(Clone, Copy, Debug)]
 pub struct Qarith {
     /// The operation.
@@ -62,8 +65,8 @@ impl_encode!(Qarith, a1, t1);
 
 /// Saturate flavours.
 ///
-/// `Ssat`/`Usat` saturate a 32-bit value to a signed/unsigned range; `Ssat16`/`Usat16` do so
-/// for each of the two halfwords.
+/// `Ssat`/`Usat` saturate a 32-bit value to a signed/unsigned range;
+/// `Ssat16`/`Usat16` do so for each of the two halfwords.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum SatOp {
@@ -74,11 +77,12 @@ pub enum SatOp {
 }
 
 /// `ssat`/`usat`/`ssat16`/`usat16 rd, #sat_bits, rm` (no shift) -- SSAT, USAT,
-/// SSAT16, USAT16, encoding A1.
+/// SSAT16, USAT16, encodings A1 and T1.
 ///
-/// Saturates `rm` to a signed (`ssat`, 1..=32 bits) or unsigned (`usat`, 0..=31 bits) value of
-/// `sat_bits` bits and writes it to `rd`; the `16` forms saturate each halfword independently
-/// (1..=16 or 0..=15 bits). Sets the Q flag if saturation occurred.
+/// Saturates `rm` to a signed (`ssat`, 1..=32 bits) or unsigned (`usat`, 0..=31
+/// bits) value of `sat_bits` bits and writes it to `rd`; the `16` forms
+/// saturate each halfword independently (1..=16 or 0..=15 bits). Sets the Q
+/// flag if saturation occurred.
 #[derive(Clone, Copy, Debug)]
 pub struct Sat {
     /// The operation.
