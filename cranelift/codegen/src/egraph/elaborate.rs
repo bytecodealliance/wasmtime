@@ -640,22 +640,56 @@ impl<'a> Elaborator<'a> {
                     // function. This is modeled with the `.saturating_sub(1)`
                     // as the default if there's otherwise no maximum.
                     let active_loop_depth = self.active_loop_depth;
+                    // Find the outermost loop level whose hoist-block
+                    // a value defined in `block` is already available
+                    // at. This is the loop-nest level whose
+                    // hoist-block we hoist to.
+                    let level_of = |block: Option<Block>| {
+                        block
+                            .and_then(|block| {
+                                self.loop_stack[..active_loop_depth]
+                                    .iter()
+                                    .position(|loop_entry| {
+                                        self.loop_analysis.is_in_loop(self.cur_block, loop_entry.lp)
+                                            && self
+                                                .domtree
+                                                .block_dominates(block, loop_entry.hoist_block)
+                                    })
+                            })
+                            .unwrap_or(active_loop_depth)
+                    };
                     let loop_hoist_level = arg_values
                         .iter()
                         .map(|&value| {
-                            // Find the outermost loop level whose
-                            // hoist-block this value is already
-                            // available at. This is the loop-nest
-                            // level whose hoist-block we hoist to.
-                            let hoist_level = self.loop_stack[..active_loop_depth]
-                                .iter()
-                                .position(|loop_entry| {
-                                    self.loop_analysis.is_in_loop(self.cur_block, loop_entry.lp)
-                                        && self
-                                            .domtree
-                                            .block_dominates(value.in_block, loop_entry.hoist_block)
-                                })
-                                .unwrap_or(active_loop_depth);
+                            // A rematerialized value is copied, with its
+                            // original arguments, into whichever block
+                            // its user lands in (`maybe_remat_arg`). So
+                            // only those arguments bound the user, not
+                            // where the value was first placed: a
+                            // constant, which has none, bounds nothing.
+                            let hoist_level = if self
+                                .remat_values
+                                .contains(&self.value_to_best_value[value.value].1)
+                            {
+                                let inst = self.func.dfg.value_def(value.value).unwrap_inst();
+                                self.func
+                                    .dfg
+                                    .inst_args(inst)
+                                    .iter()
+                                    .map(|&arg| {
+                                        level_of(match self.func.dfg.value_def(arg) {
+                                            ValueDef::Result(def, _) => {
+                                                self.func.layout.inst_block(def)
+                                            }
+                                            ValueDef::Param(block, _) => Some(block),
+                                            ValueDef::Union(..) => None,
+                                        })
+                                    })
+                                    .max()
+                                    .unwrap_or(0)
+                            } else {
+                                level_of(Some(value.in_block))
+                            };
                             trace!(
                                 " -> arg: elab_value {:?} hoist level {:?}",
                                 value, hoist_level
