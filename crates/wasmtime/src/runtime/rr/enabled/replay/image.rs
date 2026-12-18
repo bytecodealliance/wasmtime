@@ -4,11 +4,11 @@
 //! cloned cheaply, updated in a way that does not mutate original
 //! clones, and shares structure to make those updated copies cheap).
 //!
-//! Images are implemented as *radix tries*: each base-16 digit of the
-//! page number (where a "page" is an arbitrary unit of memory that we
-//! choose, not necessarily a hardware page) indexes one level of the tree.
-//! When a clone of an image updates some page, we clone the spine of
-//! the tree down to that updated page.
+//! Images are implemented as *radix tries* (see `radix_tree`): each
+//! base-16 digit of the page number (where a "page" is an arbitrary unit
+//! of memory that we choose, not necessarily a hardware page) indexes one
+//! level of the tree. When a clone of an image updates some page, we
+//! clone the spine of the tree down to that updated page.
 //!
 //! Images are captured from linear memories via a watchpoint-based
 //! mechanism: we initially mark every byte in a page as clean via a
@@ -36,6 +36,7 @@
 
 #![allow(dead_code, reason = "replay's checkpoints do not use all of these yet")]
 
+use super::radix_tree::{RadixKey, RadixTree};
 use crate::prelude::*;
 use crate::runtime::vm::WATCH_CLEAN;
 use alloc::sync::Arc;
@@ -53,190 +54,34 @@ fn new_page(bytes: &[u8], len: usize) -> Result<Page> {
     Ok(try_new::<Arc<_>>(page.into_boxed_slice()?)?)
 }
 
-/// The log2 of the number of children of a [`Node::Branch`]: the number of bits
-/// of a page index that each level of a [`PageMap`] consumes.
-const FANOUT_LOG2: u32 = 4;
-const FANOUT: usize = 1 << FANOUT_LOG2;
+/// The index of a page of a tracked memory, whose size is its [`History`]'s
+/// `page_size`: page `i` holds the memory's bytes `i * page_size .. (i + 1) *
+/// page_size`, or the part of those that is within the memory's length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct PageIndex(usize);
 
-/// A node of a [`PageMap`]. Nodes are immutable once shared: see
-/// [`PageMap::insert`].
-#[derive(Clone)]
-enum Node {
-    /// An interior node, whose children are indexed by one digit of a page
-    /// index. `None` is an empty subtree.
-    Branch([Option<Arc<Node>>; FANOUT]),
-    /// A leaf.
-    Page(Page),
+impl RadixKey for PageIndex {
+    fn to_index(self) -> usize {
+        self.0
+    }
+
+    fn from_index(index: usize) -> Self {
+        PageIndex(index)
+    }
 }
 
 /// A persistent map from page indices to their contents.
-///
-/// This is a persistent radix trie with a fixed fanout of [`FANOUT`],
-/// much like a hardware page table, with path copying for
-/// persistence.
-///
-/// A page index is read as a sequence of base-[`FANOUT`] digits, most
-/// significant first, and each digit selects a child at one
-/// level. For example, with a height of 3, page `0x2a7` is found at
-/// `root[0x2][0xa][0x7]`.
-///
-/// Every leaf has constant depth. Nodes are not mutated in-place
-/// unless they can be proven unshared (via `Arc::get_mut`).
-#[derive(Clone, Default)]
-struct PageMap {
-    root: Option<Arc<Node>>,
-    /// The number of levels of branches (i.e., the depth of all
-    /// leaves).
-    height: u32,
-}
+type PageMap = RadixTree<PageIndex, Page>;
 
-impl PageMap {
-    /// The digit of `index` that selects a child of a branch `level` levels
-    /// above the leaves: branches just above the leaves are at level 0, and the
-    /// root is at level `height - 1`.
-    fn child_index(index: usize, level: u32) -> usize {
-        (index >> (FANOUT_LOG2 * level)) % FANOUT
-    }
-
-    /// Whether `index` is within the range of a map of the given height, which
-    /// is all indices below `FANOUT^height`.
-    fn fits(index: usize, height: u32) -> bool {
-        index
-            .checked_shr(FANOUT_LOG2 * height)
-            .is_none_or(|rest| rest == 0)
-    }
-
-    /// Makes this map at least `height` levels high, without changing
-    /// its contents: each new level is a root whose child 0 is the
-    /// old root.  In other words, prepends leading `0`s to every
-    /// index so that two trees can be compared.
-    fn raise(&mut self, height: u32) -> Result<()> {
-        while self.height < height {
-            if let Some(root) = self.root.take() {
-                let mut children = [const { None }; FANOUT];
-                children[0] = Some(root);
-                self.root = Some(try_new::<Arc<_>>(Node::Branch(children))?);
-            }
-            self.height += 1;
-        }
-        Ok(())
-    }
-
-    /// Sets the content at `index` to `page`, replacing any page it
-    /// had.
-    ///
-    /// This raises the map until it holds `index`, then walks from the root to
-    /// the leaf, creating missing branches and copying each branch that is
-    /// shared (`Arc::get_mut` fails) before writing to it, so that other maps
-    /// that share the branch do not see the change.
-    fn insert(&mut self, index: usize, page: Page) -> Result<()> {
-        while !Self::fits(index, self.height) {
-            self.raise(self.height + 1)?;
-        }
-        let mut slot = &mut self.root;
-        for level in (0..self.height).rev() {
-            let node = match slot {
-                Some(node) => node,
-                None => slot.insert(try_new::<Arc<_>>(Node::Branch([const { None }; FANOUT]))?),
-            };
-            if Arc::get_mut(node).is_none() {
-                *node = try_new::<Arc<_>>(Node::clone(node))?;
-            }
-            let Some(Node::Branch(children)) = Arc::get_mut(node) else {
-                unreachable!()
-            };
-            slot = &mut children[Self::child_index(index, level)];
-        }
-        *slot = Some(try_new::<Arc<_>>(Node::Page(page))?);
-        Ok(())
-    }
-
-    fn get(&self, index: usize) -> Option<&Page> {
-        if !Self::fits(index, self.height) {
-            return None;
-        }
-        let mut node = self.root.as_ref()?;
-        for level in (0..self.height).rev() {
-            let Node::Branch(children) = &**node else {
-                unreachable!()
-            };
-            node = children[Self::child_index(index, level)].as_ref()?;
-        }
-        let Node::Page(page) = &**node else {
-            unreachable!()
-        };
-        Some(page)
-    }
-
-    /// The indices of the pages that may differ between two maps, in increasing
-    /// order.
-    ///
-    /// This compares the maps structurally, not by contents: it skips each pair
-    /// of subtrees that are the same `Arc`, or both empty, and reports every
-    /// index at which the maps have different leaves or only one has a leaf. So
-    /// it may report a page whose contents are equal in both, for example one
-    /// that each map inserted separately, but it never misses one that
-    /// differs. Its cost is proportional to the number of branches on the paths
-    /// to the reported pages, not to the size of the maps.
-    ///
-    /// The maps are first raised to the same height, so that each index has the
-    /// same path in both. Raising adds new branches only at the top, so subtrees
-    /// below them are still shared.
-    fn differences(mut a: PageMap, mut b: PageMap) -> Result<TryVec<usize>> {
-        a.raise(b.height)?;
-        b.raise(a.height)?;
-        let mut differences = TryVec::new();
-        Self::diff(
-            a.root.as_ref(),
-            b.root.as_ref(),
-            a.height,
-            0,
-            &mut differences,
-        )?;
-        Ok(differences)
-    }
-
-    /// Pushes onto `differences` the indices that may differ between subtrees
-    /// `a` and `b`, which are `level` levels of branches high and hold the
-    /// indices whose leading digits are `prefix`. Children are visited in
-    /// increasing order, so indices are pushed in increasing order.
-    fn diff(
-        a: Option<&Arc<Node>>,
-        b: Option<&Arc<Node>>,
-        level: u32,
-        prefix: usize,
-        differences: &mut TryVec<usize>,
-    ) -> Result<()> {
-        let same = match (a, b) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            return Ok(());
-        }
-        let Some(level) = level.checked_sub(1) else {
-            differences.push(prefix)?;
-            return Ok(());
-        };
-        let child = |node: Option<&'_ Arc<Node>>, i: usize| match node.map(|n| &**n) {
-            Some(Node::Branch(children)) => children[i].clone(),
-            Some(Node::Page(_)) => unreachable!(),
-            None => None,
-        };
-        for i in 0..FANOUT {
-            let (a, b) = (child(a, i), child(b, i));
-            let prefix = prefix << FANOUT_LOG2 | i;
-            Self::diff(a.as_ref(), b.as_ref(), level, prefix, differences)?;
-        }
-        Ok(())
-    }
-}
-
-/// The contents of a memory at a checkpoint.
+/// The contents of a memory at a checkpoint, which only the [`History`] that
+/// captured it can restore.
 pub(crate) struct Image {
     /// The length at the checkpoint, in bytes.
     len: usize,
+    /// The contents at the checkpoint of each page that had been written
+    /// since the history began. Every other page still had its original
+    /// contents, which are in the history's `base` if the page has been
+    /// written since.
     pages: PageMap,
 }
 
@@ -256,15 +101,35 @@ pub(crate) trait Tracked {
 }
 
 /// Tracks the contents of a memory since its first checkpoint.
+///
+/// The memory's contents are kept in three layers, from oldest to newest:
+/// `base`, `pages`, and the memory itself, where `dirty` says which pages of
+/// the memory may differ from `pages`. So, for each page:
+///
+/// * If it is in `dirty`, its current contents are only in the memory.
+/// * Otherwise, its contents are those in `pages`, if it is there.
+/// * Otherwise, it has not been written since this history began, and still
+///   has its original contents, which are in `base` if it has been written
+///   since, on another branch of the history (that was then rewound).
+///
+/// Every page in `dirty` or in any [`Image`] of this history is in `base`, as
+/// a page's original contents are saved the first time that it is written.
+/// The memory's shadow has the [`WATCH_CLEAN`] bit set for every byte of a
+/// page that is not in `dirty`, and cleared for every byte of one that is.
 pub(crate) struct History {
+    /// The size in bytes of each page; see [`PageIndex`].
     page_size: usize,
-    /// The contents, when this history began, of each page that has been
-    /// written since.
-    base: TryBTreeMap<usize, Page>,
-    /// The pages of the last checkpoint or restored image.
+    /// The original contents, from when this history began (`History::new`),
+    /// of each page that has been written since, on any branch of the
+    /// history. These never change.
+    base: TryBTreeMap<PageIndex, Page>,
+    /// The image of the last checkpoint or restore: the contents at that
+    /// point of each page that had been written since this history began.
+    /// A page that is not here had its original contents then.
     pages: PageMap,
-    /// The pages written since.
-    dirty: TryBTreeMap<usize, ()>,
+    /// The pages written since the last checkpoint or restore, which the next
+    /// checkpoint copies.
+    dirty: TryBTreeMap<PageIndex, ()>,
 }
 
 impl History {
@@ -283,17 +148,20 @@ impl History {
         }
     }
 
-    fn page_range(&self, index: usize, len: usize) -> Range<usize> {
-        let start = index.saturating_mul(self.page_size).min(len);
+    /// The bytes of page `index` within a memory of `len` bytes, which may be
+    /// fewer than a page, or none.
+    fn page_range(&self, index: PageIndex, len: usize) -> Range<usize> {
+        let start = index.0.saturating_mul(self.page_size).min(len);
         start..start.saturating_add(self.page_size).min(len)
     }
 
     /// A copy of page `index` of `bytes`, padded with zeros.
-    fn copy_page(&self, bytes: &[u8], index: usize) -> Result<Page> {
+    fn copy_page(&self, bytes: &[u8], index: PageIndex) -> Result<Page> {
         new_page(&bytes[self.page_range(index, bytes.len())], self.page_size)
     }
 
-    fn set_clean(&self, memory: &mut dyn Tracked, index: usize, clean: bool) {
+    /// Sets or clears the [`WATCH_CLEAN`] bit of every byte of page `index`.
+    fn set_clean(&self, memory: &mut dyn Tracked, index: PageIndex, clean: bool) {
         let shadow = memory.shadow_mut();
         let range = self.page_range(index, shadow.len());
         for byte in &mut shadow[range] {
@@ -307,7 +175,8 @@ impl History {
 
     /// Notes that `range` is about to be written.
     pub fn write(&mut self, memory: &mut dyn Tracked, range: Range<usize>) -> Result<()> {
-        for index in range.start / self.page_size..range.end.div_ceil(self.page_size) {
+        let pages = range.start / self.page_size..range.end.div_ceil(self.page_size);
+        for index in pages.map(PageIndex) {
             if self.dirty.contains_key(index) {
                 continue;
             }
@@ -341,7 +210,7 @@ impl History {
     /// Restores the memory's contents to `image`, from this history, by writing
     /// the pages that may differ.
     pub fn restore(&mut self, memory: &mut dyn Tracked, image: &Image) -> Result<()> {
-        let changed = PageMap::differences(self.pages.clone(), image.pages.clone())?;
+        let changed = PageMap::differences(&self.pages, &image.pages)?;
         memory.resize(image.len)?;
         // Writing a page that is in both of these is harmless.
         let dirty = self.dirty.iter().map(|(index, ())| index);
@@ -420,40 +289,6 @@ mod tests {
         fn grow(&mut self, by: usize) {
             self.resize(self.bytes.len() + by).unwrap();
         }
-    }
-
-    #[test]
-    fn page_maps() {
-        let page = |b: u8| new_page(&[b], 1).unwrap();
-        let mut a = PageMap::default();
-        a.insert(0, page(1)).unwrap();
-        assert_eq!(a.height, 0);
-        a.insert(17, page(2)).unwrap();
-        let mut b = a.clone();
-        let far = usize::MAX / PAGE;
-        b.insert(far, page(3)).unwrap();
-        b.insert(17, page(4)).unwrap();
-        for (map, index, value) in [
-            (&a, 0, Some(1)),
-            (&a, 1, None),
-            (&a, 17, Some(2)),
-            (&a, far, None),
-            (&b, 0, Some(1)),
-            (&b, 17, Some(4)),
-            (&b, far, Some(3)),
-        ] {
-            assert_eq!(map.get(index).map(|p| p[0]), value);
-        }
-        let differences = |a: &PageMap, b: &PageMap| {
-            PageMap::differences(a.clone(), b.clone())
-                .unwrap()
-                .into_iter()
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(differences(&a, &b), [17, far]);
-        assert_eq!(differences(&b, &a), [17, far]);
-        assert_eq!(differences(&b, &b), [] as [usize; 0]);
-        assert_eq!(differences(&PageMap::default(), &b), [0, 17, far]);
     }
 
     #[test]
@@ -558,7 +393,7 @@ mod tests {
         let mut history = History::new(PAGE, &mut memory);
         memory.store(&mut history, 0, &[1]);
         let first = history.checkpoint(&mut memory).unwrap();
-        let page = Arc::downgrade(first.pages.get(0).unwrap());
+        let page = Arc::downgrade(first.pages.get(PageIndex(0)).unwrap());
         memory.store(&mut history, 0, &[2]);
         let _second = history.checkpoint(&mut memory).unwrap();
         assert!(page.upgrade().is_some());
