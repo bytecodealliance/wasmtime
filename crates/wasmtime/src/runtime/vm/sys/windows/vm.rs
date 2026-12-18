@@ -40,13 +40,11 @@ pub unsafe fn commit_pages(addr: *mut u8, len: usize) -> io::Result<()> {
 }
 
 #[expect(non_camel_case_types, reason = "matching C conventions")]
-#[cfg(feature = "pooling-allocator")]
 pub struct iovec {
     pub iov_base: *mut u8,
     pub iov_len: usize,
 }
 
-#[cfg(feature = "pooling-allocator")]
 pub unsafe fn decommit_pages(iov: &[iovec]) -> io::Result<()> {
     for iov in iov {
         unsafe {

@@ -201,6 +201,43 @@ impl MemoryImage {
         }
     }
 
+    /// Decommits `range` of a linear memory at `base` into which this image is
+    /// mapped, where `vm::decommit_pages` restores the original mapping
+    /// (`DecommitBehavior::RestoreOriginalMapping`).
+    ///
+    /// Restoring the part of `range` that is mapped from this image would
+    /// bring back the image's contents rather than zeros, so that part is
+    /// mapped over with anonymous zero memory instead, and the rest is
+    /// decommitted with `vm::decommit_pages`. Returns the part that was mapped
+    /// over, which is empty if `range` doesn't overlap the image.
+    ///
+    /// The caller must make `range` read/write again afterwards, since
+    /// decommitting doesn't promise to leave it accessible.
+    ///
+    /// # Safety
+    ///
+    /// The caller must exclusively own `range` of the memory at `base`, and
+    /// nothing may hold references into it.
+    pub(crate) unsafe fn discard_at(
+        &self,
+        base: *mut u8,
+        range: Range<HostAlignedByteCount>,
+    ) -> Result<Range<HostAlignedByteCount>> {
+        let image_end = self.linear_memory_offset.checked_add(self.len)?;
+        let overlap = range.start.max(self.linear_memory_offset)..range.end.min(image_end);
+        unsafe {
+            if overlap.start >= overlap.end {
+                decommit_ranges(base, [range.clone()])?;
+                return Ok(range.start..range.start);
+            }
+            decommit_ranges(base, [range.start..overlap.start, overlap.end..range.end])?;
+            let len = overlap.end.checked_sub(overlap.start)?;
+            self.source
+                .remap_as_zeros_at(base.add(overlap.start.byte_count()), len.byte_count())?;
+        }
+        Ok(overlap)
+    }
+
     unsafe fn remap_as_zeros_at(&self, base: *mut u8) -> Result<()> {
         unsafe {
             self.source.remap_as_zeros_at(
@@ -210,6 +247,33 @@ impl MemoryImage {
         }
         Ok(())
     }
+}
+
+/// Decommits each of `ranges` of the memory at `base` that isn't empty, with
+/// one call to `vm::decommit_pages`.
+///
+/// # Safety
+///
+/// As for `vm::decommit_pages`.
+unsafe fn decommit_ranges<const N: usize>(
+    base: *mut u8,
+    ranges: [Range<HostAlignedByteCount>; N],
+) -> Result<()> {
+    let mut iov = ranges.map(|range| vm::iovec {
+        iov_base: unsafe { base.add(range.start.byte_count()).cast() },
+        iov_len: range.end.byte_count() - range.start.byte_count(),
+    });
+    // Leave out empty ranges, such as the part before an image that starts
+    // where the range does, so that nothing is asked to decommit nothing.
+    iov.sort_unstable_by_key(|iov| iov.iov_len == 0);
+    let len = iov.iter().take_while(|iov| iov.iov_len != 0).count();
+    if len == 0 {
+        return Ok(());
+    }
+    unsafe {
+        vm::decommit_pages(&iov[..len])?;
+    }
+    Ok(())
 }
 
 impl ModuleMemoryImages {
@@ -389,8 +453,20 @@ pub struct MemoryImageSlot {
 
     /// Set when a failed `set_heap_limit` may have left pages beyond
     /// `self.accessible` read/write, breaking the invariant documented on
-    /// `dirty`. Such a slot can't be reset, only replaced.
+    /// `dirty`, or a failed `discard` may have left pages in a state that a
+    /// reset doesn't restore. Such a slot can't be reset, only replaced.
     reuse_disallowed: bool,
+
+    /// Whether `discard` mapped anonymous zero memory over part of `image`.
+    ///
+    /// With `DecommitBehavior::RestoreOriginalMapping`, decommitting a page
+    /// that is backed by the image restores the image's contents. That is why
+    /// `discard` maps anonymous memory over those pages instead, but it also
+    /// means that they are no longer backed by the image, so a reset would
+    /// leave them zero rather than restore the image. When this is set the
+    /// reset removes the image instead, as resets do on other platforms, and
+    /// the next instantiation maps it again.
+    image_discarded: bool,
 
     /// The MPK protection key that this slot's stripe was colored with, if the
     /// pooling allocator is striping memory with protection keys.
@@ -438,6 +514,7 @@ impl MemoryImageSlot {
             image: None,
             dirty: false,
             reuse_disallowed: false,
+            image_discarded: false,
             pkey,
         }
     }
@@ -506,6 +583,7 @@ impl MemoryImageSlot {
         memory_tunables: &MemoryTunables<'_>,
     ) -> Result<()> {
         assert!(!self.dirty);
+        debug_assert!(!self.image_discarded);
         assert!(
             initial_size_bytes <= self.static_size,
             "initial_size_bytes <= self.static_size failed: \
@@ -599,8 +677,82 @@ impl MemoryImageSlot {
             // protection key over the image's range, so restore it.
             self.reapply_pkey(image.linear_memory_offset, image.len, true)?;
             self.image = None;
+            self.image_discarded = false;
         }
         Ok(())
+    }
+
+    /// Discards the pages in `offset..offset + len` of linear memory: their
+    /// contents become zero and the physical memory behind them is returned to
+    /// the operating system.
+    ///
+    /// Returns an error if `offset` or `len` is not a multiple of the host page
+    /// size. Panics if the range is not within the accessible part of this
+    /// slot; callers check bounds first.
+    ///
+    /// If the operating system fails to discard the pages then the range is
+    /// left in an unspecified state, and this slot is never reset for reuse.
+    pub(crate) fn discard(&mut self, offset: usize, len: usize) -> Result<()> {
+        let start = HostAlignedByteCount::new(offset)?;
+        let len = HostAlignedByteCount::new(len)?;
+        let end = start.checked_add(len)?;
+        assert!(end <= self.accessible);
+        if len.is_zero() {
+            return Ok(());
+        }
+
+        // If any step below fails then the range may be left partly
+        // decommitted, mapped over or inaccessible, and `image_discarded` may
+        // not say whether the image is still intact. A reset can't be trusted
+        // to restore such a slot, so disallow its reuse as after a failed
+        // `set_heap_limit`: the slot is then replaced rather than reset.
+        if let Err(e) = self.discard_range(start..end) {
+            self.reuse_disallowed = true;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn discard_range(&mut self, range: Range<HostAlignedByteCount>) -> Result<()> {
+        let Range { start, end } = range;
+        let len = end.checked_sub(start)?;
+        match (vm::decommit_behavior(), &self.image) {
+            // Decommitting restores the original mapping, which for the part
+            // of the range backed by the image would bring back the image's
+            // contents rather than zeros, so that part is mapped over with
+            // anonymous zero memory.
+            //
+            // The rest of the range is decommitted with `madvise`, which keeps
+            // its existing mapping and that mapping's protection key. Only the
+            // part mapped over is a fresh mapping that needs the key back.
+            (DecommitBehavior::RestoreOriginalMapping, Some(image)) => {
+                let remapped = unsafe { image.discard_at(self.base.as_mut_ptr(), start..end)? };
+                if remapped.start < remapped.end {
+                    let remapped_len = remapped.end.checked_sub(remapped.start)?;
+                    self.reapply_pkey(remapped.start, remapped_len, true)?;
+                    self.image_discarded = true;
+                }
+            }
+            (DecommitBehavior::RestoreOriginalMapping, None) => unsafe {
+                decommit_ranges(self.base.as_mut_ptr(), [start..end])?;
+            },
+
+            // Decommitting replaces the range with anonymous zero memory,
+            // including any part of it that was mapped from the image, which
+            // is exactly what's wanted here. That replacement is a fresh
+            // `mmap`, so restore this slot's protection key across it.
+            (DecommitBehavior::Zero, _) => {
+                unsafe {
+                    decommit_ranges(self.base.as_mut_ptr(), [start..end])?;
+                }
+                self.reapply_pkey(start, len, true)?;
+            }
+        }
+
+        // Decommitting may leave the range inaccessible, as it does on
+        // Windows, while this memory is still in use, so make it read/write
+        // again. This is an `mprotect`, which keeps the protection key.
+        self.set_protection(start..end, true)
     }
 
     /// Resets this linear memory slot back to a "pristine state".
@@ -634,7 +786,7 @@ impl MemoryImageSlot {
         assert!(self.dirty);
 
         if self.reuse_disallowed {
-            bail!("memory slot is in an unknown state after a failed grow");
+            bail!("memory slot is in an unknown state after a failed grow or discard");
         }
 
         let bytes_resident =
@@ -666,6 +818,12 @@ impl MemoryImageSlot {
                 Ok(0)
             }
             DecommitBehavior::RestoreOriginalMapping => {
+                // If `discard` mapped anonymous memory over part of the image
+                // then the image is no longer intact, so remove it. The next
+                // instantiation maps it again.
+                if self.image_discarded {
+                    self.remove_image()?;
+                }
                 let bytes_resident =
                     unsafe { self.reset_with_original_mapping(pagemap, keep_resident, decommit) };
                 Ok(bytes_resident)
@@ -863,6 +1021,7 @@ impl MemoryImageSlot {
         self.reapply_pkey(HostAlignedByteCount::ZERO, static_size, false)?;
 
         self.image = None;
+        self.image_discarded = false;
         self.accessible = HostAlignedByteCount::ZERO;
 
         Ok(())
@@ -1137,6 +1296,76 @@ mod test {
             .unwrap();
         let slice = unsafe { mmap.slice(0..65536) };
         assert_eq!(&[1, 2, 3, 4], &slice[page_size..][..4]);
+    }
+
+    #[test]
+    fn discard_over_image() {
+        let page_size = host_page_size();
+        let ty = dummy_memory();
+        let tunables = Tunables {
+            memory_reservation: 4 << 30,
+            ..Tunables::default_miri()
+        };
+        let tunables = MemoryTunables::new(&tunables, MemoryKind::LinearMemory);
+        let mmap = mmap_4mib_inaccessible();
+        let mut memfd = MemoryImageSlot::create(
+            mmap.zero_offset(),
+            HostAlignedByteCount::ZERO,
+            4 << 20,
+            None,
+        );
+
+        // A two-page image starting at the second page.
+        let mut data = vec![0; page_size + 4];
+        data[..4].copy_from_slice(&[1, 2, 3, 4]);
+        data[page_size..].copy_from_slice(&[5, 6, 7, 8]);
+        let image = Arc::new(create_memfd_with_data(page_size, &data).unwrap());
+
+        for keep_resident in [0, page_size, 4 * page_size] {
+            let keep_resident = HostAlignedByteCount::new(keep_resident).unwrap();
+            memfd
+                .instantiate(64 << 10, Some(&image), &ty, &tunables)
+                .unwrap();
+            assert!(memfd.has_image());
+            unsafe {
+                with_slice_mut(&mmap, 0..65536, move |slice| {
+                    assert_eq!(&[1, 2, 3, 4], &slice[page_size..][..4]);
+                    assert_eq!(&[5, 6, 7, 8], &slice[2 * page_size..][..4]);
+                    slice[..4 * page_size].fill(9);
+                });
+            }
+
+            // Discard the page before the image and the image's first page:
+            // both must read back as zero, not as the image's contents.
+            memfd.discard(0, 2 * page_size).unwrap();
+            let slice = unsafe { mmap.slice(0..65536) };
+            assert!(slice[..2 * page_size].iter().all(|b| *b == 0));
+            assert!(slice[2 * page_size..4 * page_size].iter().all(|b| *b == 9));
+
+            // Discard the image's second page and the page after it.
+            memfd.discard(2 * page_size, 2 * page_size).unwrap();
+            let slice = unsafe { mmap.slice(0..65536) };
+            assert!(slice[..4 * page_size].iter().all(|b| *b == 0));
+
+            // Resetting the slot removes the image and leaves only zeros.
+            memfd
+                .clear_and_remain_ready(None, keep_resident, decommit)
+                .unwrap();
+            assert!(!memfd.has_image());
+            let slice = unsafe { mmap.slice(0..65536) };
+            assert!(slice[..4 * page_size].iter().all(|b| *b == 0));
+        }
+
+        // The next instantiation maps the image again.
+        memfd
+            .instantiate(64 << 10, Some(&image), &ty, &tunables)
+            .unwrap();
+        assert!(memfd.has_image());
+        let slice = unsafe { mmap.slice(0..65536) };
+        assert_eq!(&[0, 0, 0, 0], &slice[..4]);
+        assert_eq!(&[1, 2, 3, 4], &slice[page_size..][..4]);
+        assert_eq!(&[5, 6, 7, 8], &slice[2 * page_size..][..4]);
+        assert!(slice[3 * page_size..].iter().all(|b| *b == 0));
     }
 
     #[test]
