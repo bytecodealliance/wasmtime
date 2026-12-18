@@ -212,11 +212,16 @@ pub enum PkhOp {
     Pkhtb,
 }
 
-/// `pkhbt rd, rn, rm` / `pkhtb rd, rn, rm, asr #32` -- PKHBT/PKHTB, encoding A1.
+/// `pkhbt rd, rn, rm, lsl #shift` / `pkhtb rd, rn, rm, asr #shift` --
+/// PKHBT/PKHTB, encodings A1 and T1.
 ///
-/// Pack halfword: `pkhbt` takes the bottom halfword from `rn` and the top halfword from `rm`;
-/// `pkhtb` takes the top halfword from `rn` and the bottom halfword from `rm ASR #32`, i.e. the
-/// sign of `rm` replicated (the encoding's shift field is 0 in both cases).
+/// Pack halfword: `pkhbt` takes the bottom halfword from `rn` and the top
+/// halfword from `rm` shifted left by `shift`; `pkhtb` takes the top halfword
+/// from `rn` and the bottom halfword from `rm` shifted right arithmetically by
+/// `shift`.
+///
+/// `shift` is the 5-bit shift amount field: 0 to 31 for `pkhbt`, and 1 to 31
+/// for `pkhtb`, where 0 means `asr #32` (the sign of `rm` replicated).
 #[derive(Clone, Copy, Debug)]
 pub struct Pkh {
     /// The operation.
@@ -227,25 +232,39 @@ pub struct Pkh {
     pub rn: Gpr,
     /// The second operand.
     pub rm: Gpr,
+    /// The shift amount field for `rm` (`lsl` for `pkhbt`, `asr` for `pkhtb`).
+    pub shift: u8,
 }
 
 impl Pkh {
     /// encoding A1.
     fn a1(&self) -> u32 {
+        debug_assert!(self.shift < 32);
         let template = match self.op {
             PkhOp::Pkhbt => 0x0680_0010,
             PkhOp::Pkhtb => 0x0680_0050,
         };
-        COND_AL | template | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
+        COND_AL
+            | template
+            | (self.rn.bits() << 16)
+            | (self.rd.bits() << 12)
+            | (u32::from(self.shift) << 7)
+            | self.rm.bits()
     }
 }
 impl Pkh {
-    /// encoding T1 (no shift: `pkhtb` then means `asr #32`).
+    /// encoding T1.
     fn t1(&self) -> Thumb {
+        debug_assert!(self.shift < 32);
         let tb = u32::from(self.op == PkhOp::Pkhtb);
+        let shift = u32::from(self.shift);
         wide(
             0xeac0 | self.rn.bits(),
-            (self.rd.bits() << 8) | (tb << 5) | self.rm.bits(),
+            ((shift >> 2) << 12)
+                | (self.rd.bits() << 8)
+                | ((shift & 3) << 6)
+                | (tb << 5)
+                | self.rm.bits(),
         )
     }
 }

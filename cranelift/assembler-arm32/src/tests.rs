@@ -696,8 +696,29 @@ fn bit_manipulation() {
             rd: r(1),
             rn: r(2),
             rm: r(3),
+            shift: 0,
         },
         "pkhbt r1, r2, r3",
+    );
+    check(
+        Pkh {
+            op: PkhOp::Pkhbt,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 16,
+        },
+        "pkhbt r1, r2, r3, lsl #0x10",
+    );
+    check(
+        Pkh {
+            op: PkhOp::Pkhbt,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 31,
+        },
+        "pkhbt r1, r2, r3, lsl #0x1f",
     );
     check(
         Pkh {
@@ -705,8 +726,29 @@ fn bit_manipulation() {
             rd: r(1),
             rn: r(2),
             rm: r(3),
+            shift: 0,
         },
         "pkhtb r1, r2, r3, asr #0x20",
+    );
+    check(
+        Pkh {
+            op: PkhOp::Pkhtb,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 16,
+        },
+        "pkhtb r1, r2, r3, asr #0x10",
+    );
+    check(
+        Pkh {
+            op: PkhOp::Pkhtb,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 1,
+        },
+        "pkhtb r1, r2, r3, asr #1",
     );
     check(
         Sel {
@@ -2070,8 +2112,29 @@ fn t32_bits() {
             rd: r(1),
             rn: r(2),
             rm: r(3),
+            shift: 0,
         },
         "pkhbt r1, r2, r3",
+    );
+    ct(
+        Pkh {
+            op: PkhOp::Pkhbt,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 16,
+        },
+        "pkhbt r1, r2, r3, lsl #0x10",
+    );
+    ct(
+        Pkh {
+            op: PkhOp::Pkhbt,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 31,
+        },
+        "pkhbt r1, r2, r3, lsl #0x1f",
     );
     ct(
         Pkh {
@@ -2079,8 +2142,29 @@ fn t32_bits() {
             rd: r(1),
             rn: r(2),
             rm: r(3),
+            shift: 0,
         },
         "pkhtb r1, r2, r3, asr #0x20",
+    );
+    ct(
+        Pkh {
+            op: PkhOp::Pkhtb,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 16,
+        },
+        "pkhtb r1, r2, r3, asr #0x10",
+    );
+    ct(
+        Pkh {
+            op: PkhOp::Pkhtb,
+            rd: r(1),
+            rn: r(2),
+            rm: r(3),
+            shift: 1,
+        },
+        "pkhtb r1, r2, r3, asr #1",
     );
     ct(
         Sel {
