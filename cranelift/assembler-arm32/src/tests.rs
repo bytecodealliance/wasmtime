@@ -1755,11 +1755,11 @@ fn t32_loads_and_stores() {
     ct(
         LdmStm {
             load: true,
-            rn: r(1),
+            rn: r(2),
             writeback: true,
             reg_list: 0x8003,
         },
-        "ldm.w r1!, {r0, r1, pc}",
+        "ldm.w r2!, {r0, r1, pc}",
     );
     ct(
         LdmStm {
