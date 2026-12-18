@@ -4516,6 +4516,8 @@ name = "wasmtime-internal-explorer"
 version = "53.0.0-dev"
 dependencies = [
  "capstone",
+ "object 0.41.1",
+ "postcard",
  "serde",
  "serde_derive",
  "serde_json",

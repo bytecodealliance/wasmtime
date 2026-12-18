@@ -6,6 +6,7 @@
 //! > be aware that your usage of this crate is not supported.
 
 use capstone::arch::BuildsCapstone;
+use object::{Endianness, Object, ObjectSection, read::elf::ElfFile64};
 use serde_derive::Serialize;
 use std::{
     collections::HashMap,
@@ -15,7 +16,10 @@ use std::{
     str::FromStr,
 };
 use wasmtime::{ModuleFunction, Result, ToWasmtimeResult as _};
-use wasmtime_environ::{demangle_function_name, wasmparser};
+use wasmtime_environ::{
+    CompiledFunctionsTable, CompiledModuleInfo, FuncKey, ModuleTypes,
+    component::ComponentArtifacts, demangle_function_name, iterate_address_map, obj, wasmparser,
+};
 
 pub fn generate(
     config: &wasmtime::Config,
@@ -143,54 +147,75 @@ struct AnnotatedInstruction {
     operands: Option<String>,
 }
 
-enum CompilationArtifact {
-    Module(wasmtime::Module),
-    Component(wasmtime::component::Component),
+fn module_functions<'a>(
+    info: &'a CompiledModuleInfo,
+    table: &'a CompiledFunctionsTable,
+    names: &'a [u8],
+) -> impl Iterator<Item = ModuleFunction> + 'a {
+    let module = info.module.module_index;
+    info.module.defined_func_indices().map(move |defined| {
+        let key = FuncKey::DefinedWasmFunction(module, defined);
+        let loc = table.func_loc(key).unwrap();
+        let index = info.module.func_index(defined);
+        let name = info
+            .func_names
+            .binary_search_by_key(&index, |name| name.idx)
+            .ok()
+            .map(|i| {
+                let name = &info.func_names[i];
+                let bytes = &names[name.offset as usize..][..name.len as usize];
+                std::str::from_utf8(bytes).unwrap().to_owned()
+            });
+        ModuleFunction {
+            module,
+            index,
+            name,
+            offset: loc.start as usize,
+            len: loc.length as usize,
+        }
+    })
 }
 
-impl CompilationArtifact {
-    fn text(&self) -> &[u8] {
-        match self {
-            CompilationArtifact::Module(module) => module.text(),
-            CompilationArtifact::Component(component) => component.text(),
-        }
-    }
-    fn address_map(&self) -> Option<Box<dyn Iterator<Item = (usize, Option<u32>)> + '_>> {
-        match self {
-            CompilationArtifact::Module(module) => module
-                .address_map()
-                .map(|i| Box::new(i) as Box<dyn Iterator<Item = _>>),
-            CompilationArtifact::Component(component) => component
-                .address_map()
-                .map(|i| Box::new(i) as Box<dyn Iterator<Item = _>>),
-        }
-    }
-    fn functions(&self) -> Box<dyn Iterator<Item = ModuleFunction> + '_> {
-        match self {
-            CompilationArtifact::Module(module) => Box::new(module.functions()),
-            CompilationArtifact::Component(component) => Box::new(component.functions()),
-        }
-    }
-}
 fn annotate_asm(
     config: &wasmtime::Config,
     target: &target_lexicon::Triple,
     wasm: &[u8],
 ) -> Result<AnnotatedAsm> {
     let engine = wasmtime::Engine::new(config)?;
-    let artifact = if wasmparser::Parser::is_component(wasm) {
-        CompilationArtifact::Component(wasmtime::component::Component::new(&engine, wasm)?)
+    let is_component = wasmparser::Parser::is_component(wasm);
+    let artifact = if is_component {
+        engine.precompile_component(wasm)?
     } else {
-        CompilationArtifact::Module(wasmtime::Module::new(&engine, wasm)?)
+        engine.precompile_module(wasm)?
     };
-
-    let text = artifact.text();
-    let address_map: Vec<_> = artifact
-        .address_map()
+    let elf = ElfFile64::<Endianness>::parse(artifact.as_slice())?;
+    let section_data = |name| {
+        elf.section_by_name(name)
+            .map(|section| section.data())
+            .transpose()
+    };
+    let text = section_data(".text")?.unwrap_or_default();
+    let names = section_data(obj::ELF_NAME_DATA)?.unwrap_or_default();
+    let info = section_data(obj::ELF_WASMTIME_INFO)?
+        .ok_or_else(|| wasmtime::format_err!("missing compilation metadata"))?;
+    let functions: Vec<_> = if is_component {
+        let artifacts: ComponentArtifacts = postcard::from_bytes(info)?;
+        artifacts
+            .static_modules
+            .values()
+            .flat_map(|info| module_functions(info, &artifacts.table, names))
+            .collect()
+    } else {
+        let (info, table, _): (CompiledModuleInfo, CompiledFunctionsTable, ModuleTypes) =
+            postcard::from_bytes(info)?;
+        module_functions(&info, &table, names).collect()
+    };
+    let address_map = section_data(obj::ELF_WASMTIME_ADDRMAP)?
+        .and_then(iterate_address_map)
         .ok_or_else(|| wasmtime::format_err!("address maps must be enabled in the config"))?
-        .collect();
+        .map(|(offset, pos)| (offset as usize, pos.file_offset()));
 
-    let mut address_map_iter = address_map.into_iter().peekable();
+    let mut address_map_iter = address_map.peekable();
     let mut current_entry = address_map_iter.next();
     let mut wasm_offset_for_address = |start: usize, address: u32| -> Option<WasmOffset> {
         // Consume any entries that happened before the current function for the
@@ -209,8 +234,8 @@ fn annotate_asm(
         current_entry.and_then(|entry| entry.1.map(WasmOffset))
     };
 
-    let functions = artifact
-        .functions()
+    let functions = functions
+        .into_iter()
         .map(|function| {
             let body = &text[function.offset..][..function.len];
 
@@ -394,6 +419,43 @@ fn parse_clif_filename(file_name: &str) -> Option<(u32, u32)> {
 mod tests {
     use super::{ClifFiles, parse_clif_filename};
     use tempfile::tempdir;
+
+    #[cfg(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "s390x",
+        target_arch = "x86_64"
+    ))]
+    #[test]
+    fn explores_non_native_target() {
+        use target_lexicon::{OperatingSystem, Triple};
+
+        let mut target = Triple::host();
+        target.operating_system = if target.operating_system == OperatingSystem::Linux {
+            OperatingSystem::Freebsd
+        } else {
+            OperatingSystem::Linux
+        };
+        let mut config = wasmtime::Config::new();
+        config.target(&target.to_string()).unwrap();
+        for wat in [
+            r#"(module (func $"test function" (result i32) i32.const 42))"#,
+            r#"(component (core module (func $"test function" (result i32) i32.const 42)))"#,
+        ] {
+            let wasm = wat::parse_str(wat).unwrap();
+            let asm = super::annotate_asm(&config, &target, &wasm).unwrap();
+            let [function] = asm.functions.as_slice() else {
+                panic!("expected one function");
+            };
+            assert_eq!(function.name.as_deref(), Some("test function"));
+            assert!(
+                function
+                    .instructions
+                    .iter()
+                    .any(|inst| inst.wasm_offset.is_some())
+            );
+        }
+    }
 
     #[test]
     fn parses_clif_filenames_for_modules_and_components() {
