@@ -57,6 +57,28 @@ define_ids! {
     RecordedCall;
 }
 
+macro_rules! define_positions {
+    ($($(#[$attr:meta])* $name:ident;)*) => {
+        $(
+            $(#[$attr])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            pub(super) struct $name(u32);
+            wasmtime_environ::entity_impl!($name);
+        )*
+    };
+}
+
+define_positions! {
+    /// The position of a memory in the order in which memories were created
+    /// (see `Entities::order`): a dense index, which is the same in every
+    /// replay of a trace.
+    MemoryPosition;
+    /// Like [`MemoryPosition`], for tables.
+    TablePosition;
+    /// Like [`MemoryPosition`], for globals.
+    GlobalPosition;
+}
+
 codec::byte_enum! {
     /// The kind of an object ID.
     pub(super) enum IdKind("kind of object ID") {

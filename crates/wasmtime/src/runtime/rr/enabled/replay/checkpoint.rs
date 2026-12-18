@@ -48,13 +48,15 @@ use super::image::Image;
 use super::*;
 use crate::runtime::vm::RrSegments;
 use alloc::sync::Weak;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use objects::{Entities, EntityId, RecordedInstance};
+use objects::{
+    Entities, EntityId, GlobalPosition, MemoryPosition, RecordedInstance, TablePosition,
+};
+use wasmtime_environ::EntityRef;
+use wasmtime_environ::collections::TryPrimaryMap;
 
 /// The checkpoints of a replay.
+#[derive(Default)]
 pub(super) struct Checkpoints {
-    /// Identifies this replay.
-    replay: usize,
     /// Which activations each live checkpoint can restore.
     live: TryVec<(Weak<()>, TryVec<Serial>)>,
     /// Finished activations that a live checkpoint can restore.
@@ -66,17 +68,18 @@ pub(super) struct Checkpoints {
 }
 
 /// The initial state of each object of each kind, by its position in the order
-/// in which they were created (see `Entities::order`), or `None` for objects
-/// that were created before the first checkpoint, which replay can never be
-/// rewound to before.
+/// in which objects of the kind were created (see `Entities::order`), or
+/// `None` for objects that were created before the first checkpoint, which
+/// replay can never be rewound to before. Objects are pushed as they are
+/// created, so every object has an entry.
 #[derive(Default)]
 struct Initial {
-    memories: TryVec<Option<Image>>,
+    memories: TryPrimaryMap<MemoryPosition, Option<Image>>,
     /// The raw bytes of each table's elements.
-    tables: TryVec<Option<TryVec<u8>>>,
+    tables: TryPrimaryMap<TablePosition, Option<TryVec<u8>>>,
     /// The raw value of each global.
-    globals: TryVec<Option<[u8; 16]>>,
-    instances: TryVec<Option<InitialInstance>>,
+    globals: TryPrimaryMap<GlobalPosition, Option<[u8; 16]>>,
+    instances: TryPrimaryMap<RecordedInstance, Option<InitialInstance>>,
 }
 
 /// The initial state of an instance, apart from that of the memories, tables,
@@ -88,23 +91,13 @@ struct InitialInstance {
 }
 
 /// The initial state of the object at `index` in `states`.
-fn initial_state<T>(states: &TryVec<Option<T>>, index: usize) -> Result<&T> {
-    match states.get(index) {
+fn initial_state<K: EntityRef, T>(
+    states: &TryPrimaryMap<K, Option<T>>,
+    index: usize,
+) -> Result<&T> {
+    match states.get(K::new(index)) {
         Some(Some(state)) => Ok(state),
         _ => crate::bail_bug!("object created after a checkpoint has no initial state"),
-    }
-}
-
-impl Default for Checkpoints {
-    fn default() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        Checkpoints {
-            replay: NEXT.fetch_add(1, Ordering::Relaxed),
-            live: TryVec::new(),
-            retired: TryVec::new(),
-            started: false,
-            initial: Initial::default(),
-        }
     }
 }
 
@@ -126,7 +119,8 @@ impl Checkpoints {
 ///
 /// See [`Replay::checkpoint`] and [`Replay::restore`].
 pub struct Checkpoint {
-    replay: usize,
+    /// The store of the replay that took this checkpoint.
+    store: crate::store::StoreId,
     _live: Arc<()>,
     offset: usize,
     next_module: RecordedModule,
@@ -198,7 +192,7 @@ impl Replay {
             .live
             .push((Arc::downgrade(&live), serials))?;
         Ok(Checkpoint {
-            replay: self.checkpoints.replay,
+            store: self.store.as_context().0.id(),
             _live: live,
             offset: self.replaying().offset,
             next_module: self.next_module,
@@ -221,7 +215,7 @@ impl Replay {
     /// left unchanged. Frame handles and unrooted references become invalid.
     pub fn restore(&mut self, checkpoint: &Checkpoint) -> Result<()> {
         ensure!(
-            checkpoint.replay == self.checkpoints.replay,
+            checkpoint.store == self.store.as_context().0.id(),
             "checkpoint belongs to a different replay"
         );
         self.failed = true;

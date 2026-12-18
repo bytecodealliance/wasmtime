@@ -109,6 +109,26 @@ struct VMDrcHeapDataCell {
 }
 
 impl VMDrcHeapDataCell {
+    /// Replaces this data with a copy of `other`'s, for record/replay
+    /// checkpoints.
+    #[cfg(feature = "rr")]
+    fn rr_copy_from(&mut self, other: &Self) {
+        // SAFETY: `inner` is valid to read from.
+        let VMDrcHeapData {
+            over_approximated_stack_roots,
+            current_over_approximated_stack_roots_len,
+            over_approximated_stack_roots_len_after_last_gc,
+        } = unsafe { &*other.inner.get() };
+        *self.inner.get_mut() = VMDrcHeapData {
+            over_approximated_stack_roots: over_approximated_stack_roots
+                .as_ref()
+                .map(|r| r.unchecked_copy()),
+            current_over_approximated_stack_roots_len: *current_over_approximated_stack_roots_len,
+            over_approximated_stack_roots_len_after_last_gc:
+                *over_approximated_stack_roots_len_after_last_gc,
+        };
+    }
+
     fn over_approximated_stack_roots(&self) -> Option<VMGcRef> {
         // Safety: `inner` is valid to read from.
         unsafe {
@@ -156,18 +176,14 @@ impl VMDrcHeapDataCell {
 }
 
 /// A deferred reference-counting (DRC) heap.
+///
+/// Its state is split between the heap's own storage, scratch space, and
+/// `state`, all of the rest that the heap's contents depend on, which a
+/// record/replay checkpoint saves along with the storage's bytes. The heap
+/// dereferences to its state, so its fields are accessed as the heap's own.
 struct DrcHeap {
     /// For every type that we have allocated in this heap, how do we trace it?
     trace_infos: TraceInfos,
-
-    /// Count of how many no-gc scopes we are currently within.
-    no_gc_count: u64,
-
-    /// The head of the over-approximated-stack-roots list.
-    ///
-    /// Note that this is exposed directly to compiled Wasm code through the
-    /// vmctx, so must not move.
-    vmctx_data: Box<VMDrcHeapDataCell>,
 
     /// The storage for the GC heap itself.
     memory: Option<crate::vm::Memory>,
@@ -179,27 +195,78 @@ struct DrcHeap {
     /// memory is taken and updated when the memory is replaced.
     vmmemory: Option<VMMemoryDefinition>,
 
-    /// A free list describing which ranges of the heap are available for use.
-    free_list: Option<FreeList>,
-
     /// Allocations used during tracing, temporarily removed from `self` for
     /// easier borrow-checker management.
     tracing_allocs: Option<TracingAllocs>,
+
+    /// The rest of the heap's state.
+    state: DrcHeapState,
+}
+
+/// The state of a [`DrcHeap`] other than its storage, its scratch space for
+/// tracing (which is empty between collections), and its trace infos (which
+/// only grow, as the heap allocates objects of new types, so that a heap from
+/// an earlier checkpoint never needs any that are gone).
+struct DrcHeapState {
+    /// Count of how many no-gc scopes we are currently within.
+    no_gc_count: u64,
+
+    /// The head of the over-approximated-stack-roots list.
+    ///
+    /// Note that this is exposed directly to compiled Wasm code through the
+    /// vmctx, so must not move.
+    vmctx_data: Box<VMDrcHeapDataCell>,
+
+    /// A free list describing which ranges of the heap are available for use.
+    free_list: Option<FreeList>,
 
     /// Running total of bytes currently allocated (live objects) in this heap.
     allocated_bytes: usize,
 }
 
-/// A DRC heap's state other than its memory's bytes, for record/replay
-/// checkpoints.
+impl Deref for DrcHeap {
+    type Target = DrcHeapState;
+
+    fn deref(&self) -> &DrcHeapState {
+        &self.state
+    }
+}
+
+impl DerefMut for DrcHeap {
+    fn deref_mut(&mut self) -> &mut DrcHeapState {
+        &mut self.state
+    }
+}
+
 #[cfg(feature = "rr")]
-struct DrcSaved {
-    no_gc_count: u64,
-    free_list: Option<FreeList>,
-    allocated_bytes: usize,
-    stack_roots: Option<VMGcRef>,
-    stack_roots_len: u32,
-    stack_roots_len_after_last_gc: u32,
+impl DrcHeapState {
+    /// A copy of this state, for a record/replay checkpoint.
+    fn rr_copy(&self) -> Result<Self> {
+        let mut copy = DrcHeapState {
+            no_gc_count: 0,
+            vmctx_data: try_new::<Box<_>>(VMDrcHeapDataCell::default())?,
+            free_list: None,
+            allocated_bytes: 0,
+        };
+        copy.rr_copy_from(self);
+        Ok(copy)
+    }
+
+    /// Replaces this state with a copy of `other`, in place, as compiled code
+    /// holds a pointer to `vmctx_data`.
+    fn rr_copy_from(&mut self, other: &Self) {
+        // Every field is copied: this fails to compile if one is added.
+        let DrcHeapState {
+            no_gc_count,
+            vmctx_data,
+            free_list,
+            allocated_bytes,
+        } = self;
+        *no_gc_count = other.no_gc_count;
+        vmctx_data.rr_copy_from(&other.vmctx_data);
+        *free_list = other.free_list.clone();
+        *allocated_bytes = other.allocated_bytes;
+    }
 }
 
 struct TracingAllocs {
@@ -226,17 +293,19 @@ impl DrcHeap {
         log::trace!("allocating new DRC heap");
         Ok(Self {
             trace_infos: TraceInfos::new(),
-            no_gc_count: 0,
-            vmctx_data: Box::default(),
             memory: None,
             vmmemory: None,
-            free_list: None,
             tracing_allocs: Some(TracingAllocs {
                 dec_ref_stack: Vec::with_capacity(1),
                 large_array_dec_ref_stack: Vec::with_capacity(1),
                 to_dealloc: Vec::with_capacity(1),
             }),
-            allocated_bytes: 0,
+            state: DrcHeapState {
+                no_gc_count: 0,
+                vmctx_data: Box::default(),
+                free_list: None,
+                allocated_bytes: 0,
+            },
         })
     }
 
@@ -715,10 +784,9 @@ impl DrcHeap {
             self.process_dec_ref_stack(trace_state)?;
         }
 
+        let len = self.vmctx_data.current_over_approximated_stack_roots_len();
         self.vmctx_data
-            .set_over_approximated_stack_roots_len_after_last_gc(
-                self.vmctx_data.current_over_approximated_stack_roots_len(),
-            );
+            .set_over_approximated_stack_roots_len_after_last_gc(len);
 
         log::trace!("Done sweeping");
 
@@ -916,14 +984,17 @@ unsafe impl GcHeap for DrcHeap {
         assert!(self.is_attached());
 
         let DrcHeap {
-            no_gc_count,
-            vmctx_data,
-            free_list,
             tracing_allocs,
             memory,
             vmmemory,
-            allocated_bytes,
             trace_infos,
+            state:
+                DrcHeapState {
+                    no_gc_count,
+                    vmctx_data,
+                    free_list,
+                    allocated_bytes,
+                },
         } = self;
 
         *no_gc_count = 0;
@@ -1233,33 +1304,28 @@ unsafe impl GcHeap for DrcHeap {
 
     #[cfg(feature = "rr")]
     fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>> {
-        Ok(try_new::<Box<_>>(DrcSaved {
-            no_gc_count: self.no_gc_count,
-            free_list: self.free_list.clone(),
-            allocated_bytes: self.allocated_bytes,
-            stack_roots: self.vmctx_data.over_approximated_stack_roots(),
-            stack_roots_len: self.vmctx_data.current_over_approximated_stack_roots_len(),
-            stack_roots_len_after_last_gc: self
-                .vmctx_data
-                .over_approximated_stack_roots_len_after_last_gc(),
-        })?)
+        let DrcHeap {
+            // The checkpoint copies the storage's bytes itself.
+            memory: _,
+            vmmemory: _,
+            // This is empty between collections.
+            tracing_allocs: _,
+            // These only grow (see `DrcHeapState`).
+            trace_infos: _,
+            state,
+        } = self;
+        Ok(try_new::<Box<_>>(state.rr_copy()?)?)
     }
 
     #[cfg(feature = "rr")]
     fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync), len: usize) -> Result<()> {
         let saved = saved
-            .downcast_ref::<DrcSaved>()
+            .downcast_ref::<DrcHeapState>()
             .ok_or_else(|| format_err!("GC heap checkpoint from another collector"))?;
         let memory = self.memory.as_mut().unwrap();
         memory.rr_resize(len)?;
         self.vmmemory = Some(memory.vmmemory());
-        self.no_gc_count = saved.no_gc_count;
-        self.free_list = saved.free_list.clone();
-        self.allocated_bytes = saved.allocated_bytes;
-        let data = self.vmctx_data.inner.get_mut();
-        data.over_approximated_stack_roots = saved.stack_roots.as_ref().map(|r| r.unchecked_copy());
-        data.current_over_approximated_stack_roots_len = saved.stack_roots_len;
-        data.over_approximated_stack_roots_len_after_last_gc = saved.stack_roots_len_after_last_gc;
+        self.state.rr_copy_from(saved);
         Ok(())
     }
 

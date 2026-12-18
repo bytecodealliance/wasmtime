@@ -20,7 +20,13 @@ use crate::runtime::vm::{
 };
 use crate::{Engine, bail_bug, prelude::*};
 use core::{
-    alloc::Layout, any::Any, mem, num::NonZeroU32, ptr::NonNull, sync::atomic::AtomicUsize,
+    alloc::Layout,
+    any::Any,
+    mem,
+    num::NonZeroU32,
+    ops::{Deref, DerefMut},
+    ptr::NonNull,
+    sync::atomic::AtomicUsize,
 };
 use wasmtime_environ::copying::{
     ALIGN, ARRAY_LENGTH_OFFSET, CopyingTypeLayouts, HEADER_COPIED_BIT, HEADER_SIZE, InlineTraceInfo,
@@ -186,6 +192,21 @@ struct VMCopyingHeapDataCell {
 }
 
 impl VMCopyingHeapDataCell {
+    /// Replaces this data with a copy of `other`'s, for record/replay
+    /// checkpoints.
+    #[cfg(feature = "rr")]
+    fn rr_copy_from(&mut self, other: &Self) {
+        // SAFETY: `inner` is valid to read from.
+        let VMCopyingHeapData {
+            bump_ptr,
+            active_space_end,
+        } = unsafe { &*other.inner.get() };
+        *self.inner.get_mut() = VMCopyingHeapData {
+            bump_ptr: *bump_ptr,
+            active_space_end: *active_space_end,
+        };
+    }
+
     fn bump_ptr(&self) -> u32 {
         // Safety: `inner` is valid to read from.
         unsafe { (*self.inner.get()).bump_ptr }
@@ -235,12 +256,14 @@ fn round_down_heap_capacity(current_length: usize) -> u32 {
 }
 
 /// A copying (semi-space) heap.
+///
+/// Its state is split between the heap's own storage, and `state`, all of
+/// the rest that the heap's contents depend on, which a record/replay
+/// checkpoint saves along with the storage's bytes. The heap dereferences to
+/// its state, so its fields are accessed as the heap's own.
 struct CopyingHeap {
     /// For every type that we have allocated in this heap, how do we trace it?
     trace_infos: TraceInfos,
-
-    /// Count of how many no-gc scopes we are currently within.
-    no_gc_count: u64,
 
     /// The storage for the GC heap itself.
     memory: Option<crate::vm::Memory>,
@@ -251,6 +274,17 @@ struct CopyingHeap {
     /// Must be updated and kept in sync with `self.memory`, cleared when the
     /// memory is taken and updated when the memory is replaced.
     vmmemory: Option<VMMemoryDefinition>,
+
+    /// The rest of the heap's state.
+    state: CopyingHeapState,
+}
+
+/// The state of a [`CopyingHeap`] other than its storage, and other than its
+/// trace infos (which only grow, as the heap allocates objects of new types,
+/// so that a heap from an earlier checkpoint never needs any that are gone).
+struct CopyingHeapState {
+    /// Count of how many no-gc scopes we are currently within.
+    no_gc_count: u64,
 
     /// JIT-accessible allocation state: bump pointer and active-space end.
     ///
@@ -289,29 +323,26 @@ struct CopyingHeap {
     idle_extern_ref_set_head: Option<VMExternRef>,
 }
 
-/// A copying heap's state other than its memory's bytes, for record/replay
-/// checkpoints.
-#[cfg(feature = "rr")]
-struct CopyingSaved {
-    no_gc_count: u64,
-    bump_ptr: u32,
-    active_space_end: u32,
-    active_space_start: u32,
-    idle_space_start: u32,
-    idle_space_end: u32,
-    worklist_ptr: u32,
-    active_extern_ref_set_head: Option<VMExternRef>,
-    idle_extern_ref_set_head: Option<VMExternRef>,
+impl Deref for CopyingHeap {
+    type Target = CopyingHeapState;
+
+    fn deref(&self) -> &CopyingHeapState {
+        &self.state
+    }
 }
 
-impl CopyingHeap {
-    fn new() -> Result<Self> {
-        log::trace!("allocating new copying heap");
-        Ok(Self {
-            trace_infos: TraceInfos::new(),
+impl DerefMut for CopyingHeap {
+    fn deref_mut(&mut self) -> &mut CopyingHeapState {
+        &mut self.state
+    }
+}
+
+#[cfg(feature = "rr")]
+impl CopyingHeapState {
+    /// A copy of this state, for a record/replay checkpoint.
+    fn rr_copy(&self) -> Self {
+        let mut copy = CopyingHeapState {
             no_gc_count: 0,
-            memory: None,
-            vmmemory: None,
             vmctx_data: VMCopyingHeapDataCell::default(),
             active_space_start: 0,
             idle_space_start: 0,
@@ -319,6 +350,59 @@ impl CopyingHeap {
             worklist_ptr: 0,
             active_extern_ref_set_head: None,
             idle_extern_ref_set_head: None,
+        };
+        copy.rr_copy_from(self);
+        copy
+    }
+
+    /// Replaces this state with a copy of `other`, in place, as compiled code
+    /// holds a pointer to `vmctx_data`.
+    fn rr_copy_from(&mut self, other: &Self) {
+        // Every field is copied: this fails to compile if one is added.
+        let CopyingHeapState {
+            no_gc_count,
+            vmctx_data,
+            active_space_start,
+            idle_space_start,
+            idle_space_end,
+            worklist_ptr,
+            active_extern_ref_set_head,
+            idle_extern_ref_set_head,
+        } = self;
+        *no_gc_count = other.no_gc_count;
+        vmctx_data.rr_copy_from(&other.vmctx_data);
+        *active_space_start = other.active_space_start;
+        *idle_space_start = other.idle_space_start;
+        *idle_space_end = other.idle_space_end;
+        *worklist_ptr = other.worklist_ptr;
+        *active_extern_ref_set_head = other
+            .active_extern_ref_set_head
+            .as_ref()
+            .map(|r| r.unchecked_copy());
+        *idle_extern_ref_set_head = other
+            .idle_extern_ref_set_head
+            .as_ref()
+            .map(|r| r.unchecked_copy());
+    }
+}
+
+impl CopyingHeap {
+    fn new() -> Result<Self> {
+        log::trace!("allocating new copying heap");
+        Ok(Self {
+            trace_infos: TraceInfos::new(),
+            memory: None,
+            vmmemory: None,
+            state: CopyingHeapState {
+                no_gc_count: 0,
+                vmctx_data: VMCopyingHeapDataCell::default(),
+                active_space_start: 0,
+                idle_space_start: 0,
+                idle_space_end: 0,
+                worklist_ptr: 0,
+                active_extern_ref_set_head: None,
+                idle_extern_ref_set_head: None,
+            },
         })
     }
 
@@ -447,7 +531,8 @@ impl CopyingHeap {
             "the active and idle spaces should be the same size"
         );
 
-        mem::swap(&mut self.active_space_start, &mut self.idle_space_start);
+        let state = &mut self.state;
+        mem::swap(&mut state.active_space_start, &mut state.idle_space_start);
         let new_active_space_end = self.idle_space_end;
         self.idle_space_end = self.active_space_end();
         self.set_active_space_end(new_active_space_end);
@@ -715,17 +800,20 @@ unsafe impl GcHeap for CopyingHeap {
         self.set_active_space_end(0);
 
         let CopyingHeap {
-            no_gc_count,
             memory,
             vmmemory,
-            vmctx_data: _,
-            active_space_start,
-            idle_space_start,
-            idle_space_end,
-            worklist_ptr,
-            active_extern_ref_set_head,
-            idle_extern_ref_set_head,
             trace_infos,
+            state:
+                CopyingHeapState {
+                    no_gc_count,
+                    vmctx_data: _,
+                    active_space_start,
+                    idle_space_start,
+                    idle_space_end,
+                    worklist_ptr,
+                    active_extern_ref_set_head,
+                    idle_extern_ref_set_head,
+                },
         } = self;
 
         *no_gc_count = 0;
@@ -993,48 +1081,26 @@ unsafe impl GcHeap for CopyingHeap {
 
     #[cfg(feature = "rr")]
     fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>> {
-        Ok(try_new::<Box<_>>(CopyingSaved {
-            no_gc_count: self.no_gc_count,
-            bump_ptr: self.bump_ptr(),
-            active_space_end: self.active_space_end(),
-            active_space_start: self.active_space_start,
-            idle_space_start: self.idle_space_start,
-            idle_space_end: self.idle_space_end,
-            worklist_ptr: self.worklist_ptr,
-            active_extern_ref_set_head: self
-                .active_extern_ref_set_head
-                .as_ref()
-                .map(|r| r.unchecked_copy()),
-            idle_extern_ref_set_head: self
-                .idle_extern_ref_set_head
-                .as_ref()
-                .map(|r| r.unchecked_copy()),
-        })?)
+        let CopyingHeap {
+            // The checkpoint copies the storage's bytes itself.
+            memory: _,
+            vmmemory: _,
+            // These only grow (see `CopyingHeapState`).
+            trace_infos: _,
+            state,
+        } = self;
+        Ok(try_new::<Box<_>>(state.rr_copy())?)
     }
 
     #[cfg(feature = "rr")]
     fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync), len: usize) -> Result<()> {
         let saved = saved
-            .downcast_ref::<CopyingSaved>()
+            .downcast_ref::<CopyingHeapState>()
             .ok_or_else(|| format_err!("GC heap checkpoint from another collector"))?;
         let memory = self.memory.as_mut().unwrap();
         memory.rr_resize(len)?;
         self.vmmemory = Some(memory.vmmemory());
-        self.no_gc_count = saved.no_gc_count;
-        self.set_bump_ptr(saved.bump_ptr);
-        self.set_active_space_end(saved.active_space_end);
-        self.active_space_start = saved.active_space_start;
-        self.idle_space_start = saved.idle_space_start;
-        self.idle_space_end = saved.idle_space_end;
-        self.worklist_ptr = saved.worklist_ptr;
-        self.active_extern_ref_set_head = saved
-            .active_extern_ref_set_head
-            .as_ref()
-            .map(|r| r.unchecked_copy());
-        self.idle_extern_ref_set_head = saved
-            .idle_extern_ref_set_head
-            .as_ref()
-            .map(|r| r.unchecked_copy());
+        self.state.rr_copy_from(saved);
         Ok(())
     }
 
