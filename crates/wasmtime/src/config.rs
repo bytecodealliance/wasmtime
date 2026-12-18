@@ -487,8 +487,15 @@ impl Config {
     /// provided by [`crate::Caller::debug_exit_frames`] or
     /// [`crate::Store::debug_exit_frames`].
     ///
-    /// ***Note*** Enabling this option is not compatible with the
+    /// ***Note***: Enabling this option is not compatible with the
     /// Winch compiler.
+    ///
+    /// ***Note***: This option is not tier 1 at this time meaning that the
+    /// Wasmtime project does not issue security advisories for bugs in the
+    /// implementation of this option. Production embedders should not feed
+    /// untrusted modules into Wasmtime when enabling this option at this time.
+    /// If you find any issues/crashes with this option please file an issue on
+    /// Wasmtime as it's something we'd like to fix.
     #[cfg(feature = "debug")]
     pub fn guest_debug(&mut self, enable: bool) -> &mut Self {
         self.tunables.debug_guest = Some(enable);
