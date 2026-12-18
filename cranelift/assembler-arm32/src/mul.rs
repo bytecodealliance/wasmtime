@@ -109,8 +109,8 @@ impl_encode!(Mls, a1, t1);
 
 /// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, encodings A1 and T1.
 ///
-/// Long multiply: the 64-bit product of `rn` and `rm` (signed or unsigned) is
-/// written to `rd_hi:rd_lo`; no flags are affected.
+/// Long multiply: the 64-bit product of `rn` and `rm`
+/// (signed or unsigned) is written to `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mull {
     /// Signed (`smull`) rather than unsigned (`umull`).
@@ -156,8 +156,8 @@ impl_encode!(Mull, a1, t1);
 
 /// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, encodings A1 and T1.
 ///
-/// Long multiply-accumulate: the 64-bit product of `rn` and `rm` (signed or
-/// unsigned) is added to `rd_hi:rd_lo`; no flags are affected.
+/// Long multiply-accumulate: the 64-bit product of `rn` and `rm`
+/// (signed or unsigned) is added to `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mlal {
     /// Signed (`smlal`) rather than unsigned (`umlal`).

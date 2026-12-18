@@ -1,42 +1,49 @@
 //! A Cranelift-specific assembler for 32-bit Arm.
 //!
 //! Every instruction *form* (named after the instruction in the Arm
-//! Architecture Reference Manual) is a struct whose `encode` method writes the
-//! machine code for a given instruction set [`Mode`] to a [`CodeSink`]; `size`
-//! gives the encoded size in bytes.
+//! Architecture Reference Manual) is a struct whose `encode` method writes
+//! the machine code for a given instruction set [`Mode`] to a [`CodeSink`];
+//! `size` gives the encoded size in bytes.
 //!
 //! # References
 //!
-//! Encodings follow the *Arm Architecture Reference Manual, ARMv7-A and ARMv7-R
-//! edition* (Arm DDI 0406C.d) for A32 and T32, and the *ARMv7-M Architecture
-//! Reference Manual* (Arm DDI 0403E) for the M-profile notes (ARMv7-M /
-//! ARMv7E-M support). The encoding names used throughout (`A1`, `A2`, `T1`,
-//! `T2`, ...) are the manual's own labels for the encodings of each
-//! instruction: `A` encodings are A32, `T` encodings are T32 (Thumb).
+//! Encodings follow
+//! the *Arm Architecture Reference Manual, ARMv7-A and ARMv7-R edition*
+//! (Arm DDI 0406C.d) for A32 and T32,
+//! and the *ARMv7-M Architecture Reference Manual* (Arm DDI 0403E)
+//! for the M-profile notes (ARMv7-M / ARMv7E-M support).
+//! The encoding names used throughout (`A1`, `A2`, `T1`, `T2`, ...)
+//! are the manual's own labels for the encodings of each instruction:
+//! `A` encodings are A32, `T` encodings are T32 (Thumb).
 //!
 //! # Thumb-2 (T32)
 //!
-//! T32 targets ARMv7-M / ARMv7E-M (e.g. Cortex-M4F with FPv4-SP) as well as
-//! ARMv7-A Thumb-2. Wide (32-bit) encodings are used everywhere, so that sizes
-//! are predictable; a narrow 16-bit encoding is used only where it is the only
-//! sensible form (`IT`, `BX`, `BLX` register, `UDF #imm8`, register `MOV` since
-//! the wide one is unpredictable with `sp`).
+//! T32 targets ARMv7-M / ARMv7E-M (e.g. Cortex-M4F with FPv4-SP)
+//! as well as ARMv7-A Thumb-2.
+//! Wide (32-bit) encodings are used everywhere, so that sizes are predictable;
+//! a narrow 16-bit encoding is used only where it is the only sensible form
+//! (`IT`, `BX`, `BLX` register, `UDF #imm8`,
+//! register `MOV` since the wide one is unpredictable with `sp`).
 //!
 //! A T32 instruction is emitted as halfwords, first (high) halfword first.
 //!
 //! **Conditions.** T32 has no condition field except in `B<cond>`
-//! ([`branch::BCond`]). Forms that carry a `cond` in A32 panic in T32 if it is
-//! not `Al`; the caller must wrap conditional instructions in an
-//! [`branch::It`] block instead.
+//! ([`branch::BCond`]).
+//! Forms that carry a `cond` in A32 panic in T32 if it is not `Al`; the caller
+//! must wrap conditional instructions in an [`branch::It`] block instead.
 //!
 //! **Immediates.** Data-processing immediates are given as values and encoded
 //! per mode (A32 rotated imm8, T32 ThumbExpandImm); see [`encodable`].
 //!
-//! **No T32 encoding** exists for: `RSC` (all three forms), data-processing
-//! with register-shifted register other than `MOV` (i.e. the register shifts
-//! `LSL/LSR/ASR/ROR (register)`), `MVN`/`TST`/... with register-shifted
-//! register. These panic with "no T32 encoding of ...". `IT`, `TBB`, `TBH`
-//! have no A32 encoding.
+//! **No T32 encoding** exists for:
+//!
+//! - `RSC` (all three forms).
+//! - Data-processing with register-shifted register other than `MOV` (i.e. the
+//!   register shifts `LSL/LSR/ASR/ROR (register)`).
+//! - `MVN`/`TST`/... with register-shifted register.
+//!
+//! These panic with "no T32 encoding of ...".
+//! `IT`, `TBB`, `TBH` have no A32 encoding.
 //!
 //! The crate performs no register allocation, label handling or relocation
 //! bookkeeping: callers pass already-resolved registers and immediates.
@@ -164,8 +171,8 @@ macro_rules! impl_encode {
             /// Encode this instruction in the given instruction set mode.
             ///
             /// In [`Mode::T32`](crate::Mode::T32) the instruction is emitted
-            /// as one or two halfwords, first (high) halfword first; no
-            /// condition field exists in T32 (see the crate docs).
+            /// as one or two halfwords, first (high) halfword first;
+            /// no condition field exists in T32 (see the crate docs).
             pub fn encode(&self, mode: $crate::Mode, sink: &mut impl $crate::CodeSink) {
                 match mode {
                     $crate::Mode::A32 => sink.put4(self.a32_word()),
@@ -189,8 +196,8 @@ macro_rules! impl_encode {
 pub(crate) use impl_encode;
 
 /// Assert that a condition is `Al` for a form that cannot carry a condition
-/// in T32 (conditional execution there needs an enclosing `IT` block, which is
-/// the caller's job).
+/// in T32 (conditional execution there needs an enclosing `IT` block,
+/// which is the caller's job).
 #[inline]
 pub(crate) fn t32_uncond(cond: Cond, what: &str) {
     assert!(
@@ -208,8 +215,8 @@ pub(crate) const fn wide(hw1: u32, hw2: u32) -> Thumb {
 /// The "always" condition in the top nibble of an A32 instruction word.
 pub(crate) const COND_AL: u32 = 0xe000_0000;
 
-/// A `CodeSink` that records the most recent word; handy for tests and for
-/// callers needing the raw encoding of a single A32 instruction.
+/// A `CodeSink` that records the most recent word; handy for tests and
+/// for callers needing the raw encoding of a single A32 instruction.
 #[derive(Default, Debug)]
 pub struct WordSink {
     /// The last word written with [`CodeSink::put4`].

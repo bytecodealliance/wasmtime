@@ -10,9 +10,9 @@ fn sign_and_magnitude(offset: i32) -> (u32, u32) {
     }
 }
 
-/// Whether a signed byte offset fits the immediate-offset `ldr`/`str`/`ldrb`/
-/// `strb` forms in `mode`: A32 allows +/-4095, T32 only -255..=4095 (the
-/// negative range is the 8-bit `T4` form).
+/// Whether a signed byte offset fits the immediate-offset
+/// `ldr`/`str`/`ldrb`/`strb` forms in `mode`: A32 allows +/-4095,
+/// T32 only -255..=4095 (the negative range is the 8-bit `T4` form).
 pub fn ldr_offset_encodable(offset: i32, mode: Mode) -> bool {
     match mode {
         Mode::A32 => offset.unsigned_abs() < 4096,
@@ -92,8 +92,8 @@ impl_encode!(LdrImm, a1, t3);
 /// `str{b} rt, [rn, #+/-imm12]` -- STR/STRB (immediate, offset),
 /// encoding A1; T32 as for [`LdrImm`].
 ///
-/// Stores the word (or the low byte) of `rt` to address `rn + offset`; `rn` is
-/// not modified.
+/// Stores the word (or the low byte) of `rt` to address `rn + offset`;
+/// `rn` is not modified.
 #[derive(Clone, Copy, Debug)]
 pub struct StrImm {
     /// Store a byte (`strb`) instead of a word.
@@ -231,8 +231,9 @@ fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr, shift: u8) -> 
 /// The halfword / signed-byte load/store flavours of the "extra load/store"
 /// instruction class.
 ///
-/// `Strh` stores the low halfword of a register; `Ldrh` loads a zero-extended
-/// halfword; `Ldrsb`/`Ldrsh` load a sign-extended byte/halfword.
+/// - `Strh`: stores the low halfword of a register.
+/// - `Ldrh`: loads a zero-extended halfword.
+/// - `Ldrsb`/`Ldrsh`: load a sign-extended byte/halfword.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum HalfOp {
@@ -246,8 +247,8 @@ pub enum HalfOp {
 /// (immediate), encoding A1; T32 encodings T2 (`ldrh`/`strh`) / T1
 /// (`ldrsb`/`ldrsh`), or T3/T2 for a negative offset.
 ///
-/// Loads or stores a halfword or signed byte at address `rn + offset` (see
-/// [`HalfOp`]); `rn` is not modified.
+/// Loads or stores a halfword or signed byte at address `rn + offset`
+/// (see [`HalfOp`]); `rn` is not modified.
 #[derive(Clone, Copy, Debug)]
 pub struct HalfImm {
     /// The operation.
@@ -293,9 +294,9 @@ impl HalfImm {
     }
 }
 impl HalfImm {
-    /// encodings T2 (`ldrh`/`strh`) / T1 (`ldrsb`/`ldrsh`) with a
-    /// 12-bit offset, and T3/T2 with a negative 8-bit offset (see
-    /// [`half_offset_encodable`]).
+    /// encodings T2 (`ldrh`/`strh`) / T1 (`ldrsb`/`ldrsh`) with a 12-bit
+    /// offset, and T3/T2 with a negative 8-bit offset
+    /// (see [`half_offset_encodable`]).
     fn t2(&self) -> Thumb {
         let (b12, b8) = match self.op {
             HalfOp::Strh => (0xf8a0, 0xf820),
@@ -335,9 +336,9 @@ impl LdmStm {
     }
 }
 impl LdmStm {
-    /// encoding T2 (`ldm.w`/`stm.w`, increment after). The register
-    /// list must hold at least two registers, not `sp`, not both `lr` and
-    /// `pc` (load), and not `pc` (store).
+    /// encoding T2 (`ldm.w`/`stm.w`, increment after).
+    /// The register list must hold at least two registers, not `sp`,
+    /// not both `lr` and `pc` (load), and not `pc` (store).
     fn t2(&self) -> Thumb {
         let l = self.reg_list;
         assert!(
@@ -367,9 +368,9 @@ impl_encode!(LdmStm, a1, t2);
 /// `push {reglist}` (`stmdb sp!`) -- PUSH, encoding A1; T32 encoding T2, or T3
 /// for a single register.
 ///
-/// Stores the registers in `reg_list` to the stack: `sp` is decremented by 4
-/// per register and the registers are stored at ascending addresses, lowest
-/// register at the lowest address.
+/// Stores the registers in `reg_list` to the stack:
+/// `sp` is decremented by 4 per register and the registers are stored at
+/// ascending addresses, lowest register at the lowest address.
 #[derive(Clone, Copy, Debug)]
 pub struct Push {
     /// Bit `i` set means register `ri` is pushed.
@@ -383,8 +384,8 @@ impl Push {
     }
 }
 impl Push {
-    /// encoding T2 (`stmdb sp!`) for two or more registers (not `sp`
-    /// or `pc`), or T3 (`str rt, [sp, #-4]!`) for a single register.
+    /// encoding T2 (`stmdb sp!`) for two or more registers (not `sp` or `pc`),
+    /// or T3 (`str rt, [sp, #-4]!`) for a single register.
     fn t2(&self) -> Thumb {
         let l = self.reg_list;
         assert!(l & 0xa000 == 0, "T32 PUSH must not contain sp or pc");
@@ -400,8 +401,8 @@ impl_encode!(Push, a1, t2);
 /// `pop {reglist}` (`ldmia sp!`) -- POP, encoding A1; T32 encoding T2, or T3
 /// for a single register.
 ///
-/// Loads the registers in `reg_list` from the stack and increments `sp` by 4
-/// per register; loading `pc` branches.
+/// Loads the registers in `reg_list` from the stack
+/// and increments `sp` by 4 per register; loading `pc` branches.
 #[derive(Clone, Copy, Debug)]
 pub struct Pop {
     /// Bit `i` set means register `ri` is popped.
@@ -434,12 +435,12 @@ impl Pop {
 impl_encode!(Pop, a1, t2);
 
 /// `ldr rt, [pc, #+/-imm12]` -- LDR (literal), encoding A1 / T2
-/// (32-bit). `offset` is the byte offset from the PC base: A32
-/// `target - (address + 8)`, T32 `target - Align(address + 4, 4)`; magnitude
-/// below 4096.
+/// (32-bit).
+/// `offset` is the byte offset from the PC base: A32 `target - (address + 8)`,
+/// T32 `target - Align(address + 4, 4)`; magnitude below 4096.
 ///
-/// Loads a word from a PC-relative address (the PC base is word-aligned) into
-/// `rt`.
+/// Loads a word from a PC-relative address
+/// (the PC base is word-aligned) into `rt`.
 #[derive(Clone, Copy, Debug)]
 pub struct LdrLit {
     /// The destination register.

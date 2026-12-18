@@ -30,9 +30,9 @@ impl Size {
 /// `ldrex{b,h,d} rt, [rn]` -- LDREX, LDREXB, LDREXH, LDREXD, encodings A1 and
 /// T1.
 ///
-/// Load exclusive: loads from `[rn]` into `rt` (zero-extended for byte and
-/// halfword) and marks the address for exclusive access, so that a later
-/// [`StoreEx`] can succeed.
+/// Load exclusive: loads from `[rn]` into `rt`
+/// (zero-extended for byte and halfword) and marks the address
+/// for exclusive access, so that a later [`StoreEx`] can succeed.
 #[derive(Clone, Copy, Debug)]
 pub struct LoadEx {
     /// The access size.
@@ -55,8 +55,8 @@ impl LoadEx {
 }
 impl LoadEx {
     /// encoding T1 (`ldrex` word, offset 0) and T1 (`ldrex{b,h,d}`).
-    /// `ldrexd` loads `rt` and `rt + 1` (the A32 register pairing); it does
-    /// not exist on ARMv7-M.
+    /// `ldrexd` loads `rt` and `rt + 1` (the A32 register pairing);
+    /// it does not exist on ARMv7-M.
     fn t1(&self) -> Thumb {
         let rt = self.rt.bits();
         match self.size {
@@ -121,10 +121,10 @@ impl_encode!(StoreEx, a1, t1);
 
 /// Barrier and monitor-clearing operations.
 ///
-/// `Dmb` data memory barrier (orders memory accesses), `Dsb` data
-/// synchronization barrier (waits for them to complete), `Isb` instruction
-/// synchronization barrier (flushes the pipeline), `Clrex` clears the local
-/// exclusive monitor.
+/// - `Dmb`: data memory barrier (orders memory accesses).
+/// - `Dsb`: data synchronization barrier (waits for them to complete).
+/// - `Isb`: instruction synchronization barrier (flushes the pipeline).
+/// - `Clrex`: clears the local exclusive monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BarrierOp {
@@ -137,8 +137,8 @@ pub enum BarrierOp {
 /// `dmb sy` / `dsb sy` / `isb sy` / `clrex` -- DMB, DSB, ISB, CLREX,
 /// encodings A1 and T1 (full-system option).
 ///
-/// Executes the barrier (`sy` = full system, all access types) or clears the
-/// exclusive monitor.
+/// Executes the barrier (`sy` = full system, all access types)
+/// or clears the exclusive monitor.
 #[derive(Clone, Copy, Debug)]
 pub struct Barrier {
     /// The operation.

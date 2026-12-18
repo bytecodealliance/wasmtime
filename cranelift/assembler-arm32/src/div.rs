@@ -4,9 +4,10 @@ use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// `sdiv`/`udiv rd, rn, rm` -- SDIV/UDIV, encodings A1 and T1.
 ///
-/// Divides `rn` by `rm` (signed or unsigned, rounding toward zero) and writes
-/// the quotient to `rd`; division by zero gives 0 (unless divide-by-zero
-/// trapping is enabled). No flags are affected.
+/// Divides `rn` by `rm` (signed or unsigned, rounding toward zero)
+/// and writes the quotient to `rd`;
+/// division by zero gives 0 (unless divide-by-zero trapping is enabled).
+/// No flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Div {
     /// Signed (`sdiv`) rather than unsigned (`udiv`).

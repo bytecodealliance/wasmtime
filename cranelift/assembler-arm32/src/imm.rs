@@ -9,9 +9,9 @@ pub fn decode_modified_imm(enc: u32) -> u32 {
     imm8.rotate_right(2 * rot)
 }
 
-/// Encode `val` as an A32 modified immediate: an 8-bit value rotated right by
-/// an even amount. Returns the 12-bit field (`rot << 8 | imm8`) if `val` is
-/// representable.
+/// Encode `val` as an A32 modified immediate:
+/// an 8-bit value rotated right by an even amount.
+/// Returns the 12-bit field (`rot << 8 | imm8`) if `val` is representable.
 pub fn encode_modified_imm(val: u32) -> Option<u32> {
     if val <= 0xff {
         return Some(val);
@@ -27,9 +27,10 @@ pub fn encode_modified_imm(val: u32) -> Option<u32> {
     None
 }
 
-/// Decode a 12-bit T32 modified immediate (`i:imm3:imm8`, "ThumbExpandImm")
-/// to its value. Returns `None` for the unpredictable encodings (a non-zero
-/// replicated byte pattern with `imm8 == 0`).
+/// Decode a 12-bit T32 modified immediate
+/// (`i:imm3:imm8`, "ThumbExpandImm") to its value.
+/// Returns `None` for the unpredictable encodings
+/// (a non-zero replicated byte pattern with `imm8 == 0`).
 pub fn decode_thumb_modified_imm(enc: u32) -> Option<u32> {
     let imm8 = enc & 0xff;
     if (enc >> 10) & 3 == 0 {
@@ -52,10 +53,11 @@ pub fn decode_thumb_modified_imm(enc: u32) -> Option<u32> {
     }
 }
 
-/// Encode `val` as a T32 modified immediate (ThumbExpandImm): `0x000000XY`,
-/// `0x00XY00XY`, `0xXY00XY00`, `0xXYXYXYXY`, or an 8-bit value with the top
-/// bit set rotated right. Returns the 12-bit field (`i:imm3:imm8`, in the
-/// order they appear in the 12-bit value: bit 11 = `i`) if representable.
+/// Encode `val` as a T32 modified immediate (ThumbExpandImm):
+/// `0x000000XY`, `0x00XY00XY`, `0xXY00XY00`, `0xXYXYXYXY`,
+/// or an 8-bit value with the top bit set rotated right.
+/// Returns the 12-bit field (`i:imm3:imm8`, in the order they appear in the
+/// 12-bit value: bit 11 = `i`) if representable.
 pub fn encode_thumb_modified_imm(val: u32) -> Option<u32> {
     if val <= 0xff {
         return Some(val);
@@ -81,8 +83,8 @@ pub fn encode_thumb_modified_imm(val: u32) -> Option<u32> {
 }
 
 /// Whether `value` can be encoded as a data-processing modified immediate in
-/// the given instruction set mode: A32 rotated immediates for
-/// [`Mode::A32`], ThumbExpandImm constants for [`Mode::T32`].
+/// the given instruction set mode: A32 rotated immediates for [`Mode::A32`],
+/// ThumbExpandImm constants for [`Mode::T32`].
 pub fn encodable(value: u32, mode: Mode) -> bool {
     match mode {
         Mode::A32 => encode_modified_imm(value).is_some(),

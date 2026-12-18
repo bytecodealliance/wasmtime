@@ -19,8 +19,8 @@ fn a32_imm24(offset: i32) -> u32 {
 }
 
 /// The shared 25-bit T32 `B`/`BL` offset layout: `S:I1:I2:imm10:imm11:0`,
-/// returned as `(first halfword bits, second halfword bits)` with
-/// `J1 = NOT(I1 EOR S)`, `J2 = NOT(I2 EOR S)`.
+/// returned as `(first halfword bits, second halfword bits)`
+/// with `J1 = NOT(I1 EOR S)`, `J2 = NOT(I2 EOR S)`.
 fn t32_b25(offset: i32) -> (u32, u32) {
     assert!(
         offset % 2 == 0 && (-(1 << 24)..(1 << 24)).contains(&offset),
@@ -37,9 +37,9 @@ fn t32_b25(offset: i32) -> (u32, u32) {
     ((s << 10) | imm10, (j1 << 13) | (j2 << 11) | imm11)
 }
 
-/// `b <label>` -- B, encoding A1 / T4 (32-bit, +/-16 MiB). `offset` is
-/// the byte offset from the PC value of the instruction (see the module docs);
-/// usually zero and patched later through a relocation.
+/// `b <label>` -- B, encoding A1 / T4 (32-bit, +/-16 MiB).
+/// `offset` is the byte offset from the PC value of the instruction
+/// (see the module docs); usually zero and patched later through a relocation.
 ///
 /// Branches unconditionally to the PC-relative target.
 #[derive(Clone, Copy, Debug)]
@@ -62,9 +62,11 @@ impl B {
 }
 impl_encode!(B, a1, t4);
 
-/// `b<cond> <label>` -- B (conditional), encoding A1 / T3 (32-bit,
-/// +/-1 MiB). `cond` must not be `Al`. In T32 this is the only form with an
-/// own condition field (no `IT` block needed or allowed).
+/// `b<cond> <label>` --
+/// B (conditional), encoding A1 / T3 (32-bit, +/-1 MiB).
+/// `cond` must not be `Al`.
+/// In T32 this is the only form with an own condition field
+/// (no `IT` block needed or allowed).
 ///
 /// Branches to the PC-relative target if `cond` holds.
 #[derive(Clone, Copy, Debug)]
@@ -103,11 +105,12 @@ impl BCond {
 }
 impl_encode!(BCond, a1, t3);
 
-/// `bl <label>` -- BL (immediate), encoding A1 / T1 (32-bit, +/-16
-/// MiB). `offset` as for [`B`].
+/// `bl <label>` --
+/// BL (immediate), encoding A1 / T1 (32-bit, +/-16 MiB).
+/// `offset` as for [`B`].
 ///
-/// Branch with link: writes the return address to `lr`, then branches to the
-/// PC-relative target.
+/// Branch with link: writes the return address to `lr`,
+/// then branches to the PC-relative target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bl {
     /// The byte offset.
@@ -130,8 +133,8 @@ impl_encode!(Bl, a1, t1);
 
 /// `bx rm` -- BX, encoding A1 / T1 (16-bit).
 ///
-/// Branches to the address in `rm`; bit 0 selects the instruction set (1 = T32,
-/// 0 = A32) of the target.
+/// Branches to the address in `rm`;
+/// bit 0 selects the instruction set (1 = T32, 0 = A32) of the target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bx {
     /// The target register.
@@ -151,12 +154,12 @@ impl Bx {
 }
 impl_encode!(Bx, a1, t1);
 
-/// `blx rm` -- BLX (register), encoding A1 / T1 (16-bit). `rm` must
-/// not be `pc`.
+/// `blx rm` -- BLX (register), encoding A1 / T1 (16-bit).
+/// `rm` must not be `pc`.
 ///
-/// Branch with link and exchange: writes the return address to `lr`, then
-/// branches to the address in `rm`; bit 0 selects the instruction set (1 = T32,
-/// 0 = A32) of the target.
+/// Branch with link and exchange:
+/// writes the return address to `lr`, then branches to the address in `rm`;
+/// bit 0 selects the instruction set (1 = T32, 0 = A32) of the target.
 #[derive(Clone, Copy, Debug)]
 pub struct Blx {
     /// The target register.
@@ -179,17 +182,18 @@ impl_encode!(Blx, a1, t1);
 
 /// `it{t|e...} <firstcond>` -- IT, encoding T1 (16-bit, T32 only).
 ///
-/// Makes the following 1-4 instructions conditional. The caller must emit
-/// exactly that many instructions after the `IT` (none of which may be a
-/// branch other than the last one); each uses the condition `firstcond` or its
-/// inverse as selected by `mask`.
+/// Makes the following 1-4 instructions conditional.
+/// The caller must emit exactly that many instructions after the `IT`
+/// (none of which may be a branch other than the last one);
+/// each uses the condition `firstcond` or its inverse as selected by `mask`.
 #[derive(Clone, Copy, Debug)]
 pub struct It {
     /// The condition of the first instruction (not `Al`).
     pub firstcond: Cond,
-    /// The 4-bit `mask` field. The lowest set bit marks the end of the
-    /// block; the bits above it say, for the 2nd to 4th instruction, whether
-    /// the condition is the same as `firstcond[0]` (`T`) or opposite (`E`).
+    /// The 4-bit `mask` field.
+    /// The lowest set bit marks the end of the block; the bits above it say,
+    /// for the 2nd to 4th instruction, whether the condition is the same
+    /// as `firstcond[0]` (`T`) or opposite (`E`).
     pub mask: u8,
 }
 
@@ -210,8 +214,8 @@ impl It {
         }
     }
 
-    /// `ite <cond>`: two instructions, the second executed if `cond` does not
-    /// hold.
+    /// `ite <cond>`: two instructions,
+    /// the second executed if `cond` does not hold.
     pub fn ite(firstcond: Cond) -> It {
         It {
             firstcond,
@@ -232,10 +236,12 @@ impl It {
 impl_encode!(It, none, t1);
 
 /// `tbb [rn, rm]` / `tbh [rn, rm, lsl #1]` -- TBB/TBH, encoding T1
-/// (32-bit, T32 only): a PC-relative forward branch through a table of byte
-/// (`tbb`) or halfword (`tbh`) offsets, each counting halfwords from the PC
-/// value (address + 4) of the instruction. Must be the last instruction in an
-/// `IT` block, if in one. `rn` may be `pc` (table directly after).
+/// (32-bit, T32 only):
+/// a PC-relative forward branch through a table of byte (`tbb`)
+/// or halfword (`tbh`) offsets,
+/// each counting halfwords from the PC value (address + 4) of the instruction.
+/// Must be the last instruction in an `IT` block, if in one.
+/// `rn` may be `pc` (table directly after).
 #[derive(Clone, Copy, Debug)]
 pub struct TableBranch {
     /// Halfword table entries (`tbh`) rather than byte entries (`tbb`).

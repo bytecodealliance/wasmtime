@@ -45,8 +45,8 @@ impl DReg {
     }
 }
 
-/// A VFP register of either precision, for instructions that exist in both an
-/// `.f32` and an `.f64` form.
+/// A VFP register of either precision,
+/// for instructions that exist in both an `.f32` and an `.f64` form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FReg {
     /// A single-precision register.

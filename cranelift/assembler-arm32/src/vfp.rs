@@ -1,7 +1,7 @@
 //! VFPv3/VFPv4 floating-point instructions.
 //!
-//! Operands of instructions that exist in both precisions are given as
-//! [`FReg`]s; all operands of one instruction must use the same precision.
+//! Operands of instructions that exist in both precisions are given
+//! as [`FReg`]s; all operands of one instruction must use the same precision.
 
 use crate::{COND_AL, Cond, DReg, FReg, Gpr, SReg, Thumb, impl_encode, t32_uncond};
 
@@ -27,8 +27,8 @@ pub enum Vfp3Op {
 /// `vadd`/`vsub`/`vmul`/`vdiv.f32/.f64 vd, vn, vm` -- VADD, VSUB, VMUL, VDIV,
 /// encodings A2 and T2 (VFP).
 ///
-/// Computes `d = n <op> m` in single or double precision (`vsub` is `n - m`,
-/// `vdiv` is `n / m`), rounding per FPSCR.
+/// Computes `d = n <op> m` in single or double precision
+/// (`vsub` is `n - m`, `vdiv` is `n / m`), rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp3 {
     /// The operation.
@@ -81,8 +81,12 @@ pub enum Vfp2Op {
 /// `vmov`/`vneg`/`vabs`/`vsqrt.f32/.f64 vd, vm` -- VMOV (register), VNEG, VABS,
 /// VSQRT, encodings A2 and T2 (VFP).
 ///
-/// Computes `d = <op>(m)`: `vmov` copies, `vneg` flips the sign, `vabs` clears
-/// the sign, `vsqrt` takes the square root (rounded per FPSCR).
+/// Computes `d = <op>(m)`:
+///
+/// - `vmov`: copies.
+/// - `vneg`: flips the sign.
+/// - `vabs`: clears the sign.
+/// - `vsqrt`: takes the square root (rounded per FPSCR).
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp2 {
     /// The operation.
@@ -117,7 +121,8 @@ impl Vfp2 {
 impl_encode!(Vfp2, a2, t_same);
 
 /// `vldr vd, [rn, #+/-imm]` -- VLDR, encodings A1/T1 (double) and A2/T2
-/// (single). The offset must be a multiple of 4 with magnitude below 1024.
+/// (single).
+/// The offset must be a multiple of 4 with magnitude below 1024.
 ///
 /// Loads a floating-point register from address `rn + offset`.
 #[derive(Clone, Copy, Debug)]
@@ -145,7 +150,8 @@ impl Vldr {
 impl_encode!(Vldr, a2, t_same);
 
 /// `vstr vd, [rn, #+/-imm]` -- VSTR, encodings A1/T1 (double) and A2/T2
-/// (single). The offset must be a multiple of 4 with magnitude below 1024.
+/// (single).
+/// The offset must be a multiple of 4 with magnitude below 1024.
 ///
 /// Stores a floating-point register to address `rn + offset`.
 #[derive(Clone, Copy, Debug)]
@@ -361,8 +367,8 @@ impl_encode!(VmovFromD, a1, t_same);
 /// `vmrs APSR_nzcv, fpscr` -- VMRS, encodings A1 and T1 (moves the VFP flags to
 /// the APSR).
 ///
-/// Copies the FPSCR condition flags N, Z, C, V into the APSR (so that the
-/// result of a [`Vcmp`] can drive conditional execution).
+/// Copies the FPSCR condition flags N, Z, C, V into the APSR
+/// (so that the result of a [`Vcmp`] can drive conditional execution).
 #[derive(Clone, Copy, Debug)]
 pub struct VmrsApsr;
 
@@ -471,8 +477,8 @@ impl_encode!(VcvtF64ToF32, a1, t_same);
 /// floating-point and integer), encodings A1 and T1.
 ///
 /// Converts a floating-point value to a signed or unsigned 32-bit integer,
-/// rounding toward zero and saturating (NaN gives 0); the result is held in the
-/// single-precision register `d`.
+/// rounding toward zero and saturating (NaN gives 0);
+/// the result is held in the single-precision register `d`.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtToInt {
     /// Signed (`s32`) rather than unsigned (`u32`) result.
@@ -555,8 +561,8 @@ impl VmovF64Cond {
     }
 }
 impl VmovF64Cond {
-    /// T32 encoding T2 of VMOV (register): the A32 word with cond `1110`. The
-    /// condition must be `Al`: use an `IT` block.
+    /// T32 encoding T2 of VMOV (register): the A32 word with cond `1110`.
+    /// The condition must be `Al`: use an `IT` block.
     fn t_same(&self) -> Thumb {
         t32_uncond(self.cond, "VmovF64Cond");
         Thumb::Wide((self.a2() & 0x0fff_ffff) | COND_AL)

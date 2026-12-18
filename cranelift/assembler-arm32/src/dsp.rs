@@ -20,14 +20,15 @@ pub enum Dsp3Op {
 /// `smulxy`/`smulwy`/`smmul`/`smuad`/`smusd rd, rn, rm` -- SMULxy,
 /// SMULWy, SMMUL, SMUAD, SMUSD, encodings A1 and T1.
 ///
-/// `smulbb`/`smulbt`/`smultb`/`smultt` multiply a 16-bit half of `rn` by a
-/// 16-bit half of `rm` (`b` = bottom, `t` = top; the first letter selects the
-/// half of `rn`, the second that of `rm`), signed, giving a 32-bit result.
-/// `smulwb`/`smulwt` multiply `rn` by the selected half of `rm` and keep the
-/// top 32 bits of the 48-bit product. `smmul` keeps the top 32 bits of the
-/// signed 64-bit product `rn * rm`. `smuad` computes `rn.lo * rm.lo + rn.hi *
-/// rm.hi` (sets Q on overflow) and `smusd` computes `rn.lo * rm.lo - rn.hi *
-/// rm.hi`.
+/// - `smulbb`/`smulbt`/`smultb`/`smultt`: multiply a 16-bit half of `rn` by a
+///   16-bit half of `rm`, signed, giving a 32-bit result.
+///   `b` = bottom, `t` = top; the first letter selects the half of `rn`, the
+///   second that of `rm`.
+/// - `smulwb`/`smulwt`: multiply `rn` by the selected half of `rm` and keep the
+///   top 32 bits of the 48-bit product.
+/// - `smmul`: the top 32 bits of the signed 64-bit product `rn * rm`.
+/// - `smuad`: computes `rn.lo * rm.lo + rn.hi * rm.hi` (sets Q on overflow).
+/// - `smusd`: computes `rn.lo * rm.lo - rn.hi * rm.hi`.
 #[derive(Clone, Copy, Debug)]
 pub struct Dsp3 {
     /// The operation.
@@ -100,11 +101,13 @@ pub enum Dsp4Op {
 /// `smlaxy`/`smlawy`/`smmla`/`smmls`/`smlad`/`smlsd rd, rn, rm, ra` -- SMLAxy,
 /// SMLAWy, SMMLA, SMMLS, SMLAD, SMLSD, encodings A1 and T1.
 ///
-/// As [`Dsp3`] with an accumulator: `smlaxy` and `smlawy` add `ra` to the
-/// product (setting Q on overflow); `smmla`/`smmls` add `ra << 32` to /
-/// subtract `rn * rm` from `ra << 32` and keep the top 32 bits; `smlad`/`smlsd`
-/// add `ra` to the sum / difference of the two halfword products (Q on
-/// overflow).
+/// As [`Dsp3`] with an accumulator:
+///
+/// - `smlaxy`/`smlawy`: add `ra` to the product (setting Q on overflow).
+/// - `smmla`/`smmls`: add `ra << 32` to / subtract `rn * rm` from `ra << 32`,
+///   and keep the top 32 bits.
+/// - `smlad`/`smlsd`: add `ra` to the sum / difference of the two halfword
+///   products (Q on overflow).
 #[derive(Clone, Copy, Debug)]
 pub struct Dsp4 {
     /// The operation.
@@ -181,11 +184,15 @@ pub enum DspLongOp {
 /// `smlalxy`/`smlald`/`smlsld`/`umaal rd_lo, rd_hi, rn, rm` -- SMLALxy,
 /// SMLALD, SMLSLD, UMAAL, encodings A1 and T1.
 ///
-/// 64-bit accumulating multiplies on the register pair `rd_hi:rd_lo`: `smlalxy`
-/// adds the signed 16x16 product to it; `smlald`/`smlsld` add the sum /
-/// difference of the two signed halfword products; `umaal` sets it to the
-/// unsigned product `rn * rm` plus the old `rd_hi` and old `rd_lo`. No flags
-/// are affected.
+/// 64-bit accumulating multiplies on the register pair `rd_hi:rd_lo`:
+///
+/// - `smlalxy`: adds the signed 16x16 product to it.
+/// - `smlald`/`smlsld`: add the sum / difference of the two signed halfword
+///   products.
+/// - `umaal`: sets it to the unsigned product `rn * rm` plus the old `rd_hi`
+///   and old `rd_lo`.
+///
+/// No flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct DspLong {
     /// The operation.
