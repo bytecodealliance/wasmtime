@@ -10,7 +10,7 @@ function %back_edge_to_back_edge(i32, i32, i32, i32) system_v {
     fn0 = colocated u0:0 sig0
     fn1 = colocated u1:1 sig1
 
-block0(v0 [[stack_map]]: i32, v1 [[stack_map]]: i32, v2 [[stack_map]]: i32, v3: i32):
+block0(v0 needs_stack_map: i32, v1 needs_stack_map: i32, v2 needs_stack_map: i32, v3: i32):
     jump block1(v3)
 
 block1(v4: i32):

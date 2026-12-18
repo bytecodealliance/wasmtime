@@ -286,7 +286,7 @@ impl Context {
     }
 
     /// Configure a callback that assigns an alias region to the loads and
-    /// stores inserted when spilling and reloading `[[stack_map]]` values
+    /// stores inserted when spilling and reloading `needs_stack_map` values
     /// around safepoints.
     ///
     /// The callback is given the function's [`ir::AliasRegionTable`] (so it can
@@ -311,15 +311,15 @@ impl Context {
         self.stack_map_alias_region = Some(make_alias_region);
     }
 
-    /// Spill values with the `[[stack_map]]` attribute to the stack before
+    /// Spill values with the `needs_stack_map` attribute to the stack before
     /// each safepoint they are live across, reload them afterwards, and record
     /// their stack slots in those safepoints' stack maps.
     ///
-    /// Afterwards, no value has the `[[stack_map]]` attribute, so later
+    /// Afterwards, no value has the `needs_stack_map` attribute, so later
     /// optimizations are free to merge values with and without it.
     ///
-    /// This is a no-op if no value has the `[[stack_map]]` attribute. It is run
-    /// by [`Context::optimize`], and is public only for testing purposes.
+    /// This is a no-op if no value has the `needs_stack_map` attribute. It is
+    /// run by [`Context::optimize`], and is public only for testing purposes.
     pub fn insert_safepoint_spills(&mut self, isa: &dyn TargetIsa) -> CodegenResult<()> {
         if !self.func.dfg.has_stack_map_values() {
             return Ok(());

@@ -10,10 +10,10 @@ function %simple() system_v {
     fn0 = colocated u0:0 sig0
 
 block0:
-    v0 [[stack_map]] = iconst.i32 0
-    v1 [[stack_map]] = iconst.i32 1
-    v2 [[stack_map]] = iconst.i32 2
-    v3 [[stack_map]] = iconst.i32 3
+    v0 needs_stack_map = iconst.i32 0
+    v1 needs_stack_map = iconst.i32 1
+    v2 needs_stack_map = iconst.i32 2
+    v3 needs_stack_map = iconst.i32 3
     call fn0(v3)
     call fn0(v0)
     call fn0(v1)

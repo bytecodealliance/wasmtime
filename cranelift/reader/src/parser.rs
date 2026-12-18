@@ -2168,7 +2168,7 @@ impl<'a> Parser<'a> {
                     if !stack_map_results.is_empty() {
                         return err!(
                             self.loc,
-                            "value aliases cannot have the `[[stack_map]]` attribute"
+                            "value aliases cannot have the `needs_stack_map` attribute"
                         );
                     }
                     self.consume();
@@ -2244,23 +2244,16 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    // Parse an optional `[[stack_map]]` attribute on a value definition.
+    // Parse an optional `needs_stack_map` attribute on a value definition.
     //
-    // stack-map-attr ::= "[" "[" "stack_map" "]" "]"
+    // stack-map-attr ::= "needs_stack_map"
     //
     fn optional_stack_map_attr(&mut self) -> ParseResult<bool> {
-        if !self.optional(Token::LBracket) {
-            return Ok(false);
-        }
-        self.match_token(Token::LBracket, "expected `[[stack_map]]`")?;
-        self.match_token(Token::Identifier("stack_map"), "expected `[[stack_map]]`")?;
-        self.match_token(Token::RBracket, "expected `[[stack_map]]`")?;
-        self.match_token(Token::RBracket, "expected `[[stack_map]]`")?;
-        Ok(true)
+        Ok(self.optional(Token::Identifier("needs_stack_map")))
     }
 
     // Parse instruction results and return them, along with the subset of them
-    // that have the `[[stack_map]]` attribute.
+    // that have the `needs_stack_map` attribute.
     //
     // inst-results ::= Value(v) [stack-map-attr] { "," Value(v) [stack-map-attr] }
     //
@@ -3211,9 +3204,9 @@ mod tests {
     sig0 = () -> i32, i32 system_v
     fn0 = colocated u0:0 sig0
 
-block0(v0 [[stack_map]]: i32):
-    v1 [[stack_map]], v2 = call fn0()
-    v3, v4 [[stack_map]] = call fn0()
+block0(v0 needs_stack_map: i32):
+    v1 needs_stack_map, v2 = call fn0()
+    v3, v4 needs_stack_map = call fn0()
     jump block1(v0)
 
 block1(v5: i32):
@@ -3237,7 +3230,7 @@ block1(v5: i32):
             "function %f() system_v {
              block0:
                v0 = iconst.i32 0
-               v1 [[stack_map]] -> v0
+               v1 needs_stack_map -> v0
                return
              }",
         )
@@ -3245,7 +3238,7 @@ block1(v5: i32):
         .unwrap_err();
         assert_eq!(
             err.message,
-            "value aliases cannot have the `[[stack_map]]` attribute"
+            "value aliases cannot have the `needs_stack_map` attribute"
         );
     }
 

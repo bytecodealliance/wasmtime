@@ -11,7 +11,7 @@ function %loop(i32, i32) system_v {
 block0(v0: i32, v1: i32):
     jump block1(v0, v1)
 
-block1(v2 [[stack_map]]: i32, v3 [[stack_map]]: i32):
+block1(v2 needs_stack_map: i32, v3 needs_stack_map: i32):
     call fn0(v2)
     jump block1(v2, v3)
 }

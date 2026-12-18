@@ -225,10 +225,10 @@ fn write_arg(w: &mut dyn Write, func: &Function, arg: Value) -> fmt::Result {
     write!(w, "{arg}{}: {ty}", stack_map_attr(&func.dfg, arg))
 }
 
-/// The ` [[stack_map]]` attribute to print after a value's definition, if any.
+/// The `needs_stack_map` attribute to print after a value's definition, if any.
 pub(crate) fn stack_map_attr(dfg: &DataFlowGraph, v: Value) -> &'static str {
     if dfg.needs_stack_map(v) {
-        " [[stack_map]]"
+        " needs_stack_map"
     } else {
         ""
     }

@@ -1,20 +1,20 @@
 test verifier
 
-; A block parameter that receives a `[[stack_map]]` value must also have the
+; A block parameter that receives a `needs_stack_map` value must also have the
 ; attribute.
 
 function %unattributed_param() {
 block0:
-    v0 [[stack_map]] = iconst.i32 0
-    jump block1(v0) ; error: v1 must have the `[[stack_map]]` attribute
+    v0 needs_stack_map = iconst.i32 0
+    jump block1(v0) ; error: v1 must have the `needs_stack_map` attribute
 block1(v1: i32):
     return
 }
 
 function %attributed_param() {
 block0:
-    v0 [[stack_map]] = iconst.i32 0
+    v0 needs_stack_map = iconst.i32 0
     jump block1(v0)
-block1(v1 [[stack_map]]: i32):
+block1(v1 needs_stack_map: i32):
     return
 }

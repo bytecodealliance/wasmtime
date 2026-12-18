@@ -1,7 +1,7 @@
 //! Test command for testing the safepoint spiller.
 //!
 //! The `safepoints` test command spills and reloads each function's
-//! `[[stack_map]]` values around safepoints, and compares the resulting CLIF
+//! `needs_stack_map` values around safepoints, and compares the resulting CLIF
 //! against the precise expected output in the comments after the function.
 
 use crate::subtest::{Context, SubTest, check_precise_output};

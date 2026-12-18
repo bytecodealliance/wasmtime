@@ -9,8 +9,8 @@ function %var_redefined_in_same_block() -> i32, i32 system_v {
     fn0 = colocated u0:0 sig0
 
 block0:
-    v0 [[stack_map]] = iconst.i32 11
-    v1 [[stack_map]] = iconst.i32 22
+    v0 needs_stack_map = iconst.i32 11
+    v1 needs_stack_map = iconst.i32 22
     call fn0()
     return v0, v1
 }

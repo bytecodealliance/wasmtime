@@ -9,13 +9,13 @@ function %try_call_edge_args() system_v {
     fn0 = colocated u0:0 sig0
 
 block0:
-    v4 [[stack_map]] = call fn0()
+    v4 needs_stack_map = call fn0()
     try_call fn0(), sig0, block1(ret0, v4), [ default: block2(exn0, v4) ]
 
-block1(v0: i32, v1 [[stack_map]]: i32):
+block1(v0: i32, v1 needs_stack_map: i32):
     return
 
-block2(v2: i64, v3 [[stack_map]]: i32):
+block2(v2: i64, v3 needs_stack_map: i32):
     return
 }
 

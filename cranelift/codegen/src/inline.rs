@@ -1445,7 +1445,7 @@ fn create_entities(
     Ok(entity_map)
 }
 
-/// Give `inlined_val` the `[[stack_map]]` attribute if `callee_val` has it.
+/// Give `inlined_val` the `needs_stack_map` attribute if `callee_val` has it.
 fn copy_stack_map_attr(
     func: &mut ir::Function,
     callee: &ir::Function,

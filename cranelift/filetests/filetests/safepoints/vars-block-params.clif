@@ -9,7 +9,7 @@ function %vars_block_params(i32) -> i32 system_v {
     fn0 = colocated u0:0 sig0
 
 block0(v0: i32):
-    v1 [[stack_map]] = iconst.i32 42
+    v1 needs_stack_map = iconst.i32 42
     v2 -> v1
     v4 -> v1
     call fn0(v1)
@@ -18,18 +18,18 @@ block0(v0: i32):
 block1:
     call fn0(v2)
     call fn0(v2)
-    v3 [[stack_map]] = iconst.i32 36
+    v3 needs_stack_map = iconst.i32 36
     call fn0(v3)
     jump block3(v3)
 
 block2:
     call fn0(v4)
     call fn0(v4)
-    v5 [[stack_map]] = iconst.i32 36
+    v5 needs_stack_map = iconst.i32 36
     call fn0(v5)
     jump block3(v5)
 
-block3(v6 [[stack_map]]: i32):
+block3(v6 needs_stack_map: i32):
     call fn0(v6)
     return v6
 }

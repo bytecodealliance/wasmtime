@@ -457,7 +457,7 @@ impl<'a> Verifier<'a> {
         Ok(())
     }
 
-    /// Check the invariants of values with the `[[stack_map]]` attribute,
+    /// Check the invariants of values with the `needs_stack_map` attribute,
     /// which the safepoint spiller relies on.
     fn verify_stack_map_values(&self, errors: &mut VerifierErrors) -> VerifierStepResult {
         let dfg = &self.func.dfg;
@@ -465,14 +465,14 @@ impl<'a> Verifier<'a> {
             if !dfg.value_is_valid(v) {
                 errors.report((
                     v,
-                    format!("invalid value {v} has the `[[stack_map]]` attribute"),
+                    format!("invalid value {v} has the `needs_stack_map` attribute"),
                 ));
                 continue;
             }
             if dfg.value_is_alias(v) {
                 errors.report((
                     v,
-                    format!("alias {v} must not have the `[[stack_map]]` attribute"),
+                    format!("alias {v} must not have the `needs_stack_map` attribute"),
                 ));
                 continue;
             }
@@ -481,7 +481,7 @@ impl<'a> Verifier<'a> {
                 errors.report((
                     v,
                     format!(
-                        "{v} has the `[[stack_map]]` attribute but its type {} is not \
+                        "{v} has the `needs_stack_map` attribute but its type {} is not \
                          a power-of-two size of at most 16 bytes",
                         dfg.value_type(v)
                     ),
@@ -501,7 +501,7 @@ impl<'a> Verifier<'a> {
                                 et,
                                 format!(
                                     "exception-table context {ctx} must not have the \
-                                     `[[stack_map]]` attribute"
+                                     `needs_stack_map` attribute"
                                 ),
                             ));
                         }
@@ -529,8 +529,8 @@ impl<'a> Verifier<'a> {
                                 errors.report((
                                     inst,
                                     format!(
-                                        "{param} must have the `[[stack_map]]` attribute \
-                                         because it receives the `[[stack_map]]` value {arg}"
+                                        "{param} must have the `needs_stack_map` attribute \
+                                         because it receives the `needs_stack_map` value {arg}"
                                     ),
                                 ));
                             }

@@ -8,8 +8,8 @@ function %first_inst_defines_stack_map_value(i32) -> i32, i32 system_v {
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
-block0(v0 [[stack_map]]: i32):
-    v1 [[stack_map]] = iconst.i32 42
+block0(v0 needs_stack_map: i32):
+    v1 needs_stack_map = iconst.i32 42
     call fn0()
     return v0, v1
 }

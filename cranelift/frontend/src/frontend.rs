@@ -419,7 +419,7 @@ impl<'a> FunctionBuilder<'a> {
     /// map metadata.
     ///
     /// All values that are uses of this variable will have the
-    /// `[[stack_map]]` attribute, so that codegen spills them to the stack
+    /// `needs_stack_map` attribute, so that codegen spills them to the stack
     /// before each safepoint and reloads them afterwards. Stack maps allow the garbage
     /// collector to identify the on-stack GC roots. Between spilling the stack
     /// and it being reloading again, the stack can be updated to facilitate
@@ -538,7 +538,7 @@ impl<'a> FunctionBuilder<'a> {
     /// Declare that the given value is a GC reference that requires inclusion
     /// in a stack map when it is live across GC safepoints.
     ///
-    /// This gives the value the `[[stack_map]]` attribute, so that codegen
+    /// This gives the value the `needs_stack_map` attribute, so that codegen
     /// spills it to the stack before each safepoint and reloads it afterwards.
     /// Stack maps allow the garbage collector to identify the on-stack GC
     /// roots. Between spilling the stack and it being reloading again, the
@@ -550,7 +550,7 @@ impl<'a> FunctionBuilder<'a> {
     pub fn declare_value_needs_stack_map(&mut self, val: Value) {
         log::trace!("declare_value_needs_stack_map({val:?})");
 
-        // The verifier requires these properties of `[[stack_map]]` values.
+        // The verifier requires these properties of `needs_stack_map` values.
         let size = self.func.dfg.value_type(val).bytes();
         assert!(size <= 16);
         assert!(size.is_power_of_two());
@@ -706,9 +706,8 @@ impl<'a> FunctionBuilder<'a> {
             }
         }
 
-        // Give the values bound to needs-stack-map variables the `[[stack_map]]`
-        // attribute.
-        // Codegen spills them across safepoints.
+        // Give the values bound to needs-stack-map variables the
+        // `needs_stack_map` attribute. Codegen spills them across safepoints.
         for val in self.func_ctx.ssa.stack_map_values().iter() {
             let val = self.func.dfg.resolve_aliases(val);
             self.func.dfg.set_needs_stack_map(val);
@@ -2027,7 +2026,7 @@ block3(v3: i32):
 }
 
 /// Tests that the values bound to needs-stack-map variables have the
-/// `[[stack_map]]` attribute. Codegen's `test safepoints` filetests cover
+/// `needs_stack_map` attribute. Codegen's `test safepoints` filetests cover
 /// spilling them.
 #[cfg(test)]
 mod stack_map_tests {
@@ -2182,7 +2181,7 @@ function %sample(i32) -> i32 system_v {
     fn0 = colocated u0:0 sig0
 
 block0(v0: i32):
-    v1 [[stack_map]] = iconst.i32 42
+    v1 needs_stack_map = iconst.i32 42
     v2 -> v1
     v4 -> v1
     call fn0(v1)  ; v1 = 42
@@ -2191,18 +2190,18 @@ block0(v0: i32):
 block1:
     call fn0(v2)  ; v2 = 42
     call fn0(v2)  ; v2 = 42
-    v3 [[stack_map]] = iconst.i32 36
+    v3 needs_stack_map = iconst.i32 36
     call fn0(v3)  ; v3 = 36
     jump block3(v3)  ; v3 = 36
 
 block2:
     call fn0(v4)  ; v4 = 42
     call fn0(v4)  ; v4 = 42
-    v5 [[stack_map]] = iconst.i32 36
+    v5 needs_stack_map = iconst.i32 36
     call fn0(v5)  ; v5 = 36
     jump block3(v5)  ; v5 = 36
 
-block3(v6 [[stack_map]]: i32):
+block3(v6 needs_stack_map: i32):
     call fn0(v6)
     return v6
 }
@@ -2263,7 +2262,7 @@ function %sample(i32) -> i32 system_v {
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
-block0(v0 [[stack_map]]: i32):
+block0(v0 needs_stack_map: i32):
     call fn0()
     return v0
 }
@@ -2518,12 +2517,12 @@ function %f() system_v {
     fn8 = colocated u0:8 sig8
 
 block0:
-    v0 [[stack_map]] = call fn0()
+    v0 needs_stack_map = call fn0()
     jump block1(v0)
 
-block1(v22 [[stack_map]]: i32):
+block1(v22 needs_stack_map: i32):
     v21 -> v22
-    v1 [[stack_map]] = call fn1()
+    v1 needs_stack_map = call fn1()
     v8 -> v1
     v18 -> v1
     v2 = iconst.i32 0
@@ -2543,7 +2542,7 @@ block3:
 block4:
     jump block5(v22)
 
-block5(v20 [[stack_map]]: i32):
+block5(v20 needs_stack_map: i32):
     v19 -> v20
     v9 = iconst.i32 0
     v10 = icmp.i32 eq v8, v9  ; v9 = 0
@@ -2668,7 +2667,7 @@ function %sample(i32) system_v {
     fn1 = colocated u0:1 sig1
 
 block0(v0: i32):
-    v1 [[stack_map]] = call fn0()
+    v1 needs_stack_map = call fn0()
     v2 -> v1
     brif v0, block1, block2
 
@@ -2724,7 +2723,7 @@ block2:
         builder.def_var(var, v1);
         let v1_use = builder.use_var(var);
 
-        // Redefining `var` must keep `v1`'s `[[stack_map]]` attribute.
+        // Redefining `var` must keep `v1`'s `needs_stack_map` attribute.
         let v2 = builder.ins().iconst(ir::types::I32, 22);
         builder.def_var(var, v2);
         let v2_use = builder.use_var(var);
@@ -2746,8 +2745,8 @@ function %sample() -> i32, i32 system_v {
     fn0 = colocated u0:0 sig0
 
 block0:
-    v0 [[stack_map]] = iconst.i32 11
-    v1 [[stack_map]] = iconst.i32 22
+    v0 needs_stack_map = iconst.i32 11
+    v1 needs_stack_map = iconst.i32 22
     call fn0()
     return v0, v1  ; v0 = 11, v1 = 22
 }

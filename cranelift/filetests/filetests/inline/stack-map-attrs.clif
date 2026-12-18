@@ -1,7 +1,7 @@
 test inline precise-output
 target x86_64
 
-;; `[[stack_map]]` attributes on the callee's values carry over to their
+;; `needs_stack_map` attributes on the callee's values carry over to their
 ;; inlined copies. The caller's argument for a callee parameter with the
 ;; attribute gets it too, and so does the return block's parameter for a call
 ;; result with it.
@@ -16,11 +16,11 @@ block0:
 
 function %callee(i32, i32) -> i32 {
     fn0 = %gc() -> i32
-block0(v0 [[stack_map]]: i32, v1: i32):
-    v2 [[stack_map]] = call fn0()
+block0(v0 needs_stack_map: i32, v1: i32):
+    v2 needs_stack_map = call fn0()
     brif v1, block1(v0), block1(v2)
 
-block1(v3 [[stack_map]]: i32):
+block1(v3 needs_stack_map: i32):
     return v3
 }
 
@@ -28,25 +28,25 @@ block1(v3 [[stack_map]]: i32):
 ;     sig0 = () -> i32 fast
 ;     fn0 = %gc sig0
 ;
-; block0(v0 [[stack_map]]: i32, v1: i32):
+; block0(v0 needs_stack_map: i32, v1: i32):
 ;     jump block2
 ;
 ; block2:
 ;     v5 = iconst.i32 0
 ;     jump block3(v5)  ; v5 = 0
 ;
-; block3(v4 [[stack_map]]: i32):
+; block3(v4 needs_stack_map: i32):
 ;     v2 -> v4
 ;     brif.i32 v1, block1(v0), block1(v2)
 ;
-; block1(v3 [[stack_map]]: i32):
+; block1(v3 needs_stack_map: i32):
 ;     return v3
 ; }
 
 function %caller(i32, i32) -> i32 {
     fn0 = %callee(i32, i32) -> i32
 block0(v0: i32, v1: i32):
-    v2 [[stack_map]] = call fn0(v0, v1)
+    v2 needs_stack_map = call fn0(v0, v1)
     return v2
 }
 
@@ -56,7 +56,7 @@ block0(v0: i32, v1: i32):
 ;     fn0 = %callee sig0
 ;     fn1 = %gc sig1
 ;
-; block0(v0 [[stack_map]]: i32, v1: i32):
+; block0(v0 needs_stack_map: i32, v1: i32):
 ;     jump block1
 ;
 ; block1:
@@ -66,14 +66,14 @@ block0(v0: i32, v1: i32):
 ;     v7 = iconst.i32 0
 ;     jump block5(v7)  ; v7 = 0
 ;
-; block5(v6 [[stack_map]]: i32):
+; block5(v6 needs_stack_map: i32):
 ;     v5 -> v6
 ;     brif.i32 v1, block2(v0), block2(v5)
 ;
-; block2(v3 [[stack_map]]: i32):
+; block2(v3 needs_stack_map: i32):
 ;     jump block3(v3)
 ;
-; block3(v4 [[stack_map]]: i32):
+; block3(v4 needs_stack_map: i32):
 ;     v2 -> v4
 ;     return v2
 ; }

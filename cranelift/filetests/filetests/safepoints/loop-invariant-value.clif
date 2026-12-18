@@ -11,12 +11,12 @@ function %loop_invariant_value() system_v {
     fn1 = colocated u0:1 sig1
 
 block0:
-    v0 [[stack_map]] = call fn0()
+    v0 needs_stack_map = call fn0()
     jump block1
 
 block1:
     call fn1(v0)
-    v1 [[stack_map]] = call fn0()
+    v1 needs_stack_map = call fn0()
     call fn1(v1)
     brif v1, block2, block1
 

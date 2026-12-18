@@ -10,16 +10,16 @@ function %series_of_non_overlapping_live_ranges() system_v {
     fn1 = colocated u0:1 sig1
 
 block0:
-    v0 [[stack_map]] = iconst.i32 0
+    v0 needs_stack_map = iconst.i32 0
     call fn0()
     call fn1(v0)
-    v1 [[stack_map]] = iconst.i32 1
+    v1 needs_stack_map = iconst.i32 1
     call fn0()
     call fn1(v1)
-    v2 [[stack_map]] = iconst.i32 2
+    v2 needs_stack_map = iconst.i32 2
     call fn0()
     call fn1(v2)
-    v3 [[stack_map]] = iconst.i32 3
+    v3 needs_stack_map = iconst.i32 3
     call fn0()
     call fn1(v3)
     return

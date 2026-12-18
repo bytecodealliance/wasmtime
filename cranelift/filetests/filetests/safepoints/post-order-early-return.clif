@@ -12,7 +12,7 @@ block0(v0: i32):
     brif v0, block1, block2
 
 block1:
-    v1 [[stack_map]] = iconst.i64 0x1234_5678
+    v1 needs_stack_map = iconst.i64 0x1234_5678
     jump block3
 
 block2:

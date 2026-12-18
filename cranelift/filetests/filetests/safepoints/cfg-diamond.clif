@@ -12,18 +12,18 @@ block0(v0: i32):
     brif v0, block1, block2
 
 block1:
-    v1 [[stack_map]] = iconst.i64 1
-    v2 [[stack_map]] = iconst.i64 2
+    v1 needs_stack_map = iconst.i64 1
+    v2 needs_stack_map = iconst.i64 2
     call fn0()
     jump block3(v1, v2)
 
 block2:
-    v3 [[stack_map]] = iconst.i64 3
-    v4 [[stack_map]] = iconst.i64 4
+    v3 needs_stack_map = iconst.i64 3
+    v4 needs_stack_map = iconst.i64 4
     call fn0()
     jump block3(v3, v3)
 
-block3(v5 [[stack_map]]: i64, v6 [[stack_map]]: i64):
+block3(v5 needs_stack_map: i64, v6 needs_stack_map: i64):
     call fn0()
     v7 = iconst.i64 0
     v8 = iadd.i64 v5, v7

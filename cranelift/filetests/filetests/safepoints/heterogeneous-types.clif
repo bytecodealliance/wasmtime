@@ -7,7 +7,7 @@ function %heterogeneous_types(i8, i16, i32, i64, i128, f32, f64, i8x16, i16x8) -
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
-block0(v0 [[stack_map]]: i8, v1 [[stack_map]]: i16, v2 [[stack_map]]: i32, v3 [[stack_map]]: i64, v4 [[stack_map]]: i128, v5 [[stack_map]]: f32, v6 [[stack_map]]: f64, v7 [[stack_map]]: i8x16, v8 [[stack_map]]: i16x8):
+block0(v0 needs_stack_map: i8, v1 needs_stack_map: i16, v2 needs_stack_map: i32, v3 needs_stack_map: i64, v4 needs_stack_map: i128, v5 needs_stack_map: f32, v6 needs_stack_map: f64, v7 needs_stack_map: i8x16, v8 needs_stack_map: i16x8):
     call fn0()
     return v0, v1, v2, v3, v4, v5, v6, v7, v8
 }

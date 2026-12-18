@@ -26,12 +26,12 @@ function %f() system_v {
     fn8 = colocated u0:8 sig8
 
 block0:
-    v0 [[stack_map]] = call fn0()
+    v0 needs_stack_map = call fn0()
     jump block1(v0)
 
-block1(v22 [[stack_map]]: i32):
+block1(v22 needs_stack_map: i32):
     v21 -> v22
-    v1 [[stack_map]] = call fn1()
+    v1 needs_stack_map = call fn1()
     v8 -> v1
     v18 -> v1
     v2 = iconst.i32 0
@@ -51,7 +51,7 @@ block3:
 block4:
     jump block5(v22)
 
-block5(v20 [[stack_map]]: i32):
+block5(v20 needs_stack_map: i32):
     v19 -> v20
     v9 = iconst.i32 0
     v10 = icmp.i32 eq v8, v9

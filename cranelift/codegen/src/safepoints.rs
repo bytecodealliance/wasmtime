@@ -1,4 +1,4 @@
-//! Spilling and reloading `[[stack_map]]` values around safepoints.
+//! Spilling and reloading `needs_stack_map` values around safepoints.
 
 use crate::cursor::{Cursor, CursorPosition, FuncCursor};
 use crate::entity::{EntitySet, SecondaryMap};

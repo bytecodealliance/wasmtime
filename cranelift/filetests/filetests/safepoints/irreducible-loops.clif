@@ -9,7 +9,7 @@ function %irreducible_loops(i32, i32) system_v {
     fn0 = colocated u0:0 sig0
     fn1 = colocated u1:1 sig1
 
-block0(v0: i32, v1 [[stack_map]]: i32):
+block0(v0: i32, v1 needs_stack_map: i32):
     brif v0, block1, block2
 
 block1:

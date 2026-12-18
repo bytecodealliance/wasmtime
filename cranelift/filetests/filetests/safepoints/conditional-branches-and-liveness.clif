@@ -9,7 +9,7 @@ function %conditional_branches_and_liveness1(i32) system_v {
     fn0 = colocated u0:0 sig0
 
 block0(v0: i32):
-    v1 [[stack_map]] = iconst.i64 0x1234_5678
+    v1 needs_stack_map = iconst.i64 0x1234_5678
     brif v0, block1, block2
 
 block1:
@@ -45,7 +45,7 @@ function u0:0(i32) system_v {
     fn0 = colocated u0:0 sig0
 
 block0(v0: i32):
-    v1 [[stack_map]] = iconst.i64 0x1234_5678
+    v1 needs_stack_map = iconst.i64 0x1234_5678
     brif v0, block1, block2
 
 block1:

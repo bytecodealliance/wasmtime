@@ -10,7 +10,7 @@ function %uses_of_alias_values(i32) system_v {
     fn1 = colocated u0:1 sig1
 
 block0(v0: i32):
-    v1 [[stack_map]] = call fn0()
+    v1 needs_stack_map = call fn0()
     v2 -> v1
     brif v0, block1, block2
 

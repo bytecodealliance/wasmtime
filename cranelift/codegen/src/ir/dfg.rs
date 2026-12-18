@@ -122,7 +122,7 @@ pub struct DataFlowGraph {
     /// User-defined stack maps.
     user_stack_maps: alloc::collections::BTreeMap<Inst, UserStackMapEntryVec>,
 
-    /// Values with the `[[stack_map]]` attribute: they must be spilled to the
+    /// Values with the `needs_stack_map` attribute: they must be spilled to the
     /// stack across safepoints and included in those safepoints' stack maps.
     stack_map_values: EntitySet<Value>,
 
@@ -646,21 +646,29 @@ impl DataFlowGraph {
         }
     }
 
-    /// Give `v` the `[[stack_map]]` attribute: it must be spilled to the stack
-    /// across safepoints and included in those safepoints' stack maps.
+    /// Give `v` the `needs_stack_map` attribute: it must be spilled to the
+    /// stack across safepoints and included in those safepoints' stack maps.
     ///
     /// Stack maps allow a garbage collector to identify on-stack GC roots and
     /// update them if it moves objects.
+    ///
+    /// The attribute makes Cranelift manage `v`'s stack map entries
+    /// automatically. Before optimizing, Cranelift spills `v` to a stack slot
+    /// wherever it is live across a safepoint, reloads it afterwards, and
+    /// appends that slot to the safepoint's user stack map entries (written
+    /// `stack_map=[...]` in CLIF). Existing entries are kept, so frontends may
+    /// also manage stack slots and stack map entries themselves. See the
+    /// "Safepoints and stack maps" section of `cranelift/docs/ir.md`.
     pub fn set_needs_stack_map(&mut self, v: Value) {
         self.stack_map_values.insert(v);
     }
 
-    /// Does `v` have the `[[stack_map]]` attribute?
+    /// Does `v` have the `needs_stack_map` attribute?
     pub fn needs_stack_map(&self, v: Value) -> bool {
         self.stack_map_values.contains(v)
     }
 
-    /// The set of values with the `[[stack_map]]` attribute.
+    /// The set of values with the `needs_stack_map` attribute.
     pub fn stack_map_values(&self) -> &EntitySet<Value> {
         &self.stack_map_values
     }
@@ -670,13 +678,13 @@ impl DataFlowGraph {
         !self.stack_map_values.is_empty()
     }
 
-    /// Remove every value's `[[stack_map]]` attribute.
+    /// Remove every value's `needs_stack_map` attribute.
     pub fn clear_stack_map_values(&mut self) {
         self.stack_map_values.clear();
     }
 
-    /// Aliases never have the `[[stack_map]]` attribute, so when `dest` becomes
-    /// an alias of `original`, move its attribute over.
+    /// Aliases never have the `needs_stack_map` attribute, so when `dest`
+    /// becomes an alias of `original`, move its attribute over.
     fn transfer_stack_map_attr(&mut self, dest: Value, original: Value) {
         if self.stack_map_values.remove(dest) {
             self.stack_map_values.insert(original);
