@@ -2,7 +2,9 @@
 
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
-/// `mul rd, rn, rm` -- MUL, ARM ARM encoding A1.
+/// `mul rd, rn, rm` -- MUL, encoding A1.
+///
+/// `rd = (rn * rm)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mul {
     /// The destination register.
@@ -14,13 +16,13 @@ pub struct Mul {
 }
 
 impl Mul {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | (self.rd.bits() << 16) | (self.rm.bits() << 8) | 0x90 | self.rn.bits()
     }
 }
 impl Mul {
-    /// ARM ARM encoding T2.
+    /// encoding T2.
     fn t2(&self) -> Thumb {
         wide(
             0xfb00 | self.rn.bits(),
@@ -30,7 +32,9 @@ impl Mul {
 }
 impl_encode!(Mul, a1, t2);
 
-/// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, ARM ARM encoding A1.
+/// `mla rd, rn, rm, ra` (`rd = rn * rm + ra`) -- MLA, encoding A1.
+///
+/// Multiply-accumulate: `rd = (rn * rm + ra)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mla {
     /// The destination register.
@@ -44,7 +48,7 @@ pub struct Mla {
 }
 
 impl Mla {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL
             | 0x0020_0000
@@ -56,7 +60,7 @@ impl Mla {
     }
 }
 impl Mla {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         wide(
             0xfb00 | self.rn.bits(),
@@ -66,7 +70,9 @@ impl Mla {
 }
 impl_encode!(Mla, a1, t1);
 
-/// `mls rd, rn, rm, ra` (`rd = ra - rn * rm`) -- MLS, ARM ARM encoding A1.
+/// `mls rd, rn, rm, ra` (`rd = ra - rn * rm`) -- MLS, encoding A1.
+///
+/// Multiply-subtract: `rd = (ra - rn * rm)[31:0]`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mls {
     /// The destination register.
@@ -80,7 +86,7 @@ pub struct Mls {
 }
 
 impl Mls {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL
             | 0x0060_0090
@@ -91,7 +97,7 @@ impl Mls {
     }
 }
 impl Mls {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         wide(
             0xfb00 | self.rn.bits(),
@@ -101,7 +107,10 @@ impl Mls {
 }
 impl_encode!(Mls, a1, t1);
 
-/// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, ARM ARM encoding A1.
+/// `umull`/`smull rd_lo, rd_hi, rn, rm` -- UMULL/SMULL, encoding A1.
+///
+/// Long multiply: the 64-bit product of `rn` and `rm` (signed or unsigned) is written to
+/// `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mull {
     /// Signed (`smull`) rather than unsigned (`umull`).
@@ -117,7 +126,7 @@ pub struct Mull {
 }
 
 impl Mull {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let base = if self.signed {
             0x00c0_0000
@@ -134,7 +143,7 @@ impl Mull {
     }
 }
 impl Mull {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let base = if self.signed { 0xfb80 } else { 0xfba0 };
         wide(
@@ -145,7 +154,10 @@ impl Mull {
 }
 impl_encode!(Mull, a1, t1);
 
-/// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, ARM ARM encoding A1.
+/// `umlal`/`smlal rd_lo, rd_hi, rn, rm` -- UMLAL/SMLAL, encoding A1.
+///
+/// Long multiply-accumulate: the 64-bit product of `rn` and `rm` (signed or unsigned) is added
+/// to `rd_hi:rd_lo`; no flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Mlal {
     /// Signed (`smlal`) rather than unsigned (`umlal`).
@@ -161,7 +173,7 @@ pub struct Mlal {
 }
 
 impl Mlal {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let base = if self.signed {
             0x00e0_0000
@@ -178,7 +190,7 @@ impl Mlal {
     }
 }
 impl Mlal {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let base = if self.signed { 0xfbc0 } else { 0xfbe0 };
         wide(

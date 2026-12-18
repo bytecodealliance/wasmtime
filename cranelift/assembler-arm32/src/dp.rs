@@ -1,4 +1,4 @@
-//! Data-processing instructions (ARM ARM A8.8, "Data-processing").
+//! Data-processing instructions (Arm ARM section A8.8, "Data-processing").
 
 use crate::{
     COND_AL, Gpr, Mode, Thumb, encode_modified_imm, encode_thumb_modified_imm, impl_encode,
@@ -6,6 +6,11 @@ use crate::{
 };
 
 /// The 4-bit data-processing opcode.
+///
+/// `And`/`Eor`/`Orr`/`Bic` (and-not) are bitwise; `Add`/`Adc` (with carry) add, `Sub`/`Sbc`
+/// (with carry) subtract `op2` from `rn`, `Rsb`/`Rsc` (reverse, with carry) subtract `rn` from
+/// `op2`; `Mov` copies `op2` and `Mvn` copies its bitwise complement; `Tst` (and), `Teq` (xor),
+/// `Cmp` (subtract) and `Cmn` (add) only set the flags and discard the result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum DpOp {
@@ -81,6 +86,8 @@ impl DpOp {
 }
 
 /// The type of an immediate or register shift.
+///
+/// Logical shift left/right, arithmetic shift right (sign-filling), rotate right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm shift mnemonics")]
 pub enum ShiftKind {
@@ -134,6 +141,10 @@ impl Shift {
 /// `imm` is the constant *value*; it must be encodable in the mode used (see
 /// [`encodable`](crate::encodable) and [`DpImm::can_encode`]). Unused register
 /// operands (`rn` of `mov`/`mvn`, `rd` of `cmp`/`tst`/...) must be `r0`.
+///
+/// Computes `rd = rn <op> imm` (`rd = imm` for `mov`, `rd = !imm` for `mvn`;
+/// `cmp`/`cmn`/`tst`/`teq` only set flags). With `s` the N, Z, C and V flags are updated (for
+/// logical operations C comes from the immediate's rotation and V is kept).
 #[derive(Clone, Copy, Debug)]
 pub struct DpImm {
     /// The operation (`Rsc` has no T32 encoding).
@@ -163,7 +174,7 @@ impl DpImm {
             .then_some(self.imm)
     }
 
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let imm12 = encode_modified_imm(self.imm)
             .unwrap_or_else(|| panic!("{:#x} is not an A32 modified immediate", self.imm));
@@ -205,9 +216,13 @@ impl DpImm {
 }
 impl_encode!(DpImm, a1, t1);
 
-/// `<op>{s} rd, rn, rm{, <shift> #imm}` -- data processing (register), ARM ARM
+/// `<op>{s} rd, rn, rm{, <shift> #imm}` -- data processing (register),
 /// encoding A1 of ADD/SUB/AND/.../MOV/MVN/CMP (register) and the immediate-shift
 /// forms `lsl`/`lsr`/`asr`/`ror`/`rrx` (which are `mov` with a shift).
+///
+/// Computes `rd = rn <op> shift(rm)`: `rm` is shifted by the constant `shift` before the
+/// operation (`mov` with a shift is the `lsl`/`lsr`/`asr`/`ror`/`rrx` instruction). With `s`
+/// the flags are updated; `cmp`/`cmn`/`tst`/`teq` only set flags.
 #[derive(Clone, Copy, Debug)]
 pub struct DpReg {
     /// The operation.
@@ -225,7 +240,7 @@ pub struct DpReg {
 }
 
 impl DpReg {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL
             | (self.op.opcode() << 21)
@@ -271,7 +286,10 @@ impl DpReg {
 impl_encode!(DpReg, a1, t2);
 
 /// `<op>{s} rd, rn, rm, <shift> rs` -- data processing (register-shifted
-/// register), ARM ARM encoding A1.
+/// register), encoding A1.
+///
+/// As [`DpReg`], but `rm` is shifted by the amount in the low byte of `rs` (a
+/// register-controlled shift).
 #[derive(Clone, Copy, Debug)]
 pub struct DpRegShiftedReg {
     /// The operation.
@@ -291,7 +309,7 @@ pub struct DpRegShiftedReg {
 }
 
 impl DpRegShiftedReg {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL
             | (self.op.opcode() << 21)
@@ -334,7 +352,7 @@ pub struct MovRegCond {
 }
 
 impl MovRegCond {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         self.cond.a32() | 0x01a0_0000 | (self.rd.bits() << 12) | self.rm.bits()
     }
@@ -363,7 +381,7 @@ pub struct MovImmCond {
 }
 
 impl MovImmCond {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let imm12 = encode_modified_imm(self.imm)
             .unwrap_or_else(|| panic!("{:#x} is not an A32 modified immediate", self.imm));
@@ -386,12 +404,12 @@ impl MovImmCond {
 }
 impl_encode!(MovImmCond, a1, t2);
 
-/// `nop` (NOP, ARM ARM encoding A1, ARMv6K and later).
+/// `nop` (NOP, encoding A1, ARMv6K and later).
 #[derive(Clone, Copy, Debug)]
 pub struct Nop;
 
 impl Nop {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x0320_f000
     }
@@ -415,7 +433,7 @@ pub struct AddPc {
 }
 
 impl AddPc {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         DpReg {
             op: DpOp::Add,
@@ -437,7 +455,7 @@ impl AddPc {
 }
 impl_encode!(AddPc, a1, t2);
 
-/// `udf #imm16` -- permanently undefined (UDF, ARM ARM encoding A1).
+/// `udf #imm16` -- permanently undefined (UDF, encoding A1).
 #[derive(Clone, Copy, Debug)]
 pub struct Udf {
     /// The 16-bit immediate.
@@ -445,7 +463,7 @@ pub struct Udf {
 }
 
 impl Udf {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let imm = u32::from(self.imm16);
         0xe7f0_00f0 | ((imm >> 4) << 8) | (imm & 0xf)

@@ -3,6 +3,10 @@
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Single-source bit-manipulation operations (`op rd, rm`).
+///
+/// Meaning: `Clz` counts leading zero bits; `Rev` reverses the byte order of the word; `Rev16`
+/// reverses the bytes within each halfword; `Rbit` reverses the bit order; `Revsh` reverses the
+/// bytes of the low halfword and sign-extends the result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BitOp {
@@ -27,7 +31,9 @@ impl BitOp {
 }
 
 /// `clz`/`rev`/`rev16`/`rbit`/`revsh rd, rm` -- CLZ, REV, REV16, RBIT, REVSH,
-/// ARM ARM encoding A1.
+/// encoding A1.
+///
+/// Applies the [`BitOp`] to `rm` and writes the result to `rd`. No flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct BitUnary {
     /// The operation.
@@ -39,13 +45,13 @@ pub struct BitUnary {
 }
 
 impl BitUnary {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | self.op.template() | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
 impl BitUnary {
-    /// ARM ARM encoding T1 (CLZ) / T2 (REV, REV16, RBIT, REVSH); `rm` appears
+    /// encoding T1 (CLZ) / T2 (REV, REV16, RBIT, REVSH); `rm` appears
     /// in both register fields.
     fn t1(&self) -> Thumb {
         let (hw1, op2) = match self.op {
@@ -69,7 +75,10 @@ fn lsb_split(lsb: u8) -> (u32, u32) {
     ((lsb >> 2) & 7, lsb & 3)
 }
 
-/// `bfc rd, #lsb, #width` -- BFC, ARM ARM encoding A1.
+/// `bfc rd, #lsb, #width` -- BFC, encoding A1.
+///
+/// Bit field clear: clears `width` bits of `rd` starting at bit `lsb`; the other bits of `rd`
+/// are kept.
 #[derive(Clone, Copy, Debug)]
 pub struct Bfc {
     /// The destination register.
@@ -81,7 +90,7 @@ pub struct Bfc {
 }
 
 impl Bfc {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (lsb, width) = (u32::from(self.lsb), u32::from(self.width));
         let msb = lsb + width - 1;
@@ -89,7 +98,7 @@ impl Bfc {
     }
 }
 impl Bfc {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let (imm3, imm2) = lsb_split(self.lsb);
         let msb = u32::from(self.lsb) + u32::from(self.width) - 1;
@@ -101,7 +110,10 @@ impl Bfc {
 }
 impl_encode!(Bfc, a1, t1);
 
-/// `bfi rd, rn, #lsb, #width` -- BFI, ARM ARM encoding A1.
+/// `bfi rd, rn, #lsb, #width` -- BFI, encoding A1.
+///
+/// Bit field insert: copies the low `width` bits of `rn` into `rd` at bit `lsb`; the other bits
+/// of `rd` are kept.
 #[derive(Clone, Copy, Debug)]
 pub struct Bfi {
     /// The destination register.
@@ -115,7 +127,7 @@ pub struct Bfi {
 }
 
 impl Bfi {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (lsb, width) = (u32::from(self.lsb), u32::from(self.width));
         let msb = lsb + width - 1;
@@ -123,7 +135,7 @@ impl Bfi {
     }
 }
 impl Bfi {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let (imm3, imm2) = lsb_split(self.lsb);
         let msb = u32::from(self.lsb) + u32::from(self.width) - 1;
@@ -143,7 +155,10 @@ pub enum BfxOp {
     Ubfx,
 }
 
-/// `sbfx`/`ubfx rd, rn, #lsb, #width` -- SBFX/UBFX, ARM ARM encoding A1.
+/// `sbfx`/`ubfx rd, rn, #lsb, #width` -- SBFX/UBFX, encoding A1.
+///
+/// Bit field extract: takes `width` bits of `rn` starting at bit `lsb` and writes them to the
+/// low bits of `rd`, sign-extended (`sbfx`) or zero-extended (`ubfx`).
 #[derive(Clone, Copy, Debug)]
 pub struct Bfx {
     /// The operation.
@@ -159,7 +174,7 @@ pub struct Bfx {
 }
 
 impl Bfx {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             BfxOp::Sbfx => 0x07a0_0050,
@@ -174,7 +189,7 @@ impl Bfx {
     }
 }
 impl Bfx {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let (imm3, imm2) = lsb_split(self.lsb);
         let base = match self.op {
@@ -197,7 +212,11 @@ pub enum PkhOp {
     Pkhtb,
 }
 
-/// `pkhbt`/`pkhtb rd, rn, rm` (no shift) -- PKH, ARM ARM encoding A1.
+/// `pkhbt rd, rn, rm` / `pkhtb rd, rn, rm, asr #32` -- PKHBT/PKHTB, encoding A1.
+///
+/// Pack halfword: `pkhbt` takes the bottom halfword from `rn` and the top halfword from `rm`;
+/// `pkhtb` takes the top halfword from `rn` and the bottom halfword from `rm ASR #32`, i.e. the
+/// sign of `rm` replicated (the encoding's shift field is 0 in both cases).
 #[derive(Clone, Copy, Debug)]
 pub struct Pkh {
     /// The operation.
@@ -211,7 +230,7 @@ pub struct Pkh {
 }
 
 impl Pkh {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             PkhOp::Pkhbt => 0x0680_0010,
@@ -221,7 +240,7 @@ impl Pkh {
     }
 }
 impl Pkh {
-    /// ARM ARM encoding T1 (no shift: `pkhtb` then means `asr #32`).
+    /// encoding T1 (no shift: `pkhtb` then means `asr #32`).
     fn t1(&self) -> Thumb {
         let tb = u32::from(self.op == PkhOp::Pkhtb);
         wide(
@@ -232,7 +251,10 @@ impl Pkh {
 }
 impl_encode!(Pkh, a1, t1);
 
-/// `sel rd, rn, rm` -- SEL, ARM ARM encoding A1.
+/// `sel rd, rn, rm` -- SEL, encoding A1.
+///
+/// Select bytes: each result byte comes from `rn` where the corresponding APSR.GE bit is set,
+/// otherwise from `rm` (GE is set by the parallel add/subtract instructions).
 #[derive(Clone, Copy, Debug)]
 pub struct Sel {
     /// The destination register.
@@ -244,13 +266,13 @@ pub struct Sel {
 }
 
 impl Sel {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x0680_0fb0 | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
     }
 }
 impl Sel {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         wide(
             0xfaa0 | self.rn.bits(),

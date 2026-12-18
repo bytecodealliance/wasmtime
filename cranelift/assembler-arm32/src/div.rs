@@ -2,7 +2,11 @@
 
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
-/// `sdiv`/`udiv rd, rn, rm` -- SDIV/UDIV, ARM ARM encoding A1.
+/// `sdiv`/`udiv rd, rn, rm` -- SDIV/UDIV, encoding A1.
+///
+/// Divides `rn` by `rm` (signed or unsigned, rounding toward zero) and writes the quotient to
+/// `rd`; division by zero gives 0 (unless divide-by-zero trapping is enabled). No flags are
+/// affected.
 #[derive(Clone, Copy, Debug)]
 pub struct Div {
     /// Signed (`sdiv`) rather than unsigned (`udiv`).
@@ -16,7 +20,7 @@ pub struct Div {
 }
 
 impl Div {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let base = if self.signed {
             0x0710_f010
@@ -27,7 +31,7 @@ impl Div {
     }
 }
 impl Div {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let base = if self.signed { 0xfb90 } else { 0xfbb0 };
         wide(

@@ -3,6 +3,9 @@
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// Saturating add/subtract flavours (`op rd, rm, rn`).
+///
+/// `Qadd`/`Qsub` add/subtract with signed saturation; `Qdadd`/`Qdsub` first double the second
+/// operand `rn` (with saturation). The Q flag is set if saturation occurs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum QOp {
@@ -12,8 +15,10 @@ pub enum QOp {
     Qdsub,
 }
 
-/// `qadd`/`qsub`/`qdadd`/`qdsub rd, rm, rn` -- QADD, QSUB, QDADD, QDSUB, ARM
-/// ARM encoding A1.
+/// `qadd`/`qsub`/`qdadd`/`qdsub rd, rm, rn` -- QADD, QSUB, QDADD, QDSUB, encoding A1.
+///
+/// Computes `rd = rm + rn` (`qadd`), `rm - rn` (`qsub`), `rm + sat(2 * rn)` (`qdadd`) or `rm -
+/// sat(2 * rn)` (`qdsub`), saturating to the signed 32-bit range; sets the Q flag if saturated.
 #[derive(Clone, Copy, Debug)]
 pub struct Qarith {
     /// The operation.
@@ -27,7 +32,7 @@ pub struct Qarith {
 }
 
 impl Qarith {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             QOp::Qadd => 0x0100_0050,
@@ -39,7 +44,7 @@ impl Qarith {
     }
 }
 impl Qarith {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let op2 = match self.op {
             QOp::Qadd => 0x80,
@@ -56,6 +61,9 @@ impl Qarith {
 impl_encode!(Qarith, a1, t1);
 
 /// Saturate flavours.
+///
+/// `Ssat`/`Usat` saturate a 32-bit value to a signed/unsigned range; `Ssat16`/`Usat16` do so
+/// for each of the two halfwords.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum SatOp {
@@ -66,7 +74,11 @@ pub enum SatOp {
 }
 
 /// `ssat`/`usat`/`ssat16`/`usat16 rd, #sat_bits, rm` (no shift) -- SSAT, USAT,
-/// SSAT16, USAT16, ARM ARM encoding A1.
+/// SSAT16, USAT16, encoding A1.
+///
+/// Saturates `rm` to a signed (`ssat`, 1..=32 bits) or unsigned (`usat`, 0..=31 bits) value of
+/// `sat_bits` bits and writes it to `rd`; the `16` forms saturate each halfword independently
+/// (1..=16 or 0..=15 bits). Sets the Q flag if saturation occurred.
 #[derive(Clone, Copy, Debug)]
 pub struct Sat {
     /// The operation.
@@ -80,7 +92,7 @@ pub struct Sat {
 }
 
 impl Sat {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (template, signed) = match self.op {
             SatOp::Ssat => (0x06a0_0010, true),
@@ -95,7 +107,7 @@ impl Sat {
     }
 }
 impl Sat {
-    /// ARM ARM encoding T1 (SSAT, USAT, no shift) / T1 (SSAT16, USAT16); the
+    /// encoding T1 (SSAT, USAT, no shift) / T1 (SSAT16, USAT16); the
     /// source register is in the first halfword.
     fn t1(&self) -> Thumb {
         let (hw1, signed, sixteen) = match self.op {

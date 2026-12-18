@@ -3,6 +3,12 @@
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// A parallel add/subtract operation.
+///
+/// The prefix gives the arithmetic: `S`/`U` signed/unsigned (sets the APSR.GE flags), `Q`/`UQ`
+/// signed/unsigned saturating, `SH`/`UH` signed/unsigned halving (the result is shifted right
+/// by one). The suffix gives the lanes: `add16`/`sub16` operate on both halfwords,
+/// `add8`/`sub8` on all four bytes; `asx` computes `rd.hi = rn.hi + rm.lo` and `rd.lo = rn.lo -
+/// rm.hi`, `sax` computes `rd.hi = rn.hi - rm.lo` and `rd.lo = rn.lo + rm.hi`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum ParOp {
@@ -92,7 +98,9 @@ impl ParOp {
 }
 
 /// `<op> rd, rn, rm` for the parallel add/subtract family -- SADD16, SASX,
-/// ..., UHSUB8, ARM ARM encoding A1.
+/// ..., UHSUB8, encoding A1.
+///
+/// Applies the [`ParOp`] lane-wise to `rn` and `rm` and writes the result to `rd`.
 #[derive(Clone, Copy, Debug)]
 pub struct ParallelAddSub {
     /// The operation.
@@ -106,7 +114,7 @@ pub struct ParallelAddSub {
 }
 
 impl ParallelAddSub {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (op1, op2) = self.op.parts();
         COND_AL
@@ -121,7 +129,7 @@ impl ParallelAddSub {
     }
 }
 impl ParallelAddSub {
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let (prefix, kind) = self.op.parts();
         // A32 prefixes S,Q,SH,U,UQ,UH = 1,2,3,5,6,7 are T32 0,1,2,4,5,6.

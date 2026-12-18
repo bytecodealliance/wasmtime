@@ -1,16 +1,27 @@
 //! A Cranelift-specific assembler for 32-bit Arm.
 //!
 //! Every instruction *form* (named after the instruction in the Arm
-//! Architecture Reference Manual, ARMv7-A/R edition, DDI 0406C) is a struct
-//! whose `encode` method writes the machine code for a given instruction set
-//! [`Mode`] to a [`CodeSink`]; `size` gives the encoded size in bytes.
+//! Architecture Reference Manual) is a struct whose `encode` method writes the
+//! machine code for a given instruction set [`Mode`] to a [`CodeSink`]; `size`
+//! gives the encoded size in bytes.
+//!
+//! # References
+//!
+//! Encodings follow the *Arm Architecture Reference Manual, ARMv7-A and
+//! ARMv7-R edition* (Arm DDI 0406C.d) for A32 and T32, and the *ARMv7-M
+//! Architecture Reference Manual* (Arm DDI 0403E) for the M-profile notes
+//! (ARMv7-M / ARMv7-E-M support). The few ARMv8-only instructions (`LDA*`,
+//! `STL*`, `LDAEX*`, `STLEX*`, `VMINNM`/`VMAXNM`) are specified by the *Arm
+//! Architecture Reference Manual for A-profile architecture* (Arm DDI 0487,
+//! AArch32 part) and are marked "ARMv8" in their documentation. The encoding
+//! names used throughout (`A1`, `A2`, `T1`, `T2`, ...) are the manual's own
+//! labels for the encodings of each instruction: `A` encodings are A32, `T`
+//! encodings are T32 (Thumb).
 //!
 //! # Thumb-2 (T32)
 //!
 //! T32 targets ARMv7-M / ARMv7E-M (e.g. Cortex-M4F with FPv4-SP) as well as
-//! ARMv7-A Thumb-2. Encodings are named after the ARM ARM (DDI 0406C /
-//! DDI 0403E) `T1`, `T2`, ... encodings. Wide (32-bit) encodings are used
-//! everywhere, so that sizes are predictable; a narrow 16-bit encoding is used
+//! ARMv7-A Thumb-2. Wide (32-bit) encodings are used everywhere, so that sizes are predictable; a narrow 16-bit encoding is used
 //! only where it is the only sensible form (`IT`, `BX`, `BLX` register, `UDF
 //! #imm8`, register `MOV` since the wide one is unpredictable with `sp`).
 //!

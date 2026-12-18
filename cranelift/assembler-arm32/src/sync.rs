@@ -3,6 +3,8 @@
 use crate::{COND_AL, Gpr, Thumb, impl_encode, wide};
 
 /// The width of an exclusive or acquire/release access.
+///
+/// Byte, halfword, word or doubleword (a register pair `rt`, `rt + 1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "self-explanatory sizes")]
 pub enum Size {
@@ -26,7 +28,11 @@ impl Size {
 }
 
 /// `ldrex{b,h,d}` / `ldaex{b,h,d} rt, [rn]` -- LDREX, LDREXB, LDREXH, LDREXD,
-/// LDAEX, LDAEXB, LDAEXH, LDAEXD, ARM ARM encoding A1 (acquire forms: ARMv8).
+/// LDAEX, LDAEXB, LDAEXH, LDAEXD, encoding A1 (acquire forms: ARMv8).
+///
+/// Load exclusive: loads from `[rn]` into `rt` (zero-extended for byte and halfword) and marks
+/// the address for exclusive access, so that a later [`StoreEx`] can succeed. The `acquire`
+/// form (`ldaex`, ARMv8) additionally has load-acquire ordering.
 #[derive(Clone, Copy, Debug)]
 pub struct LoadEx {
     /// Use the load-acquire exclusive (`ldaex`) form.
@@ -40,7 +46,7 @@ pub struct LoadEx {
 }
 
 impl LoadEx {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         assert!(
             self.size != Size::DWord || self.rt.bits() % 2 == 0,
@@ -55,7 +61,7 @@ impl LoadEx {
     }
 }
 impl LoadEx {
-    /// ARM ARM encoding T1 (`ldrex` word, offset 0), T1 (`ldrex{b,h,d}`) and
+    /// encoding T1 (`ldrex` word, offset 0), T1 (`ldrex{b,h,d}`) and
     /// the ARMv8 `ldaex*` forms. `ldrexd`/`ldaexd` load `rt` and `rt + 1`
     /// (the A32 register pairing); they do not exist on ARMv7-M.
     fn t1(&self) -> Thumb {
@@ -87,8 +93,12 @@ impl LoadEx {
 impl_encode!(LoadEx, a1, t1);
 
 /// `strex{b,h,d}` / `stlex{b,h,d} rd, rt, [rn]` -- STREX, STREXB, STREXH,
-/// STREXD, STLEX, STLEXB, STLEXH, STLEXD, ARM ARM encoding A1 (release forms:
+/// STREXD, STLEX, STLEXB, STLEXH, STLEXD, encoding A1 (release forms:
 /// ARMv8).
+///
+/// Store exclusive: stores `rt` to `[rn]` only if the address is still marked exclusive; `rd`
+/// receives 0 on success and 1 if the store was not performed. The `release` form (`stlex`,
+/// ARMv8) additionally has store-release ordering.
 #[derive(Clone, Copy, Debug)]
 pub struct StoreEx {
     /// Use the store-release exclusive (`stlex`) form.
@@ -104,7 +114,7 @@ pub struct StoreEx {
 }
 
 impl StoreEx {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         assert!(
             self.size != Size::DWord || self.rt.bits() % 2 == 0,
@@ -124,7 +134,7 @@ impl StoreEx {
     }
 }
 impl StoreEx {
-    /// ARM ARM encoding T1 (`strex` word, offset 0), T1 (`strex{b,h,d}`) and
+    /// encoding T1 (`strex` word, offset 0), T1 (`strex{b,h,d}`) and
     /// the ARMv8 `stlex*` forms. `strexd`/`stlexd` store `rt` and `rt + 1`;
     /// they do not exist on ARMv7-M.
     fn t1(&self) -> Thumb {
@@ -152,7 +162,10 @@ impl StoreEx {
 }
 impl_encode!(StoreEx, a1, t1);
 
-/// `lda{b,h} rt, [rn]` -- LDA, LDAB, LDAH (ARMv8), ARM ARM encoding A1.
+/// `lda{b,h} rt, [rn]` -- LDA, LDAB, LDAH (ARMv8), encoding A1.
+///
+/// Load-acquire: loads from `[rn]` into `rt` (zero-extended for byte and halfword); later
+/// memory accesses cannot be observed before it. ARMv8 only (not ARMv7).
 #[derive(Clone, Copy, Debug)]
 pub struct Lda {
     /// The access size (byte, half or word).
@@ -164,14 +177,14 @@ pub struct Lda {
 }
 
 impl Lda {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         assert!(self.size != Size::DWord, "no LDA of doublewords");
         COND_AL | 0x0190_0c9f | self.size.bits() | (self.rn.bits() << 16) | (self.rt.bits() << 12)
     }
 }
 impl Lda {
-    /// ARM ARM encoding T1 (ARMv8).
+    /// encoding T1 (ARMv8).
     fn t1(&self) -> Thumb {
         wide(
             0xe8d0 | self.rn.bits(),
@@ -190,7 +203,10 @@ impl Lda {
 }
 impl_encode!(Lda, a1, t1);
 
-/// `stl{b,h} rt, [rn]` -- STL, STLB, STLH (ARMv8), ARM ARM encoding A1.
+/// `stl{b,h} rt, [rn]` -- STL, STLB, STLH (ARMv8), encoding A1.
+///
+/// Store-release: stores `rt` to `[rn]`; earlier memory accesses cannot be observed after it.
+/// ARMv8 only (not ARMv7).
 #[derive(Clone, Copy, Debug)]
 pub struct Stl {
     /// The access size (byte, half or word).
@@ -202,14 +218,14 @@ pub struct Stl {
 }
 
 impl Stl {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         assert!(self.size != Size::DWord, "no STL of doublewords");
         COND_AL | 0x0180_fc90 | self.size.bits() | (self.rn.bits() << 16) | self.rt.bits()
     }
 }
 impl Stl {
-    /// ARM ARM encoding T1 (ARMv8).
+    /// encoding T1 (ARMv8).
     fn t1(&self) -> Thumb {
         let size = match self.size {
             Size::Byte => 0x00,
@@ -226,6 +242,10 @@ impl Stl {
 impl_encode!(Stl, a1, t1);
 
 /// Barrier and monitor-clearing operations.
+///
+/// `Dmb` data memory barrier (orders memory accesses), `Dsb` data synchronization barrier
+/// (waits for them to complete), `Isb` instruction synchronization barrier (flushes the
+/// pipeline), `Clrex` clears the local exclusive monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum BarrierOp {
@@ -235,8 +255,10 @@ pub enum BarrierOp {
     Clrex,
 }
 
-/// `dmb sy` / `dsb sy` / `isb sy` / `clrex` -- DMB, DSB, ISB, CLREX, ARM ARM
+/// `dmb sy` / `dsb sy` / `isb sy` / `clrex` -- DMB, DSB, ISB, CLREX,
 /// encoding A1 (full-system option).
+///
+/// Executes the barrier (`sy` = full system, all access types) or clears the exclusive monitor.
 #[derive(Clone, Copy, Debug)]
 pub struct Barrier {
     /// The operation.
@@ -244,7 +266,7 @@ pub struct Barrier {
 }
 
 impl Barrier {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         match self.op {
             BarrierOp::Dmb => 0xf57f_f05f,
@@ -255,7 +277,7 @@ impl Barrier {
     }
 }
 impl Barrier {
-    /// ARM ARM encoding T1 (`sy` option).
+    /// encoding T1 (`sy` option).
     fn t1(&self) -> Thumb {
         match self.op {
             BarrierOp::Dmb => wide(0xf3bf, 0x8f5f),

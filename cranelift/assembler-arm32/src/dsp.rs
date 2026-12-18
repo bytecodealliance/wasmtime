@@ -17,8 +17,15 @@ pub enum Dsp3Op {
     Smusd,
 }
 
-/// `smulxy`/`smulwy`/`smmul`/`smuad`/`smusd rd, rn, rm` -- SMUL<x><y>,
-/// SMULW<y>, SMMUL, SMUAD, SMUSD, ARM ARM encoding A1.
+/// `smulxy`/`smulwy`/`smmul`/`smuad`/`smusd rd, rn, rm` -- SMULxy,
+/// SMULWy, SMMUL, SMUAD, SMUSD, encoding A1.
+///
+/// `smulbb`/`smulbt`/`smultb`/`smultt` multiply a 16-bit half of `rn` by a 16-bit half of `rm`
+/// (`b` = bottom, `t` = top; the first letter selects the half of `rn`, the second that of
+/// `rm`), signed, giving a 32-bit result. `smulwb`/`smulwt` multiply `rn` by the selected half
+/// of `rm` and keep the top 32 bits of the 48-bit product. `smmul` keeps the top 32 bits of the
+/// signed 64-bit product `rn * rm`. `smuad` computes `rn.lo * rm.lo + rn.hi * rm.hi` (sets Q on
+/// overflow) and `smusd` computes `rn.lo * rm.lo - rn.hi * rm.hi`.
 #[derive(Clone, Copy, Debug)]
 pub struct Dsp3 {
     /// The operation.
@@ -32,7 +39,7 @@ pub struct Dsp3 {
 }
 
 impl Dsp3 {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         // The half-select (M/N) and pre-select bits are baked into the template.
         let template = match self.op {
@@ -50,7 +57,7 @@ impl Dsp3 {
     }
 }
 impl Dsp3 {
-    /// ARM ARM encoding T1 (SMUL<x><y>, SMULW<y>, SMMUL, SMUAD, SMUSD).
+    /// encoding T1 (SMULxy, SMULWy, SMMUL, SMUAD, SMUSD).
     fn t1(&self) -> Thumb {
         // (first halfword base, `N:M` or `M`/`R`/`X` bits of the second).
         let (hw1, low) = match self.op {
@@ -88,8 +95,13 @@ pub enum Dsp4Op {
     Smlsd,
 }
 
-/// `smlaxy`/`smlawy`/`smmla`/`smmls`/`smlad`/`smlsd rd, rn, rm, ra` -- SMLA<x><y>,
-/// SMLAW<y>, SMMLA, SMMLS, SMLAD, SMLSD, ARM ARM encoding A1.
+/// `smlaxy`/`smlawy`/`smmla`/`smmls`/`smlad`/`smlsd rd, rn, rm, ra` -- SMLAxy,
+/// SMLAWy, SMMLA, SMMLS, SMLAD, SMLSD, encoding A1.
+///
+/// As [`Dsp3`] with an accumulator: `smlaxy` and `smlawy` add `ra` to the product (setting Q on
+/// overflow); `smmla`/`smmls` add `ra << 32` to / subtract `rn * rm` from `ra << 32` and keep
+/// the top 32 bits; `smlad`/`smlsd` add `ra` to the sum / difference of the two halfword
+/// products (Q on overflow).
 #[derive(Clone, Copy, Debug)]
 pub struct Dsp4 {
     /// The operation.
@@ -105,7 +117,7 @@ pub struct Dsp4 {
 }
 
 impl Dsp4 {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             Dsp4Op::Smlabb => 0x0100_0080,
@@ -128,7 +140,7 @@ impl Dsp4 {
     }
 }
 impl Dsp4 {
-    /// ARM ARM encoding T1 (SMLA<x><y>, SMLAW<y>, SMMLA, SMMLS, SMLAD, SMLSD).
+    /// encoding T1 (SMLAxy, SMLAWy, SMMLA, SMMLS, SMLAD, SMLSD).
     fn t1(&self) -> Thumb {
         let (hw1, low) = match self.op {
             Dsp4Op::Smlabb => (0xfb10, 0x00),
@@ -163,8 +175,13 @@ pub enum DspLongOp {
     Umaal,
 }
 
-/// `smlalxy`/`smlald`/`smlsld`/`umaal rd_lo, rd_hi, rn, rm` -- SMLAL<x><y>,
-/// SMLALD, SMLSLD, UMAAL, ARM ARM encoding A1.
+/// `smlalxy`/`smlald`/`smlsld`/`umaal rd_lo, rd_hi, rn, rm` -- SMLALxy,
+/// SMLALD, SMLSLD, UMAAL, encoding A1.
+///
+/// 64-bit accumulating multiplies on the register pair `rd_hi:rd_lo`: `smlalxy` adds the signed
+/// 16x16 product to it; `smlald`/`smlsld` add the sum / difference of the two signed halfword
+/// products; `umaal` sets it to the unsigned product `rn * rm` plus the old `rd_hi` and old
+/// `rd_lo`. No flags are affected.
 #[derive(Clone, Copy, Debug)]
 pub struct DspLong {
     /// The operation.
@@ -180,7 +197,7 @@ pub struct DspLong {
 }
 
 impl DspLong {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             DspLongOp::Smlalbb => 0x0140_0080,
@@ -200,7 +217,7 @@ impl DspLong {
     }
 }
 impl DspLong {
-    /// ARM ARM encoding T1 (SMLAL<x><y>, SMLALD, SMLSLD, UMAAL).
+    /// encoding T1 (SMLALxy, SMLALD, SMLSLD, UMAAL).
     fn t1(&self) -> Thumb {
         let (hw1, low) = match self.op {
             DspLongOp::Smlalbb => (0xfbc0, 0x80),

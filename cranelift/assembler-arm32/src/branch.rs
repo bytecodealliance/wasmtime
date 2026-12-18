@@ -37,9 +37,11 @@ fn t32_b25(offset: i32) -> (u32, u32) {
     ((s << 10) | imm10, (j1 << 13) | (j2 << 11) | imm11)
 }
 
-/// `b <label>` -- B, ARM ARM encoding A1 / T4 (32-bit, +/-16 MiB). `offset` is
+/// `b <label>` -- B, encoding A1 / T4 (32-bit, +/-16 MiB). `offset` is
 /// the byte offset from the PC value of the instruction (see the module docs);
 /// usually zero and patched later through a relocation.
+///
+/// Branches unconditionally to the PC-relative target.
 #[derive(Clone, Copy, Debug)]
 pub struct B {
     /// The byte offset.
@@ -47,12 +49,12 @@ pub struct B {
 }
 
 impl B {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x0a00_0000 | a32_imm24(self.offset)
     }
 
-    /// ARM ARM encoding T4.
+    /// encoding T4.
     fn t4(&self) -> Thumb {
         let (h1, h2) = t32_b25(self.offset);
         wide(0xf000 | h1, 0x9000 | h2)
@@ -60,9 +62,11 @@ impl B {
 }
 impl_encode!(B, a1, t4);
 
-/// `b<cond> <label>` -- B (conditional), ARM ARM encoding A1 / T3 (32-bit,
+/// `b<cond> <label>` -- B (conditional), encoding A1 / T3 (32-bit,
 /// +/-1 MiB). `cond` must not be `Al`. In T32 this is the only form with an
 /// own condition field (no `IT` block needed or allowed).
+///
+/// Branches to the PC-relative target if `cond` holds.
 #[derive(Clone, Copy, Debug)]
 pub struct BCond {
     /// The condition.
@@ -72,12 +76,12 @@ pub struct BCond {
 }
 
 impl BCond {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         self.cond.a32() | 0x0a00_0000 | a32_imm24(self.offset)
     }
 
-    /// ARM ARM encoding T3.
+    /// encoding T3.
     fn t3(&self) -> Thumb {
         assert!(self.cond != Cond::Al, "T32 B<cond> needs a real condition");
         assert!(
@@ -99,8 +103,10 @@ impl BCond {
 }
 impl_encode!(BCond, a1, t3);
 
-/// `bl <label>` -- BL (immediate), ARM ARM encoding A1 / T1 (32-bit, +/-16
+/// `bl <label>` -- BL (immediate), encoding A1 / T1 (32-bit, +/-16
 /// MiB). `offset` as for [`B`].
+///
+/// Branch with link: writes the return address to `lr`, then branches to the PC-relative target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bl {
     /// The byte offset.
@@ -108,12 +114,12 @@ pub struct Bl {
 }
 
 impl Bl {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x0b00_0000 | a32_imm24(self.offset)
     }
 
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let (h1, h2) = t32_b25(self.offset);
         wide(0xf000 | h1, 0xd000 | h2)
@@ -121,7 +127,10 @@ impl Bl {
 }
 impl_encode!(Bl, a1, t1);
 
-/// `bx rm` -- BX, ARM ARM encoding A1 / T1 (16-bit).
+/// `bx rm` -- BX, encoding A1 / T1 (16-bit).
+///
+/// Branches to the address in `rm`; bit 0 selects the instruction set (1 = T32, 0 = A32) of the
+/// target.
 #[derive(Clone, Copy, Debug)]
 pub struct Bx {
     /// The target register.
@@ -129,20 +138,23 @@ pub struct Bx {
 }
 
 impl Bx {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x012f_ff10 | self.rm.bits()
     }
 
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         Thumb::Narrow(0x4700 | (self.rm.bits() << 3) as u16)
     }
 }
 impl_encode!(Bx, a1, t1);
 
-/// `blx rm` -- BLX (register), ARM ARM encoding A1 / T1 (16-bit). `rm` must
+/// `blx rm` -- BLX (register), encoding A1 / T1 (16-bit). `rm` must
 /// not be `pc`.
+///
+/// Branch with link and exchange: writes the return address to `lr`, then branches to the
+/// address in `rm`; bit 0 selects the instruction set (1 = T32, 0 = A32) of the target.
 #[derive(Clone, Copy, Debug)]
 pub struct Blx {
     /// The target register.
@@ -150,12 +162,12 @@ pub struct Blx {
 }
 
 impl Blx {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         COND_AL | 0x012f_ff30 | self.rm.bits()
     }
 
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         assert!(self.rm != Gpr::PC, "BLX pc is unpredictable");
         Thumb::Narrow(0x4780 | (self.rm.bits() << 3) as u16)
@@ -163,7 +175,7 @@ impl Blx {
 }
 impl_encode!(Blx, a1, t1);
 
-/// `it{t|e...} <firstcond>` -- IT, ARM ARM encoding T1 (16-bit, T32 only).
+/// `it{t|e...} <firstcond>` -- IT, encoding T1 (16-bit, T32 only).
 ///
 /// Makes the following 1-4 instructions conditional. The caller must emit
 /// exactly that many instructions after the `IT` (none of which may be a
@@ -205,7 +217,7 @@ impl It {
         }
     }
 
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         assert!(self.firstcond != Cond::Al, "IT needs a real condition");
         assert!(
@@ -217,7 +229,7 @@ impl It {
 }
 impl_encode!(It, none, t1);
 
-/// `tbb [rn, rm]` / `tbh [rn, rm, lsl #1]` -- TBB/TBH, ARM ARM encoding T1
+/// `tbb [rn, rm]` / `tbh [rn, rm, lsl #1]` -- TBB/TBH, encoding T1
 /// (32-bit, T32 only): a PC-relative forward branch through a table of byte
 /// (`tbb`) or halfword (`tbh`) offsets, each counting halfwords from the PC
 /// value (address + 4) of the instruction. Must be the last instruction in an
@@ -252,7 +264,7 @@ impl TableBranch {
         TableBranch { half: true, rn, rm }
     }
 
-    /// ARM ARM encoding T1.
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         wide(
             0xe8d0 | self.rn.bits(),

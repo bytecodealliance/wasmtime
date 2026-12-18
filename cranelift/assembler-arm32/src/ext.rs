@@ -15,7 +15,10 @@ pub enum ExtOp {
 }
 
 /// `sxtb`/`sxth`/`uxtb`/`uxth`/`sxtb16`/`uxtb16 rd, rm` (rotation 0) -- SXTB,
-/// SXTH, UXTB, UXTH, SXTB16, UXTB16, ARM ARM encoding A1.
+/// SXTH, UXTB, UXTH, SXTB16, UXTB16, encoding A1.
+///
+/// Extends part of `rm` to 32 bits: `sxtb`/`uxtb` sign-/zero-extend the low byte, `sxth`/`uxth`
+/// the low halfword; `sxtb16`/`uxtb16` extend bytes 0 and 2 to the two halfwords of the result.
 #[derive(Clone, Copy, Debug)]
 pub struct Extend {
     /// The operation.
@@ -27,7 +30,7 @@ pub struct Extend {
 }
 
 impl Extend {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             ExtOp::Sxtb => 0x06af_0070,
@@ -41,7 +44,7 @@ impl Extend {
     }
 }
 impl Extend {
-    /// ARM ARM encoding T2 (rotation 0).
+    /// encoding T2 (rotation 0).
     fn t2(&self) -> Thumb {
         let hw1 = match self.op {
             ExtOp::Sxtb => 0xfa4f,
@@ -69,7 +72,11 @@ pub enum ExtAddOp {
 }
 
 /// `sxtab`/`sxtah`/`sxtab16`/`uxtab`/`uxtah`/`uxtab16 rd, rn, rm` (rotation 0)
-/// -- SXTAB, SXTAH, ..., UXTAB16, ARM ARM encoding A1.
+/// -- SXTAB, SXTAH, ..., UXTAB16, encoding A1.
+///
+/// As [`Extend`], but adds the extended value to `rn`: `sxtab`/`uxtab` add the extended low
+/// byte, `sxtah`/`uxtah` the extended low halfword; `sxtab16`/`uxtab16` add the extended bytes
+/// 0 and 2 of `rm` to the two halfwords of `rn` (no carry between halves).
 #[derive(Clone, Copy, Debug)]
 pub struct ExtendAdd {
     /// The operation.
@@ -83,7 +90,7 @@ pub struct ExtendAdd {
 }
 
 impl ExtendAdd {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let template = match self.op {
             ExtAddOp::Sxtab => 0x06a0_0070,
@@ -97,7 +104,7 @@ impl ExtendAdd {
     }
 }
 impl ExtendAdd {
-    /// ARM ARM encoding T1 (rotation 0).
+    /// encoding T1 (rotation 0).
     fn t1(&self) -> Thumb {
         let hw1 = match self.op {
             ExtAddOp::Sxtab => 0xfa40,

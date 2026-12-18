@@ -13,6 +13,8 @@ fn same_precision(regs: &[FReg]) {
 }
 
 /// Three-register VFP arithmetic.
+///
+/// Add, subtract, multiply, divide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum Vfp3Op {
@@ -23,7 +25,10 @@ pub enum Vfp3Op {
 }
 
 /// `vadd`/`vsub`/`vmul`/`vdiv.f32/.f64 vd, vn, vm` -- VADD, VSUB, VMUL, VDIV,
-/// ARM ARM encoding A2 (VFP).
+/// encoding A2 (VFP).
+///
+/// Computes `d = n <op> m` in single or double precision (`vsub` is `n - m`, `vdiv` is `n /
+/// m`), rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp3 {
     /// The operation.
@@ -37,7 +42,7 @@ pub struct Vfp3 {
 }
 
 impl Vfp3 {
-    /// ARM ARM encoding A2.
+    /// encoding A2.
     fn a2(&self) -> u32 {
         same_precision(&[self.d, self.n, self.m]);
         // The F32 base word; the double-precision form adds the `sz` bit.
@@ -62,6 +67,8 @@ impl Vfp3 {
 impl_encode!(Vfp3, a2, t_same);
 
 /// Two-register VFP operations.
+///
+/// Copy, negate, absolute value, square root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(missing_docs, reason = "standard Arm mnemonics")]
 pub enum Vfp2Op {
@@ -72,7 +79,10 @@ pub enum Vfp2Op {
 }
 
 /// `vmov`/`vneg`/`vabs`/`vsqrt.f32/.f64 vd, vm` -- VMOV (register), VNEG, VABS,
-/// VSQRT, ARM ARM encoding A2 (VFP).
+/// VSQRT, encoding A2 (VFP).
+///
+/// Computes `d = <op>(m)`: `vmov` copies, `vneg` flips the sign, `vabs` clears the sign,
+/// `vsqrt` takes the square root (rounded per FPSCR).
 #[derive(Clone, Copy, Debug)]
 pub struct Vfp2 {
     /// The operation.
@@ -84,7 +94,7 @@ pub struct Vfp2 {
 }
 
 impl Vfp2 {
-    /// ARM ARM encoding A2.
+    /// encoding A2.
     fn a2(&self) -> u32 {
         same_precision(&[self.d, self.m]);
         let base = match self.op {
@@ -106,8 +116,10 @@ impl Vfp2 {
 }
 impl_encode!(Vfp2, a2, t_same);
 
-/// `vldr vd, [rn, #+/-imm]` -- VLDR, ARM ARM encoding A1 (double) / A2
+/// `vldr vd, [rn, #+/-imm]` -- VLDR, encoding A1 (double) / A2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
+///
+/// Loads a floating-point register from address `rn + offset`.
 #[derive(Clone, Copy, Debug)]
 pub struct Vldr {
     /// The destination register.
@@ -119,7 +131,7 @@ pub struct Vldr {
 }
 
 impl Vldr {
-    /// ARM ARM encodings A1 (double) and A2 (single).
+    /// encodings A1 (double) and A2 (single).
     fn a2(&self) -> u32 {
         vldr_vstr(true, self.d, self.rn, self.offset)
     }
@@ -132,8 +144,10 @@ impl Vldr {
 }
 impl_encode!(Vldr, a2, t_same);
 
-/// `vstr vd, [rn, #+/-imm]` -- VSTR, ARM ARM encoding A1 (double) / A2
+/// `vstr vd, [rn, #+/-imm]` -- VSTR, encoding A1 (double) / A2
 /// (single). The offset must be a multiple of 4 with magnitude below 1024.
+///
+/// Stores a floating-point register to address `rn + offset`.
 #[derive(Clone, Copy, Debug)]
 pub struct Vstr {
     /// The source register.
@@ -145,7 +159,7 @@ pub struct Vstr {
 }
 
 impl Vstr {
-    /// ARM ARM encodings A1 (double) and A2 (single).
+    /// encodings A1 (double) and A2 (single).
     fn a2(&self) -> u32 {
         vldr_vstr(false, self.d, self.rn, self.offset)
     }
@@ -158,8 +172,11 @@ impl Vstr {
 }
 impl_encode!(Vstr, a2, t_same);
 
-/// `vpush {d<first>-d<first+count-1>}` -- VPUSH (`vstmdb sp!`), ARM ARM
+/// `vpush {d<first>-d<first+count-1>}` -- VPUSH (`vstmdb sp!`),
 /// encoding A1 / T1 (doubleword registers).
+///
+/// Stores `count` consecutive double registers starting at `first` to the stack, decrementing
+/// `sp` by 8 per register.
 #[derive(Clone, Copy, Debug)]
 pub struct Vpush {
     /// The first register of the list.
@@ -169,7 +186,7 @@ pub struct Vpush {
 }
 
 impl Vpush {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         vpush_vpop(0xed2d_0b00, self.first, self.count)
     }
@@ -180,8 +197,11 @@ impl Vpush {
 }
 impl_encode!(Vpush, a1, t_same);
 
-/// `vpop {d<first>-d<first+count-1>}` -- VPOP (`vldmia sp!`), ARM ARM encoding
+/// `vpop {d<first>-d<first+count-1>}` -- VPOP (`vldmia sp!`), encoding
 /// A1 / T1 (doubleword registers).
+///
+/// Loads `count` consecutive double registers starting at `first` from the stack, incrementing
+/// `sp` by 8 per register.
 #[derive(Clone, Copy, Debug)]
 pub struct Vpop {
     /// The first register of the list.
@@ -191,7 +211,7 @@ pub struct Vpop {
 }
 
 impl Vpop {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         vpush_vpop(0xecbd_0b00, self.first, self.count)
     }
@@ -227,7 +247,9 @@ fn vldr_vstr(load: bool, vd: FReg, rn: Gpr, offset: i32) -> u32 {
 }
 
 /// `vmov sn, rt` -- VMOV (between Arm core register and single-precision
-/// register), ARM ARM encoding A1, core-to-VFP direction.
+/// register), encoding A1, core-to-VFP direction.
+///
+/// Copies the core register `rt` into the single-precision register `sn`.
 #[derive(Clone, Copy, Debug)]
 pub struct VmovToS {
     /// The destination single-precision register.
@@ -237,7 +259,7 @@ pub struct VmovToS {
 }
 
 impl VmovToS {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vn, n) = self.sn.split();
         COND_AL | 0x0e00_0a10 | (vn << 16) | (self.rt.bits() << 12) | (n << 7)
@@ -252,7 +274,9 @@ impl VmovToS {
 impl_encode!(VmovToS, a1, t_same);
 
 /// `vmov rt, sn` -- VMOV (between Arm core register and single-precision
-/// register), ARM ARM encoding A1, VFP-to-core direction.
+/// register), encoding A1, VFP-to-core direction.
+///
+/// Copies the single-precision register `sn` into the core register `rt`.
 #[derive(Clone, Copy, Debug)]
 pub struct VmovFromS {
     /// The destination core register.
@@ -262,7 +286,7 @@ pub struct VmovFromS {
 }
 
 impl VmovFromS {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vn, n) = self.sn.split();
         COND_AL | 0x0e10_0a10 | (vn << 16) | (self.rt.bits() << 12) | (n << 7)
@@ -277,7 +301,9 @@ impl VmovFromS {
 impl_encode!(VmovFromS, a1, t_same);
 
 /// `vmov dm, rt, rt2` -- VMOV (between two Arm core registers and a
-/// doubleword register), ARM ARM encoding A1, core-to-VFP direction.
+/// doubleword register), encoding A1, core-to-VFP direction.
+///
+/// Writes `rt` to the low word and `rt2` to the high word of `dm`.
 #[derive(Clone, Copy, Debug)]
 pub struct VmovToD {
     /// The destination double-precision register.
@@ -289,7 +315,7 @@ pub struct VmovToD {
 }
 
 impl VmovToD {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vm, m) = self.dm.split();
         COND_AL | 0x0c40_0b10 | (self.rt2.bits() << 16) | (self.rt.bits() << 12) | (m << 5) | vm
@@ -304,7 +330,9 @@ impl VmovToD {
 impl_encode!(VmovToD, a1, t_same);
 
 /// `vmov rt, rt2, dm` -- VMOV (between two Arm core registers and a
-/// doubleword register), ARM ARM encoding A1, VFP-to-core direction.
+/// doubleword register), encoding A1, VFP-to-core direction.
+///
+/// Reads the low word of `dm` into `rt` and the high word into `rt2`.
 #[derive(Clone, Copy, Debug)]
 pub struct VmovFromD {
     /// The core register receiving the low word.
@@ -316,7 +344,7 @@ pub struct VmovFromD {
 }
 
 impl VmovFromD {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vm, m) = self.dm.split();
         COND_AL | 0x0c50_0b10 | (self.rt2.bits() << 16) | (self.rt.bits() << 12) | (m << 5) | vm
@@ -330,13 +358,16 @@ impl VmovFromD {
 }
 impl_encode!(VmovFromD, a1, t_same);
 
-/// `vmrs APSR_nzcv, fpscr` -- VMRS, ARM ARM encoding A1 (moves the VFP flags to
+/// `vmrs APSR_nzcv, fpscr` -- VMRS, encoding A1 (moves the VFP flags to
 /// the APSR).
+///
+/// Copies the FPSCR condition flags N, Z, C, V into the APSR (so that the result of a [`Vcmp`]
+/// can drive conditional execution).
 #[derive(Clone, Copy, Debug)]
 pub struct VmrsApsr;
 
 impl VmrsApsr {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         0xeef1_fa10
     }
@@ -349,7 +380,11 @@ impl VmrsApsr {
 }
 impl_encode!(VmrsApsr, a1, t_same);
 
-/// `vcmp.f32/.f64 vd, vm` -- VCMP (non-signaling), ARM ARM encoding A1/A2.
+/// `vcmp.f32/.f64 vd, vm` -- VCMP (non-signaling), encoding A1/A2.
+///
+/// Compares `d` with `m` and sets the FPSCR condition flags (transfer them with [`VmrsApsr`]);
+/// non-signaling, i.e. quiet NaNs do not raise Invalid Operation (unordered is reported as N=0
+/// Z=0 C=1 V=1).
 #[derive(Clone, Copy, Debug)]
 pub struct Vcmp {
     /// The first operand.
@@ -359,7 +394,7 @@ pub struct Vcmp {
 }
 
 impl Vcmp {
-    /// ARM ARM encoding A1 (double) / A2 (single).
+    /// encoding A1 (double) / A2 (single).
     fn a1(&self) -> u32 {
         same_precision(&[self.d, self.m]);
         let (vd, d) = self.d.split();
@@ -376,7 +411,9 @@ impl Vcmp {
 impl_encode!(Vcmp, a1, t_same);
 
 /// `vcvt.f64.f32 dd, sm` -- VCVT (between double-precision and single-precision),
-/// ARM ARM encoding A1 (promote).
+/// encoding A1 (promote).
+///
+/// Converts a single-precision value to double precision (exact).
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtF32ToF64 {
     /// The destination.
@@ -386,7 +423,7 @@ pub struct VcvtF32ToF64 {
 }
 
 impl VcvtF32ToF64 {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vd, d) = self.d.split();
         let (vm, m) = self.m.split();
@@ -402,7 +439,9 @@ impl VcvtF32ToF64 {
 impl_encode!(VcvtF32ToF64, a1, t_same);
 
 /// `vcvt.f32.f64 sd, dm` -- VCVT (between double-precision and single-precision),
-/// ARM ARM encoding A1 (demote).
+/// encoding A1 (demote).
+///
+/// Converts a double-precision value to single precision, rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtF64ToF32 {
     /// The destination.
@@ -412,7 +451,7 @@ pub struct VcvtF64ToF32 {
 }
 
 impl VcvtF64ToF32 {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let (vd, d) = self.d.split();
         let (vm, m) = self.m.split();
@@ -428,7 +467,10 @@ impl VcvtF64ToF32 {
 impl_encode!(VcvtF64ToF32, a1, t_same);
 
 /// `vcvt.s32/.u32.f32/.f64 sd, vm` (round toward zero) -- VCVT (between
-/// floating-point and integer), ARM ARM encoding A1.
+/// floating-point and integer), encoding A1.
+///
+/// Converts a floating-point value to a signed or unsigned 32-bit integer, rounding toward zero
+/// and saturating (NaN gives 0); the result is held in the single-precision register `d`.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtToInt {
     /// Signed (`s32`) rather than unsigned (`u32`) result.
@@ -440,7 +482,7 @@ pub struct VcvtToInt {
 }
 
 impl VcvtToInt {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let sign = if self.signed { 0x1_0000 } else { 0 };
         let (vd, d) = self.d.split();
@@ -457,7 +499,10 @@ impl VcvtToInt {
 impl_encode!(VcvtToInt, a1, t_same);
 
 /// `vcvt.f32/.f64.s32/.u32 vd, sm` -- VCVT (between floating-point and
-/// integer), ARM ARM encoding A1.
+/// integer), encoding A1.
+///
+/// Converts the signed or unsigned 32-bit integer held in the single-precision register `m` to
+/// floating point, rounding per FPSCR.
 #[derive(Clone, Copy, Debug)]
 pub struct VcvtFromInt {
     /// Signed (`s32`) rather than unsigned (`u32`) source.
@@ -469,7 +514,7 @@ pub struct VcvtFromInt {
 }
 
 impl VcvtFromInt {
-    /// ARM ARM encoding A1.
+    /// encoding A1.
     fn a1(&self) -> u32 {
         let sign = if self.signed { 0x80 } else { 0 };
         let (vd, d) = self.d.split();
@@ -486,7 +531,9 @@ impl VcvtFromInt {
 impl_encode!(VcvtFromInt, a1, t_same);
 
 /// `vmov<cond>.f64 dd, dm` -- a conditional double-register move, VMOV
-/// (register), ARM ARM encoding A2.
+/// (register), encoding A2.
+///
+/// Copies `m` to `d` if `cond` holds.
 #[derive(Clone, Copy, Debug)]
 pub struct VmovF64Cond {
     /// The condition under which the move happens.
@@ -498,7 +545,7 @@ pub struct VmovF64Cond {
 }
 
 impl VmovF64Cond {
-    /// ARM ARM encoding A2.
+    /// encoding A2.
     fn a2(&self) -> u32 {
         let (vd, d) = self.d.split();
         let (vm, m) = self.m.split();
@@ -516,7 +563,11 @@ impl VmovF64Cond {
 impl_encode!(VmovF64Cond, a2, t_same);
 
 /// `vminnm`/`vmaxnm.f32/.f64 vd, vn, vm` -- VMINNM/VMAXNM (ARMv8, always
-/// unconditional), ARM ARM (DDI 0487) encoding A1.
+/// unconditional), encoding A1 (documented in the ARMv8-A manual, DDI 0487).
+///
+/// Minimum/maximum number: if exactly one operand is a quiet NaN the result is the other
+/// operand (IEEE 754-2008 minNum/maxNum), otherwise the smaller/larger operand. ARMv8 only (not
+/// ARMv7 VFP).
 #[derive(Clone, Copy, Debug)]
 pub struct VminmaxNm {
     /// `vmaxnm` rather than `vminnm`.
