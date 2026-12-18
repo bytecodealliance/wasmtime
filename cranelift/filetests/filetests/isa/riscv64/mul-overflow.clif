@@ -1,0 +1,255 @@
+test compile precise-output
+target riscv64
+
+function %umul_overflow_i8(i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8):
+    v2, v3 = umul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   andi a0,a0,255
+;   andi a1,a1,255
+;   mul a0,a0,a1
+;   srli a1,a0,8
+;   sltu a1,zero,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a0, a0, 0xff
+;   andi a1, a1, 0xff
+;   mul a0, a0, a1
+;   srli a1, a0, 8
+;   snez a1, a1
+;   ret
+
+function %umul_overflow_i16(i16, i16) -> i16, i8 {
+block0(v0: i16, v1: i16):
+    v2, v3 = umul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,48
+;   srli a0,a0,48
+;   slli a1,a1,48
+;   srli a1,a1,48
+;   mul a0,a0,a1
+;   srli a3,a0,16
+;   sltu a1,zero,a3
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x30
+;   srli a0, a0, 0x30
+;   slli a1, a1, 0x30
+;   srli a1, a1, 0x30
+;   mul a0, a0, a1
+;   srli a3, a0, 0x10
+;   snez a1, a3
+;   ret
+
+function %umul_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = umul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,32
+;   srli a0,a0,32
+;   slli a1,a1,32
+;   srli a1,a1,32
+;   mul a0,a0,a1
+;   srli a3,a0,32
+;   sltu a1,zero,a3
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x20
+;   srli a0, a0, 0x20
+;   slli a1, a1, 0x20
+;   srli a1, a1, 0x20
+;   mul a0, a0, a1
+;   srli a3, a0, 0x20
+;   snez a1, a3
+;   ret
+
+function %umul_overflow_i64(i64, i64) -> i64, i8 {
+block0(v0: i64, v1: i64):
+    v2, v3 = umul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   mul a2,a0,a1
+;   mulhu a0,a0,a1
+;   sltu a1,zero,a0
+;   mv a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mul a2, a0, a1
+;   mulhu a0, a0, a1
+;   snez a1, a0
+;   mv a0, a2
+;   ret
+
+function %umul_overflow_i8_result_only(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2, v3 = umul_overflow v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   mul a0,a0,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mul a0, a0, a1
+;   ret
+
+function %smul_overflow_i8(i8, i8) -> i8, i8 {
+block0(v0: i8, v1: i8):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,56
+;   srai a0,a0,56
+;   slli a1,a1,56
+;   srai a1,a1,56
+;   mul a0,a0,a1
+;   slli a3,a0,56
+;   srai a5,a3,56
+;   xor a1,a0,a5
+;   sltu a1,zero,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x38
+;   srai a0, a0, 0x38
+;   slli a1, a1, 0x38
+;   srai a1, a1, 0x38
+;   mul a0, a0, a1
+;   slli a3, a0, 0x38
+;   srai a5, a3, 0x38
+;   xor a1, a0, a5
+;   snez a1, a1
+;   ret
+
+function %smul_overflow_i16(i16, i16) -> i16, i8 {
+block0(v0: i16, v1: i16):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,48
+;   srai a0,a0,48
+;   slli a1,a1,48
+;   srai a1,a1,48
+;   mul a0,a0,a1
+;   slli a3,a0,48
+;   srai a5,a3,48
+;   xor a1,a0,a5
+;   sltu a1,zero,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x30
+;   srai a0, a0, 0x30
+;   slli a1, a1, 0x30
+;   srai a1, a1, 0x30
+;   mul a0, a0, a1
+;   slli a3, a0, 0x30
+;   srai a5, a3, 0x30
+;   xor a1, a0, a5
+;   snez a1, a1
+;   ret
+
+function %smul_overflow_i32(i32, i32) -> i32, i8 {
+block0(v0: i32, v1: i32):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   sext.w a0,a0
+;   sext.w a1,a1
+;   mul a0,a0,a1
+;   slli a1,a0,32
+;   srai a1,a1,32
+;   xor a3,a0,a1
+;   sltu a1,zero,a3
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   sext.w a0, a0
+;   sext.w a1, a1
+;   mul a0, a0, a1
+;   slli a1, a0, 0x20
+;   srai a1, a1, 0x20
+;   xor a3, a0, a1
+;   snez a1, a3
+;   ret
+
+function %smul_overflow_i64(i64, i64) -> i64, i8 {
+block0(v0: i64, v1: i64):
+    v2, v3 = smul_overflow v0, v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   mul a2,a0,a1
+;   mulh a1,a0,a1
+;   srai a0,a2,63
+;   xor a0,a1,a0
+;   sltu a1,zero,a0
+;   mv a0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mul a2, a0, a1
+;   mulh a1, a0, a1
+;   srai a0, a2, 0x3f
+;   xor a0, a1, a0
+;   snez a1, a0
+;   mv a0, a2
+;   ret
+
+function %smul_overflow_i64_result_only(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2, v3 = smul_overflow v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   mul a0,a0,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mul a0, a0, a1
+;   ret
+
