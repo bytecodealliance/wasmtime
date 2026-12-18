@@ -228,6 +228,22 @@ impl Index<FuncId> for Funcs {
 pub(super) struct Entities<I, T, K> {
     by_id: TryHashMap<EntityId<I>, T>,
     by_key: TryHashMap<K, EntityId<I>>,
+    /// The IDs of all registered objects, in the order in which they were
+    /// created (registered).
+    ///
+    /// Replay creates objects in the same order as the recording did, so this
+    /// order is the same in every replay of a trace, and an object's position
+    /// in it is a stable, dense index for that object. Checkpoints use it to
+    /// store per-object state, such as the image of each memory, as a plain
+    /// vector: the `i`th image in a checkpoint belongs to the object at
+    /// [`Entities::id_at`]`(i)`.
+    ///
+    /// Objects are never unregistered, even when a replay is rewound to a
+    /// point before they were created (they are reused when replay reaches
+    /// their creation again; see `replay::checkpoint`). So a checkpoint that
+    /// holds `n` images covers exactly the first `n` objects in this order, and
+    /// any objects after those were created after the checkpoint.
+    order: TryVec<EntityId<I>>,
     /// The number of host objects, and the `n` of the next `EntityId::Host`.
     hosts: u32,
 }
@@ -237,6 +253,7 @@ impl<I, T, K> Default for Entities<I, T, K> {
         Self {
             by_id: TryHashMap::default(),
             by_key: TryHashMap::default(),
+            order: TryVec::new(),
             hosts: 0,
         }
     }
@@ -253,6 +270,16 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
             .ok_or_else(|| format_err!("invalid object ID in trace"))
     }
 
+    /// The number of registered objects.
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    /// The ID of the `i`th object to have been created.
+    pub fn id_at(&self, i: usize) -> EntityId<I> {
+        self.order[i]
+    }
+
     pub fn find(&self, key: &K) -> Option<EntityId<I>> {
         self.by_key.get(key).copied()
     }
@@ -264,9 +291,11 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
 
     /// Registers an object, which must not be registered yet, as `id`.
     pub fn add(&mut self, id: EntityId<I>, key: K, object: T) -> Result<()> {
+        self.order.reserve(1)?;
         let previous = self.by_id.insert(id, object)?;
         debug_assert!(previous.is_none(), "duplicate object ID");
         self.by_key.insert(key, id)?;
+        self.order.push(id)?;
         Ok(())
     }
 

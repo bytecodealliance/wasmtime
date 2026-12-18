@@ -2942,10 +2942,14 @@ impl Config {
 
         self.tunables.configure(&mut tunables);
 
-        // Debuggers set watchpoints through linear memories' shadows.
+        // Debuggers set watchpoints, and replay tracks the memory written
+        // since each checkpoint, through linear memories' shadows.
         tunables.memory_watchpoints = tunables.debug_guest;
-        if rr == Some(RrConfig::Replaying) && tunables.table_lazy_init {
-            bail!("replay requires `table_lazy_init` to be disabled");
+        if rr == Some(RrConfig::Replaying) {
+            tunables.memory_watchpoints = true;
+            if tunables.table_lazy_init {
+                bail!("replay requires `table_lazy_init` to be disabled");
+            }
         }
 
         // If no GC heap tunables are explicitly configured, copy the memory

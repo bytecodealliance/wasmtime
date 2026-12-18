@@ -3217,6 +3217,8 @@ async fn watchpoints_stop_replay_before_writes() -> Result<()> {
                 let at = usize::try_from(hit.address)?;
                 let data = memory.data(replayer.store());
                 assert!(data[at..at + 4].iter().all(|b| *b == 0));
+                // A checkpoint taken here, before the write, does not disturb it.
+                replayer.checkpoint()?;
                 hits.push((hit.address, hit.len, hit.value));
             }
             ReplayStop::Output { .. } => {}
@@ -3599,4 +3601,30 @@ async fn replay_cancelled_at_a_yield_continues() -> Result<()> {
     // Replay continues where it yielded, reproducing the recorded result.
     assert_eq!(replayer.run().await?, ReplayStop::Finished);
     Ok(())
+}
+#[tokio::test]
+async fn checkpoints_at_each_page_size() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_pages(&mut modules)?;
+    for page_size in [4096, 64, 1] {
+        let mut replayer = modules.replayer(&trace)?;
+        replayer.set_checkpoint_page_size(page_size)?;
+        let mut checkpoints = Vec::new();
+        while let ReplayStop::Output { .. } = replayer.run().await? {
+            checkpoints.push(replayer.checkpoint()?);
+        }
+        assert_eq!(checkpoints.len(), 6);
+        assert!(set_checkpoint_page_size_fails(&mut replayer));
+        // Tracking writes for checkpoints does not disturb replay.
+        let instance = replayer.instances()[0];
+        let store = replayer.store();
+        let end = instance.get_memory(&store, "memory").unwrap().data(&store);
+        assert_eq!(&end[150_000..150_003], b"xyz");
+        assert_eq!(&end[200_005..200_008], &[6; 3]);
+    }
+    Ok(())
+}
+
+fn set_checkpoint_page_size_fails(replayer: &mut Replayer) -> bool {
+    replayer.set_checkpoint_page_size(128).is_err()
 }

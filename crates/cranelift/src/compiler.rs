@@ -739,6 +739,40 @@ impl Compiler {
             self.replay_yield_if_stopped(&mut builder, &mut alias_regions, vmctx);
         }
 
+        // During replay, a write to a linear memory is also tracked
+        // for checkpoints, just before it happens: after the
+        // watchpoint builtin, and after any stop there, as the host
+        // may have taken or restored a checkpoint while replay was
+        // stopped. We thus can't fold this into the main hostcall:
+        // the action that we need to do here has to observe what the
+        // debugger watchpoint handler, if any, did, and has to stay
+        // as logically "close to the actual store" as possible. (If
+        // we try to do that fold, we end up with either a "pending
+        // store" or a "pending watchpoint" that has to be replayed in
+        // certain circumstances, and weird distributed invariants.)
+        if self.tunables.rr == Some(RrConfig::Replaying)
+            && (builtin_func_index == BuiltinFunctionIndex::memory_watch_store()
+                || builtin_func_index == BuiltinFunctionIndex::memory_watch_range())
+        {
+            let memory = args[1];
+            let addr = args[2];
+            let len = match builder.func.dfg.value_type(args[3]) {
+                ir::types::I64 => args[3],
+                _ => builder.ins().uextend(ir::types::I64, args[3]),
+            };
+            let write = BuiltinFunctionIndex::rr_memory_write();
+            let call = self.call_builtin(
+                &mut builder,
+                &mut alias_regions,
+                vmctx,
+                &[vmctx, memory, addr, len],
+                write,
+                sigs.host_signature(write),
+            );
+            let succeeded = builder.func.dfg.inst_results(call)[0];
+            self.raise_if_host_trapped(&mut builder, &mut alias_regions, vmctx, succeeded);
+        }
+
         // And finally, return all the results of this libcall.
         if !wasm_sig.returns.is_empty() {
             builder.ins().return_(&results);

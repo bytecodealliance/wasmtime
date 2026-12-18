@@ -217,6 +217,10 @@ macro_rules! foreach_builtin_function {
             // Handles a bulk write (`memory.{fill,copy,init}`) of `len` bytes
             // to a linear memory, before it, if any of the bytes are watched.
             memory_watch_range(vmctx: vmctx, memory: u32, addr: u64, len: u64) -> bool;
+            // During replay, notes a write a write of `len` bytes to
+            // a linear memory, if any of the bytes are in pages that
+            // have not been written since the last checkpoint.
+            rr_memory_write(vmctx: vmctx, memory: u32, addr: u64, len: u64) -> bool;
             // Records a call to `func` (a `VMFuncRef`) with the arguments in
             // `values`, where `kind` is a `RrCallKind`. Returns the call's
             // 32-bit ID for `rr_leave`, zero-extended, which is `u32::MAX` if

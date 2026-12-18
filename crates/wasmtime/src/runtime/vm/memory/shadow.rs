@@ -18,7 +18,16 @@ pub const WATCH_DEBUG: u8 = 1 << 0;
 
 /// A shadow bit set for each byte of a page that record/replay has not seen
 /// written since its last checkpoint.
-#[cfg(feature = "rr")]
+///
+/// This marks *clean* pages, rather than dirty ones, so that the common case
+/// costs nothing extra: compiled code calls the watchpoint builtin only when a
+/// store's shadow bytes are nonzero. The first store to a clean page takes that
+/// slow path, where the builtin's replay trampoline calls `rr_memory_write`,
+/// which reports the write to the memory's history and clears this bit for the
+/// whole page. Later stores to the page, until the next checkpoint marks it
+/// clean again, then see a zero shadow (unless a debugger also watches the
+/// bytes) and stay in compiled code. Bulk writes such as `memory.fill` always
+/// call their builtin, and so `rr_memory_write`, which checks this bit.
 pub const WATCH_CLEAN: u8 = 1 << 1;
 
 /// The shadow of a linear memory: one byte per byte of the memory.
@@ -48,6 +57,8 @@ pub struct ShadowMemory {
     // The size of the memory, and so of the shadow. At most
     // `alloc.byte_size()`.
     len: usize,
+    // The value of the bytes added when the memory grows.
+    fill: u8,
 }
 
 impl ShadowMemory {
@@ -69,6 +80,7 @@ impl ShadowMemory {
             alloc,
             definition,
             may_move: ty.memory_may_move(memory_tunables),
+            fill: 0,
         })
     }
 
@@ -111,11 +123,36 @@ impl ShadowMemory {
         Ok(())
     }
 
+    /// Sets the value of the bytes added when the memory grows.
+    pub fn set_fill(&mut self, fill: u8) {
+        self.fill = fill;
+    }
+
+    /// Follows the memory's resizing to `len` bytes, for record/replay
+    /// checkpoints.
+    #[cfg(feature = "rr")]
+    pub(super) fn resize(&mut self, len: usize) -> Result<()> {
+        if len >= self.byte_size() {
+            self.reserve_to(len)?;
+            self.set_byte_size(len);
+            return Ok(());
+        }
+        super::rr_shrink(&mut *self.alloc, len)?;
+        self.len = len;
+        *self.definition = self.vmmemory();
+        Ok(())
+    }
+
     /// Follows the memory's growth to `len` bytes, after a `reserve_to(len)`.
     pub(super) fn set_byte_size(&mut self, len: usize) {
         assert!(self.len <= len && len <= self.alloc.byte_size());
+        let old = self.len;
         self.len = len;
         *self.definition = self.vmmemory();
+        let fill = self.fill;
+        if fill != 0 {
+            self.bytes_mut()[old..].fill(fill);
+        }
     }
 
     /// The shadow's definition: its allocation's base, and the memory's size.

@@ -11,16 +11,20 @@ use core::sync::atomic::AtomicBool;
 use core::task::Poll;
 
 mod activation;
+mod checkpoint;
 mod image;
 mod init;
 mod radix_tree;
 mod stop;
+mod track;
 
 use activation::{Activation, Trampolines, Yield};
+pub use checkpoint::Checkpoint;
 use objects::{GlobalId, MemoryId, RecordedModule};
 #[cfg(feature = "debug")]
 use stop::RaiseEvent;
 pub(super) use stop::{InterruptFlag, Stop};
+pub(super) use track::Histories;
 
 /// Replays a trace, one stop at a time, without calling the original host
 /// functions.
@@ -167,6 +171,7 @@ impl Replayer {
                 parked: TryVec::new(),
                 stop: None,
                 interrupt: None,
+                histories: Histories::default(),
             }),
             failure: None,
         })?);
@@ -684,8 +689,19 @@ impl Replayer {
     fn memory_write(&mut self, body: &mut Reader<'_>) -> Result<()> {
         let memory = self.memory(body.decode()?)?;
         let offset = usize::try_from(body.u64()?)?;
+        let bytes = body.rest();
+        let range = offset
+            .checked_add(bytes.len())
+            .filter(|end| *end <= memory.data_size(&self.store))
+            .map(|end| offset..end)
+            .ok_or_else(|| format_err!("out-of-bounds memory write in trace"))?;
+        // Checkpoints track the memory that the host writes.
+        self.store
+            .as_context_mut()
+            .0
+            .rr_memory_written(memory, range)?;
         memory
-            .write(&mut self.store, offset, body.rest())
+            .write(&mut self.store, offset, bytes)
             .map_err(|_| format_err!("out-of-bounds memory write in trace"))
     }
 

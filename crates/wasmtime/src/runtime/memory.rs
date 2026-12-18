@@ -492,7 +492,7 @@ impl Memory {
     /// Like [`Memory::data_mut`], but does not note that the memory may be
     /// written if `store` is recording; the caller must do so for any range
     /// that it writes.
-    fn data_mut_untracked<'a>(&self, store: &'a mut StoreOpaque) -> &'a mut [u8] {
+    pub(crate) fn data_mut_untracked<'a>(&self, store: &'a mut StoreOpaque) -> &'a mut [u8] {
         let definition = store[self.instance].memory(self.index);
         debug_assert!(!self.wasmtime_ty(store).shared);
         // SAFETY: the store, which owns this non-shared memory, is exclusively
@@ -910,6 +910,15 @@ impl Memory {
         store.id() == self.instance.store_id()
     }
 
+    /// Resizes this memory, for record/replay checkpoints. Bytes beyond the
+    /// old size read as zero.
+    #[cfg(feature = "rr")]
+    pub(crate) fn rr_resize(&self, store: &mut StoreOpaque, len: usize) -> Result<()> {
+        self.instance
+            .get_mut(store)
+            .rr_resize_memory(self.index, len)
+    }
+
     /// This memory's watchpoint shadow, if compiled code checks it.
     pub(crate) fn vm_shadow<'a>(
         &self,
@@ -919,7 +928,7 @@ impl Memory {
     }
 
     /// This memory's watchpoint shadow, if compiled code checks it.
-    #[cfg(feature = "debug")]
+    #[cfg(any(feature = "debug", feature = "rr"))]
     pub(crate) fn vm_shadow_mut<'a>(
         &self,
         store: &'a mut StoreOpaque,

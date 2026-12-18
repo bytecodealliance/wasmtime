@@ -804,6 +804,21 @@ impl Instance {
         result
     }
 
+    /// Resizes a defined memory, for record/replay checkpoints, updating
+    /// this instance's `VMMemoryDefinition`.
+    #[cfg(feature = "rr")]
+    pub(crate) fn rr_resize_memory(
+        mut self: Pin<&mut Self>,
+        idx: DefinedMemoryIndex,
+        len: usize,
+    ) -> Result<()> {
+        let memory = &mut self.as_mut().memories_mut()[idx].1;
+        memory.rr_resize(len)?;
+        let vmmemory = memory.vmmemory();
+        self.set_memory(idx, vmmemory);
+        Ok(())
+    }
+
     /// Same as [`Table::grow_check`] for the defined table `table_index`.
     pub(crate) async fn defined_table_grow_check(
         self: Pin<&mut Self>,
