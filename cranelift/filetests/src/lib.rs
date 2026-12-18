@@ -26,7 +26,6 @@ mod test_interpret;
 mod test_optimize;
 mod test_print_cfg;
 mod test_run;
-mod test_safepoint;
 mod test_unwind;
 mod test_verifier;
 
@@ -94,7 +93,6 @@ fn new_subtest(parsed: &TestCommand) -> anyhow::Result<Box<dyn subtest::SubTest>
         "optimize" => test_optimize::subtest(parsed),
         "print-cfg" => test_print_cfg::subtest(parsed),
         "run" => test_run::subtest(parsed),
-        "safepoint" => test_safepoint::subtest(parsed),
         "unwind" => test_unwind::subtest(parsed),
         "verifier" => test_verifier::subtest(parsed),
         _ => anyhow::bail!("unknown test command '{}'", parsed.command),
