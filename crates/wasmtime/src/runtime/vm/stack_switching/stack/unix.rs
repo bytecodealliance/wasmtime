@@ -172,15 +172,16 @@ impl VMContinuationStack {
         // Round up our stack size request to the nearest multiple of the
         // page size.
         let page_size = host_page_size();
-        let size = if size == 0 {
-            page_size
-        } else {
-            size.next_multiple_of(page_size)
-        };
+        let size = size
+            .max(page_size)
+            .checked_next_multiple_of(page_size)
+            .ok_or(io::ErrorKind::OutOfMemory)?;
 
         unsafe {
             // Add in one page for a guard page and then ask for some memory.
-            let mmap_len = size + page_size;
+            let mmap_len = size
+                .checked_add(page_size)
+                .ok_or(io::ErrorKind::OutOfMemory)?;
 
             #[cfg(asan)]
             if let Some((base, len)) = {
