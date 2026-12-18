@@ -319,7 +319,11 @@ pub enum Location {
 
     // General-purpose registers, and their memory forms.
     r8,
+    r8a,
+    r8b,
     r16,
+    r16a,
+    r16b,
     r32,
     r32a,
     r32b,
@@ -362,8 +366,8 @@ impl Location {
     pub fn bits(&self) -> u16 {
         use Location::*;
         match self {
-            al | cl | imm8 | r8 | rm8 | m8 | xmm_m8 => 8,
-            ax | dx | imm16 | r16 | rm16 | m16 | xmm_m16 => 16,
+            al | cl | imm8 | r8 | r8a | r8b | rm8 | m8 | xmm_m8 => 8,
+            ax | dx | imm16 | r16 | r16a | r16b | rm16 | m16 | xmm_m16 => 16,
             eax | edx | imm32 | r32 | r32a | r32b | rm32 | r32m8 | r32m16 | m32 | xmm_m32 => 32,
             rax | rbx | rcx | rdx | imm64 | r64 | r64a | r64b | rm64 | m64 | xmm_m64 => 64,
             xmm1 | xmm2 | xmm3 | xmm_m128 | xmm0 | m128 => 128,
@@ -427,9 +431,8 @@ impl Location {
                 OperandKind::FixedReg(*self)
             }
             imm8 | imm16 | imm32 | imm64 => OperandKind::Imm(*self),
-            r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b | xmm1 | xmm2 | xmm3 => {
-                OperandKind::Reg(*self)
-            }
+            r8 | r8a | r8b | r16 | r16a | r16b | r32 | r32a | r32b | r64 | r64a | r64b | xmm1
+            | xmm2 | xmm3 => OperandKind::Reg(*self),
             rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64
             | xmm_m128 => OperandKind::RegMem(*self),
             m8 | m16 | m32 | m64 | m128 => OperandKind::Mem(*self),
@@ -445,10 +448,9 @@ impl Location {
         use Location::*;
         match self {
             imm8 | imm16 | imm32 | imm64 | m8 | m16 | m32 | m64 | m128 => None,
-            al | ax | eax | rax | rbx | cl | rcx | dx | edx | rdx | r8 | r16 | r32 | r32a
-            | r32b | r64 | r64a | r64b | rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => {
-                Some(RegClass::Gpr)
-            }
+            al | ax | eax | rax | rbx | cl | rcx | dx | edx | rdx | r8 | r8a | r8b | r16 | r16a
+            | r16b | r32 | r32a | r32b | r64 | r64a | r64b | rm8 | rm16 | rm32 | rm64 | r32m8
+            | r32m16 => Some(RegClass::Gpr),
             xmm1 | xmm2 | xmm3 | xmm_m8 | xmm_m16 | xmm_m32 | xmm_m64 | xmm_m128 | xmm0 => {
                 Some(RegClass::Xmm)
             }
@@ -478,7 +480,11 @@ impl core::fmt::Display for Location {
             xmm0 => write!(f, "xmm0"),
 
             r8 => write!(f, "r8"),
+            r8a => write!(f, "r8a"),
+            r8b => write!(f, "r8b"),
             r16 => write!(f, "r16"),
+            r16a => write!(f, "r16a"),
+            r16b => write!(f, "r16b"),
             r32 => write!(f, "r32"),
             r32a => write!(f, "r32a"),
             r32b => write!(f, "r32b"),

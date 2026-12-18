@@ -1,0 +1,84 @@
+test interpret
+test run
+target aarch64
+target riscv64
+target s390x
+target x86_64
+target x86_64 has_apx
+
+;; Each function stores to a stack slot and then loads back at a non-zero
+;; offset, so that x64 can fold the load into the arithmetic instruction.
+
+function %iadd_i32_load(i32, i32) -> i32 {
+    ss0 = explicit_slot 96
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i32 v2+80
+    v4 = iadd v0, v3
+    return v4
+}
+; run: %iadd_i32_load(1, 2) == 3
+; run: %iadd_i32_load(-1, 1) == 0
+; run: %iadd_i32_load(0x7fffffff, 1) == 0x80000000
+
+function %iadd_i64_load(i64, i64) -> i64 {
+    ss0 = explicit_slot 96
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i64 v2+80
+    v4 = iadd v0, v3
+    return v4
+}
+; run: %iadd_i64_load(1, 2) == 3
+; run: %iadd_i64_load(-1, 1) == 0
+; run: %iadd_i64_load(0x7fffffffffffffff, 1) == 0x8000000000000000
+
+function %isub_i64_load(i64, i64) -> i64 {
+    ss0 = explicit_slot 96
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i64 v2+80
+    v4 = isub v0, v3
+    return v4
+}
+; run: %isub_i64_load(3, 2) == 1
+; run: %isub_i64_load(0, 1) == -1
+
+function %band_i64_load(i64, i64) -> i64 {
+    ss0 = explicit_slot 96
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i64 v2+80
+    v4 = band v0, v3
+    return v4
+}
+; run: %band_i64_load(0xff00ff00ff00ff00, 0x0ff00ff00ff00ff0) == 0x0f000f000f000f00
+; run: %band_i64_load(-1, 0x123456789abcdef0) == 0x123456789abcdef0
+
+function %bor_i32_load(i32, i32) -> i32 {
+    ss0 = explicit_slot 96
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i32 v2+80
+    v4 = bor v0, v3
+    return v4
+}
+; run: %bor_i32_load(0xff00ff00, 0x0ff00ff0) == 0xfff0fff0
+; run: %bor_i32_load(0, 0x12345678) == 0x12345678
+
+function %bxor_i64_load(i64, i64) -> i64 {
+    ss0 = explicit_slot 96
+block0(v0: i64, v1: i64):
+    v2 = stack_addr.i64 ss0
+    store v1, v2+80
+    v3 = load.i64 v2+80
+    v4 = bxor v0, v3
+    return v4
+}
+; run: %bxor_i64_load(0xff00ff00ff00ff00, 0x0ff00ff00ff00ff0) == 0xf0f0f0f0f0f0f0f0
+; run: %bxor_i64_load(-1, -1) == 0

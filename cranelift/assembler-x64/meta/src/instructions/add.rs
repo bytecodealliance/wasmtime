@@ -103,6 +103,9 @@ pub fn list() -> Vec<Inst> {
         // placed in the `V` slot (the middle operand of the `RVM` format) while
         // the two sources occupy ModRM.reg and ModRM.rm. `addq` is 64-bit so
         // the `W` bit is set (`.w1()`); use `.w0()` for the 32-bit `addl` form.
+        inst("add", fmt("RVM8", [r(r8b), w(r8a), r(rm8)]), evex(L128, Full).map4().w0().nd().op(0x00).r(), _64b & apx),
+        inst("add", fmt("RVM16", [r(r16b), w(r16a), r(rm16)]), evex(L128, Full)._66().map4().w0().nd().op(0x01).r(), _64b & apx),
         inst("add", fmt("RVM64", [r(r64b), w(r64a), r(rm64)]), evex(L128, Full).map4().w1().nd().op(0x01).r(), _64b & apx),
+        inst("add", fmt("RVM32", [r(r32b), w(r32a), r(rm32)]), evex(L128, Full).map4().w0().nd().op(0x01).r(), _64b & apx),
     ]
 }

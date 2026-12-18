@@ -5,6 +5,7 @@ target aarch64
 set enable_multi_ret_implicit_sret
 target s390x
 target x86_64
+target x86_64 has_apx
 target riscv64
 
 function %uaddof_i8(i8, i8) -> i8, i8 {

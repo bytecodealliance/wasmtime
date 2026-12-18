@@ -3,6 +3,7 @@ test run
 target aarch64
 target s390x
 target x86_64
+target x86_64 has_apx
 target riscv64 has_m
 target riscv64 has_c has_zcb
 target pulley32
@@ -14,6 +15,7 @@ set opt_level=speed
 target aarch64
 target s390x
 target x86_64
+target x86_64 has_apx
 target riscv64 has_m
 target riscv64 has_c has_zcb
 target pulley32

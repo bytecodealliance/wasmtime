@@ -1,0 +1,488 @@
+test compile precise-output
+target x86_64 has_apx
+
+function %add_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = iadd v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   lea eax, ptr [rdi+rsi*1]
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   leal (%rdi, %rsi), %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %sub_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = isub v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   sub eax, edi, esi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x29, 0xf7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %and_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   and eax, esi, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x21, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %or_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = bor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   or eax, esi, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x09, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %xor_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = bxor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   xor eax, esi, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x31, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %neg_i32(i32) -> i32 {
+block0(v0: i32):
+    v1 = ineg v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   neg eax, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0xf7, 0xdf, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %not_i32(i32) -> i32 {
+block0(v0: i32):
+    v1 = bnot v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   not eax, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0xf7, 0xd7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %add_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = iadd v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   add ax, si, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x01, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %add_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = iadd v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   add al, sil, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x00, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %not_i8(i8) -> i8 {
+block0(v0: i8):
+    v1 = bnot v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   not al, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0xf6, 0xd7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %isub_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = isub v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   sub ax, di, si
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x29, 0xf7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %band_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   and ax, si, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x21, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %bor_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = bor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   or ax, si, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x09, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %bxor_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = bxor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   xor ax, si, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0x31, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %ineg_i16(i16) -> i16 {
+block0(v0: i16):
+    v1 = ineg v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   neg ax, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0xf7, 0xdf, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %isub_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = isub v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   sub al, dil, sil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x28, 0xf7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %band_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = band v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   and al, sil, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x20, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %bor_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = bor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   or al, sil, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x08, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %bxor_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = bxor v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   xor al, sil, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0x30, 0xfe, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %ineg_i8(i8) -> i8 {
+block0(v0: i8):
+    v1 = ineg v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   neg al, dil
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7c, 0x18, 0xf6, 0xdf, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+
+function %bnot_i16(i16) -> i16 {
+block0(v0: i16):
+    v1 = bnot v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   not ax, di
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   .byte 0x62, 0xf4, 0x7d, 0x18, 0xf7, 0xd7, 0x48, 0x89
+;   .byte 0xec, 0x5d, 0xc3
+

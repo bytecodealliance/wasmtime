@@ -24,7 +24,9 @@ impl dsl::Operand {
                 };
                 format!("Fixed<R::{mut_}Gpr, {enc}>")
             }
-            r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b => format!("Gpr<R::{mut_}Gpr>"),
+            r8 | r8a | r8b | r16 | r16a | r16b | r32 | r32a | r32b | r64 | r64a | r64b => {
+                format!("Gpr<R::{mut_}Gpr>")
+            }
             rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => {
                 format!("GprMem<R::{mut_}Gpr, R::ReadGpr>")
             }
@@ -59,10 +61,12 @@ impl dsl::Location {
                     format!("self.{self}.to_string()")
                 }
             }
-            r8 | r16 | r32 | r32a | r32b | r64 | r64a | r64b => match self.generate_size() {
-                Some(size) => format!("self.{self}.to_string({size})"),
-                None => unreachable!(),
-            },
+            r8 | r8a | r8b | r16 | r16a | r16b | r32 | r32a | r32b | r64 | r64a | r64b => {
+                match self.generate_size() {
+                    Some(size) => format!("self.{self}.to_string({size})"),
+                    None => unreachable!(),
+                }
+            }
             rm8 | rm16 | rm32 | rm64 | r32m8 | r32m16 => match self.generate_size() {
                 Some(size) => format!("self.{self}.to_string({size}, \"{}\")", ptr()),
                 None => unreachable!(),
@@ -89,8 +93,8 @@ impl dsl::Location {
         use dsl::Location::*;
         match self {
             imm8 | imm16 | imm32 | imm64 => None,
-            al | cl | r8 | rm8 => Some("Size::Byte"),
-            ax | dx | r16 | rm16 => Some("Size::Word"),
+            al | cl | r8 | r8a | r8b | rm8 => Some("Size::Byte"),
+            ax | dx | r16 | r16a | r16b | rm16 => Some("Size::Word"),
             eax | edx | r32 | r32a | r32b | rm32 | r32m8 | r32m16 => Some("Size::Doubleword"),
             rax | rbx | rcx | rdx | r64 | r64a | r64b | rm64 => Some("Size::Quadword"),
             m8 | m16 | m32 | m64 | m128 => {
