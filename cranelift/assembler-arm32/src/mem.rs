@@ -139,9 +139,11 @@ fn ldr_str_imm(load: bool, byte: bool, rt: Gpr, rn: Gpr, offset: i32) -> u32 {
         | mag
 }
 
-/// `ldr{b} rt, [rn, rm]` -- LDR/LDRB (register), encodings A1 and T2.
+/// `ldr{b} rt, [rn, rm{, lsl #shift}]` -- LDR/LDRB (register), encodings A1
+/// and T2.
 ///
-/// Loads a word (or a zero-extended byte) from address `rn + rm` into `rt`.
+/// Loads a word (or a zero-extended byte) from address `rn + (rm << shift)`
+/// into `rt`.
 #[derive(Clone, Copy, Debug)]
 pub struct LdrReg {
     /// Load a byte (`ldrb`) instead of a word.
@@ -152,29 +154,33 @@ pub struct LdrReg {
     pub rn: Gpr,
     /// The (added) index register.
     pub rm: Gpr,
+    /// The left shift of `rm`: 0 to 3 (the T32 range; A32 has more).
+    pub shift: u8,
 }
 
 impl LdrReg {
     /// encoding A1.
     fn a1(&self) -> u32 {
-        ldr_str_reg(true, self.byte, self.rt, self.rn, self.rm)
+        ldr_str_reg(true, self.byte, self.rt, self.rn, self.rm, self.shift)
     }
 }
 impl LdrReg {
-    /// encoding T2 (`ldr`/`ldrb` register, shift 0).
+    /// encoding T2 (`ldr`/`ldrb` register).
     fn t2(&self) -> Thumb {
         let base = if self.byte { 0xf810 } else { 0xf850 };
+        debug_assert!(self.shift < 4);
         wide(
             base | self.rn.bits(),
-            (self.rt.bits() << 12) | self.rm.bits(),
+            (self.rt.bits() << 12) | (u32::from(self.shift) << 4) | self.rm.bits(),
         )
     }
 }
 impl_encode!(LdrReg, a1, t2);
 
-/// `str{b} rt, [rn, rm]` -- STR/STRB (register), encodings A1 and T2.
+/// `str{b} rt, [rn, rm{, lsl #shift}]` -- STR/STRB (register), encodings A1
+/// and T2.
 ///
-/// Stores the word (or the low byte) of `rt` to address `rn + rm`.
+/// Stores the word (or the low byte) of `rt` to address `rn + (rm << shift)`.
 #[derive(Clone, Copy, Debug)]
 pub struct StrReg {
     /// Store a byte (`strb`) instead of a word.
@@ -185,27 +191,31 @@ pub struct StrReg {
     pub rn: Gpr,
     /// The (added) index register.
     pub rm: Gpr,
+    /// The left shift of `rm`: 0 to 3 (the T32 range; A32 has more).
+    pub shift: u8,
 }
 
 impl StrReg {
     /// encoding A1.
     fn a1(&self) -> u32 {
-        ldr_str_reg(false, self.byte, self.rt, self.rn, self.rm)
+        ldr_str_reg(false, self.byte, self.rt, self.rn, self.rm, self.shift)
     }
 }
 impl StrReg {
-    /// encoding T2 (`str`/`strb` register, shift 0).
+    /// encoding T2 (`str`/`strb` register).
     fn t2(&self) -> Thumb {
         let base = if self.byte { 0xf800 } else { 0xf840 };
+        debug_assert!(self.shift < 4);
         wide(
             base | self.rn.bits(),
-            (self.rt.bits() << 12) | self.rm.bits(),
+            (self.rt.bits() << 12) | (u32::from(self.shift) << 4) | self.rm.bits(),
         )
     }
 }
 impl_encode!(StrReg, a1, t2);
 
-fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr) -> u32 {
+fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr, shift: u8) -> u32 {
+    debug_assert!(shift < 4);
     COND_AL
         | 0x0600_0000
         | (1 << 24) // P = 1
@@ -214,6 +224,7 @@ fn ldr_str_reg(load: bool, byte: bool, rt: Gpr, rn: Gpr, rm: Gpr) -> u32 {
         | (u32::from(load) << 20)
         | (rn.bits() << 16)
         | (rt.bits() << 12)
+        | (u32::from(shift) << 7) // imm5, type LSL
         | rm.bits()
 }
 

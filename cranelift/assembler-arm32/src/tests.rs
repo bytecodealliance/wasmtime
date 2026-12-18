@@ -491,6 +491,7 @@ fn loads_and_stores() {
                 rt: r(1),
                 rn: r(2),
                 rm: r(3),
+                shift: 0,
             },
             &format!("{ldr} r1, [r2, r3]"),
         );
@@ -500,6 +501,7 @@ fn loads_and_stores() {
                 rt: r(1),
                 rn: r(2),
                 rm: r(3),
+                shift: 0,
             },
             &format!("{str} r1, [r2, r3]"),
         );
@@ -784,6 +786,7 @@ fn saturating() {
             rd: r(1),
             sat_bits: 8,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "ssat r1, #8, r2",
     );
@@ -793,6 +796,7 @@ fn saturating() {
             rd: r(1),
             sat_bits: 8,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "usat r1, #8, r2",
     );
@@ -802,6 +806,7 @@ fn saturating() {
             rd: r(1),
             sat_bits: 8,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "ssat16 r1, #8, r2",
     );
@@ -811,6 +816,7 @@ fn saturating() {
             rd: r(1),
             sat_bits: 8,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "usat16 r1, #8, r2",
     );
@@ -886,6 +892,7 @@ fn extends() {
                 op,
                 rd: r(1),
                 rm: r(2),
+                rotation: 0,
             },
             &format!("{name} r1, r2"),
         );
@@ -904,6 +911,7 @@ fn extends() {
                 rd: r(1),
                 rn: r(2),
                 rm: r(3),
+                rotation: 0,
             },
             &format!("{name} r1, r2, r3"),
         );
@@ -1709,6 +1717,7 @@ fn t32_loads_and_stores() {
                 rt: r(1),
                 rn: r(2),
                 rm: r(3),
+                shift: 0,
             },
             &format!("{name}.w r1, [r2, r3]"),
         );
@@ -1747,6 +1756,7 @@ fn t32_loads_and_stores() {
                 rt: r(1),
                 rn: r(2),
                 rm: r(3),
+                shift: 0,
             },
             &format!("{name}.w r1, [r2, r3]"),
         );
@@ -2200,6 +2210,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 8,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "ssat r1, #8, r2",
     );
@@ -2209,6 +2220,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 32,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "ssat r1, #0x20, r2",
     );
@@ -2218,6 +2230,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 0,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "usat r1, #0, r2",
     );
@@ -2227,6 +2240,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 31,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "usat r1, #0x1f, r2",
     );
@@ -2236,6 +2250,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 16,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "ssat16 r1, #0x10, r2",
     );
@@ -2245,6 +2260,7 @@ fn t32_saturating_extend_parallel() {
             rd: r(1),
             sat_bits: 15,
             rm: r(2),
+            shift: Shift::NONE,
         },
         "usat16 r1, #0xf, r2",
     );
@@ -2261,6 +2277,7 @@ fn t32_saturating_extend_parallel() {
                 op,
                 rd: r(1),
                 rm: r(2),
+                rotation: 0,
             },
             &format!("{name} r1, r2"),
         );
@@ -2269,6 +2286,7 @@ fn t32_saturating_extend_parallel() {
                 op,
                 rd: r(12),
                 rm: r(9),
+                rotation: 0,
             },
             &format!("{name} ip, sb"),
         );
@@ -2287,6 +2305,7 @@ fn t32_saturating_extend_parallel() {
                 rd: r(1),
                 rn: r(2),
                 rm: r(3),
+                rotation: 0,
             },
             &format!("{name} r1, r2, r3"),
         );
@@ -2722,4 +2741,77 @@ fn thumb_modified_immediates() {
         }
     }
     assert!(count > 1000);
+}
+
+#[test]
+fn shifted_and_rotated_operands() {
+    for (rotation, ror) in [(8, ", ror #8"), (16, ", ror #16"), (24, ", ror #24")] {
+        for (op, a32, t32) in [
+            (ExtOp::Sxtb, "sxtb", "sxtb.w"),
+            (ExtOp::Uxth, "uxth", "uxth.w"),
+            (ExtOp::Sxtb16, "sxtb16", "sxtb16"),
+        ] {
+            let inst = Extend {
+                op,
+                rd: r(1),
+                rm: r(2),
+                rotation,
+            };
+            check(inst, &format!("{a32} r1, r2{ror}"));
+            ct(inst, &format!("{t32} r1, r2{ror}"));
+        }
+        for (op, name) in [(ExtAddOp::Uxtab16, "uxtab16"), (ExtAddOp::Sxtah, "sxtah")] {
+            let inst = ExtendAdd {
+                op,
+                rd: r(1),
+                rn: r(2),
+                rm: r(3),
+                rotation,
+            };
+            check(inst, &format!("{name} r1, r2, r3{ror}"));
+            ct(inst, &format!("{name} r1, r2, r3{ror}"));
+        }
+    }
+    for (op, name) in [(SatOp::Ssat, "ssat"), (SatOp::Usat, "usat")] {
+        for (kind, amount, text) in [
+            (ShiftKind::Lsl, 4, ", lsl #4"),
+            (ShiftKind::Lsl, 31, ", lsl #0x1f"),
+            (ShiftKind::Asr, 1, ", asr #1"),
+            (ShiftKind::Asr, 15, ", asr #0xf"),
+        ] {
+            let inst = Sat {
+                op,
+                rd: r(1),
+                sat_bits: 8,
+                rm: r(2),
+                shift: Shift { kind, amount },
+            };
+            check(inst, &format!("{name} r1, #8, r2{text}"));
+            ct(inst, &format!("{name} r1, #8, r2{text}"));
+        }
+    }
+    for shift in 1..4u8 {
+        for (byte, name) in [(false, "ldr"), (true, "ldrb")] {
+            let inst = LdrReg {
+                byte,
+                rt: r(1),
+                rn: r(2),
+                rm: r(3),
+                shift,
+            };
+            check(inst, &format!("{name} r1, [r2, r3, lsl #{shift}]"));
+            ct(inst, &format!("{name}.w r1, [r2, r3, lsl #{shift}]"));
+        }
+        for (byte, name) in [(false, "str"), (true, "strb")] {
+            let inst = StrReg {
+                byte,
+                rt: r(1),
+                rn: r(2),
+                rm: r(3),
+                shift,
+            };
+            check(inst, &format!("{name} r1, [r2, r3, lsl #{shift}]"));
+            ct(inst, &format!("{name}.w r1, [r2, r3, lsl #{shift}]"));
+        }
+    }
 }

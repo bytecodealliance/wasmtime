@@ -14,13 +14,14 @@ pub enum ExtOp {
     Uxtb16,
 }
 
-/// `sxtb`/`sxth`/`uxtb`/`uxth`/`sxtb16`/`uxtb16 rd, rm` (rotation 0) -- SXTB,
-/// SXTH, UXTB, UXTH, SXTB16, UXTB16, encodings A1 and T2 (SXTB, SXTH, UXTB,
-/// UXTH) / T1 (SXTB16, UXTB16).
+/// `sxtb`/`sxth`/`uxtb`/`uxth`/`sxtb16`/`uxtb16 rd, rm{, ror #rotation}` --
+/// SXTB, SXTH, UXTB, UXTH, SXTB16, UXTB16, encodings A1 and T2 (SXTB, SXTH,
+/// UXTB, UXTH) / T1 (SXTB16, UXTB16).
 ///
-/// Extends part of `rm` to 32 bits: `sxtb`/`uxtb` sign-/zero-extend the low
-/// byte, `sxth`/`uxth` the low halfword; `sxtb16`/`uxtb16` extend bytes 0 and 2
-/// to the two halfwords of the result.
+/// Extends part of `rm`, rotated right by `rotation` bits, to 32 bits:
+/// `sxtb`/`uxtb` sign-/zero-extend the low byte, `sxth`/`uxth` the low
+/// halfword; `sxtb16`/`uxtb16` extend bytes 0 and 2 to the two halfwords of
+/// the result.
 #[derive(Clone, Copy, Debug)]
 pub struct Extend {
     /// The operation.
@@ -29,6 +30,8 @@ pub struct Extend {
     pub rd: Gpr,
     /// The source register.
     pub rm: Gpr,
+    /// The rotation of `rm` before extending: 0, 8, 16 or 24.
+    pub rotation: u8,
 }
 
 impl Extend {
@@ -42,11 +45,11 @@ impl Extend {
             ExtOp::Sxtb16 => 0x068f_0070,
             ExtOp::Uxtb16 => 0x06cf_0070,
         };
-        COND_AL | template | (self.rd.bits() << 12) | self.rm.bits()
+        COND_AL | template | (self.rd.bits() << 12) | (rotate(self.rotation) << 10) | self.rm.bits()
     }
 }
 impl Extend {
-    /// encoding T2 (SXTB, SXTH, UXTB, UXTH) / T1 (SXTB16, UXTB16), rotation 0.
+    /// encoding T2 (SXTB, SXTH, UXTB, UXTH) / T1 (SXTB16, UXTB16).
     fn t2(&self) -> Thumb {
         let hw1 = match self.op {
             ExtOp::Sxtb => 0xfa4f,
@@ -56,7 +59,10 @@ impl Extend {
             ExtOp::Sxtb16 => 0xfa2f,
             ExtOp::Uxtb16 => 0xfa3f,
         };
-        wide(hw1, 0xf080 | (self.rd.bits() << 8) | self.rm.bits())
+        wide(
+            hw1,
+            0xf080 | (self.rd.bits() << 8) | (rotate(self.rotation) << 4) | self.rm.bits(),
+        )
     }
 }
 impl_encode!(Extend, a1, t2);
@@ -73,10 +79,10 @@ pub enum ExtAddOp {
     Uxtab16,
 }
 
-/// `sxtab`/`sxtah`/`sxtab16`/`uxtab`/`uxtah`/`uxtab16 rd, rn, rm` (rotation 0)
-/// -- SXTAB, SXTAH, ..., UXTAB16, encodings A1 and T1.
+/// `sxtab`/`sxtah`/`sxtab16`/`uxtab`/`uxtah`/`uxtab16 rd, rn, rm{, ror
+/// #rotation}` -- SXTAB, SXTAH, ..., UXTAB16, encodings A1 and T1.
 ///
-/// As [`Extend`], but adds the extended value to `rn`: `sxtab`/`uxtab` add the
+/// As [`Extend`] (including the rotation of `rm`), but adds the extended value to `rn`: `sxtab`/`uxtab` add the
 /// extended low byte, `sxtah`/`uxtah` the extended low halfword;
 /// `sxtab16`/`uxtab16` add the extended bytes 0 and 2 of `rm` to the two
 /// halfwords of `rn` (no carry between halves).
@@ -90,6 +96,8 @@ pub struct ExtendAdd {
     pub rn: Gpr,
     /// The value to extend.
     pub rm: Gpr,
+    /// The rotation of `rm` before extending: 0, 8, 16 or 24.
+    pub rotation: u8,
 }
 
 impl ExtendAdd {
@@ -103,11 +111,16 @@ impl ExtendAdd {
             ExtAddOp::Uxtah => 0x06f0_0070,
             ExtAddOp::Uxtab16 => 0x06c0_0070,
         };
-        COND_AL | template | (self.rn.bits() << 16) | (self.rd.bits() << 12) | self.rm.bits()
+        COND_AL
+            | template
+            | (self.rn.bits() << 16)
+            | (self.rd.bits() << 12)
+            | (rotate(self.rotation) << 10)
+            | self.rm.bits()
     }
 }
 impl ExtendAdd {
-    /// encoding T1 (rotation 0).
+    /// encoding T1.
     fn t1(&self) -> Thumb {
         let hw1 = match self.op {
             ExtAddOp::Sxtab => 0xfa40,
@@ -119,8 +132,14 @@ impl ExtendAdd {
         };
         wide(
             hw1 | self.rn.bits(),
-            0xf080 | (self.rd.bits() << 8) | self.rm.bits(),
+            0xf080 | (self.rd.bits() << 8) | (rotate(self.rotation) << 4) | self.rm.bits(),
         )
     }
 }
 impl_encode!(ExtendAdd, a1, t1);
+
+/// The 2-bit `rotate` field for a rotation of 0, 8, 16 or 24 bits.
+fn rotate(rotation: u8) -> u32 {
+    debug_assert!(rotation % 8 == 0 && rotation < 32, "rotation {rotation}");
+    u32::from(rotation / 8)
+}
