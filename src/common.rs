@@ -292,7 +292,9 @@ impl RunCommon {
                 let mut code = wasmtime::CodeBuilder::new(engine);
                 code.wasm_binary_or_text(bytes, Some(path))?;
                 crate::code_builder::configure_code_builder(&self.common, &mut code)?;
-                match code.hint() {
+
+                // compile as usual so we still get cache hits with `-D file-backed`
+                let target = match code.hint() {
                     Some(wasmtime::CodeHint::Component) => {
                         #[cfg(feature = "component-model")]
                         {
@@ -305,15 +307,14 @@ impl RunCommon {
                         }
                     }
                     Some(wasmtime::CodeHint::Module) | None => {
-                        let module = if self.common.debug.file_backed == Some(true)
-                            && engine.get_guest_debug()
-                        {
-                            file_backed::compile(engine, &code)?
-                        } else {
-                            code.compile_module()?
-                        };
-                        RunTarget::Core(module)
+                        RunTarget::Core(code.compile_module()?)
                     }
+                };
+
+                if self.common.debug.file_backed == Some(true) {
+                    file_backed::reload(engine, target)?
+                } else {
+                    target
                 }
             }
 

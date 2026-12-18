@@ -358,7 +358,7 @@ wasmtime_option_group! {
         pub debug_info: Option<bool>,
         /// Enable guest debugging insrumentation.
         pub guest_debug: Option<bool>,
-        /// Use a temporary file to share compiled core module pages when guest debugging is enabled.
+        /// Reload modules and components from a temporary file after compilation.
         pub file_backed: Option<bool>,
         /// Configure whether compiled code can map native addresses to wasm.
         pub address_map: Option<bool>,

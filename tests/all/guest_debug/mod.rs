@@ -425,6 +425,7 @@ fn guest_debug_serve_breakpoint() -> Result<()> {
         "serve",
         &[
             "-Ccache=n",
+            "-Dfile-backed",
             "--addr=127.0.0.1:0",
             "-Scli",
             P2_CLI_SERVE_HELLO_WORLD_COMPONENT,

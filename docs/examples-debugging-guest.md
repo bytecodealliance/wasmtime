@@ -62,22 +62,27 @@ debugging is based on code instrumentation, so does not depend on any
 native system debugging interfaces or introspection capabilities; and
 is supported on all native-compilation ISAs and on Pulley, Wasmtime's
 bytecode platform that runs everywhere.
-   
+
 ## Memory use with guest debugging
 
-When `wasmtime run -g` compiles a core module, the guest store normally copies
-the whole compiled image so it can patch breakpoints. For a module with a large
-data segment, this can mean copying megabytes before the first instruction runs,
-even with just one store.
+When you debug a module or component compiled in memory, Wasmtime normally
+copies the whole compiled image into the store. This lets you set breakpoints
+without affecting other stores, but it also copies the guest's data segments.
 
-With `wasmtime run -g <port number> -D file-backed <file_name.wasm>`, the CLI writes the compiled
-image to a temporary file. The engine and the store map that file copy-on-write.
-When the store sets a breakpoint, only the page it patches needs a private copy.
-Writing and mapping the file takes time and temporary storage. A small module
-may use more memory with this option.
+If your guest has large data segments, try `-D file-backed` with `run` or
+`serve`.
 
-Without guest debugging, stores already share the engine's code. A precompiled
-`.cwasm` loaded from disk already has file backing. `wasmtime serve` takes a
-component and uses a separate loading path.
+```sh
+wasmtime run -g 1234 -D file-backed foo.wasm
+wasmtime serve -g 1234 -D file-backed server.wasm
+```
+
+Wasmtime writes the compiled image to a temporary file and maps it into
+both the engine and the store. They share the same pages until the store
+patches one to set a breakpoint. This can save memory even with one store.
+
+Writing and mapping the file adds work at startup, and small guests may use
+more memory. The flag also works without `-g`, though stores already share
+code in that case. Precompiled `.cwasm` files are mapped directly from disk.
 
 [wasi-sdk]: https://github.com/WebAssembly/wasi-sdk/

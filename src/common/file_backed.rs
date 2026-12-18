@@ -1,6 +1,9 @@
+use super::RunTarget;
 use std::fs::File;
 use std::io::Write;
-use wasmtime::{CodeBuilder, Engine, Module, Result, error::Context as _};
+#[cfg(feature = "component-model")]
+use wasmtime::component::Component;
+use wasmtime::{Engine, Module, Result, error::Context as _};
 
 cfg_select! {
     target_os = "linux" => {
@@ -19,17 +22,38 @@ cfg_select! {
     }
 }
 
-pub(super) fn compile(engine: &Engine, code: &CodeBuilder<'_>) -> Result<Module> {
-    // compile_module uses the compilation cache when enabled
-    let image = code.compile_module()?.serialize()?;
-    load_image(&image, |file| {
-        // SAFETY: the file is private and contains only this engine's compiled image. Nothing writes to it once we hand it to Wasmtime.
-        unsafe { Module::deserialize_open_file(engine, file) }
-    })
+pub(super) fn reload(engine: &Engine, target: RunTarget) -> Result<RunTarget> {
+    //Drop the original before writing the file to avoid a third copy of the guest's data segments during the reload.
+    match target {
+        RunTarget::Core(module) => {
+            let image = module.serialize()?;
+            drop(module);
+
+            load_image(&image, |file| {
+                // SAFETY: This private file contains the module we just serialized, we won't write to it again.
+                let module = unsafe { Module::deserialize_open_file(engine, file)? };
+                Ok(RunTarget::Core(module))
+            })
+        }
+        #[cfg(feature = "component-model")]
+        RunTarget::Component(component) => {
+            let image = component.serialize()?;
+            drop(component);
+
+            load_image(&image, |file| {
+                // SAFETY: As above, we own the file and won't change the serialized component after mapping it.
+                let component = unsafe { Component::deserialize_open_file(engine, file)? };
+                Ok(RunTarget::Component(component))
+            })
+        }
+    }
 }
 
-fn load_from_tempfile(image: &[u8], load: impl FnOnce(File) -> Result<Module>) -> Result<Module> {
-    let mut file = tempfile().context("failed to create a temporary module file")?;
+fn load_from_tempfile(
+    image: &[u8],
+    load: impl FnOnce(File) -> Result<RunTarget>,
+) -> Result<RunTarget> {
+    let mut file = tempfile().context("failed to create a temporary file for compiled Wasm")?;
     file.write_all(image)?;
-    load(file).context("failed to map the temporary module file")
+    load(file).context("failed to map the temporary file for compiled Wasm")
 }

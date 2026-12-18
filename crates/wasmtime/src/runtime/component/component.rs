@@ -16,7 +16,7 @@ use core::fmt;
 use core::ops::Range;
 use core::ptr::NonNull;
 #[cfg(feature = "std")]
-use std::path::Path;
+use std::{fs::File, path::Path};
 use wasmtime_environ::component::{
     CompiledComponentInfo, ComponentArtifacts, ComponentTypes, CoreDef, Export, ExportIndex,
     GlobalInitializer, InstantiateModule, NameMapNoIntern, OptionsIndex, StaticModuleIndex,
@@ -280,9 +280,24 @@ impl Component {
     #[cfg(feature = "std")]
     pub unsafe fn deserialize_file(engine: &Engine, path: impl AsRef<Path>) -> Result<Component> {
         let file = open_file_for_mmap(path.as_ref())?;
-        let code = engine
-            .load_code_file(file, ObjectKind::Component)
-            .with_context(|| format!("failed to load code for: {}", path.as_ref().display()))?;
+        // SAFETY: The caller guarantees that the file is trusted and won't change.
+        unsafe { Self::deserialize_open_file(engine, file) }
+            .with_context(|| format!("failed to load code for: {}", path.as_ref().display()))
+    }
+
+    /// Deserializes a component from an open file.
+    ///
+    /// On Windows, open the file with the access rights described in
+    /// [`Module::deserialize_open_file`].
+    ///
+    /// # Unsafety
+    ///
+    /// As with [`Self::deserialize_file`], the file must contain a trusted
+    /// precompiled component. Its contents must stay unchanged for the
+    /// component's entire lifetime.
+    #[cfg(feature = "std")]
+    pub unsafe fn deserialize_open_file(engine: &Engine, file: File) -> Result<Component> {
+        let code = engine.load_code_file(file, ObjectKind::Component)?;
         Component::from_parts(engine, code, None)
     }
 

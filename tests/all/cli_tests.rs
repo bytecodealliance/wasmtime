@@ -56,12 +56,11 @@ fn build_wasm(wat_path: impl AsRef<Path>) -> Result<NamedTempFile> {
     Ok(wasm_file)
 }
 
-#[cfg(feature = "debug")]
 #[test]
 fn run_wasmtime_file_backed() -> Result<()> {
     let output = run_wasmtime(&[
         "run",
-        "-Dguest-debug,file-backed",
+        "-Dfile-backed",
         "--invoke",
         "simple",
         "tests/all/cli_tests/simple.wat",
@@ -3236,6 +3235,14 @@ start a print 1234
     async fn p2_cli_serve_hello_world() -> Result<()> {
         cli_serve_hello_world(P2_CLI_SERVE_HELLO_WORLD_COMPONENT, 1, 1, |cmd| {
             cmd.arg("-Scli");
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn p2_cli_serve_hello_world_file_backed() -> Result<()> {
+        cli_serve_hello_world(P2_CLI_SERVE_HELLO_WORLD_COMPONENT, 1, 1, |cmd| {
+            cmd.args(["-Scli", "-Dfile-backed"]);
         })
         .await
     }
