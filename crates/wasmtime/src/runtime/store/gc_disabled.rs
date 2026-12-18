@@ -1,11 +1,12 @@
 use crate::store::{StoreOpaque, StoreResourceLimiter};
-use crate::vm::GcStore;
+use crate::vm::{GcStore, LibcallEffectsRef};
 use crate::{Result, bail};
 
 impl StoreOpaque {
     #[inline]
     pub(crate) async fn ensure_gc_store(
         &mut self,
+        _effects: LibcallEffectsRef,
         _limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<&mut GcStore> {
         bail!("cannot allocate a GC store: the `gc` feature was disabled at compile time")

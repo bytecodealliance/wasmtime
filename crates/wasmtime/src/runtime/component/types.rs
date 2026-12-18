@@ -5,6 +5,7 @@ use crate::component::ComponentType;
 use crate::component::linker::UnknownImportResource;
 use crate::component::matching::InstanceType;
 use crate::component::{Resource, ResourceAny, Val};
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::{AsContextMut, Engine, ExternType, FuncType, StoreContextMut, prelude::*};
 use alloc::sync::Arc;
 use core::fmt;
@@ -1007,11 +1008,15 @@ impl Type {
     /// when memory allocation fails. See the `OutOfMemory` type's
     /// documentation for details on Wasmtime's out-of-memory handling.
     pub fn default_value(&self, mut store: impl AsContextMut) -> Result<Val> {
-        self.default_value_impl(store.as_context_mut())
+        self.default_value_impl(store.as_context_mut(), LibcallEffectsRef::ALL)
     }
 
     /// Recursive implementation of `default_value`.
-    fn default_value_impl<T>(&self, mut store: StoreContextMut<'_, T>) -> Result<Val> {
+    pub(crate) fn default_value_impl<T>(
+        &self,
+        mut store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
+    ) -> Result<Val> {
         Ok(match self {
             Type::Bool => Val::Bool(false),
             Type::S8 => Val::S8(0),
@@ -1043,7 +1048,9 @@ impl Type {
             Type::Record(record) => {
                 let mut fields = TryVec::with_capacity(record.fields().len())?;
                 for field in record.fields() {
-                    let val = field.ty.default_value_impl(store.as_context_mut())?;
+                    let val = field
+                        .ty
+                        .default_value_impl(store.as_context_mut(), effects)?;
                     fields.push((field.name.to_string(), val))?;
                 }
                 Val::Record(fields.into())
@@ -1052,7 +1059,7 @@ impl Type {
             Type::Tuple(tuple) => {
                 let mut vals = TryVec::with_capacity(tuple.types().len())?;
                 for ty in tuple.types() {
-                    vals.push(ty.default_value_impl(store.as_context_mut())?)?;
+                    vals.push(ty.default_value_impl(store.as_context_mut(), effects)?)?;
                 }
                 Val::Tuple(vals.into())
             }
@@ -1062,20 +1069,26 @@ impl Type {
                     format_err!("no default value exists for a `variant` with no cases")
                 })?;
                 let payload = match &case.ty {
-                    Some(ty) => Some(Box::new(ty.default_value_impl(store.as_context_mut())?)),
+                    Some(ty) => Some(Box::new(
+                        ty.default_value_impl(store.as_context_mut(), effects)?,
+                    )),
                     None => None,
                 };
                 Val::Variant(case.name.to_string(), payload)
             }
 
             Type::Result(result) => Val::Result(Ok(match result.ok() {
-                Some(ty) => Some(Box::new(ty.default_value_impl(store.as_context_mut())?)),
+                Some(ty) => Some(Box::new(
+                    ty.default_value_impl(store.as_context_mut(), effects)?,
+                )),
                 None => None,
             })),
 
             Type::FixedLengthList(list) => {
                 // Every element has the same type, so one value is cloned.
-                let element = list.ty().default_value_impl(store.as_context_mut())?;
+                let element = list
+                    .ty()
+                    .default_value_impl(store.as_context_mut(), effects)?;
                 let len = usize::try_from(list.len())?;
                 let mut vals = TryVec::with_capacity(len)?;
                 for _ in 0..len {
@@ -1091,7 +1104,9 @@ impl Type {
                     bail!("cannot synthesize a resource which is not itself an unknown import");
                 }
                 let resource = Resource::<UnknownImportResource>::new_own(0);
-                Val::Resource(ResourceAny::try_from_resource(resource, &mut store)?)
+                Val::Resource(ResourceAny::try_from_resource_(
+                    resource, &mut store, effects,
+                )?)
             }
 
             Type::Future(_) | Type::Stream(_) | Type::ErrorContext => {

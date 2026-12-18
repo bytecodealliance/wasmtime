@@ -1,4 +1,5 @@
 use crate::error::OutOfMemory;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::vmcontext::VMArrayCallNative;
 use crate::runtime::vm::{
     Instance, StoreBox, TrapRegisters, VMContext, VMOpaqueContext, f32x4, f64x2, i8x16, tls,
@@ -537,12 +538,16 @@ impl InterpreterRef<'_> {
                 // SAFETY: `caller` is valid and its store is not otherwise
                 // borrowed, per this function's contract.
                 unsafe {
-                    Instance::enter_host_from_wasm(caller, |store, _instance| {
-                        trap = store
-                            .modules()
-                            .code_memory_by_pc(regs.pc)
-                            .and_then(|(code, text_offset)| code.lookup_trap_code(text_offset));
-                    });
+                    Instance::enter_host_from_wasm(
+                        LibcallEffectsRef::ALL,
+                        caller,
+                        |store, _instance| {
+                            trap = store
+                                .modules()
+                                .code_memory_by_pc(regs.pc)
+                                .and_then(|(code, text_offset)| code.lookup_trap_code(text_offset));
+                        },
+                    );
                 }
                 match trap {
                     Some(trap) => trap,

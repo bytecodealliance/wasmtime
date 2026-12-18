@@ -88,9 +88,9 @@ use crate::runtime::vm::VMContRef;
 use crate::runtime::vm::mpk::ProtectionKey;
 use crate::runtime::vm::{
     self, ExportMemory, GcStore, Imports, InstanceAllocationRequest, InstanceAllocator,
-    InstanceHandle, Interpreter, InterpreterRef, LibcallEffectsRef, LibcallEffectsSlot,
-    ModuleRuntimeInfo, OnDemandInstanceAllocator, SendSyncPtr, SignalHandler, StoreBox, Unwind,
-    VMContext, VMFuncRef, VMGcRef, VMStore, VMStoreContext,
+    InstanceHandle, Interpreter, InterpreterRef, LibcallEffectsRef, ModuleRuntimeInfo,
+    OnDemandInstanceAllocator, SendSyncPtr, SignalHandler, StoreBox, Unwind, VMContext, VMFuncRef,
+    VMGcRef, VMStore, VMStoreContext,
 };
 use crate::trampoline::VMHostGlobalContext;
 #[cfg(feature = "debug")]
@@ -609,9 +609,6 @@ pub struct StoreOpaque {
     /// enabled, so the key-space is unique for each store.)
     #[cfg(feature = "debug")]
     frame_data_cache: FrameDataCache,
-
-    /// The declared effects of the libcall running on this store, if any.
-    libcall_effects: LibcallEffectsSlot,
 }
 
 /// A stand-in for the state that Wasm execution mutates in a store.
@@ -789,7 +786,7 @@ impl<T> Store<T> {
     /// tables created to 10,000. This can be overridden with the
     /// [`Store::limiter`] configuration method.
     pub fn new(engine: &Engine, data: T) -> Self {
-        Self::try_new(engine, data).expect(
+        Self::try_new_(LibcallEffectsRef::ALL, engine, data).expect(
             "allocation failure during `Store::new` (use `Store::try_new` to handle such errors)",
         )
     }
@@ -802,8 +799,11 @@ impl<T> Store<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn try_new(engine: &Engine, data: T) -> Result<Self> {
-        let libcall_effects = LibcallEffectsSlot::new()?;
-        let store_data = StoreData::new(engine, &libcall_effects)?;
+        Self::try_new_(LibcallEffectsRef::ALL, engine, data)
+    }
+
+    pub(crate) fn try_new_(effects: LibcallEffectsRef, engine: &Engine, data: T) -> Result<Self> {
+        let store_data = StoreData::new(engine)?;
         log::trace!("creating new store {:?}", store_data.id());
 
         let pkey = engine.allocator().next_available_pkey();
@@ -812,7 +812,7 @@ impl<T> Store<T> {
         let inner = StoreOpaque {
             _marker: marker::PhantomPinned,
             engine: engine.clone(),
-            vm_store_context: VMStoreContext::new(&libcall_effects),
+            vm_store_context: VMStoreContext::new(effects),
             wasm_state,
             rr: Default::default(),
             #[cfg(feature = "stack-switching")]
@@ -847,7 +847,6 @@ impl<T> Store<T> {
             breakpoints: Default::default(),
             #[cfg(feature = "debug")]
             frame_data_cache: FrameDataCache::new(),
-            libcall_effects,
         };
         let mut inner = try_new::<Box<_>>(StoreInner {
             inner,
@@ -862,14 +861,11 @@ impl<T> Store<T> {
 
         let store_data =
             <NonNull<ManuallyDrop<T>>>::from(&mut inner.data_no_provenance).cast::<()>();
-        let StoreOpaque {
-            vm_store_context,
-            libcall_effects,
-            ..
-        } = &mut inner.inner;
-        vm_store_context
+        inner
+            .inner
+            .vm_store_context
             .store_data
-            .set(&*libcall_effects, store_data.into());
+            .set(effects, store_data.into());
 
         // SAFETY: `store_data` and the `VMStoreContext` beside it live in the
         // same boxed `StoreInner`, so neither outlives nor moves out from under
@@ -880,7 +876,7 @@ impl<T> Store<T> {
                 vm_store_context,
                 ..
             } = &mut inner.inner;
-            store_data.publish_to_vm_store_context(vm_store_context);
+            store_data.publish_to_vm_store_context(effects, vm_store_context);
         }
 
         inner.traitobj = StorePtr(Some(NonNull::from(&mut *inner)));
@@ -904,6 +900,7 @@ impl<T> Store<T> {
             // point meaning that it should be ok to assert the future is
             // always ready.
             let result = vm::assert_ready(inner.allocate_instance(
+                effects,
                 None,
                 AllocateInstanceKind::Dummy {
                     allocator: &allocator,
@@ -932,17 +929,17 @@ impl<T> Store<T> {
     /// Access the underlying `T` data owned by this `Store`.
     #[inline]
     pub fn data(&self) -> &T {
-        self.inner.data()
+        self.inner.data(LibcallEffectsRef::ALL)
     }
 
     /// Access the underlying `T` data owned by this `Store`.
     #[inline]
     pub fn data_mut(&mut self) -> &mut T {
-        self.inner.data_mut()
+        self.inner.data_mut(LibcallEffectsRef::ALL)
     }
 
-    fn run_manual_drop_routines(&mut self) {
-        StoreData::run_manual_drop_routines(StoreContextMut(&mut self.inner));
+    fn run_manual_drop_routines(&mut self, effects: LibcallEffectsRef) {
+        StoreData::run_manual_drop_routines(StoreContextMut(&mut self.inner), effects);
 
         // Ensure all fiber stacks, even cached ones, are all flushed out to the
         // instance allocator.
@@ -950,8 +947,12 @@ impl<T> Store<T> {
     }
 
     /// Consumes this [`Store`], destroying it, and returns the underlying data.
-    pub fn into_data(mut self) -> T {
-        self.run_manual_drop_routines();
+    pub fn into_data(self) -> T {
+        self.into_data_(LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn into_data_(mut self, effects: LibcallEffectsRef) -> T {
+        self.run_manual_drop_routines(effects);
 
         // This is an unsafe operation because we want to avoid having a runtime
         // check or boolean for whether the data is actually contained within a
@@ -1040,12 +1041,20 @@ impl<T> Store<T> {
     /// [`ResourceLimiter`]: crate::ResourceLimiter
     pub fn limiter(
         &mut self,
+        limiter: impl (FnMut(&mut T) -> &mut dyn crate::ResourceLimiter) + Send + Sync + 'static,
+    ) {
+        self.limiter_(LibcallEffectsRef::ALL, limiter)
+    }
+
+    pub(crate) fn limiter_(
+        &mut self,
+        effects: LibcallEffectsRef,
         mut limiter: impl (FnMut(&mut T) -> &mut dyn crate::ResourceLimiter) + Send + Sync + 'static,
     ) {
         // Apply the limits on instances, tables, and memory given by the limiter:
         let inner = &mut self.inner;
         let (instance_limit, table_limit, memory_limit) = {
-            let l = limiter(inner.data_mut());
+            let l = limiter(inner.data_mut(effects));
             (l.instances(), l.tables(), l.memories())
         };
         let innermost = &mut inner.inner;
@@ -1101,7 +1110,7 @@ impl<T> Store<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn get_fuel(&self) -> Result<u64> {
-        self.inner.get_fuel()
+        self.inner.get_fuel(LibcallEffectsRef::ALL)
     }
 
     /// Set the fuel to this [`Store`] for wasm to consume while executing.
@@ -1128,7 +1137,7 @@ impl<T> Store<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
-        self.inner.set_fuel(fuel)
+        self.inner.set_fuel(LibcallEffectsRef::ALL, fuel)
     }
 
     /// Configures a [`Store`] to yield execution of async WebAssembly code
@@ -1165,7 +1174,8 @@ impl<T> Store<T> {
     /// `Some(0)`.
     #[cfg(feature = "async")]
     pub fn fuel_async_yield_interval(&mut self, interval: Option<u64>) -> Result<()> {
-        self.inner.fuel_async_yield_interval(interval)
+        self.inner
+            .fuel_async_yield_interval(LibcallEffectsRef::ALL, interval)
     }
 
     /// Sets the epoch deadline to a certain number of ticks in the future.
@@ -1203,7 +1213,8 @@ impl<T> Store<T> {
     /// for an introduction to epoch-based interruption.
     #[cfg(target_has_atomic = "64")]
     pub fn set_epoch_deadline(&mut self, ticks_beyond_current: u64) {
-        self.inner.set_epoch_deadline(ticks_beyond_current);
+        self.inner
+            .set_epoch_deadline(LibcallEffectsRef::ALL, ticks_beyond_current);
     }
 
     /// Configures epoch-deadline expiration to trap.
@@ -1394,14 +1405,14 @@ impl<'a, T> StoreContext<'a, T> {
     ///
     /// Same as [`Store::data`].
     pub fn data(&self) -> &'a T {
-        self.0.data()
+        self.0.data(LibcallEffectsRef::ALL)
     }
 
     /// Returns the remaining fuel in this store.
     ///
     /// For more information see [`Store::get_fuel`].
     pub fn get_fuel(&self) -> Result<u64> {
-        self.0.get_fuel()
+        self.0.get_fuel(LibcallEffectsRef::ALL)
     }
 }
 
@@ -1410,14 +1421,14 @@ impl<'a, T> StoreContextMut<'a, T> {
     ///
     /// Same as [`Store::data`].
     pub fn data(&self) -> &T {
-        self.0.data()
+        self.0.data(LibcallEffectsRef::ALL)
     }
 
     /// Access the underlying data owned by this `Store`.
     ///
     /// Same as [`Store::data_mut`].
     pub fn data_mut(&mut self) -> &mut T {
-        self.0.data_mut()
+        self.0.data_mut(LibcallEffectsRef::ALL)
     }
 
     /// Returns the underlying [`Engine`] this store is connected to.
@@ -1429,14 +1440,14 @@ impl<'a, T> StoreContextMut<'a, T> {
     ///
     /// For more information see [`Store::get_fuel`]
     pub fn get_fuel(&self) -> Result<u64> {
-        self.0.get_fuel()
+        self.0.get_fuel(LibcallEffectsRef::ALL)
     }
 
     /// Set the amount of fuel in this store.
     ///
     /// For more information see [`Store::set_fuel`]
     pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
-        self.0.set_fuel(fuel)
+        self.0.set_fuel(LibcallEffectsRef::ALL, fuel)
     }
 
     /// Configures this `Store` to periodically yield while executing futures.
@@ -1444,7 +1455,8 @@ impl<'a, T> StoreContextMut<'a, T> {
     /// For more information see [`Store::fuel_async_yield_interval`]
     #[cfg(feature = "async")]
     pub fn fuel_async_yield_interval(&mut self, interval: Option<u64>) -> Result<()> {
-        self.0.fuel_async_yield_interval(interval)
+        self.0
+            .fuel_async_yield_interval(LibcallEffectsRef::ALL, interval)
     }
 
     /// Sets the epoch deadline to a certain number of ticks in the future.
@@ -1452,7 +1464,8 @@ impl<'a, T> StoreContextMut<'a, T> {
     /// For more information see [`Store::set_epoch_deadline`].
     #[cfg(target_has_atomic = "64")]
     pub fn set_epoch_deadline(&mut self, ticks_beyond_current: u64) {
-        self.0.set_epoch_deadline(ticks_beyond_current);
+        self.0
+            .set_epoch_deadline(LibcallEffectsRef::ALL, ticks_beyond_current);
     }
 
     /// Configures epoch-deadline expiration to trap.
@@ -1473,7 +1486,7 @@ impl<'a, T> StoreContextMut<'a, T> {
 
 impl<T> StoreInner<T> {
     #[inline]
-    fn data(&self) -> &T {
+    pub(crate) fn data(&self, effects: LibcallEffectsRef) -> &T {
         // We are actually just accessing `&self.data_no_provenance` but we must
         // do so with the `VMStoreContext::store_data` pointer's provenance. If
         // we did otherwise, i.e. directly accessed the field, we would
@@ -1484,7 +1497,7 @@ impl<T> StoreInner<T> {
             .inner
             .vm_store_context
             .store_data
-            .get(&self.inner.libcall_effects)
+            .get(effects)
             .as_ptr()
             .cast::<T>();
         let ptr = provenance.with_addr(data.addr());
@@ -1499,6 +1512,7 @@ impl<T> StoreInner<T> {
     #[inline]
     fn data_limiter_and_opaque(
         &mut self,
+        effects: LibcallEffectsRef,
     ) -> (
         &mut T,
         Option<&mut ResourceLimiterInner<T>>,
@@ -1510,7 +1524,7 @@ impl<T> StoreInner<T> {
             .inner
             .vm_store_context
             .store_data
-            .get(&self.inner.libcall_effects)
+            .get(effects)
             .as_ptr()
             .cast::<T>();
         let ptr = provenance.with_addr(data.addr());
@@ -1529,26 +1543,29 @@ impl<T> StoreInner<T> {
     /// Borrows the store's `T` and the rest of the store, which are
     /// disjoint, mutably at the same time.
     #[inline]
-    pub(crate) fn data_and_opaque_mut(&mut self) -> (&mut T, &mut StoreOpaque) {
-        let (data, _limiter, opaque) = self.data_limiter_and_opaque();
+    pub(crate) fn data_and_opaque_mut(
+        &mut self,
+        effects: LibcallEffectsRef,
+    ) -> (&mut T, &mut StoreOpaque) {
+        let (data, _limiter, opaque) = self.data_limiter_and_opaque(effects);
         (data, opaque)
     }
 
     #[inline]
-    fn data_mut(&mut self) -> &mut T {
-        self.data_limiter_and_opaque().0
+    pub(crate) fn data_mut(&mut self, effects: LibcallEffectsRef) -> &mut T {
+        self.data_limiter_and_opaque(effects).0
     }
 
     #[inline]
-    pub fn call_hook(&mut self, s: CallHook) -> Result<()> {
+    pub fn call_hook(&mut self, effects: LibcallEffectsRef, s: CallHook) -> Result<()> {
         if self.inner.pkey.is_none() && self.call_hook.is_none() {
             Ok(())
         } else {
-            self.call_hook_slow_path(s)
+            self.call_hook_slow_path(effects, s)
         }
     }
 
-    fn call_hook_slow_path(&mut self, s: CallHook) -> Result<()> {
+    fn call_hook_slow_path(&mut self, effects: LibcallEffectsRef, s: CallHook) -> Result<()> {
         if let Some(pkey) = &self.inner.pkey {
             let allocator = self.engine().allocator();
             match s {
@@ -1567,12 +1584,17 @@ impl<T> StoreInner<T> {
         });
         let (store, call_hook) = &mut *undo;
         match call_hook {
-            Some(call_hook) => store.invoke_call_hook(call_hook, s),
+            Some(call_hook) => store.invoke_call_hook(effects, call_hook, s),
             None => Ok(()),
         }
     }
 
-    fn invoke_call_hook(&mut self, call_hook: &mut CallHookInner<T>, s: CallHook) -> Result<()> {
+    fn invoke_call_hook(
+        &mut self,
+        effects: LibcallEffectsRef,
+        call_hook: &mut CallHookInner<T>,
+        s: CallHook,
+    ) -> Result<()> {
         match call_hook {
             #[cfg(feature = "call-hook")]
             CallHookInner::Sync(hook) => {
@@ -1584,13 +1606,15 @@ impl<T> StoreInner<T> {
                 if !self.can_block() {
                     bail!("couldn't grab async_cx for call hook")
                 }
-                return (&mut *self).as_context_mut().with_blocking(|store, cx| {
-                    cx.block_on(handler.handle_call_event(StoreHookState::new(store), s))
-                })?;
+                return (&mut *self)
+                    .as_context_mut()
+                    .with_blocking(effects, |store, cx| {
+                        cx.block_on(handler.handle_call_event(StoreHookState::new(store), s))
+                    })?;
             }
 
             CallHookInner::ForceTypeParameterToBeUsed { uninhabited, .. } => {
-                let _ = s;
+                let _ = (effects, s);
                 match *uninhabited {}
             }
         }
@@ -1608,8 +1632,9 @@ impl<T> StoreInner<T> {
     /// is configured as otherwise the async entrypoint must be used instead.
     pub(crate) fn validate_sync_resource_limiter_and_store_opaque(
         &mut self,
+        effects: LibcallEffectsRef,
     ) -> Result<(Option<StoreResourceLimiter<'_>>, &mut StoreOpaque)> {
-        let (limiter, store) = self.resource_limiter_and_store_opaque();
+        let (limiter, store) = self.resource_limiter_and_store_opaque(effects);
         if !matches!(limiter, None | Some(StoreResourceLimiter::Sync(_))) {
             bail!(
                 "when using an async resource limiter `*_async` functions must \
@@ -1700,13 +1725,6 @@ impl StoreOpaque {
 
     pub fn id(&self) -> StoreId {
         self.store_data.id()
-    }
-
-    /// The slot holding the declared effects of the libcall running on this
-    /// store, if any.
-    #[inline]
-    pub(crate) fn libcall_effects(&self) -> &LibcallEffectsSlot {
-        &self.libcall_effects
     }
 
     pub fn bump_resource_counts(&mut self, module: &Module) -> Result<()> {
@@ -2035,16 +2053,6 @@ impl StoreOpaque {
         &mut self.vm_store_context
     }
 
-    /// Like `vm_store_context_mut`, but also borrows this store's libcall
-    /// effects slot, for checking accesses of the context's fields.
-    #[inline]
-    #[cfg(feature = "async")]
-    pub(crate) fn vm_store_context_mut_and_effects(
-        &mut self,
-    ) -> (&mut VMStoreContext, &LibcallEffectsSlot) {
-        (&mut self.vm_store_context, &self.libcall_effects)
-    }
-
     /// Hook invoked on every transfer of control from Wasm to the host,
     /// before any host code can observe what Wasm did: when a
     /// host-to-Wasm call returns (normally, or by unwinding or trapping)
@@ -2183,17 +2191,17 @@ impl StoreOpaque {
         }
     }
 
-    pub fn get_fuel(&self) -> Result<u64> {
+    pub fn get_fuel(&self, effects: LibcallEffectsRef) -> Result<u64> {
         crate::ensure!(
             self.engine().tunables().consume_fuel,
             "fuel is not configured in this store"
         );
-        let injected_fuel = self.vm_store_context.fuel_consumed.get(self);
+        let injected_fuel = self.vm_store_context.fuel_consumed.get(effects);
         Ok(get_fuel(injected_fuel, self.fuel_reserve))
     }
 
-    pub(crate) fn refuel(&mut self) -> bool {
-        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(&*self);
+    pub(crate) fn refuel(&mut self, effects: LibcallEffectsRef) -> bool {
+        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(effects);
         let refueled = refuel(
             &mut injected_fuel,
             &mut self.fuel_reserve,
@@ -2201,16 +2209,16 @@ impl StoreOpaque {
         );
         self.vm_store_context
             .fuel_consumed
-            .set(&self.libcall_effects, injected_fuel);
+            .set(effects, injected_fuel);
         refueled
     }
 
-    pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
+    pub fn set_fuel(&mut self, effects: LibcallEffectsRef, fuel: u64) -> Result<()> {
         crate::ensure!(
             self.engine().tunables().consume_fuel,
             "fuel is not configured in this store"
         );
-        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(&*self);
+        let mut injected_fuel = self.vm_store_context.fuel_consumed.get(effects);
         set_fuel(
             &mut injected_fuel,
             &mut self.fuel_reserve,
@@ -2219,12 +2227,16 @@ impl StoreOpaque {
         );
         self.vm_store_context
             .fuel_consumed
-            .set(&self.libcall_effects, injected_fuel);
+            .set(effects, injected_fuel);
         Ok(())
     }
 
     #[cfg(feature = "async")]
-    pub fn fuel_async_yield_interval(&mut self, interval: Option<u64>) -> Result<()> {
+    pub fn fuel_async_yield_interval(
+        &mut self,
+        effects: LibcallEffectsRef,
+        interval: Option<u64>,
+    ) -> Result<()> {
         crate::ensure!(
             self.engine().tunables().consume_fuel,
             "fuel is not configured in this store"
@@ -2240,7 +2252,7 @@ impl StoreOpaque {
 
         self.fuel_yield_interval = interval.and_then(|i| NonZeroU64::new(i));
         // Reset the fuel active + reserve states by resetting the amount.
-        self.set_fuel(self.get_fuel()?)
+        self.set_fuel(effects, self.get_fuel(effects)?)
     }
 
     #[inline]
@@ -2502,6 +2514,7 @@ at https://bytecodealliance.org/security.
     /// being allocated.
     pub(crate) async unsafe fn allocate_instance(
         &mut self,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         kind: AllocateInstanceKind<'_>,
         runtime_info: &ModuleRuntimeInfo,
@@ -2519,13 +2532,16 @@ at https://bytecodealliance.org/security.
         // `allocate_module`, namely the imports provided are valid.
         let handle = unsafe {
             allocator
-                .allocate_module(InstanceAllocationRequest {
-                    id,
-                    runtime_info,
-                    imports,
-                    store: self,
-                    limiter,
-                })
+                .allocate_module(
+                    effects,
+                    InstanceAllocationRequest {
+                        id,
+                        runtime_info,
+                        imports,
+                        store: self,
+                        limiter,
+                    },
+                )
                 .await?
         };
 
@@ -2564,7 +2580,7 @@ at https://bytecodealliance.org/security.
     }
 
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn set_epoch_deadline(&mut self, delta: u64) {
+    pub(crate) fn set_epoch_deadline(&mut self, effects: LibcallEffectsRef, delta: u64) {
         // Set a new deadline based on the "epoch deadline delta".
         //
         // Also, note that when this update is performed while Wasm is
@@ -2572,13 +2588,13 @@ at https://bytecodealliance.org/security.
         // return into it.
         let current_epoch = self.engine().current_epoch();
         self.vm_store_context.epoch_deadline.set(
-            &self.libcall_effects,
+            effects,
             current_epoch.saturating_add(delta).min(u64::MAX - 1),
         );
     }
 
-    pub(crate) fn get_epoch_deadline(&mut self) -> u64 {
-        self.vm_store_context.epoch_deadline.get(&*self)
+    pub(crate) fn get_epoch_deadline(&mut self, effects: LibcallEffectsRef) -> u64 {
+        self.vm_store_context.epoch_deadline.get(effects)
     }
 
     #[inline]
@@ -2674,25 +2690,33 @@ unsafe impl<T> VMStore for StoreInner<T> {
     #[cfg(feature = "component-model")]
     unsafe fn call_resource_destructor(
         &mut self,
+        effects: LibcallEffectsRef,
         dtor: NonNull<VMFuncRef>,
         rep: u32,
         instance: Option<crate::component::RuntimeInstance>,
     ) -> Result<()> {
         // SAFETY: inherited from this function's contract.
         unsafe {
-            crate::component::call_destructor(&mut StoreContextMut(self), dtor, rep, instance)
+            crate::component::call_destructor(
+                &mut StoreContextMut(self),
+                effects,
+                dtor,
+                rep,
+                instance,
+            )
         }
     }
 
     #[cfg(feature = "call-hook")]
-    fn call_hook(&mut self, s: CallHook) -> Result<()> {
-        StoreInner::call_hook(self, s)
+    fn call_hook(&mut self, effects: LibcallEffectsRef, s: CallHook) -> Result<()> {
+        StoreInner::call_hook(self, effects, s)
     }
 
     fn resource_limiter_and_store_opaque(
         &mut self,
+        effects: LibcallEffectsRef,
     ) -> (Option<StoreResourceLimiter<'_>>, &mut StoreOpaque) {
-        let (data, limiter, opaque) = self.data_limiter_and_opaque();
+        let (data, limiter, opaque) = self.data_limiter_and_opaque(effects);
 
         let limiter = limiter.map(|l| match l {
             ResourceLimiterInner::Sync(s) => StoreResourceLimiter::Sync(s(data)),
@@ -2735,13 +2759,17 @@ unsafe impl<T> VMStore for StoreInner<T> {
     }
 
     #[cfg(feature = "debug")]
-    fn block_on_debug_handler(&mut self, event: crate::DebugEvent<'_>) -> crate::Result<()> {
+    fn block_on_debug_handler(
+        &mut self,
+        effects: LibcallEffectsRef,
+        event: crate::DebugEvent<'_>,
+    ) -> crate::Result<()> {
         if let Some(handler) = self.debug_handler.take() {
             if !self.can_block() {
                 bail!("could not invoke debug handler without async context");
             }
             log::trace!("about to raise debug event {event:?}");
-            StoreContextMut(self).with_blocking(|store, cx| {
+            StoreContextMut(self).with_blocking(effects, |store, cx| {
                 cx.block_on(Pin::from(handler.handle(store, event)).as_mut())
             })
         } else {
@@ -2779,14 +2807,14 @@ impl<T: fmt::Debug> fmt::Debug for Store<T> {
         let inner = &**self.inner as *const StoreInner<T>;
         f.debug_struct("Store")
             .field("inner", &inner)
-            .field("data", self.inner.data())
+            .field("data", self.inner.data(LibcallEffectsRef::ALL))
             .finish()
     }
 }
 
 impl<T> Drop for Store<T> {
     fn drop(&mut self) {
-        self.run_manual_drop_routines();
+        self.run_manual_drop_routines(LibcallEffectsRef::ALL);
 
         // For documentation on this `unsafe`, see `into_data`.
         unsafe {
@@ -2828,55 +2856,6 @@ impl Drop for StoreOpaque {
 
             self.store_data.decrement_allocator_resources(allocator);
         }
-    }
-}
-
-impl<'a> From<&'a StoreOpaque> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a StoreOpaque) -> Self {
-        store.libcall_effects().into()
-    }
-}
-
-impl<'a> From<&'a mut StoreOpaque> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a mut StoreOpaque) -> Self {
-        store.libcall_effects().into()
-    }
-}
-
-impl<'a> From<&'a dyn VMStore> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a dyn VMStore) -> Self {
-        (**store).libcall_effects().into()
-    }
-}
-
-impl<'a> From<&'a mut dyn VMStore> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a mut dyn VMStore) -> Self {
-        (**store).libcall_effects().into()
-    }
-}
-
-impl<'a, T: 'static> From<&'a Store<T>> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a Store<T>) -> Self {
-        store.inner.libcall_effects().into()
-    }
-}
-
-impl<'a, T: 'static> From<&'a mut Store<T>> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a mut Store<T>) -> Self {
-        store.inner.libcall_effects().into()
-    }
-}
-
-impl<'a, T: 'static> From<&'a StoreContextMut<'_, T>> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(store: &'a StoreContextMut<'_, T>) -> Self {
-        store.0.libcall_effects().into()
     }
 }
 
@@ -3094,7 +3073,7 @@ mod tests {
                 .inner
                 .vm_store_context
                 .store_data
-                .get(&store.inner.inner.libcall_effects)
+                .get(LibcallEffectsRef::ALL)
                 .as_ptr()
                 .cast::<u32>();
             unsafe { *ptr += 1 }

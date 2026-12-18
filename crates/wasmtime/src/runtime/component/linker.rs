@@ -9,6 +9,7 @@ use crate::component::{
 };
 use crate::prelude::*;
 use crate::runtime::vm::CallKind;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::{AsContextMut, Engine, Module, StoreContextMut};
 use alloc::sync::Arc;
 use core::marker;
@@ -320,7 +321,8 @@ impl<T: 'static> Linker<T> {
     ) -> Result<Instance> {
         let store = store.as_context_mut();
         store.0.validate_sync_call()?;
-        self.instantiate_pre(component)?.instantiate(store)
+        self.instantiate_pre(component)?
+            .instantiate_(store, LibcallEffectsRef::ALL)
     }
 
     /// Instantiates the [`Component`] provided into the `store` specified.
@@ -348,7 +350,7 @@ impl<T: 'static> Linker<T> {
         T: Send,
     {
         self.instantiate_pre(component)?
-            .instantiate_async(store)
+            .instantiate_async_(store, LibcallEffectsRef::ALL)
             .await
     }
 
@@ -363,7 +365,7 @@ impl<T: 'static> Linker<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn define_unknown_imports_as_traps(&mut self, component: &Component) -> Result<()> {
-        self.define_unknown_imports(component, StubKind::Trap)
+        self.define_unknown_imports(LibcallEffectsRef::ALL, component, StubKind::Trap)
     }
 
     /// Implement any imports of the given [`Component`] with functions which
@@ -407,15 +409,21 @@ impl<T: 'static> Linker<T> {
         _store: impl AsContextMut<Data = T>,
         component: &Component,
     ) -> Result<()> {
-        self.define_unknown_imports(component, StubKind::DefaultValue)
+        self.define_unknown_imports(LibcallEffectsRef::ALL, component, StubKind::DefaultValue)
     }
 
     /// Stub out all of `component`'s undefined imports.
-    fn define_unknown_imports(&mut self, component: &Component, kind: StubKind) -> Result<()> {
+    fn define_unknown_imports(
+        &mut self,
+        effects: LibcallEffectsRef,
+        component: &Component,
+        kind: StubKind,
+    ) -> Result<()> {
         // Recursively stub out all imports of the component.
         use wasmtime_environ::component::{ComponentTypes, ResourceIndex, TypeDef};
 
         fn stub_item<T>(
+            effects: LibcallEffectsRef,
             linker: &mut LinkerInstance<T>,
             resources: &mut TryEntitySet<ResourceIndex>,
             item_name: &str,
@@ -479,7 +487,7 @@ impl<T: 'static> Linker<T> {
                                         "unknown import: `{fully_qualified_name}` has not been defined"
                                     ),
                                     StubKind::DefaultValue => accessor
-                                        .with(|store| fill_defaults(store, &ty, params, results))
+                                        .with(|store| fill_defaults(store, effects, &ty, params, results))
                                         .with_context(|| {
                                             format_err!(
                                                 "unknown import: `{fully_qualified_name}` has no \
@@ -496,12 +504,13 @@ impl<T: 'static> Linker<T> {
                         StubKind::Trap => {
                             bail!("unknown import: `{fully_qualified_name}` has not been defined")
                         }
-                        StubKind::DefaultValue => fill_defaults(store, &ty, params, results)
-                            .with_context(|| {
+                        StubKind::DefaultValue => {
+                            fill_defaults(store, effects, &ty, params, results).with_context(|| {
                                 format_err!(
                                     "unknown import: `{fully_qualified_name}` has no default value"
                                 )
-                            }),
+                            })
+                        }
                     })?;
                 }
                 TypeDef::ComponentInstance(i) => {
@@ -509,6 +518,7 @@ impl<T: 'static> Linker<T> {
                     let mut linker_instance = linker.instance(item_name)?;
                     for (export_name, export) in instance.exports.iter() {
                         stub_item(
+                            effects,
                             &mut linker_instance,
                             resources,
                             export_name,
@@ -539,6 +549,7 @@ impl<T: 'static> Linker<T> {
 
         for (_, (import_name, import_type)) in &component.env_component().import_types {
             stub_item(
+                effects,
                 &mut self.root(),
                 &mut resources,
                 import_name,
@@ -576,16 +587,24 @@ impl StubKind {
 }
 
 /// Drop every handle within `params`.
-fn drop_params(mut store: impl AsContextMut, params: &[Val]) -> Result<()> {
+fn drop_params(
+    mut store: impl AsContextMut,
+    effects: LibcallEffectsRef,
+    params: &[Val],
+) -> Result<()> {
     let mut store = store.as_context_mut();
     for param in params {
-        drop_val(store.as_context_mut(), param)?;
+        drop_val(store.as_context_mut(), effects, param)?;
     }
     Ok(())
 }
 
 /// Drop every handle within `val`.
-fn drop_val<T>(mut store: StoreContextMut<'_, T>, val: &Val) -> Result<()> {
+fn drop_val<T>(
+    mut store: StoreContextMut<'_, T>,
+    effects: LibcallEffectsRef,
+    val: &Val,
+) -> Result<()> {
     match val {
         // Borrows must be released before the call returns, so always drop all
         // borrows here.
@@ -597,39 +616,41 @@ fn drop_val<T>(mut store: StoreContextMut<'_, T>, val: &Val) -> Result<()> {
         // `define_unknown_imports_as_default_values`.
         Val::Resource(resource) => {
             if !resource.owned() {
-                resource.drop_borrow(&mut store)?;
+                resource.drop_borrow_(&mut store, effects)?;
             }
         }
 
         // Without `component-model-async` these are uninhabited, so there is
         // nothing to close.
         #[cfg(feature = "component-model-async")]
-        Val::Future(future) => future.clone().close(&mut store)?,
+        Val::Future(future) => future.clone().close_(&mut store, effects)?,
         #[cfg(feature = "component-model-async")]
-        Val::Stream(stream) => stream.clone().close(&mut store)?,
+        Val::Stream(stream) => stream.clone().close_(&mut store, effects)?,
         #[cfg(not(feature = "component-model-async"))]
         Val::Future(_) | Val::Stream(_) => {}
 
         Val::List(vals) | Val::Tuple(vals) | Val::FixedLengthList(vals) => {
             for val in vals {
-                drop_val(store.as_context_mut(), val)?;
+                drop_val(store.as_context_mut(), effects, val)?;
             }
         }
         Val::Record(fields) => {
             for (_, val) in fields {
-                drop_val(store.as_context_mut(), val)?;
+                drop_val(store.as_context_mut(), effects, val)?;
             }
         }
         Val::Map(entries) => {
             for (key, val) in entries {
-                drop_val(store.as_context_mut(), key)?;
-                drop_val(store.as_context_mut(), val)?;
+                drop_val(store.as_context_mut(), effects, key)?;
+                drop_val(store.as_context_mut(), effects, val)?;
             }
         }
         Val::Variant(_, Some(val)) | Val::Option(Some(val)) => {
-            drop_val(store.as_context_mut(), val)?
+            drop_val(store.as_context_mut(), effects, val)?
         }
-        Val::Result(Ok(Some(val)) | Err(Some(val))) => drop_val(store.as_context_mut(), val)?,
+        Val::Result(Ok(Some(val)) | Err(Some(val))) => {
+            drop_val(store.as_context_mut(), effects, val)?
+        }
 
         // Lifting an `error-context` reads its representation without taking
         // ownership of a handle, so there is nothing to drop.
@@ -665,13 +686,14 @@ fn drop_val<T>(mut store: StoreContextMut<'_, T>, val: &Val) -> Result<()> {
 /// makes the handles this produces pass the guest's type check.
 fn fill_defaults(
     mut store: impl AsContextMut,
+    effects: LibcallEffectsRef,
     ty: &types::ComponentFunc,
     params: &[Val],
     results: &mut [Val],
 ) -> Result<()> {
-    drop_params(&mut store, params)?;
+    drop_params(&mut store, effects, params)?;
     for (slot, ty) in results.iter_mut().zip(ty.results()) {
-        *slot = ty.default_value(&mut store)?;
+        *slot = ty.default_value_impl(store.as_context_mut(), effects)?;
     }
     Ok(())
 }

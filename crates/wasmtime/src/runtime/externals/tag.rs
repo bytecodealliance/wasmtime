@@ -1,5 +1,6 @@
 use crate::Result;
 use crate::runtime::types::TagType;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::trampoline::generate_tag_export;
 use crate::{
     AsContext, AsContextMut,
@@ -35,8 +36,16 @@ impl Tag {
     /// This function will return an [`OutOfMemory`][crate::OutOfMemory] error when
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
-    pub fn new(mut store: impl AsContextMut, ty: &TagType) -> Result<Tag> {
-        generate_tag_export(store.as_context_mut().0, ty)
+    pub fn new(store: impl AsContextMut, ty: &TagType) -> Result<Tag> {
+        Self::new_(store, LibcallEffectsRef::ALL, ty)
+    }
+
+    pub(crate) fn new_(
+        mut store: impl AsContextMut,
+        effects: LibcallEffectsRef,
+        ty: &TagType,
+    ) -> Result<Tag> {
+        generate_tag_export(store.as_context_mut().0, effects, ty)
     }
 
     /// Returns the underlying type of this `tag`.

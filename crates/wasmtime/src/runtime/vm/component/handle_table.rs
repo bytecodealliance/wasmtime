@@ -1,6 +1,6 @@
 use super::{TransmitLocalStateKind, TypedResourceIndex};
 use crate::prelude::TryVec;
-use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsSlot, check_read, check_write};
+use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, check_read, check_write};
 use crate::vm::{
     VMHandleTable, VMHandleTableSlot, VMScope, VMTransmitLocalState, VMTypedResource, VmPtr, VmSafe,
 };
@@ -111,87 +111,79 @@ pub enum Waitable {
 pub struct HandleTable {
     next: u32,
     slots: TryVec<VMHandleTableSlot>,
-    /// The effects slot of the store that owns this table.
-    owner: LibcallEffectsSlot,
     /// Whether compiled code may read this table's slots, and so whether
-    /// accesses of them are checked against the declared effects of the
-    /// libcall running on `owner`'s store.
+    /// accesses of them are checked against a libcall's declared effects.
     published: bool,
 }
 
 impl HandleTable {
-    /// Creates an empty table, which compiled code may read, owned by the
-    /// store whose effects `owner` holds.
-    pub fn new(owner: &LibcallEffectsSlot) -> Self {
+    /// Creates an empty table, which compiled code may read.
+    pub fn new() -> Self {
         Self {
             next: 0,
             slots: TryVec::new(),
-            owner: owner.clone(),
             published: true,
         }
     }
 
-    /// Creates an empty table, which compiled code never reads, owned by the
-    /// store whose effects `owner` holds.
-    pub fn new_unpublished(owner: &LibcallEffectsSlot) -> Self {
+    /// Creates an empty table, which compiled code never reads.
+    pub fn new_unpublished() -> Self {
         Self {
             published: false,
-            ..Self::new(owner)
+            ..Self::new()
         }
     }
 
-    /// Check that the owner's current libcall may read `field` of this
-    /// table's slots.
+    /// Check that `effects` may read `field` of this table's slots.
     ///
     /// `VMHandleTableSlot` is an enum, whose variants' fields cannot be wrapped
     /// in `Checked`, so `HandleTable` checks its slot accesses by hand.
-    fn check_slot_read(&self, field: vm_field::VMHandleTableSlot) {
+    fn check_slot_read(&self, effects: LibcallEffectsRef, field: vm_field::VMHandleTableSlot) {
         if self.published {
-            check_read(&self.owner, VmField::VMHandleTableSlot(field));
+            check_read(effects, VmField::VMHandleTableSlot(field));
         }
     }
 
-    /// Check that the owner's current libcall may write `field` of this
-    /// table's slots.
-    fn check_slot_write(&self, field: vm_field::VMHandleTableSlot) {
+    /// Check that `effects` may write `field` of this table's slots.
+    fn check_slot_write(&self, effects: LibcallEffectsRef, field: vm_field::VMHandleTableSlot) {
         if self.published {
-            check_write(&self.owner, VmField::VMHandleTableSlot(field));
+            check_write(effects, VmField::VMHandleTableSlot(field));
         }
     }
 
-    /// Check that the owner's current libcall may overwrite a whole slot of
-    /// this table, including the `VMTypedResource` that the resource variants
-    /// keep in its payload.
-    fn check_slot_overwrite(&self) {
+    /// Check that `effects` may overwrite a whole slot of this table,
+    /// including the `VMTypedResource` that the resource variants keep in its
+    /// payload.
+    fn check_slot_overwrite(&self, effects: LibcallEffectsRef) {
         if self.published {
-            self.check_slot_write(vm_field::VMHandleTableSlot::tag);
-            self.check_slot_write(vm_field::VMHandleTableSlot::payload);
+            self.check_slot_write(effects, vm_field::VMHandleTableSlot::tag);
+            self.check_slot_write(effects, vm_field::VMHandleTableSlot::payload);
             check_write(
-                &self.owner,
+                effects,
                 VmField::VMTypedResource(vm_field::VMTypedResource::ty),
             );
             check_write(
-                &self.owner,
+                effects,
                 VmField::VMTypedResource(vm_field::VMTypedResource::rep),
             );
         }
     }
 
     /// This table's slots, as compiled code reads them.
-    pub fn vmhandletable(&mut self) -> VMHandleTable {
+    pub fn vmhandletable(&mut self, effects: LibcallEffectsRef) -> VMHandleTable {
         // An empty `TryVec`'s pointer dangles, but then `current_slots` is 0.
         VMHandleTable {
             base: Checked::new(
-                &self.owner,
+                effects,
                 VmPtr::from(NonNull::new(self.slots.as_mut_ptr()).unwrap()),
             ),
-            current_slots: Checked::new(&self.owner, self.slots.len()),
+            current_slots: Checked::new(effects, self.slots.len()),
         }
     }
 
     /// Returns whether or not this table is empty.
-    pub fn is_empty(&self) -> bool {
-        self.check_slot_read(vm_field::VMHandleTableSlot::tag);
+    pub fn is_empty(&self, effects: LibcallEffectsRef) -> bool {
+        self.check_slot_read(effects, vm_field::VMHandleTableSlot::tag);
         self.slots
             .iter()
             .all(|slot| matches!(slot, VMHandleTableSlot::Free { .. }))
@@ -206,11 +198,13 @@ impl HandleTable {
     /// compiled code reads this table, or it may go stale.
     pub unsafe fn insert<'a>(
         &'a mut self,
+        effects: LibcallEffectsRef,
         counter: &'a mut HandleCounter,
         vm_table: &'a mut VMHandleTable,
     ) -> HandleTableInsertion<'a> {
         debug_assert!(self.published);
         HandleTableInsertion {
+            effects,
             table: self,
             counter,
             vm_table: Some(vm_table),
@@ -225,9 +219,11 @@ impl HandleTable {
     /// stale.
     pub unsafe fn insert_unpublished<'a>(
         &'a mut self,
+        effects: LibcallEffectsRef,
         counter: &'a mut HandleCounter,
     ) -> HandleTableInsertion<'a> {
         HandleTableInsertion {
+            effects,
             table: self,
             counter,
             vm_table: None,
@@ -237,10 +233,10 @@ impl HandleTable {
     /// Frees the slot at `idx` for reuse by a later `insert` into this table.
     ///
     /// The slot stays charged to the store's `HandleCounter`; see its docs.
-    fn remove(&mut self, idx: u32) -> Result<()> {
-        self.check_slot_overwrite();
+    fn remove(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<()> {
+        self.check_slot_overwrite(effects);
         let to_fill = VMHandleTableSlot::Free { next: self.next };
-        let slot = self.get_mut(idx)?;
+        let slot = self.get_mut(effects, idx)?;
         *slot = to_fill;
         self.next = idx - 1;
         Ok(())
@@ -257,24 +253,15 @@ impl HandleTable {
     ///
     /// Callers that write through the returned reference must check that
     /// write themselves.
-    fn get_mut(&mut self, idx: u32) -> Result<&mut VMHandleTableSlot> {
-        Ok(self.get_mut_and_owner(idx)?.0)
-    }
-
-    /// Like `get_mut`, but also returns the table's owner, for checking
-    /// accesses within the slot.
-    fn get_mut_and_owner(
-        &mut self,
-        idx: u32,
-    ) -> Result<(&mut VMHandleTableSlot, &LibcallEffectsSlot)> {
-        self.check_slot_read(vm_field::VMHandleTableSlot::tag);
-        self.check_slot_read(vm_field::VMHandleTableSlot::payload);
+    fn get_mut(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<&mut VMHandleTableSlot> {
+        self.check_slot_read(effects, vm_field::VMHandleTableSlot::tag);
+        self.check_slot_read(effects, vm_field::VMHandleTableSlot::payload);
         let slot = self
             .handle_index_to_table_index(idx)
             .and_then(|i| self.slots.get_mut(i));
         match slot {
             None | Some(VMHandleTableSlot::Free { .. }) => bail!("unknown handle index {idx}"),
-            Some(slot) => Ok((slot, &self.owner)),
+            Some(slot) => Ok(slot),
         }
     }
 
@@ -282,12 +269,14 @@ impl HandleTable {
     ///
     /// Returns an error if `idx` is out-of-bounds or doesn't point to a
     /// resource of the appropriate type.
-    pub fn resource_rep(&mut self, idx: TypedResourceIndex) -> Result<u32> {
-        match self.get_mut_and_owner(idx.raw_index())? {
-            (VMHandleTableSlot::ResourceOwn { resource, .. }, owner)
-            | (VMHandleTableSlot::ResourceBorrow { resource, .. }, owner) => {
-                resource.rep(owner, &idx)
-            }
+    pub fn resource_rep(
+        &mut self,
+        effects: LibcallEffectsRef,
+        idx: TypedResourceIndex,
+    ) -> Result<u32> {
+        match self.get_mut(effects, idx.raw_index())? {
+            VMHandleTableSlot::ResourceOwn { resource, .. }
+            | VMHandleTableSlot::ResourceBorrow { resource, .. } => resource.rep(effects, &idx),
             _ => bail!("index is not a resource"),
         }
     }
@@ -302,10 +291,11 @@ impl HandleTable {
     /// Upon success returns the "rep" of the resource.
     pub fn resource_lend(
         &mut self,
+        effects: LibcallEffectsRef,
         counter: &mut HandleCounter,
         idx: TypedResourceIndex,
     ) -> Result<u32> {
-        self.resource_lend_impl(idx, Some(counter))
+        self.resource_lend_impl(effects, idx, Some(counter))
     }
 
     /// Like `resource_lend`, but only validates the lend, leaving `lend_count`
@@ -314,37 +304,36 @@ impl HandleTable {
     /// For lends recorded in the `lazy_lenders` buffer, whose `lend_count`
     /// increments and handle charges are deferred until the recording thread is
     /// forced.
-    pub fn resource_lend_deferred(&mut self, idx: TypedResourceIndex) -> Result<u32> {
-        self.resource_lend_impl(idx, None)
+    pub fn resource_lend_deferred(
+        &mut self,
+        effects: LibcallEffectsRef,
+        idx: TypedResourceIndex,
+    ) -> Result<u32> {
+        self.resource_lend_impl(effects, idx, None)
     }
 
     /// Validates a lend of `idx`, additionally counting it when given the
     /// store's `counter`.
     fn resource_lend_impl(
         &mut self,
+        effects: LibcallEffectsRef,
         idx: TypedResourceIndex,
         counter: Option<&mut HandleCounter>,
     ) -> Result<u32> {
         if counter.is_some() {
-            self.check_slot_write(vm_field::VMHandleTableSlot::payload);
+            self.check_slot_write(effects, vm_field::VMHandleTableSlot::payload);
         }
-        match self.get_mut_and_owner(idx.raw_index())? {
-            (
-                VMHandleTableSlot::ResourceOwn {
-                    resource,
-                    lend_count,
-                },
-                owner,
-            )
-            | (
-                VMHandleTableSlot::ResourceBorrow {
-                    resource,
-                    lend_count,
-                    ..
-                },
-                owner,
-            ) => {
-                let rep = resource.rep(owner, &idx)?;
+        match self.get_mut(effects, idx.raw_index())? {
+            VMHandleTableSlot::ResourceOwn {
+                resource,
+                lend_count,
+            }
+            | VMHandleTableSlot::ResourceBorrow {
+                resource,
+                lend_count,
+                ..
+            } => {
+                let rep = resource.rep(effects, &idx)?;
                 if let Some(counter) = counter {
                     let Some(new_lend_count) = lend_count.checked_add(1) else {
                         bail!("cannot lend resource: too many active lends")
@@ -364,11 +353,12 @@ impl HandleTable {
     /// Undoes a lending operation previously performed by `resource_lend`.
     pub fn resource_undo_lend(
         &mut self,
+        effects: LibcallEffectsRef,
         counter: &mut HandleCounter,
         idx: TypedResourceIndex,
     ) -> Result<()> {
-        self.check_slot_write(vm_field::VMHandleTableSlot::payload);
-        match self.get_mut(idx.raw_index())? {
+        self.check_slot_write(effects, vm_field::VMHandleTableSlot::payload);
+        match self.get_mut(effects, idx.raw_index())? {
             VMHandleTableSlot::ResourceOwn { lend_count, .. }
             | VMHandleTableSlot::ResourceBorrow { lend_count, .. } => {
                 *lend_count -= 1;
@@ -384,32 +374,30 @@ impl HandleTable {
     /// This can fail if `idx` doesn't point to a resource, points to a
     /// resource (own or borrow) which is currently lent out, or points to a
     /// resource of the wrong type.
-    pub fn remove_resource(&mut self, idx: TypedResourceIndex) -> Result<RemovedResource> {
-        let ret = match self.get_mut_and_owner(idx.raw_index())? {
-            (
-                VMHandleTableSlot::ResourceOwn {
-                    resource,
-                    lend_count,
-                },
-                owner,
-            ) => {
+    pub fn remove_resource(
+        &mut self,
+        effects: LibcallEffectsRef,
+        idx: TypedResourceIndex,
+    ) -> Result<RemovedResource> {
+        let ret = match self.get_mut(effects, idx.raw_index())? {
+            VMHandleTableSlot::ResourceOwn {
+                resource,
+                lend_count,
+            } => {
                 if *lend_count != 0 {
                     bail!("cannot remove owned resource while borrowed")
                 }
                 RemovedResource::Own {
-                    rep: resource.rep(owner, &idx)?,
+                    rep: resource.rep(effects, &idx)?,
                 }
             }
-            (
-                VMHandleTableSlot::ResourceBorrow {
-                    resource,
-                    scope,
-                    lend_count,
-                },
-                owner,
-            ) => {
+            VMHandleTableSlot::ResourceBorrow {
+                resource,
+                scope,
+                lend_count,
+            } => {
                 // Ensure the drop is done with the right type
-                resource.rep(owner, &idx)?;
+                resource.rep(effects, &idx)?;
                 if *lend_count != 0 {
                     bail!("cannot remove borrowed resource while it is lent out")
                 }
@@ -417,7 +405,7 @@ impl HandleTable {
             }
             _ => bail!("index {} is not a resource", idx.raw_index()),
         };
-        self.remove(idx.raw_index())?;
+        self.remove(effects, idx.raw_index())?;
         Ok(ret)
     }
 
@@ -428,12 +416,13 @@ impl HandleTable {
     /// of type `ty`.
     pub fn stream_rep(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeStreamTableIndex,
         idx: u32,
     ) -> Result<(u32, &mut VMTransmitLocalState)> {
         // The caller may write the returned `state`.
-        self.check_slot_write(vm_field::VMHandleTableSlot::payload);
-        match self.get_mut(idx)? {
+        self.check_slot_write(effects, vm_field::VMHandleTableSlot::payload);
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Stream { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a stream of a different type");
@@ -453,10 +442,11 @@ impl HandleTable {
     /// "done" or the writable end was witnessed as being done.
     pub fn stream_remove_readable(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeStreamTableIndex,
         idx: u32,
     ) -> Result<(u32, bool)> {
-        let ret = match self.get_mut(idx)? {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Stream { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a stream of a different type");
@@ -474,17 +464,18 @@ impl HandleTable {
             }
             _ => bail!("handle is not a stream"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
     /// Removes the writable stream handle from `idx`, returning its `rep`.
     pub fn stream_remove_writable(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeStreamTableIndex,
         idx: u32,
     ) -> Result<u32> {
-        let ret = match self.get_mut(idx)? {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Stream { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a stream of a different type");
@@ -502,7 +493,7 @@ impl HandleTable {
             }
             _ => bail!("handle is not a stream"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
@@ -513,12 +504,13 @@ impl HandleTable {
     /// of type `ty`.
     pub fn future_rep(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeFutureTableIndex,
         idx: u32,
     ) -> Result<(u32, &mut VMTransmitLocalState)> {
         // The caller may write the returned `state`.
-        self.check_slot_write(vm_field::VMHandleTableSlot::payload);
-        match self.get_mut(idx)? {
+        self.check_slot_write(effects, vm_field::VMHandleTableSlot::payload);
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Future { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a future of a different type");
@@ -538,10 +530,11 @@ impl HandleTable {
     /// "done" or the writable end was witnessed as being done.
     pub fn future_remove_readable(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeFutureTableIndex,
         idx: u32,
     ) -> Result<(u32, bool)> {
-        let ret = match self.get_mut(idx)? {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Future { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a future of a different type");
@@ -559,7 +552,7 @@ impl HandleTable {
             }
             _ => bail!("handle is not a future"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
@@ -568,10 +561,11 @@ impl HandleTable {
     /// value or was notified that the readable end was dropped).
     pub fn future_remove_writable(
         &mut self,
+        effects: LibcallEffectsRef,
         expected_ty: TypeFutureTableIndex,
         idx: u32,
     ) -> Result<(u32, bool)> {
-        let ret = match self.get_mut(idx)? {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::Future { rep, ty, state } => {
                 if *ty != expected_ty.as_u32() {
                     bail!("handle is a future of a different type");
@@ -589,13 +583,13 @@ impl HandleTable {
             }
             _ => bail!("handle is not a future"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
     /// Returns the `rep` of an error-context pointed to by `idx`.
-    pub fn error_context_rep(&mut self, idx: u32) -> Result<u32> {
-        match self.get_mut(idx)? {
+    pub fn error_context_rep(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::ErrorContext { rep } => Ok(*rep),
             _ => bail!("handle is not an error-context"),
         }
@@ -604,19 +598,19 @@ impl HandleTable {
     /// Drops the error-context pointed to by `idx`.
     ///
     /// Returns the internal `rep`.
-    pub fn error_context_drop(&mut self, idx: u32) -> Result<u32> {
-        let rep = match self.get_mut(idx)? {
+    pub fn error_context_drop(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        let rep = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::ErrorContext { rep } => *rep,
             _ => bail!("handle is not an error-context"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(rep)
     }
 
     /// Returns the `rep` of the subtask at `idx` as well as if it's a host
     /// task or not.
-    pub fn subtask_rep(&mut self, idx: u32) -> Result<(u32, bool)> {
-        match self.get_mut(idx)? {
+    pub fn subtask_rep(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<(u32, bool)> {
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::GuestTask { rep } => Ok((*rep, false)),
             VMHandleTableSlot::HostTask { rep } => Ok((*rep, true)),
             _ => bail!("handle is not a subtask"),
@@ -624,38 +618,42 @@ impl HandleTable {
     }
 
     /// Removes the subtask set at `idx`, returning its `rep`.
-    pub fn subtask_remove(&mut self, idx: u32) -> Result<(u32, bool)> {
-        let ret = match self.get_mut(idx)? {
+    pub fn subtask_remove(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<(u32, bool)> {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::GuestTask { rep } => (*rep, false),
             VMHandleTableSlot::HostTask { rep } => (*rep, true),
             _ => bail!("handle is not a subtask"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
     /// Returns the `rep` of an waitable-set pointed to by `idx`.
-    pub fn waitable_set_rep(&mut self, idx: u32) -> Result<u32> {
-        match self.get_mut(idx)? {
+    pub fn waitable_set_rep(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::WaitableSet { rep, .. } => Ok(*rep),
             _ => bail!("handle is not an waitable-set"),
         }
     }
 
     /// Removes the waitable set at `idx`, returning its `rep`.
-    pub fn waitable_set_remove(&mut self, idx: u32) -> Result<u32> {
-        let ret = match self.get_mut(idx)? {
+    pub fn waitable_set_remove(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        let ret = match self.get_mut(effects, idx)? {
             VMHandleTableSlot::WaitableSet { rep } => *rep,
             _ => bail!("handle is not a waitable-set"),
         };
-        self.remove(idx)?;
+        self.remove(effects, idx)?;
         Ok(ret)
     }
 
     /// Returns the `rep` for the waitable specified by `idx` along with what
     /// kind of waitable it is.
-    pub fn waitable_rep(&mut self, idx: u32) -> Result<(u32, Waitable)> {
-        match self.get_mut(idx)? {
+    pub fn waitable_rep(
+        &mut self,
+        effects: LibcallEffectsRef,
+        idx: u32,
+    ) -> Result<(u32, Waitable)> {
+        match self.get_mut(effects, idx)? {
             VMHandleTableSlot::GuestTask { rep } => {
                 Ok((*rep, Waitable::Subtask { is_host: false }))
             }
@@ -674,6 +672,7 @@ impl HandleTable {
 /// any, up to date as the table grows.
 #[must_use]
 pub struct HandleTableInsertion<'a> {
+    effects: LibcallEffectsRef,
     table: &'a mut HandleTable,
     counter: &'a mut HandleCounter,
     /// `None` when compiled code never reads `table`.
@@ -682,7 +681,7 @@ pub struct HandleTableInsertion<'a> {
 
 impl HandleTableInsertion<'_> {
     fn insert(&mut self, slot: VMHandleTableSlot) -> Result<u32> {
-        self.table.check_slot_overwrite();
+        self.table.check_slot_overwrite(self.effects);
         let table = &mut *self.table;
         let next = table.next;
 
@@ -710,7 +709,7 @@ impl HandleTableInsertion<'_> {
             })?;
             self.counter.used += 1;
             if let Some(vm_table) = &mut self.vm_table {
-                **vm_table = table.vmhandletable();
+                **vm_table = table.vmhandletable(self.effects);
             }
         }
         table.next = match mem::replace(&mut table.slots[next as usize], slot) {
@@ -812,21 +811,27 @@ pub struct ThreadHandleTable(HandleTable);
 
 #[cfg(feature = "component-model-async")]
 impl ThreadHandleTable {
-    /// Creates an empty table owned by the store whose effects `owner` holds.
-    pub fn new(owner: &LibcallEffectsSlot) -> Self {
-        ThreadHandleTable(HandleTable::new_unpublished(owner))
+    /// Creates an empty table.
+    pub fn new() -> Self {
+        ThreadHandleTable(HandleTable::new_unpublished())
     }
 
     /// Inserts the guest thread `rep` into this table, returning the index it
     /// now resides at.
-    pub fn guest_thread_insert(&mut self, counter: &mut HandleCounter, rep: u32) -> Result<u32> {
+    pub fn guest_thread_insert(
+        &mut self,
+        effects: LibcallEffectsRef,
+        counter: &mut HandleCounter,
+        rep: u32,
+    ) -> Result<u32> {
         // SAFETY: a `ThreadHandleTable` is never published to compiled code.
-        unsafe { self.0.insert_unpublished(counter) }.insert(VMHandleTableSlot::GuestThread { rep })
+        unsafe { self.0.insert_unpublished(effects, counter) }
+            .insert(VMHandleTableSlot::GuestThread { rep })
     }
 
     /// Returns the `rep` of a guest thread pointed to by `idx`.
-    pub fn guest_thread_rep(&mut self, idx: u32) -> Result<u32> {
-        match self.0.get_mut(idx)? {
+    pub fn guest_thread_rep(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        match self.0.get_mut(effects, idx)? {
             VMHandleTableSlot::GuestThread { rep } => Ok(*rep),
             _ => bail!("handle is not a guest thread"),
         }
@@ -835,12 +840,12 @@ impl ThreadHandleTable {
     /// Removes the guest thread pointed to by `idx`.
     ///
     /// Returns the internal `rep`.
-    pub fn guest_thread_remove(&mut self, idx: u32) -> Result<u32> {
-        let rep = match self.0.get_mut(idx)? {
+    pub fn guest_thread_remove(&mut self, effects: LibcallEffectsRef, idx: u32) -> Result<u32> {
+        let rep = match self.0.get_mut(effects, idx)? {
             VMHandleTableSlot::GuestThread { rep } => *rep,
             _ => bail!("handle is not a guest thread"),
         };
-        self.0.remove(idx)?;
+        self.0.remove(effects, idx)?;
         Ok(rep)
     }
 }

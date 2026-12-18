@@ -25,7 +25,7 @@ use crate::bail_bug;
 use crate::component::store::ComponentTaskState;
 use crate::prelude::*;
 use crate::runtime::vm::{
-    LibcallEffectsSlot, VMResourceIndex, VMScope, VMStoreContext, VMTypedResource,
+    LibcallEffectsRef, VMResourceIndex, VMScope, VMStoreContext, VMTypedResource,
 };
 use core::error::Error;
 use core::fmt;
@@ -50,7 +50,7 @@ use wasmtime_environ::component::TypeResourceTableIndex;
 /// critical it is for correctness.
 pub struct ResourceTables<'a> {
     /// The effects slot of the store that owns these tables.
-    pub libcall_effects: &'a LibcallEffectsSlot,
+    pub effects: LibcallEffectsRef,
 
     /// Runtime state for all resources defined in a component.
     ///
@@ -156,14 +156,17 @@ impl CallContext {
 
 impl ResourceTables<'_> {
     fn insertion_for_resource(&mut self, resource: &VMTypedResource) -> HandleTableInsertion<'_> {
+        let effects = self.effects;
         let counter = &mut *self.handle_counter;
-        match resource.component_ty(self.libcall_effects) {
+        match resource.component_ty(self.effects) {
             // SAFETY: the host table is never published to compiled code.
-            None => unsafe { self.host_table.insert_unpublished(counter) },
+            None => unsafe { self.host_table.insert_unpublished(effects, counter) },
             Some(ty) => {
                 let instance = self.guest.as_mut().unwrap();
                 let i = instance.component().types()[ty].unwrap_concrete_instance();
-                instance.as_mut().handle_table_insertion(i, counter)
+                instance
+                    .as_mut()
+                    .handle_table_insertion(effects, i, counter)
             }
         }
     }
@@ -194,7 +197,8 @@ impl ResourceTables<'_> {
     ///
     /// This one's one of the simpler ones: "just get the rep please"
     pub fn resource_rep(&mut self, index: TypedResourceIndex) -> Result<u32> {
-        self.table_for_index(&index).0.resource_rep(index)
+        let effects = self.effects;
+        self.table_for_index(&index).0.resource_rep(effects, index)
     }
 
     /// Implementation of the `resource.drop` canonical intrinsic minus the
@@ -211,7 +215,12 @@ impl ResourceTables<'_> {
     /// to run. If `None` is returned then that means a `borrow` handle was
     /// removed and no destructor is necessary.
     pub fn resource_drop(&mut self, index: TypedResourceIndex) -> Result<Option<u32>> {
-        match self.table_for_index(&index).0.remove_resource(index)? {
+        let effects = self.effects;
+        match self
+            .table_for_index(&index)
+            .0
+            .remove_resource(effects, index)?
+        {
             RemovedResource::Own { rep } => Ok(Some(rep)),
             RemovedResource::Borrow { scope } => {
                 self.task_state.call_context(scope)?.borrow_count -= 1;
@@ -243,7 +252,12 @@ impl ResourceTables<'_> {
     ///
     /// This is an implementation of the canonical ABI `lift_own` function.
     pub fn resource_lift_own(&mut self, index: TypedResourceIndex) -> Result<u32> {
-        match self.table_for_index(&index).0.remove_resource(index)? {
+        let effects = self.effects;
+        match self
+            .table_for_index(&index)
+            .0
+            .remove_resource(effects, index)?
+        {
             RemovedResource::Own { rep } => Ok(rep),
             RemovedResource::Borrow { .. } => bail!("cannot lift own resource from a borrow"),
         }
@@ -300,6 +314,7 @@ impl ResourceTables<'_> {
     ///
     /// This is an implementation of the canonical ABI `lift_borrow` function.
     pub fn resource_lift_borrow(&mut self, index: TypedResourceIndex) -> Result<u32> {
+        let effects = self.effects;
         // FIXME: the logic here applies to all resources, both own and borrow,
         // although tracking `borrow` here isn't always necessary for sync
         // tasks. Ideally the `lenders.push` would be skipped for sync tasks but
@@ -310,7 +325,7 @@ impl ResourceTables<'_> {
         // fail after the lend.
         self.current_scope()?.lenders.reserve(1)?;
         let (table, counter) = self.table_for_index(&index);
-        let rep = table.resource_lend(counter, index)?;
+        let rep = table.resource_lend(effects, counter, index)?;
         self.current_scope()?.lenders.push(index)?;
         Ok(rep)
     }
@@ -336,21 +351,21 @@ impl ResourceTables<'_> {
     ) -> Result<Option<u32>> {
         // A forced thread already has a `CallContext`, and anything recorded
         // here would never be promoted into it.
-        let fx = self.libcall_effects;
-        debug_assert!(vm_store_context.current_thread.get(fx).is_deferred());
+        let effects = self.effects;
+        debug_assert!(vm_store_context.current_thread.get(effects).is_deferred());
 
-        let lazy_lenders_len = vm_store_context.lazy_lenders_len.get(fx);
+        let lazy_lenders_len = vm_store_context.lazy_lenders_len.get(effects);
         let Some(slot) = lazy_lenders.get_mut(lazy_lenders_len) else {
             return Ok(None);
         };
         let rep = self
             .table_for_index(&index)
             .0
-            .resource_lend_deferred(index)?;
-        *slot = VMResourceIndex::new(fx, index);
+            .resource_lend_deferred(effects, index)?;
+        *slot = VMResourceIndex::new(effects, index);
         vm_store_context
             .lazy_lenders_len
-            .set(fx, lazy_lenders_len + 1);
+            .set(effects, lazy_lenders_len + 1);
         Ok(Some(rep))
     }
 
@@ -372,6 +387,7 @@ impl ResourceTables<'_> {
         scope: VMScope,
         lazy_lenders: &[VMResourceIndex],
     ) -> Result<()> {
+        let effects = self.effects;
         // Fail up front on anything that could otherwise fail partway through
         // and leave some of these lends promoted but not the rest.
         self.task_state
@@ -383,9 +399,9 @@ impl ResourceTables<'_> {
         }
 
         for lender in lazy_lenders {
-            let index = lender.get(self.libcall_effects);
+            let index = lender.get(self.effects);
             let (table, counter) = self.table_for_index(&index);
-            table.resource_lend(counter, index)?;
+            table.resource_lend(effects, counter, index)?;
             self.task_state.call_context(scope)?.lenders.push(index)?;
         }
         Ok(())
@@ -418,6 +434,7 @@ impl ResourceTables<'_> {
     /// resources that were originally passed in.
     #[inline]
     pub fn validate_scope_exit(&mut self) -> Result<()> {
+        let effects = self.effects;
         let cx = self.current_scope()?;
         if cx.borrow_count > 0 {
             bail!("borrow handles still remain at the end of the call")
@@ -427,7 +444,7 @@ impl ResourceTables<'_> {
             // due to the dynamic tracking of borrows and such employed for
             // resources.
             let (table, counter) = self.table_for_index(&lender);
-            table.resource_undo_lend(counter, lender).unwrap();
+            table.resource_undo_lend(effects, counter, lender).unwrap();
         }
         Ok(())
     }

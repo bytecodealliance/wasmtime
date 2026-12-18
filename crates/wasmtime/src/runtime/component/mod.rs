@@ -121,12 +121,14 @@ pub use self::component::{Component, ComponentExportIndex, ExportLookup};
 pub use self::concurrent::TaskGroupHook;
 pub use self::concurrent::TaskGroupId;
 #[cfg(feature = "component-model-async")]
+pub(crate) use self::concurrent::VMComponentAsyncStore;
+#[cfg(feature = "component-model-async")]
 pub use self::concurrent::{
     Access, Accessor, AccessorTask, AsAccessor, Destination, DirectDestination, DirectSource,
     ErrorContext, FuncCallConcurrent, FutureAny, FutureConsumer, FutureProducer, FutureReader,
     GuardedFutureReader, GuardedStreamReader, JoinHandle, ReadBuffer, Source, StreamAny,
-    StreamConsumer, StreamProducer, StreamReader, StreamResult, TypedFuncCallConcurrent,
-    VMComponentAsyncStore, VecBuffer, WriteBuffer,
+    StreamConsumer, StreamProducer, StreamReader, StreamResult, TypedFuncCallConcurrent, VecBuffer,
+    WriteBuffer,
 };
 pub use self::func::{
     ComponentNamedList, ComponentType, Func, Lift, Lower, TypedFunc, WasmList, WasmStr,

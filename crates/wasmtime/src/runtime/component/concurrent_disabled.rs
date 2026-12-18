@@ -2,8 +2,8 @@ use crate::component::func::{LiftContext, LowerContext};
 use crate::component::matching::InstanceType;
 use crate::component::{ComponentType, Lift, Lower, RuntimeInstance, Val};
 use crate::store::StoreOpaque;
-use crate::vm::VMScope;
 use crate::vm::component::CurrentScope;
+use crate::vm::{LibcallEffectsRef, VMScope};
 use crate::{Result, bail, error::format_err};
 use core::convert::Infallible;
 use core::mem::MaybeUninit;
@@ -160,29 +160,41 @@ unsafe impl Lower for StreamAny {
 impl StoreOpaque {
     pub(crate) fn enter_guest_sync_call(
         &mut self,
+        _effects: LibcallEffectsRef,
         _callee_async: bool,
         _callee: RuntimeInstance,
     ) -> Result<()> {
         self.enter_call_not_concurrent()
     }
 
-    pub(crate) fn exit_guest_sync_call(&mut self) -> Result<()> {
+    pub(crate) fn exit_guest_sync_call(&mut self, _effects: LibcallEffectsRef) -> Result<()> {
         Ok(self.exit_call_not_concurrent())
     }
 
-    pub(crate) fn host_task_create(&mut self) -> Result<()> {
+    pub(crate) fn host_task_create(&mut self, _effects: LibcallEffectsRef) -> Result<()> {
         self.enter_call_not_concurrent()
     }
 
-    pub(crate) fn host_task_delete(&mut self, (): (), (): ()) -> Result<()> {
+    pub(crate) fn host_task_delete(
+        &mut self,
+        _effects: LibcallEffectsRef,
+        (): (),
+        (): (),
+    ) -> Result<()> {
         Ok(self.exit_call_not_concurrent())
     }
 
-    pub(crate) fn current_materialized_host_task(&mut self) -> Result<()> {
+    pub(crate) fn current_materialized_host_task(
+        &mut self,
+        _effects: LibcallEffectsRef,
+    ) -> Result<()> {
         Ok(())
     }
 
-    pub(crate) fn current_scope(&mut self) -> Result<Option<CurrentScope>> {
+    pub(crate) fn current_scope(
+        &mut self,
+        _effects: LibcallEffectsRef,
+    ) -> Result<Option<CurrentScope>> {
         Ok(self
             .current_scope_id_not_concurrent()?
             .map(|id| CurrentScope::Id(VMScope::id(id))))

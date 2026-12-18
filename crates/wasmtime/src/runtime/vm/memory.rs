@@ -371,12 +371,12 @@ impl Memory {
     /// which lives inside it.
     pub async unsafe fn grow(
         &mut self,
-        store: LibcallEffectsRef<'_>,
+        effects: LibcallEffectsRef,
         delta_pages: u64,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<usize>, Error> {
         let result = match self {
-            Memory::Local(mem) => mem.grow(Some(store), delta_pages, limiter).await?,
+            Memory::Local(mem) => mem.grow(Some(effects), delta_pages, limiter).await?,
             Memory::Shared(mem) => mem.grow(delta_pages)?,
         };
         match result {
@@ -561,12 +561,12 @@ impl LocalMemory {
     /// against a libcall's declared effects.
     pub async fn grow(
         &mut self,
-        store: Option<LibcallEffectsRef<'_>>,
+        effects: Option<LibcallEffectsRef>,
         delta_pages: u64,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<(usize, usize)>, Error> {
-        if let Some(store) = store {
-            libcall_effects::deny(store, "growing a memory");
+        if let Some(effects) = effects {
+            libcall_effects::deny(effects, "growing a memory");
         }
         let old_byte_size = self.alloc.byte_size();
 
@@ -686,7 +686,7 @@ impl LocalMemory {
                 Ok(Some((old_byte_size, new_byte_size)))
             }
             Err(e) => {
-                // FIXME: shared memories may not have an associated store to
+                // FIXME: shared memories may not have an associated effects to
                 // report the growth failure to but the error should not be
                 // dropped
                 // (https://github.com/bytecodealliance/wasmtime/issues/4240).

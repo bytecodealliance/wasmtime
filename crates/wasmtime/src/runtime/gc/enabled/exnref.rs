@@ -1,5 +1,6 @@
 //! Implementation of `exnref` in Wasmtime.
 
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::VMGcRef;
 use crate::store::{Asyncness, StoreId, StoreResourceLimiter};
 #[cfg(feature = "async")]
@@ -236,9 +237,10 @@ impl ExnRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque()?;
+            .validate_sync_resource_limiter_and_store_opaque(LibcallEffectsRef::ALL)?;
         vm::assert_ready(Self::_new_async(
             store,
+            LibcallEffectsRef::ALL,
             limiter.as_mut(),
             allocator,
             tag,
@@ -282,9 +284,13 @@ impl ExnRef {
         tag: &Tag,
         fields: &[Val],
     ) -> Result<Rooted<ExnRef>> {
-        let (mut limiter, store) = store.as_context_mut().0.resource_limiter_and_store_opaque();
+        let (mut limiter, store) = store
+            .as_context_mut()
+            .0
+            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
         Self::_new_async(
             store,
+            LibcallEffectsRef::ALL,
             limiter.as_mut(),
             allocator,
             tag,
@@ -296,6 +302,7 @@ impl ExnRef {
 
     pub(crate) async fn _new_async(
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         allocator: &ExnRefPre,
         tag: &Tag,
@@ -306,7 +313,7 @@ impl ExnRef {
         store.rr.reject("host allocation of GC objects")?;
         Self::type_check_tag_and_fields(store, allocator, tag, fields)?;
         store
-            .retry_after_gc_async(limiter, (), asyncness, |store, ()| {
+            .retry_after_gc_async(effects, limiter, (), asyncness, |store, ()| {
                 Self::new_unchecked(store, allocator, tag, fields)
             })
             .await

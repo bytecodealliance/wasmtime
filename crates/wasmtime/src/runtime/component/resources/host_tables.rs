@@ -23,6 +23,7 @@
 use super::host::FIRST_RESERVED_GENERATION;
 use crate::prelude::*;
 use crate::runtime::component::RuntimeInstance;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::VMTypedResource;
 use crate::runtime::vm::component::{ResourceTables, TypedResourceIndex};
 use crate::runtime::vm::{SendSyncPtr, VMFuncRef};
@@ -98,8 +99,12 @@ impl HostResourceIndex {
 }
 
 impl<'a> HostResourceTables<'a> {
-    pub fn new_host(store: &'a mut StoreOpaque) -> Result<HostResourceTables<'a>> {
-        let (tables, data) = store.component_resource_tables_and_host_resource_data(None)?;
+    pub fn new_host(
+        store: &'a mut StoreOpaque,
+        effects: LibcallEffectsRef,
+    ) -> Result<HostResourceTables<'a>> {
+        let (tables, data) =
+            store.component_resource_tables_and_host_resource_data(effects, None)?;
         Ok(HostResourceTables::from_parts(tables, data))
     }
 
@@ -153,19 +158,19 @@ impl<'a> HostResourceTables<'a> {
         dtor: Option<NonNull<VMFuncRef>>,
         instance: Option<RuntimeInstance>,
     ) -> Result<HostResourceIndex> {
-        let fx = self.tables.libcall_effects;
+        let effects = self.tables.effects;
         let idx = self
             .tables
-            .resource_lower_own(VMTypedResource::host(fx, rep))?;
+            .resource_lower_own(VMTypedResource::host(effects, rep))?;
         self.new_host_index(idx, dtor, instance)
     }
 
     /// See [`HostResourceTables::host_resource_lower_own`].
     pub fn host_resource_lower_borrow(&mut self, rep: u32) -> Result<HostResourceIndex> {
-        let fx = self.tables.libcall_effects;
+        let effects = self.tables.effects;
         let idx = self
             .tables
-            .resource_lower_borrow(VMTypedResource::host(fx, rep))?;
+            .resource_lower_borrow(VMTypedResource::host(effects, rep))?;
         self.new_host_index(idx, None, None)
     }
 
@@ -292,9 +297,9 @@ impl<'a> HostResourceTables<'a> {
         rep: u32,
         ty: TypeResourceTableIndex,
     ) -> Result<u32> {
-        let fx = self.tables.libcall_effects;
+        let effects = self.tables.effects;
         self.tables
-            .resource_lower_own(VMTypedResource::component(fx, ty, rep))
+            .resource_lower_own(VMTypedResource::component(effects, ty, rep))
     }
 
     /// Lowers a `borrow` resource into the guest, converting the `rep`
@@ -311,9 +316,9 @@ impl<'a> HostResourceTables<'a> {
         rep: u32,
         ty: TypeResourceTableIndex,
     ) -> Result<u32> {
-        let fx = self.tables.libcall_effects;
+        let effects = self.tables.effects;
         self.tables
-            .resource_lower_borrow(VMTypedResource::component(fx, ty, rep))
+            .resource_lower_borrow(VMTypedResource::component(effects, ty, rep))
     }
 
     /// Lifts an `own` resource from the `idx` specified from the table `ty`.

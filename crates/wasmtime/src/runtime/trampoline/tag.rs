@@ -1,6 +1,7 @@
 use crate::ExnType;
 use crate::TagType;
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::{self, Imports, ModuleRuntimeInfo, OnDemandInstanceAllocator};
 use crate::store::{AllocateInstanceKind, InstanceId, StoreOpaque};
 use alloc::sync::Arc;
@@ -9,7 +10,11 @@ use wasmtime_environ::StaticModuleIndex;
 use wasmtime_environ::Tag;
 use wasmtime_environ::{EntityIndex, Module, TypeTrace};
 
-pub fn create_tag(store: &mut StoreOpaque, ty: &TagType) -> Result<InstanceId> {
+pub fn create_tag(
+    store: &mut StoreOpaque,
+    effects: LibcallEffectsRef,
+    ty: &TagType,
+) -> Result<InstanceId> {
     let mut module = Module::new(StaticModuleIndex::from_u32(0));
     let func_ty = ty.ty().clone().into_registered_type();
     let exn_ty = ExnType::from_tag_type(ty)?.registered_type().clone();
@@ -53,6 +58,7 @@ pub fn create_tag(store: &mut StoreOpaque, ty: &TagType) -> Result<InstanceId> {
         // resource limiter so `None` is passed. As a result no `await` points
         // should ever be hit.
         vm::assert_ready(store.allocate_instance(
+            effects,
             None,
             AllocateInstanceKind::Dummy {
                 allocator: &allocator,

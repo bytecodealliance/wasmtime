@@ -12,7 +12,7 @@ impl PendingGrowth {
         match *self {}
     }
 }
-use crate::runtime::vm::VMFuncRef;
+use crate::runtime::vm::{LibcallEffectsRef, VMFuncRef};
 use crate::store::{InstanceId, StoreOpaque};
 use crate::{
     AsContextMut, Global, Instance, Memory, Module, Ref, Store, StoreContextMut, Table, ValRaw,
@@ -92,28 +92,32 @@ impl StoreOpaque {
     }
 
     #[inline]
-    pub(crate) fn rr_stop_at_breakpoint(&mut self) -> bool {
+    pub(crate) fn rr_stop_at_breakpoint(&mut self, _effects: LibcallEffectsRef) -> bool {
         false
     }
 
     #[inline]
     #[cfg(feature = "debug")]
-    pub(crate) fn rr_stop_at_raise(&mut self) {}
+    pub(crate) fn rr_stop_at_raise(&mut self, _effects: LibcallEffectsRef) {}
 
     #[inline]
     #[cfg(feature = "debug")]
-    pub(crate) fn rr_stop_at_watchpoint(&mut self, _hit: crate::WatchpointHit) -> bool {
+    pub(crate) fn rr_stop_at_watchpoint(
+        &mut self,
+        _effects: LibcallEffectsRef,
+        _hit: crate::WatchpointHit,
+    ) -> bool {
         false
     }
 
     #[inline]
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
+    pub(crate) fn rr_replay_epoch(&mut self, _effects: LibcallEffectsRef) -> Option<u64> {
         None
     }
 
     #[inline]
-    pub(crate) fn rr_replay_fuel(&mut self) -> Result<bool> {
+    pub(crate) fn rr_replay_fuel(&mut self, _effects: LibcallEffectsRef) -> Result<bool> {
         Ok(false)
     }
 

@@ -678,11 +678,11 @@ impl Table {
     /// because this table may contain non-null elements, for example.
     pub unsafe fn grow_unchecked(
         &mut self,
-        store: LibcallEffectsRef<'_>,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         new_size: usize,
     ) -> Result<Option<usize>, Error> {
-        libcall_effects::deny(store, "growing a table");
+        libcall_effects::deny(effects, "growing a table");
         let old_size = self.size();
         if new_size == old_size {
             return Ok(Some(old_size));

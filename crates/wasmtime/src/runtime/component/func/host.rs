@@ -9,6 +9,7 @@ use crate::component::storage::{slice_to_storage, slice_to_storage_mut};
 use crate::component::types::ComponentFunc;
 use crate::component::{ComponentNamedList, Instance, Lift, Lower, Val};
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::component::{
     ComponentInstance, VMComponentContext, VMLowering, VMLoweringCallee,
 };
@@ -66,12 +67,18 @@ type HostFuture<R> = Pin<Box<dyn Future<Output = Result<R>> + Send>>;
 /// Only the future impl references `poll_and_block`/`first_poll`, so
 /// non-concurrent host functions don't instantiate them.
 trait HostOutput<R> {
-    fn finish_sync(self, store: &mut dyn VMStore, host_task: EnteredHostTask) -> Result<R>;
+    fn finish_sync(
+        self,
+        store: &mut dyn VMStore,
+        effects: LibcallEffectsRef,
+        host_task: EnteredHostTask,
+    ) -> Result<R>;
 
     #[cfg(feature = "component-model-async")]
     fn finish_async<T: 'static>(
         self,
         store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         instance: Instance,
         host_task: EnteredHostTask,
         may_require_realloc: bool,
@@ -82,7 +89,12 @@ trait HostOutput<R> {
 }
 
 impl<R> HostOutput<R> for Result<R> {
-    fn finish_sync(self, _store: &mut dyn VMStore, _host_task: EnteredHostTask) -> Result<R> {
+    fn finish_sync(
+        self,
+        _store: &mut dyn VMStore,
+        _effects: LibcallEffectsRef,
+        _host_task: EnteredHostTask,
+    ) -> Result<R> {
         self
     }
 
@@ -90,6 +102,7 @@ impl<R> HostOutput<R> for Result<R> {
     fn finish_async<T: 'static>(
         self,
         store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         _instance: Instance,
         _host_task: EnteredHostTask,
         _may_require_realloc: bool,
@@ -98,7 +111,7 @@ impl<R> HostOutput<R> for Result<R> {
         + 'static,
     ) -> Result<u32> {
         let result = self?;
-        let task = store.0.current_materialized_host_task()?;
+        let task = store.0.current_materialized_host_task(effects)?;
         lower(store, Some(result), true, task)?;
         Ok(Status::Returned.pack(None))
     }
@@ -106,13 +119,19 @@ impl<R> HostOutput<R> for Result<R> {
 
 #[cfg(feature = "component-model-async")]
 impl<R: Send + Sync + 'static> HostOutput<R> for HostFuture<R> {
-    fn finish_sync(self, store: &mut dyn VMStore, host_task: EnteredHostTask) -> Result<R> {
-        concurrent::poll_and_block(store, host_task, self)
+    fn finish_sync(
+        self,
+        store: &mut dyn VMStore,
+        effects: LibcallEffectsRef,
+        host_task: EnteredHostTask,
+    ) -> Result<R> {
+        concurrent::poll_and_block(store, effects, host_task, self)
     }
 
     fn finish_async<T: 'static>(
         self,
         store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         instance: Instance,
         host_task: EnteredHostTask,
         may_require_realloc: bool,
@@ -120,7 +139,7 @@ impl<R: Send + Sync + 'static> HostOutput<R> for HostFuture<R> {
         + Send
         + 'static,
     ) -> Result<u32> {
-        instance.first_poll(store, host_task, may_require_realloc, self, lower)
+        instance.first_poll(store, effects, host_task, may_require_realloc, self, lower)
     }
 }
 
@@ -155,7 +174,10 @@ impl HostFunc {
         P: ComponentNamedList + Lift + 'static,
         R: ComponentNamedList + Lower + 'static,
     {
-        Self::new(Asyncness::No, StaticHostFn::<_, false>::new(func))
+        Self::new(
+            Asyncness::No,
+            StaticHostFn::<_, false>::new(move |store, _effects, params| func(store, params)),
+        )
     }
 
     /// Equivalent for `Linker::func_wrap_async`
@@ -172,9 +194,9 @@ impl HostFunc {
     {
         Self::new(
             Asyncness::Yes,
-            StaticHostFn::<_, false>::new(move |store: StoreContextMut<'_, T>, params| {
+            StaticHostFn::<_, false>::new(move |store: StoreContextMut<'_, T>, effects, params| {
                 store
-                    .block_on(|store| Pin::from(func(store, params)))
+                    .block_on(effects, |store| Pin::from(func(store, params)))
                     .and_then(|r| r)
             }),
         )
@@ -195,7 +217,7 @@ impl HostFunc {
         let func = Arc::new(func);
         Self::new(
             Asyncness::Yes,
-            StaticHostFn::<_, true>::new(move |store: StoreContextMut<'_, T>, params| {
+            StaticHostFn::<_, true>::new(move |store: StoreContextMut<'_, T>, _effects, params| {
                 let func = func.clone();
                 Box::pin(store.wrap_call(move |accessor| func(accessor, params))) as HostFuture<R>
             }),
@@ -214,7 +236,7 @@ impl HostFunc {
         Self::new(
             Asyncness::No,
             DynamicHostFn::<_, false>::new(
-                move |store, ty, mut params_and_results, result_start| {
+                move |store, _effects, ty, mut params_and_results, result_start| {
                     let (params, results) = params_and_results.split_at_mut(result_start);
                     func(store, ty, params, results).map(move |()| params_and_results)
                 },
@@ -240,10 +262,10 @@ impl HostFunc {
         Self::new(
             Asyncness::Yes,
             DynamicHostFn::<_, false>::new(
-                move |store, ty, mut params_and_results, result_start| {
+                move |store, effects, ty, mut params_and_results, result_start| {
                     let (params, results) = params_and_results.split_at_mut(result_start);
                     let result = store
-                        .with_blocking(|store, cx| {
+                        .with_blocking(effects, |store, cx| {
                             cx.block_on(Pin::from(func(store, ty, params, results)))
                         })
                         .and_then(|r| r);
@@ -272,7 +294,7 @@ impl HostFunc {
         Self::new(
             Asyncness::Yes,
             DynamicHostFn::<_, true>::new(
-                move |store, ty, mut params_and_results, result_start| {
+                move |store, _effects, ty, mut params_and_results, result_start| {
                     let func = func.clone();
                     Box::pin(store.wrap_call(move |accessor| {
                         Box::pin(async move {
@@ -343,7 +365,12 @@ where
     fn typecheck(ty: TypeFuncIndex, types: &InstanceType<'_>) -> Result<()>;
 
     /// Execute this host function.
-    fn run(&self, store: StoreContextMut<'_, T>, params: P) -> Self::Output;
+    fn run(
+        &self,
+        store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
+        params: P,
+    ) -> Self::Output;
 
     /// Performs the lifting operation to convert arguments from the canonical
     /// ABI in wasm memory/arguments into their Rust representation.
@@ -388,15 +415,23 @@ where
     where
         Self: Sized,
     {
+        let effects = LibcallEffectsRef::ALL;
         let cx = unsafe { VMComponentContext::from_opaque(cx) };
         unsafe {
-            ComponentInstance::enter_host_from_wasm(cx, |store, instance| {
+            ComponentInstance::enter_host_from_wasm(effects, cx, |store, instance| {
                 let mut store = store.unchecked_context_mut();
                 let ty = TypeFuncIndex::from_u32(ty);
                 let options = OptionsIndex::from_u32(options);
                 let storage = NonNull::slice_from_raw_parts(storage, storage_len).as_mut();
                 let data = data.cast::<Self>().as_ref();
-                data.entrypoint(store.as_context_mut(), instance, ty, options, storage)
+                data.entrypoint(
+                    store.as_context_mut(),
+                    effects,
+                    instance,
+                    ty,
+                    options,
+                    storage,
+                )
             })
         }
     }
@@ -406,6 +441,7 @@ where
     fn entrypoint(
         &self,
         mut store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         instance: Instance,
         ty: TypeFuncIndex,
         options: OptionsIndex,
@@ -417,7 +453,14 @@ where
         if async_ {
             #[cfg(feature = "component-model-async")]
             {
-                self.call_async_lower(store.as_context_mut(), instance, ty, options, storage)
+                self.call_async_lower(
+                    store.as_context_mut(),
+                    effects,
+                    instance,
+                    ty,
+                    options,
+                    storage,
+                )
             }
             #[cfg(not(feature = "component-model-async"))]
             unreachable!(
@@ -425,7 +468,14 @@ where
                  when `component-model-async` feature disabled"
             );
         } else {
-            self.call_sync_lower(store.as_context_mut(), instance, ty, options, storage)
+            self.call_sync_lower(
+                store.as_context_mut(),
+                effects,
+                instance,
+                ty,
+                options,
+                storage,
+            )
         }
     }
 
@@ -439,21 +489,22 @@ where
     fn call_sync_lower(
         &self,
         mut store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         instance: Instance,
         ty: TypeFuncIndex,
         options: OptionsIndex,
         storage: &mut [MaybeUninit<ValRaw>],
     ) -> Result<()> {
-        let entered_host_task = store.0.host_task_create()?;
+        let entered_host_task = store.0.host_task_create(effects)?;
 
-        let mut lift = LiftContext::new(&mut **store.0, options, instance)?;
+        let mut lift = LiftContext::new_(&mut **store.0, effects, options, instance)?;
         let (params, rest) = self.load_params(&mut lift, ty, MAX_FLAT_PARAMS, storage)?;
 
         let ret = self
-            .run(store.as_context_mut(), params)
-            .finish_sync(store.0, entered_host_task)?;
+            .run(store.as_context_mut(), effects, params)
+            .finish_sync(store.0, effects, entered_host_task)?;
 
-        let mut lower = LowerContext::new(store, options, instance);
+        let mut lower = LowerContext::new_(store, effects, options, instance);
         let fty = &lower.types[ty];
         let result_tys = &lower.types[fty.results];
         let dst = if let Some(cnt) = result_tys.abi.flat_count(MAX_FLAT_RESULTS) {
@@ -471,11 +522,11 @@ where
         };
         lower.validate_scope_exit()?;
         // Check if running the future created an actual host task in the store.
-        let materialized_host_task = lower.store.0.current_materialized_host_task()?;
+        let materialized_host_task = lower.store.0.current_materialized_host_task(effects)?;
         lower
             .store
             .0
-            .host_task_delete(entered_host_task, materialized_host_task)?;
+            .host_task_delete(effects, entered_host_task, materialized_host_task)?;
         Self::lower_result(&mut lower, ty, ret, dst)
     }
 
@@ -488,6 +539,7 @@ where
     fn call_async_lower(
         &self,
         store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         instance: Instance,
         ty: TypeFuncIndex,
         options: OptionsIndex,
@@ -499,16 +551,16 @@ where
         let mut store = StoreContextMut(store);
         let types = component.types();
         let fty = &types[ty];
-        let entered_host_task = store.0.host_task_create()?;
+        let entered_host_task = store.0.host_task_create(effects)?;
 
         // Lift the parameters, either from flat storage or from linear
         // memory.
-        let mut lift = LiftContext::new(&mut **store.0, options, instance)?;
+        let mut lift = LiftContext::new_(&mut **store.0, effects, options, instance)?;
         let (params, rest) = self.load_params(&mut lift, ty, MAX_FLAT_ASYNC_PARAMS, storage)?;
 
         // Load/validate the return pointer, if present.
         let retptr = if !lift.types[fty.results].types.is_empty() {
-            let lower = LowerContext::new(store.as_context_mut(), options, instance);
+            let lower = LowerContext::new_(store.as_context_mut(), effects, options, instance);
             // SAFETY: see `load_params` below about how the return pointer
             // should be safe to use.
             let ptr = unsafe { rest[0].assume_init_ref() };
@@ -522,35 +574,39 @@ where
             0
         };
 
-        let rc = self.run(store.as_context_mut(), params).finish_async(
-            store.as_context_mut(),
-            instance,
-            entered_host_task,
-            Self::RESULT_MAY_REQUIRE_REALLOC,
-            move |store, ret, immediate, materialized_host_task| {
-                let mut lower = if ret.is_some() && Self::RESULT_MAY_REQUIRE_REALLOC {
-                    LowerContext::new(store, options, instance)
-                } else {
-                    LowerContext::new_without_realloc(store, options, instance)
-                };
-                lower.validate_scope_exit()?;
-                if immediate {
-                    lower
-                        .store
-                        .0
-                        .host_task_delete(entered_host_task, materialized_host_task)?;
-                }
-                // FIXME(WebAssembly/component-model#678) the currently
-                // running thread for this exit lower is wrong. This happens
-                // to pick whatever's in the store at the time of a
-                // non-immediate exit which is not correct. There's no real
-                // right answer here, hence the upstream issue.
-                if let Some(result) = ret {
-                    Self::lower_result(&mut lower, ty, result, Destination::Memory(retptr))?;
-                }
-                Ok(())
-            },
-        )?;
+        let rc = self
+            .run(store.as_context_mut(), effects, params)
+            .finish_async(
+                store.as_context_mut(),
+                effects,
+                instance,
+                entered_host_task,
+                Self::RESULT_MAY_REQUIRE_REALLOC,
+                move |store, ret, immediate, materialized_host_task| {
+                    let mut lower = if ret.is_some() && Self::RESULT_MAY_REQUIRE_REALLOC {
+                        LowerContext::new_(store, effects, options, instance)
+                    } else {
+                        LowerContext::new_without_realloc(store, effects, options, instance)
+                    };
+                    lower.validate_scope_exit()?;
+                    if immediate {
+                        lower.store.0.host_task_delete(
+                            effects,
+                            entered_host_task,
+                            materialized_host_task,
+                        )?;
+                    }
+                    // FIXME(WebAssembly/component-model#678) the currently
+                    // running thread for this exit lower is wrong. This happens
+                    // to pick whatever's in the store at the time of a
+                    // non-immediate exit which is not correct. There's no real
+                    // right answer here, hence the upstream issue.
+                    if let Some(result) = ret {
+                        Self::lower_result(&mut lower, ty, result, Destination::Memory(retptr))?;
+                    }
+                    Ok(())
+                },
+            )?;
 
         storage[0].write(ValRaw::u32(rc));
 
@@ -641,7 +697,7 @@ impl<F, const ASYNC: bool> StaticHostFn<F, ASYNC> {
         T: 'static,
         P: ComponentNamedList + Lift + 'static,
         R: ComponentNamedList + Lower + 'static,
-        F: Fn(StoreContextMut<'_, T>, P) -> O,
+        F: Fn(StoreContextMut<'_, T>, LibcallEffectsRef, P) -> O,
         O: HostOutput<R>,
     {
         Self(func)
@@ -651,7 +707,7 @@ impl<F, const ASYNC: bool> StaticHostFn<F, ASYNC> {
 impl<T, F, P, R, O, const ASYNC: bool> HostFn<T, P, R> for StaticHostFn<F, ASYNC>
 where
     T: 'static,
-    F: Fn(StoreContextMut<'_, T>, P) -> O,
+    F: Fn(StoreContextMut<'_, T>, LibcallEffectsRef, P) -> O,
     O: HostOutput<R>,
     P: ComponentNamedList + Lift + 'static,
     R: ComponentNamedList + Lower + 'static,
@@ -671,8 +727,8 @@ where
         Ok(())
     }
 
-    fn run(&self, store: StoreContextMut<'_, T>, params: P) -> O {
-        (self.0)(store, params)
+    fn run(&self, store: StoreContextMut<'_, T>, effects: LibcallEffectsRef, params: P) -> O {
+        (self.0)(store, effects, params)
     }
 
     fn lift_params(cx: &mut LiftContext<'_>, ty: TypeFuncIndex, src: Source<'_>) -> Result<P> {
@@ -725,7 +781,7 @@ impl<F, const ASYNC: bool> DynamicHostFn<F, ASYNC> {
     fn new<T, O>(func: F) -> Self
     where
         T: 'static,
-        F: Fn(StoreContextMut<'_, T>, ComponentFunc, Vec<Val>, usize) -> O,
+        F: Fn(StoreContextMut<'_, T>, LibcallEffectsRef, ComponentFunc, Vec<Val>, usize) -> O,
         O: HostOutput<Vec<Val>>,
     {
         Self(func)
@@ -736,7 +792,7 @@ impl<T, F, O, const ASYNC: bool> HostFn<T, (ComponentFunc, Vec<Val>), Vec<Val>>
     for DynamicHostFn<F, ASYNC>
 where
     T: 'static,
-    F: Fn(StoreContextMut<'_, T>, ComponentFunc, Vec<Val>, usize) -> O,
+    F: Fn(StoreContextMut<'_, T>, LibcallEffectsRef, ComponentFunc, Vec<Val>, usize) -> O,
     O: HostOutput<Vec<Val>>,
 {
     type Output = O;
@@ -749,12 +805,17 @@ where
         typecheck_async(ASYNC, ty.async_)
     }
 
-    fn run(&self, store: StoreContextMut<'_, T>, (ty, mut params): (ComponentFunc, Vec<Val>)) -> O {
+    fn run(
+        &self,
+        store: StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
+        (ty, mut params): (ComponentFunc, Vec<Val>),
+    ) -> O {
         let offset = params.len();
         for _ in 0..ty.results().len() {
             params.push(Val::Bool(false));
         }
-        (self.0)(store, ty, params, offset)
+        (self.0)(store, effects, ty, params, offset)
     }
 
     fn lift_params(

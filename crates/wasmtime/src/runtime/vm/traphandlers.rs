@@ -29,8 +29,7 @@ use crate::runtime::store::{ExecutorRef, StoreOpaque};
 use crate::runtime::vm::libcall_effects;
 use crate::runtime::vm::sys::traphandlers;
 use crate::runtime::vm::{
-    InterpreterRef, LibcallEffectsRef, LibcallEffectsSlot, VMContext, VMStore, VMStoreContext,
-    f32x4, f64x2, i8x16,
+    InterpreterRef, LibcallEffectsRef, VMContext, VMStore, VMStoreContext, f32x4, f64x2, i8x16,
 };
 use crate::{EntryStoreContext, prelude::*};
 use core::cell::{Cell, UnsafeCell};
@@ -116,8 +115,8 @@ fn lazy_per_thread_init() -> bool {
 /// Only safe to call when wasm code is on the stack, aka `catch_traps` must
 /// have been previously called. Additionally no Rust destructors can be on the
 /// stack. They will be skipped and not executed.
-pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore) {
-    tls::with(|info| unsafe { info.unwrap().unwind(store) })
+pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore, effects: LibcallEffectsRef) {
+    tls::with(|info| unsafe { info.unwrap().unwind(store, effects) })
 }
 
 /// Invokes the closure `f` and handles any error/panic/trap that happens
@@ -155,6 +154,7 @@ pub(super) unsafe fn raise_preexisting_trap(store: &mut dyn VMStore) {
 #[inline]
 pub unsafe fn catch_unwind_and_record_trap<R>(
     store: &mut dyn VMStore,
+    effects: LibcallEffectsRef,
     call_kind: CallKind,
     f: impl FnOnce(&mut dyn VMStore) -> R,
 ) -> R::Abi
@@ -171,7 +171,8 @@ where
     //
     // SAFETY: the unsafety of `maybe_catch_unwind` is the same as this
     // function's unsafety requirement.
-    let (ret, unwind) = unsafe { R::maybe_catch_unwind(store, call_kind, |store| f(store)) };
+    let (ret, unwind) =
+        unsafe { R::maybe_catch_unwind(store, effects, call_kind, |store| f(store)) };
     if let Some(unwind) = unwind {
         record_host_unwind(unwind);
     }
@@ -230,6 +231,7 @@ pub trait HostResult {
     /// all variables on the stack are `Send`.
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        effects: LibcallEffectsRef,
         call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (Self::Abi, Option<UnwindReason>);
@@ -246,11 +248,7 @@ macro_rules! host_result_no_catch {
             impl HostResult for $t {
                 type Abi = $t;
                 #[allow(unreachable_code, reason = "some types uninhabited on some platforms")]
-                unsafe fn maybe_catch_unwind(
-                    store: &mut dyn VMStore,
-                    _call_kind: CallKind,
-                    f: impl FnOnce(&mut dyn VMStore) -> $t,
-                ) -> ($t, Option<UnwindReason>) {
+                unsafe fn maybe_catch_unwind(store: &mut dyn VMStore, _effects: LibcallEffectsRef, _call_kind: CallKind, f: impl FnOnce(&mut dyn VMStore) -> $t) -> ($t, Option<UnwindReason>) {
                     (f(store), None)
                 }
             }
@@ -277,6 +275,7 @@ impl HostResult for NonNull<u8> {
 
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        _effects: LibcallEffectsRef,
         _call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Self,
     ) -> (*mut u8, Option<UnwindReason>) {
@@ -308,6 +307,7 @@ where
 
     unsafe fn maybe_catch_unwind(
         store: &mut dyn VMStore,
+        effects: LibcallEffectsRef,
         call_kind: CallKind,
         f: impl FnOnce(&mut dyn VMStore) -> Result<T, E>,
     ) -> (T::Abi, Option<UnwindReason>) {
@@ -334,13 +334,16 @@ where
             if T::CALL_HOOKS {
                 // SAFETY: the safety requirement of our `maybe_catch_unwind`
                 // function is the same as what `with_call_hooks` requires.
-                unsafe { with_call_hooks(store, |store| f(store).map_err(|e| e.into())) }
+                unsafe { with_call_hooks(store, effects, |store| f(store).map_err(|e| e.into())) }
             } else {
                 f(store).map_err(|e| e.into())
             }
         };
         #[cfg(not(feature = "call-hook"))]
-        let f = move |store: &mut dyn VMStore| -> Result<T> { f(store).map_err(|e| e.into()) };
+        let f = move |store: &mut dyn VMStore| -> Result<T> {
+            let _ = effects;
+            f(store).map_err(|e| e.into())
+        };
 
         // Next prepare the closure `f` as something that'll be invoked to
         // generate the return value of this function. This is the
@@ -392,19 +395,22 @@ where
 #[inline]
 pub(crate) unsafe fn with_call_hooks<T, E>(
     store: &mut dyn VMStore,
+    effects: LibcallEffectsRef,
     f: impl FnOnce(&mut dyn VMStore) -> Result<T, E>,
 ) -> Result<T, E>
 where
     E: From<crate::Error>,
 {
+    #[cfg(not(feature = "call-hook"))]
+    let _ = effects;
     #[cfg(feature = "call-hook")]
-    store.call_hook(crate::CallHook::CallingHost)?;
+    store.call_hook(effects, crate::CallHook::CallingHost)?;
 
     let res = f(store);
 
     // Note that if this returns a trap then `res` is discarded entirely.
     #[cfg(feature = "call-hook")]
-    store.call_hook(crate::CallHook::ReturningFromHost)?;
+    store.call_hook(effects, crate::CallHook::ReturningFromHost)?;
 
     res
 }
@@ -439,6 +445,20 @@ pub unsafe trait HostResultHasUnwindSentinel {
     /// Converts this value into the ABI representation. Should never returned
     /// the `SENTINEL` value.
     fn into_abi(self) -> Self::Abi;
+}
+
+/// Return value of libcalls which behaves the same as `T` except that built-in
+/// call hooks are disabled and they're manually managed in the libcall.
+pub struct WithoutCallHooks<T>(pub T);
+
+unsafe impl<T: HostResultHasUnwindSentinel> HostResultHasUnwindSentinel for WithoutCallHooks<T> {
+    type Abi = T::Abi;
+    const SENTINEL: Self::Abi = T::SENTINEL;
+    const CALL_HOOKS: bool = false;
+
+    fn into_abi(self) -> Self::Abi {
+        self.0.into_abi()
+    }
 }
 
 /// No return value from the host is represented as a `bool` in the ABI. Here
@@ -622,6 +642,7 @@ impl CallKind {
 /// returning them as a `Result`.
 pub fn catch_traps<F>(
     store: &mut StoreOpaque,
+    effects: LibcallEffectsRef,
     old_state: &mut EntryStoreContext,
     call_kind: CallKind,
     mut closure: F,
@@ -629,7 +650,7 @@ pub fn catch_traps<F>(
 where
     F: FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 {
-    libcall_effects::deny(&*store, "entering Wasm");
+    libcall_effects::deny(effects, "entering Wasm");
     let caller = store.default_caller();
 
     // Note that, like `stack_limit` in `EntryStoreContext::enter_wasm`, this
@@ -643,12 +664,13 @@ where
     let activation_count = unsafe { *count };
     unsafe { *count += 1 };
 
-    let result =
-        CallThreadState::new(store, old_state, call_kind).with(|_cx| match store.executor() {
-            ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
-            #[cfg(has_host_compiler_backend)]
-            ExecutorRef::Native => closure(caller, None),
-        });
+    let result = CallThreadState::new(store, effects, old_state, call_kind).with(|_cx| match store
+        .executor()
+    {
+        ExecutorRef::Interpreter(r) => closure(caller, Some(r)),
+        #[cfg(has_host_compiler_backend)]
+        ExecutorRef::Native => closure(caller, None),
+    });
 
     let count = UnsafeCell::raw_get(crate::runtime::vm::Checked::storage_ptr(
         &store.vm_store_context().activation_count,
@@ -780,8 +802,9 @@ mod call_thread_state {
         pub(super) capture_coredump: bool,
 
         pub(crate) vm_store_context: Cell<NonNull<VMStoreContext>>,
-        /// The libcall effects of the store that `vm_store_context` belongs to.
-        pub(crate) libcall_effects: LibcallEffectsSlot,
+        /// The effects of the libcall, if any, that entered this activation's
+        /// Wasm, for the trap paths that have no caller to pass them.
+        pub(crate) effects: LibcallEffectsRef,
         pub(crate) unwinder: &'static dyn Unwind,
 
         pub(super) prev: Cell<tls::Ptr>,
@@ -809,6 +832,7 @@ mod call_thread_state {
         #[inline]
         pub(super) fn new(
             store: &mut StoreOpaque,
+            effects: LibcallEffectsRef,
             old_state: *mut EntryStoreContext,
             call_kind: CallKind,
         ) -> CallThreadState {
@@ -822,7 +846,7 @@ mod call_thread_state {
                 #[cfg(feature = "coredump")]
                 capture_coredump: store.engine().config().coredump_on_trap,
                 vm_store_context: Cell::new(store.vm_store_context_ptr()),
-                libcall_effects: store.libcall_effects().clone(),
+                effects,
                 prev: Cell::new(ptr::null()),
                 old_state,
             }
@@ -1042,7 +1066,7 @@ impl CallThreadState {
     /// setup in the entry trampoline. Additionally this isn't safe as it may
     /// skip all Rust destructors on the stack, if there are any, for native
     /// executors as `Handler::resume` will be used.
-    unsafe fn unwind(&self, store: &mut dyn VMStore) {
+    unsafe fn unwind(&self, store: &mut dyn VMStore, effects: LibcallEffectsRef) {
         #[allow(unused_mut, reason = "only  mutated in `debug` configuration")]
         let mut unwind = self.unwind.replace(None);
 
@@ -1101,7 +1125,7 @@ impl CallThreadState {
                     // host function.
                     let f = || {
                         store
-                            .block_on_debug_handler(event)
+                            .block_on_debug_handler(effects, event)
                             .map_err(UnwindReason::from)
                     };
 
@@ -1167,7 +1191,8 @@ impl CallThreadState {
                     #[cfg(feature = "gc")]
                     if err.is::<ThrownException>()
                         && let Some((instance, tag)) = store.pending_exception_tag_and_instance()
-                        && let Some(catch) = unsafe { compute_handler(store, instance, tag) }
+                        && let Some(catch) =
+                            unsafe { compute_handler(store, effects, instance, tag) }
                     {
                         handler = catch;
                         // Take the pending exception at this time and use it as
@@ -1203,7 +1228,7 @@ impl CallThreadState {
             // situation the `unwind` value is replaced within `self` to ensure
             // that it's picked up on the other side of the trampoline catching
             // this error.
-            handler = entry_trap_handler(store.vm_store_context(), (&*store).into());
+            handler = entry_trap_handler(store.vm_store_context(), effects);
             payload1 = 0;
             payload2 = 0;
             self.unwind.set(unwind);
@@ -1216,12 +1241,7 @@ impl CallThreadState {
     }
 
     pub(crate) fn entry_trap_handler(&self) -> Handler {
-        unsafe {
-            entry_trap_handler(
-                self.vm_store_context.get().as_ref(),
-                (&self.libcall_effects).into(),
-            )
-        }
+        unsafe { entry_trap_handler(self.vm_store_context.get().as_ref(), self.effects) }
     }
 
     unsafe fn resume_to_exception_handler(
@@ -1253,7 +1273,7 @@ impl CallThreadState {
 
         Some(unsafe {
             Backtrace::new_with_trap_state(
-                (&self.libcall_effects).into(),
+                self.effects,
                 limits,
                 self.unwinder,
                 Some(self),
@@ -1380,10 +1400,10 @@ impl CallThreadState {
     }
 }
 
-fn entry_trap_handler(vm_store_context: &VMStoreContext, fx: LibcallEffectsRef<'_>) -> Handler {
-    let fp = vm_store_context.last_wasm_entry_fp.get(fx);
-    let sp = vm_store_context.last_wasm_entry_sp.get(fx);
-    let pc = vm_store_context.last_wasm_entry_trap_handler.get(fx);
+fn entry_trap_handler(vm_store_context: &VMStoreContext, effects: LibcallEffectsRef) -> Handler {
+    let fp = vm_store_context.last_wasm_entry_fp.get(effects);
+    let sp = vm_store_context.last_wasm_entry_sp.get(effects);
+    let pc = vm_store_context.last_wasm_entry_trap_handler.get(effects);
     Handler { pc, sp, fp }
 }
 

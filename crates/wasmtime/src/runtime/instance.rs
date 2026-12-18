@@ -1,5 +1,6 @@
 use crate::linker::{Definition, DefinitionType};
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::{
     self, CallKind, Imports, ModuleRuntimeInfo, VMFuncRef, VMFunctionImport, VMGlobalImport,
     VMMemoryImport, VMStore, VMTableImport, VMTagImport,
@@ -118,9 +119,10 @@ impl Instance {
         imports: &[Extern],
     ) -> Result<Instance> {
         let mut store = store.as_context_mut();
-        let (instance, needs_startup) = Instance::new_unstarted(&mut store, module, imports)?;
+        let (instance, needs_startup) =
+            Instance::new_unstarted(&mut store, LibcallEffectsRef::ALL, module, imports)?;
         if needs_startup {
-            instance.start_raw(&mut store, CallKind::Core)?;
+            instance.start_raw(&mut store, LibcallEffectsRef::ALL, CallKind::Core)?;
         }
         Ok(instance)
     }
@@ -134,15 +136,18 @@ impl Instance {
     /// Record/replay uses this to run it as it runs any other call.
     pub(crate) fn new_unstarted<T>(
         store: &mut StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         module: &Module,
         imports: &[Extern],
     ) -> Result<(Instance, bool)> {
         store.0.validate_sync_call()?;
-        let imports = Instance::typecheck_externs(store.0, module, imports)?;
+        let imports = Instance::typecheck_externs(store.0, effects, module, imports)?;
         // Note that the unsafety here should be satisfied by the call to
         // `typecheck_externs` above which satisfies the condition that all
         // the imports are valid for this module.
-        vm::assert_ready(unsafe { Instance::new_unstarted_raw(store, module, imports.as_ref()) })
+        vm::assert_ready(unsafe {
+            Instance::new_unstarted_raw(store, effects, module, imports.as_ref())
+        })
     }
 
     /// Same as [`Instance::new`], except for usage in [asynchronous stores].
@@ -220,13 +225,24 @@ impl Instance {
         imports: &[Extern],
     ) -> Result<Instance> {
         let mut store = store.as_context_mut();
-        let imports = Instance::typecheck_externs(store.0, module, imports)?;
+        let imports =
+            Instance::typecheck_externs(store.0, LibcallEffectsRef::ALL, module, imports)?;
         // See `new` for notes on this unsafety
-        unsafe { Instance::new_started(&mut store, module, imports.as_ref(), Asyncness::Yes).await }
+        unsafe {
+            Instance::new_started(
+                &mut store,
+                LibcallEffectsRef::ALL,
+                module,
+                imports.as_ref(),
+                Asyncness::Yes,
+            )
+            .await
+        }
     }
 
     fn typecheck_externs(
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         module: &Module,
         imports: &[Extern],
     ) -> Result<OwnedImports> {
@@ -257,7 +273,7 @@ impl Instance {
 
         let mut owned_imports = OwnedImports::new(module)?;
         for import in imports {
-            owned_imports.push(import, store)?;
+            owned_imports.push(import, store, effects)?;
         }
         Ok(owned_imports)
     }
@@ -267,6 +283,7 @@ impl Instance {
     /// This function's unsafety is the same as `Instance::new_raw`.
     pub(crate) async unsafe fn new_started<T>(
         store: &mut StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         module: &Module,
         imports: Imports<'_>,
         asyncness: Asyncness,
@@ -274,7 +291,7 @@ impl Instance {
         // SAFETY: the safety contract of `new_unstarted_raw` is the same as
         // this function.
         let (instance, needs_startup) =
-            unsafe { Instance::new_unstarted_raw(store, module, imports).await? };
+            unsafe { Instance::new_unstarted_raw(store, effects, module, imports).await? };
 
         // If this instance requires startup, which is a dynamic decision made
         // at this point in conjunction with analysis at compile time, the
@@ -284,12 +301,14 @@ impl Instance {
         // expressions.
         if needs_startup {
             if asyncness == Asyncness::No {
-                instance.start_raw(store, CallKind::Core)?;
+                instance.start_raw(store, effects, CallKind::Core)?;
             } else {
                 #[cfg(feature = "async")]
                 {
                     store
-                        .on_fiber(|store| instance.start_raw(store, CallKind::Core))
+                        .on_fiber(effects, |store| {
+                            instance.start_raw(store, effects, CallKind::Core)
+                        })
                         .await??;
                 }
                 #[cfg(not(feature = "async"))]
@@ -304,13 +323,14 @@ impl Instance {
     /// This function's unsafety is the same as `Instance::new_raw`.
     async unsafe fn new_unstarted_raw<T>(
         store: &mut StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         module: &Module,
         imports: Imports<'_>,
     ) -> Result<(Instance, bool)> {
-        let (mut limiter, store) = store.0.resource_limiter_and_store_opaque();
+        let (mut limiter, store) = store.0.resource_limiter_and_store_opaque(effects);
         // SAFETY: the safety contract of `new_raw` is the same as this
         // function.
-        unsafe { Instance::new_raw(store, limiter.as_mut(), module, imports).await }
+        unsafe { Instance::new_raw(store, effects, limiter.as_mut(), module, imports).await }
     }
 
     /// Internal function to create an instance which doesn't have its `start`
@@ -323,6 +343,7 @@ impl Instance {
     /// provided as well.
     pub(crate) async unsafe fn new_raw(
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
         module: &Module,
         imports: Imports<'_>,
@@ -339,7 +360,9 @@ impl Instance {
 
         // Allocate the GC heap, if necessary.
         if module.env_module().needs_gc_heap {
-            store.ensure_gc_store(limiter.as_deref_mut()).await?;
+            store
+                .ensure_gc_store(effects, limiter.as_deref_mut())
+                .await?;
         }
 
         // Register the module just before instantiation to ensure we keep the module
@@ -356,6 +379,7 @@ impl Instance {
         let id = unsafe {
             store
                 .allocate_instance(
+                    effects,
                     limiter.as_deref_mut(),
                     AllocateInstanceKind::Module(module_id),
                     &ModuleRuntimeInfo::Module(module.clone()),
@@ -386,6 +410,7 @@ impl Instance {
     pub(crate) fn start_raw<T>(
         &self,
         store: &mut StoreContextMut<'_, T>,
+        effects: LibcallEffectsRef,
         call_kind: CallKind,
     ) -> Result<()> {
         // If a start function is present, invoke it. Make sure we use all the
@@ -396,9 +421,14 @@ impl Instance {
         let caller_vmctx = self.id.get_mut(store.0).vmctx();
         unsafe {
             let funcref = f.vm_func_ref(store.0);
-            super::func::invoke_wasm_and_catch_traps(store, call_kind, |_default_caller, vm| {
-                VMFuncRef::array_call(funcref, vm, caller_vmctx, NonNull::from(&mut []))
-            })?;
+            super::func::invoke_wasm_and_catch_traps(
+                store,
+                effects,
+                call_kind,
+                |_default_caller, vm| {
+                    VMFuncRef::array_call(funcref, vm, caller_vmctx, NonNull::from(&mut []))
+                },
+            )?;
         }
         Ok(())
     }
@@ -736,7 +766,12 @@ impl OwnedImports {
         self.tags.clear();
     }
 
-    fn push(&mut self, item: &Extern, store: &mut StoreOpaque) -> Result<(), OutOfMemory> {
+    fn push(
+        &mut self,
+        item: &Extern,
+        store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
+    ) -> Result<(), OutOfMemory> {
         match item {
             Extern::Func(i) => {
                 self.functions.push(i.vmimport(store))?;
@@ -751,7 +786,7 @@ impl OwnedImports {
                 self.memories.push(i.vmimport(store))?;
             }
             Extern::SharedMemory(i) => {
-                self.memories.push(i.vmimport(store))?;
+                self.memories.push(i.vmimport(store, effects))?;
             }
             Extern::Tag(i) => {
                 self.tags.push(i.vmimport(store))?;
@@ -945,10 +980,19 @@ impl<T: 'static> InstancePre<T> {
     /// This function will return an [`OutOfMemory`][crate::OutOfMemory] error when
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
-    pub fn instantiate(&self, mut store: impl AsContextMut<Data = T>) -> Result<Instance> {
+    pub fn instantiate(&self, store: impl AsContextMut<Data = T>) -> Result<Instance> {
+        self.instantiate_(store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn instantiate_(
+        &self,
+        mut store: impl AsContextMut<Data = T>,
+        effects: LibcallEffectsRef,
+    ) -> Result<Instance> {
         let mut store = store.as_context_mut();
         let imports = pre_instantiate_raw(
             &mut store.0,
+            effects,
             &self.module,
             &self.items,
             self.host_funcs,
@@ -966,7 +1010,13 @@ impl<T: 'static> InstancePre<T> {
         // constructor of `InstancePre` to assert that all the imports we're passing
         // in match the module we're instantiating.
         vm::assert_ready(unsafe {
-            Instance::new_started(&mut store, &self.module, imports.as_ref(), Asyncness::No)
+            Instance::new_started(
+                &mut store,
+                effects,
+                &self.module,
+                imports.as_ref(),
+                Asyncness::No,
+            )
         })
     }
 
@@ -987,13 +1037,20 @@ impl<T: 'static> InstancePre<T> {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     #[cfg(feature = "async")]
-    pub async fn instantiate_async(
+    pub async fn instantiate_async(&self, store: impl AsContextMut<Data = T>) -> Result<Instance> {
+        self.instantiate_async_(store, LibcallEffectsRef::ALL).await
+    }
+
+    #[cfg(feature = "async")]
+    pub(crate) async fn instantiate_async_(
         &self,
         mut store: impl AsContextMut<Data = T>,
+        effects: LibcallEffectsRef,
     ) -> Result<Instance> {
         let mut store = store.as_context_mut();
         let imports = pre_instantiate_raw(
             &mut store.0,
+            effects,
             &self.module,
             &self.items,
             self.host_funcs,
@@ -1005,7 +1062,14 @@ impl<T: 'static> InstancePre<T> {
         // constructor of `InstancePre` to assert that all the imports we're passing
         // in match the module we're instantiating.
         unsafe {
-            Instance::new_started(&mut store, &self.module, imports.as_ref(), Asyncness::Yes).await
+            Instance::new_started(
+                &mut store,
+                effects,
+                &self.module,
+                imports.as_ref(),
+                Asyncness::Yes,
+            )
+            .await
         }
     }
 }
@@ -1018,6 +1082,7 @@ impl<T: 'static> InstancePre<T> {
 /// elsewhere.
 fn pre_instantiate_raw(
     store: &mut StoreOpaque,
+    effects: LibcallEffectsRef,
     module: &Module,
     items: &Arc<TryVec<Definition>>,
     host_funcs: usize,
@@ -1072,7 +1137,7 @@ fn pre_instantiate_raw(
                 .into()
             },
         };
-        imports.push(&item, store)?;
+        imports.push(&item, store, effects)?;
     }
 
     Ok(imports)

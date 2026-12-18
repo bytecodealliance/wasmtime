@@ -1,6 +1,7 @@
 #[cfg(feature = "coredump")]
 use super::coredump::WasmCoreDump;
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::store::StoreOpaque;
 use crate::{AsContext, Module, bug};
 use core::fmt;
@@ -263,11 +264,15 @@ impl WasmBacktrace {
     /// # }
     /// ```
     pub fn capture(store: impl AsContext) -> WasmBacktrace {
+        Self::capture_(store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn capture_(store: impl AsContext, effects: LibcallEffectsRef) -> WasmBacktrace {
         let store = store.as_context();
         if let Some(max_frames) = store.engine().config().wasm_backtrace_max_frames {
             Self::from_captured(
                 store.0,
-                crate::runtime::vm::Backtrace::new(store.0),
+                crate::runtime::vm::Backtrace::new(store.0, effects),
                 None,
                 Some(max_frames),
             )
@@ -287,6 +292,13 @@ impl WasmBacktrace {
     /// [`Config::wasm_backtrace_max_frames`](crate::Config::wasm_backtrace_max_frames)
     /// setting and always captures a backtrace.
     pub fn force_capture(store: impl AsContext) -> WasmBacktrace {
+        Self::force_capture_(store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn force_capture_(
+        store: impl AsContext,
+        effects: LibcallEffectsRef,
+    ) -> WasmBacktrace {
         let store = store.as_context();
         let max_frames = store
             .engine()
@@ -295,7 +307,7 @@ impl WasmBacktrace {
             .unwrap_or(crate::config::DEFAULT_WASM_BACKTRACE_MAX_FRAMES);
         Self::from_captured(
             store.0,
-            crate::runtime::vm::Backtrace::new(store.0),
+            crate::runtime::vm::Backtrace::new(store.0, effects),
             None,
             Some(max_frames),
         )

@@ -8,6 +8,7 @@ use crate::component::types::{FutureType, StreamType};
 use crate::component::{
     ComponentInstanceId, ComponentType, FutureReader, Lift, Lower, StreamReader,
 };
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::store::StoreOpaque;
 use crate::{AsContextMut, Result, bail};
 use core::any::TypeId;
@@ -66,7 +67,7 @@ impl FutureAny {
     {
         self.ty
             .typecheck_host::<T>(FutureType::equivalent_payload_host::<T>)?;
-        Ok(FutureReader::new_(self.idx))
+        Ok(FutureReader::from_idx(self.idx))
     }
 
     /// Attempts to convert `reader` to a [`FutureAny`], erasing its statically
@@ -77,14 +78,25 @@ impl FutureAny {
     /// This function will return an error if `reader` does not belong to
     /// `store`.
     pub fn try_from_future_reader<T>(
+        store: impl AsContextMut,
+        reader: FutureReader<T>,
+    ) -> Result<Self>
+    where
+        T: ComponentType + 'static,
+    {
+        Self::try_from_future_reader_(store, LibcallEffectsRef::ALL, reader)
+    }
+
+    pub(crate) fn try_from_future_reader_<T>(
         mut store: impl AsContextMut,
+        effects: LibcallEffectsRef,
         reader: FutureReader<T>,
     ) -> Result<Self>
     where
         T: ComponentType + 'static,
     {
         let store = store.as_context_mut();
-        let ty = match store.0.transmit_origin(reader.idx())? {
+        let ty = match store.0.transmit_origin(effects, reader.idx())? {
             TransmitOrigin::Host { .. } => PayloadType::new_host::<T>(),
             TransmitOrigin::GuestFuture(id, ty) => PayloadType::new_guest_future(store.0, id, ty),
             TransmitOrigin::GuestStream(..) => bail!("not a future"),
@@ -122,8 +134,16 @@ impl FutureAny {
     /// Returns an error if this future has already been closed or otherwise
     /// transferred (e.g. lowered into a guest), or if it does not belong to
     /// `store`.
-    pub fn close(&mut self, mut store: impl AsContextMut) -> Result<()> {
-        futures_and_streams::future_close(store.as_context_mut().0, self.idx)
+    pub fn close(&mut self, store: impl AsContextMut) -> Result<()> {
+        self.close_(store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn close_(
+        &mut self,
+        mut store: impl AsContextMut,
+        effects: LibcallEffectsRef,
+    ) -> Result<()> {
+        futures_and_streams::future_close(store.as_context_mut().0, effects, self.idx)
     }
 }
 
@@ -238,7 +258,7 @@ impl StreamAny {
     {
         self.ty
             .typecheck_host::<T>(StreamType::equivalent_payload_host::<T>)?;
-        Ok(StreamReader::new_(self.idx))
+        Ok(StreamReader::from_idx(self.idx))
     }
 
     /// Attempts to convert `reader` to a [`StreamAny`], erasing its statically
@@ -249,14 +269,25 @@ impl StreamAny {
     /// This function will return an error if `reader` does not belong to
     /// `store`.
     pub fn try_from_stream_reader<T>(
+        store: impl AsContextMut,
+        reader: StreamReader<T>,
+    ) -> Result<Self>
+    where
+        T: ComponentType + 'static,
+    {
+        Self::try_from_stream_reader_(store, LibcallEffectsRef::ALL, reader)
+    }
+
+    pub(crate) fn try_from_stream_reader_<T>(
         mut store: impl AsContextMut,
+        effects: LibcallEffectsRef,
         reader: StreamReader<T>,
     ) -> Result<Self>
     where
         T: ComponentType + 'static,
     {
         let store = store.as_context_mut();
-        let ty = match store.0.transmit_origin(reader.idx())? {
+        let ty = match store.0.transmit_origin(effects, reader.idx())? {
             TransmitOrigin::Host { .. } => PayloadType::new_host::<T>(),
             TransmitOrigin::GuestStream(id, ty) => PayloadType::new_guest_stream(store.0, id, ty),
             TransmitOrigin::GuestFuture(..) => bail!("not a stream"),
@@ -292,8 +323,16 @@ impl StreamAny {
     /// Returns an error if this stream has already been closed or otherwise
     /// transferred (e.g. lowered into a guest), or if it does not belong to
     /// `store`.
-    pub fn close(&mut self, mut store: impl AsContextMut) -> Result<()> {
-        futures_and_streams::stream_close(store.as_context_mut().0, self.idx)
+    pub fn close(&mut self, store: impl AsContextMut) -> Result<()> {
+        self.close_(store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn close_(
+        &mut self,
+        mut store: impl AsContextMut,
+        effects: LibcallEffectsRef,
+    ) -> Result<()> {
+        futures_and_streams::stream_close(store.as_context_mut().0, effects, self.idx)
     }
 }
 

@@ -21,6 +21,7 @@ use super::super::*;
 use crate::Val;
 use crate::runtime::func::{EntryStoreContext, HostFunc};
 use crate::runtime::store::{Asyncness, AutoAssertNoGc};
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::mpk::{self, ProtectionMask};
 use crate::runtime::vm::{
     CallKind, PendingUnwind, SendSyncPtr, VMArrayCallHostFuncContext, VMArrayCallNative,
@@ -93,8 +94,8 @@ pub(super) enum Yield {
 /// Asks the running activation, if any, to stop once the builtin that is
 /// running returns to its trampoline, which then yields to the replay loop.
 /// Returns whether there is a running activation.
-pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
-    let Some(control) = store.vm_store_context().replay_control.get(&*store) else {
+pub(super) fn request_stop(store: &mut StoreOpaque, effects: LibcallEffectsRef) -> bool {
+    let Some(control) = store.vm_store_context().replay_control.get(effects) else {
         return false;
     };
     // SAFETY: the running activation's control block is live while the
@@ -275,12 +276,12 @@ impl Activation {
     /// `assert_only_generated_code`), and because its runtime state is
     /// installed in the store only while it runs, so nothing else refers to
     /// its stack.
-    pub fn dispose(self, store: &mut StoreOpaque) {
+    pub fn dispose(self, store: &mut StoreOpaque, effects: LibcallEffectsRef) {
         assert!(matches!(
             self.fiber.state(),
             RawFiberState::Suspended | RawFiberState::Terminal
         ));
-        assert_store_does_not_refer_to(store, &self.fiber);
+        assert_store_does_not_refer_to(store, effects, &self.fiber);
         store.deallocate_fiber_stack(self.fiber.into_stack());
         // SAFETY: this came from `Box::into_raw`, and the fiber that referred
         // to it is gone.
@@ -356,7 +357,12 @@ impl Activation {
     /// until its next yield. If it is parked at a host call then a `pending`
     /// error makes the call fail; its results must otherwise have been
     /// written.
-    pub fn resume(&mut self, store: &mut StoreOpaque, pending: Option<Error>) -> Result<Yield> {
+    pub fn resume(
+        &mut self,
+        store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
+        pending: Option<Error>,
+    ) -> Result<Yield> {
         self.parked = None;
         let control = self.control.as_ptr();
         // SAFETY: the activation is not running.
@@ -373,10 +379,10 @@ impl Activation {
             .stack()
             .guard_range()
             .unwrap_or(core::ptr::null_mut()..core::ptr::null_mut());
-        let (cx, fx) = store.vm_store_context_mut_and_effects();
+        let cx = store.vm_store_context_mut();
         cx.replay_control
-            .set(fx, Some(VmPtr::from(self.control.as_non_null())));
-        let guard_range = core::mem::replace(cx.async_guard_range.get_mut(fx), guard_range);
+            .set(effects, Some(VmPtr::from(self.control.as_non_null())));
+        let guard_range = core::mem::replace(cx.async_guard_range.get_mut(effects), guard_range);
         let mpk = self.mpk.map(|mask| {
             let current = mpk::current_mask();
             mpk::allow(mask);
@@ -387,6 +393,7 @@ impl Activation {
         unsafe { self.context.0.swap() };
         let installed = Installed {
             store,
+            effects,
             context: &mut self.context.0,
             mpk: &mut self.mpk,
             store_mpk: mpk,
@@ -401,6 +408,7 @@ impl Activation {
         let mut pending = pending;
         let result = crate::runtime::vm::catch_traps(
             installed.store,
+            effects,
             installed.context,
             CallKind::Core,
             |_caller, _interpreter| {
@@ -431,7 +439,7 @@ impl Activation {
             },
         );
         drop(installed);
-        assert_store_does_not_refer_to(store, &self.fiber);
+        assert_store_does_not_refer_to(store, effects, &self.fiber);
         if cfg!(debug_assertions) {
             assert_only_generated_code(&self.fiber);
         }
@@ -485,6 +493,7 @@ impl Activation {
 /// when dropped.
 struct Installed<'a> {
     store: &'a mut StoreOpaque,
+    effects: LibcallEffectsRef,
     /// The activation's saved state, which holds the store's while it runs.
     context: &'a mut EntryStoreContext,
     /// The activation's protection mask, which is updated when it yields.
@@ -504,12 +513,12 @@ impl Drop for Installed<'_> {
             *self.mpk = Some(mpk::current_mask());
             mpk::allow(mask);
         }
-        let (cx, fx) = self.store.vm_store_context_mut_and_effects();
-        *cx.async_guard_range.get_mut(fx) = core::mem::replace(
+        let cx = self.store.vm_store_context_mut();
+        *cx.async_guard_range.get_mut(self.effects) = core::mem::replace(
             &mut self.guard_range,
             core::ptr::null_mut()..core::ptr::null_mut(),
         );
-        cx.replay_control.set(fx, None);
+        cx.replay_control.set(self.effects, None);
     }
 }
 
@@ -521,16 +530,20 @@ impl Drop for Installed<'_> {
 /// unsound. The store's entry/exit registers are checked only in debug builds:
 /// `EntryStoreContext::swap` restores them after every resumption by
 /// construction.
-fn assert_store_does_not_refer_to(store: &StoreOpaque, fiber: &RawFiber) {
+fn assert_store_does_not_refer_to(
+    store: &StoreOpaque,
+    effects: LibcallEffectsRef,
+    fiber: &RawFiber,
+) {
     let range = fiber.stack().range().unwrap();
     #[cfg(feature = "std")]
     crate::runtime::vm::AsyncWasmCallState::assert_current_state_not_in_range(range.clone());
     if cfg!(debug_assertions) {
         let cx = store.vm_store_context();
         let registers = [
-            cx.last_wasm_entry_fp.get(store),
-            cx.last_wasm_entry_sp.get(store),
-            cx.last_wasm_exit_trampoline_fp.get(store),
+            cx.last_wasm_entry_fp.get(effects),
+            cx.last_wasm_entry_sp.get(effects),
+            cx.last_wasm_exit_trampoline_fp.get(effects),
         ];
         debug_assert!(
             registers.iter().all(|r| !range.contains(r)),

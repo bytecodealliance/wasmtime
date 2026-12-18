@@ -13,7 +13,7 @@ use crate::runtime::component::concurrent::ConcurrentInstanceState;
 use crate::runtime::component::{ComponentInstanceId, RuntimeInstance};
 use crate::runtime::vm::instance::{InstanceLayout, OwnedInstance, OwnedVMContext};
 use crate::runtime::vm::libcall_effects;
-use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef, LibcallEffectsSlot};
+use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef};
 use crate::runtime::vm::vmcontext::VMFunctionBody;
 use crate::runtime::vm::{
     CallKind, HostResult, SendSyncPtr, VMArrayCallFunction, VMFuncRef, VMGlobalDefinition,
@@ -64,31 +64,26 @@ impl VMResourceIndex {
     };
 
     /// Converts `index` into its JIT-visible form, for `store`.
-    pub(crate) fn new<'a>(
-        store: impl Into<LibcallEffectsRef<'a>>,
-        index: TypedResourceIndex,
-    ) -> VMResourceIndex {
-        let store = store.into();
+    pub(crate) fn new(effects: LibcallEffectsRef, index: TypedResourceIndex) -> VMResourceIndex {
         match index {
             TypedResourceIndex::Host(index) => VMResourceIndex {
-                ty: Checked::new(store, Self::HOST),
-                index: Checked::new(store, index),
+                ty: Checked::new(effects, Self::HOST),
+                index: Checked::new(effects, index),
             },
             TypedResourceIndex::Component { ty, index } => {
                 debug_assert_ne!(ty.as_u32(), Self::HOST);
                 VMResourceIndex {
-                    ty: Checked::new(store, ty.as_u32()),
-                    index: Checked::new(store, index),
+                    ty: Checked::new(effects, ty.as_u32()),
+                    index: Checked::new(effects, index),
                 }
             }
         }
     }
 
     /// Inverse of `new`, for an index that `store` owns.
-    pub(crate) fn get<'a>(&self, store: impl Into<LibcallEffectsRef<'a>>) -> TypedResourceIndex {
-        let store = store.into();
-        let index = self.index.get(store);
-        match self.ty.get(store) {
+    pub(crate) fn get(&self, effects: LibcallEffectsRef) -> TypedResourceIndex {
+        let index = self.index.get(effects);
+        match self.ty.get(effects) {
             Self::HOST => TypedResourceIndex::Host(index),
             ty => TypedResourceIndex::Component {
                 index,
@@ -108,36 +103,34 @@ impl VMTypedResource {
     const HOST: u32 = u32::MAX;
 
     /// A resource defined by the host, for `store`.
-    pub(crate) fn host<'a>(store: impl Into<LibcallEffectsRef<'a>>, rep: u32) -> VMTypedResource {
-        let store = store.into();
+    pub(crate) fn host(effects: LibcallEffectsRef, rep: u32) -> VMTypedResource {
         VMTypedResource {
-            ty: Checked::new(store, Self::HOST),
-            rep: Checked::new(store, rep),
+            ty: Checked::new(effects, Self::HOST),
+            rep: Checked::new(effects, rep),
         }
     }
 
     /// A resource of type `ty` defined within a component, for `store`.
-    pub(crate) fn component<'a>(
-        store: impl Into<LibcallEffectsRef<'a>>,
+    pub(crate) fn component(
+        effects: LibcallEffectsRef,
         ty: TypeResourceTableIndex,
         rep: u32,
     ) -> VMTypedResource {
-        let store = store.into();
         let ty = ty.as_u32();
         debug_assert_ne!(ty, Self::HOST);
         VMTypedResource {
-            ty: Checked::new(store, ty),
-            rep: Checked::new(store, rep),
+            ty: Checked::new(effects, ty),
+            rep: Checked::new(effects, rep),
         }
     }
 
     /// This resource's `TypeResourceTableIndex`, or `None` if it is a host
     /// resource. `store` owns this resource.
-    pub(crate) fn component_ty<'a>(
+    pub(crate) fn component_ty(
         &self,
-        store: impl Into<LibcallEffectsRef<'a>>,
+        effects: LibcallEffectsRef,
     ) -> Option<TypeResourceTableIndex> {
-        match self.ty.get(store) {
+        match self.ty.get(effects) {
             Self::HOST => None,
             ty => Some(TypeResourceTableIndex::from_u32(ty)),
         }
@@ -149,21 +142,20 @@ impl VMTypedResource {
     /// component-defined resource only as the same component-defined type that
     /// it was created with; anything else is the guest using a handle it does
     /// not have permission to.
-    pub(crate) fn rep<'a>(
+    pub(crate) fn rep(
         &self,
-        store: impl Into<LibcallEffectsRef<'a>>,
+        effects: LibcallEffectsRef,
         access_ty: &TypedResourceIndex,
     ) -> Result<u32> {
-        let store = store.into();
-        match (self.component_ty(store), access_ty) {
-            (None, TypedResourceIndex::Host(_)) => Ok(self.rep.get(store)),
+        match (self.component_ty(effects), access_ty) {
+            (None, TypedResourceIndex::Host(_)) => Ok(self.rep.get(effects)),
             (None, expected) => bail!(ResourceTypeMismatch {
                 expected: *expected,
                 found: "host resource",
             }),
             (Some(ty), TypedResourceIndex::Component { ty: expected, .. }) => {
                 if ty == *expected {
-                    Ok(self.rep.get(store))
+                    Ok(self.rep.get(effects))
                 } else {
                     bail!(ResourceTypeMismatch {
                         expected: *access_ty,
@@ -327,13 +319,13 @@ impl VMStoreContext {
     /// `buf` must stay valid and must not move for as long as this
     /// `VMStoreContext` is used: JIT code reads the pointer without
     /// re-deriving it, and nothing here invalidates it.
-    pub(crate) unsafe fn set_lazy_lenders<'a>(
+    pub(crate) unsafe fn set_lazy_lenders(
         &mut self,
-        store: impl Into<LibcallEffectsRef<'a>>,
+        effects: LibcallEffectsRef,
         buf: NonNull<[VMResourceIndex; LAZY_LENDERS_CAPACITY]>,
     ) {
         self.lazy_lenders
-            .set(store, buf.cast::<VMResourceIndex>().into());
+            .set(effects, buf.cast::<VMResourceIndex>().into());
     }
 }
 
@@ -358,15 +350,14 @@ pub struct InstanceState {
 }
 
 impl InstanceState {
-    /// Creates the state of a new instance in the store whose effects `owner`
-    /// holds.
-    fn new(owner: &LibcallEffectsSlot) -> Self {
+    /// Creates the state of a new instance.
+    fn new() -> Self {
         InstanceState {
             #[cfg(feature = "component-model-async")]
             concurrent_state: ConcurrentInstanceState::default(),
-            handle_table: HandleTable::new(owner),
+            handle_table: HandleTable::new(),
             #[cfg(feature = "component-model-async")]
-            thread_handle_table: ThreadHandleTable::new(owner),
+            thread_handle_table: ThreadHandleTable::new(),
         }
     }
 
@@ -465,9 +456,6 @@ pub struct ComponentInstance {
     /// Self-pointer back to `Store<T>` and its functions.
     store: VMStoreRawPtr,
 
-    /// The libcall effects of the store that owns this instance.
-    libcall_effects: LibcallEffectsSlot,
-
     /// Required by `InstanceLayout`, also required to be the last field (with
     /// repr(C))
     vmctx: OwnedVMContext<VMComponentContext>,
@@ -543,20 +531,6 @@ unsafe impl VmSafe for VMLowering {}
 pub struct VMComponentContext;
 
 impl ComponentInstance {
-    /// `InstanceLayout::vmctx_plus_offset_mut` for this instance's store.
-    ///
-    /// # Safety
-    ///
-    /// See `InstanceLayout::vmctx_plus_offset_raw`.
-    unsafe fn vmctx_plus_offset_mut<T: VmSafe>(
-        self: Pin<&mut Self>,
-        offset: impl Into<u32>,
-    ) -> &mut T {
-        let libcall_effects = self.libcall_effects.clone();
-        // SAFETY: forwarded from this function's own contract.
-        unsafe { InstanceLayout::vmctx_plus_offset_mut(self, &libcall_effects, offset) }
-    }
-
     /// Converts the `vmctx` provided into a `ComponentInstance` and runs the
     /// provided closure with that instance.
     ///
@@ -578,6 +552,7 @@ impl ComponentInstance {
     /// invoked.
     #[inline]
     pub unsafe fn enter_host_from_wasm<R>(
+        effects: LibcallEffectsRef,
         vmctx: NonNull<VMComponentContext>,
         f: impl FnOnce(&mut dyn VMStore, Instance) -> R,
     ) -> R::Abi
@@ -601,7 +576,9 @@ impl ComponentInstance {
         // SAFETY: the safety requirement of `catch_unwind_and_record_trap` is
         // part of our own function's safety contract.
         unsafe {
-            catch_unwind_and_record_trap(store, CallKind::Component, |store| f(store, instance))
+            catch_unwind_and_record_trap(store, effects, CallKind::Component, |store| {
+                f(store, instance)
+            })
         }
     }
 
@@ -657,13 +634,13 @@ impl ComponentInstance {
         resource_types: Arc<TryPrimaryMap<ResourceIndex, ResourceType>>,
         imports: &Arc<PrimaryMap<RuntimeImportIndex, RuntimeImport>>,
         store: NonNull<dyn VMStore>,
-        libcall_effects: &LibcallEffectsSlot,
+        effects: LibcallEffectsRef,
     ) -> Result<OwnedComponentInstance, OutOfMemory> {
         let offsets = VMComponentOffsets::new(HostPtr, component.env_component());
         let num_instances = component.env_component().num_runtime_component_instances;
         let mut instance_states = TryPrimaryMap::with_capacity(num_instances.try_into().unwrap())?;
         for _ in 0..num_instances {
-            instance_states.push(InstanceState::new(libcall_effects))?;
+            instance_states.push(InstanceState::new())?;
         }
 
         let instances = TryPrimaryMap::with_capacity(
@@ -690,11 +667,10 @@ impl ComponentInstance {
             resource_types,
             imports: imports.clone(),
             store: VMStoreRawPtr(store),
-            libcall_effects: libcall_effects.clone(),
             vmctx: OwnedVMContext::new(),
         })?;
         unsafe {
-            ret.get_mut().initialize_vmctx();
+            ret.get_mut().initialize_vmctx(effects);
         }
         Ok(ret)
     }
@@ -706,11 +682,11 @@ impl ComponentInstance {
 
     /// Seed the vmctx array compiled code reads. Only needed at startup:
     /// afterwards `HandleTableInsertion` keeps it current.
-    pub(crate) fn publish_handle_tables(self: Pin<&mut Self>) {
+    pub(crate) fn publish_handle_tables(self: Pin<&mut Self>, effects: LibcallEffectsRef) {
         let (states, _types, published) = self.instance_states_and_published();
         for (instance, state) in states.iter_mut() {
             let i = usize::try_from(instance.as_u32()).unwrap();
-            published[i] = state.handle_table().vmhandletable();
+            published[i] = state.handle_table().vmhandletable(effects);
         }
     }
 
@@ -880,6 +856,7 @@ impl ComponentInstance {
     /// here is never needed prior to it being configured here in the instance.
     pub fn set_runtime_memory(
         mut self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: RuntimeMemoryIndex,
         ptr: NonNull<VMMemoryDefinition>,
         memory: Option<Memory>,
@@ -887,7 +864,7 @@ impl ComponentInstance {
         unsafe {
             self.as_mut().get_unchecked_mut().memories[idx] = memory;
             let offset = self.offsets.memories().at(idx);
-            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMMemoryDefinition>>(offset);
+            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMMemoryDefinition>>(effects, offset);
             debug_assert!((*storage).as_ptr() as usize == INVALID_PTR);
             *storage = ptr.into();
         }
@@ -896,12 +873,13 @@ impl ComponentInstance {
     /// Same as `set_runtime_memory` but for realloc function pointers.
     pub fn set_runtime_realloc(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: RuntimeReallocIndex,
         ptr: NonNull<VMFuncRef>,
     ) {
         unsafe {
             let offset = self.offsets.reallocs().at(idx);
-            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(offset);
+            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(effects, offset);
             debug_assert!((*storage).as_ptr() as usize == INVALID_PTR);
             *storage = ptr.into();
         }
@@ -910,12 +888,13 @@ impl ComponentInstance {
     /// Same as `set_runtime_memory` but for async callback function pointers.
     pub fn set_runtime_callback(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: RuntimeCallbackIndex,
         ptr: NonNull<VMFuncRef>,
     ) {
         unsafe {
             let offset = self.offsets.callbacks().at(idx);
-            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(offset);
+            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(effects, offset);
             debug_assert!((*storage).as_ptr() as usize == INVALID_PTR);
             *storage = ptr.into();
         }
@@ -924,12 +903,13 @@ impl ComponentInstance {
     /// Same as `set_runtime_memory` but for post-return function pointers.
     pub fn set_runtime_post_return(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: RuntimePostReturnIndex,
         ptr: NonNull<VMFuncRef>,
     ) {
         unsafe {
             let offset = self.offsets.post_returns().at(idx);
-            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(offset);
+            let storage = self.vmctx_plus_offset_mut::<VmPtr<VMFuncRef>>(effects, offset);
             debug_assert!((*storage).as_ptr() as usize == INVALID_PTR);
             *storage = ptr.into();
         }
@@ -943,10 +923,15 @@ impl ComponentInstance {
     ///
     /// Note that it should be a property of the component model that the `ptr`
     /// here is never needed prior to it being configured here in the instance.
-    pub fn set_runtime_table(self: Pin<&mut Self>, idx: RuntimeTableIndex, import: VMTableImport) {
+    pub fn set_runtime_table(
+        self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
+        idx: RuntimeTableIndex,
+        import: VMTableImport,
+    ) {
         unsafe {
             let offset = self.offsets.tables().at(idx);
-            let storage = self.vmctx_plus_offset_mut::<VMTableImport>(offset);
+            let storage = self.vmctx_plus_offset_mut::<VMTableImport>(effects, offset);
             debug_assert!((*storage).vmctx.as_ptr() as usize == INVALID_PTR);
             debug_assert!((*storage).from.as_ptr() as usize == INVALID_PTR);
             *storage = import;
@@ -955,20 +940,26 @@ impl ComponentInstance {
 
     /// Configures host runtime lowering information associated with imported f
     /// functions for the `idx` specified.
-    pub fn set_lowering(self: Pin<&mut Self>, idx: LoweredIndex, lowering: VMLowering) {
+    pub fn set_lowering(
+        self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
+        idx: LoweredIndex,
+        lowering: VMLowering,
+    ) {
         unsafe {
             let callee = self.offsets.lowering_callee(idx);
             debug_assert!(*self.vmctx_plus_offset::<usize>(callee) == INVALID_PTR);
             let data = self.offsets.lowering_data(idx);
             debug_assert!(*self.vmctx_plus_offset::<usize>(data) == INVALID_PTR);
             let offset = self.offsets.lowerings().at(idx);
-            *self.vmctx_plus_offset_mut(offset) = lowering;
+            *self.vmctx_plus_offset_mut(effects, offset) = lowering;
         }
     }
 
     /// Same as `set_lowering` but for the resource.drop functions.
     pub fn set_trampoline(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: TrampolineIndex,
         wasm_call: NonNull<VMWasmCallFunction>,
         array_call: NonNull<VMArrayCallFunction>,
@@ -978,7 +969,7 @@ impl ComponentInstance {
             let offset = self.offsets.trampoline_func_refs().at(idx);
             debug_assert!(*self.vmctx_plus_offset::<usize>(offset) == INVALID_PTR);
             let vmctx = VMOpaqueContext::from_vmcomponent(self.vmctx());
-            *self.vmctx_plus_offset_mut(offset) = VMFuncRef {
+            *self.vmctx_plus_offset_mut(effects, offset) = VMFuncRef {
                 wasm_call: Some(wasm_call.into()),
                 array_call: array_call.into(),
                 type_index,
@@ -990,6 +981,7 @@ impl ComponentInstance {
     /// Same as `set_trampoline` but for intrinsic functions.
     pub fn set_intrinsic(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         intrinsic: UnsafeIntrinsic,
         wasm_call: NonNull<VMWasmCallFunction>,
         array_call: NonNull<VMArrayCallFunction>,
@@ -999,7 +991,7 @@ impl ComponentInstance {
             let offset = self.offsets.intrinsic_func_refs().at(intrinsic);
             debug_assert!(*self.vmctx_plus_offset::<usize>(offset) == INVALID_PTR);
             let vmctx = VMOpaqueContext::from_vmcomponent(self.vmctx());
-            *self.vmctx_plus_offset_mut(offset) = VMFuncRef {
+            *self.vmctx_plus_offset_mut(effects, offset) = VMFuncRef {
                 wasm_call: Some(wasm_call.into()),
                 array_call: array_call.into(),
                 type_index,
@@ -1014,13 +1006,14 @@ impl ComponentInstance {
     /// component during the instantiation process.
     pub fn set_resource_destructor(
         self: Pin<&mut Self>,
+        effects: LibcallEffectsRef,
         idx: ResourceIndex,
         dtor: Option<NonNull<VMFuncRef>>,
     ) {
         unsafe {
             let offset = self.offsets.resource_destructors().at(idx);
             debug_assert!(*self.vmctx_plus_offset::<usize>(offset) == INVALID_PTR);
-            *self.vmctx_plus_offset_mut(offset) = dtor.map(VmPtr::from);
+            *self.vmctx_plus_offset_mut(effects, offset) = dtor.map(VmPtr::from);
         }
     }
 
@@ -1036,12 +1029,12 @@ impl ComponentInstance {
         }
     }
 
-    unsafe fn initialize_vmctx(mut self: Pin<&mut Self>) {
+    unsafe fn initialize_vmctx(mut self: Pin<&mut Self>, effects: LibcallEffectsRef) {
         let offset = u32::from(self.offsets.ptr.vmcomponent().magic());
         // SAFETY: it's safe to write the magic value during initialization and
         // this is also the right type of value to write.
         unsafe {
-            *self.as_mut().vmctx_plus_offset_mut(offset) = VMCOMPONENT_MAGIC;
+            *self.as_mut().vmctx_plus_offset_mut(effects, offset) = VMCOMPONENT_MAGIC;
         }
 
         // Initialize the built-in functions
@@ -1052,18 +1045,18 @@ impl ComponentInstance {
         let ptr = BUILTINS.expose_provenance();
         let offset = u32::from(self.offsets.ptr.vmcomponent().builtins());
         unsafe {
-            *self.as_mut().vmctx_plus_offset_mut(offset) = VmPtr::from(ptr);
+            *self.as_mut().vmctx_plus_offset_mut(effects, offset) = VmPtr::from(ptr);
         }
 
         // SAFETY: it's safe to initialize the vmctx in this function and this
         // is also the right type of value to store in the vmctx.
         let offset = u32::from(self.offsets.ptr.vmcomponent().store_context());
         unsafe {
-            *self.as_mut().vmctx_plus_offset_mut(offset) =
+            *self.as_mut().vmctx_plus_offset_mut(effects, offset) =
                 VmPtr::from(self.store.0.as_ref().vm_store_context_ptr());
         }
 
-        self.as_mut().publish_handle_tables();
+        self.as_mut().publish_handle_tables(effects);
 
         for i in 0..self.offsets.num_runtime_component_instances {
             let i = RuntimeComponentInstanceIndex::from_u32(i);
@@ -1089,12 +1082,12 @@ impl ComponentInstance {
                 let offset = self.offsets.lowering_callee(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
                 let offset = self.offsets.lowering_data(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_trampolines {
@@ -1102,7 +1095,7 @@ impl ComponentInstance {
                 let offset = self.offsets.trampoline_func_refs().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_unsafe_intrinsics {
@@ -1110,7 +1103,7 @@ impl ComponentInstance {
                 let offset = self.offsets.intrinsic_func_refs().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_runtime_memories {
@@ -1118,7 +1111,7 @@ impl ComponentInstance {
                 let offset = self.offsets.memories().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_runtime_reallocs {
@@ -1126,7 +1119,7 @@ impl ComponentInstance {
                 let offset = self.offsets.reallocs().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_runtime_callbacks {
@@ -1134,7 +1127,7 @@ impl ComponentInstance {
                 let offset = self.offsets.callbacks().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_runtime_post_returns {
@@ -1142,7 +1135,7 @@ impl ComponentInstance {
                 let offset = self.offsets.post_returns().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_resources {
@@ -1150,7 +1143,7 @@ impl ComponentInstance {
                 let offset = self.offsets.resource_destructors().at(i);
                 // SAFETY: see above
                 unsafe {
-                    *self.as_mut().vmctx_plus_offset_mut(offset) = INVALID_PTR;
+                    *self.as_mut().vmctx_plus_offset_mut(effects, offset) = INVALID_PTR;
                 }
             }
             for i in 0..self.offsets.num_runtime_tables {
@@ -1160,9 +1153,11 @@ impl ComponentInstance {
                 #[allow(clippy::cast_possible_truncation, reason = "known to not overflow")]
                 unsafe {
                     *self.as_mut().vmctx_plus_offset_mut::<usize>(
+                        effects,
                         offset + offset_of!(VMTableImport, from) as u32,
                     ) = INVALID_PTR;
                     *self.as_mut().vmctx_plus_offset_mut::<usize>(
+                        effects,
                         offset + offset_of!(VMTableImport, vmctx) as u32,
                     ) = INVALID_PTR;
                 }
@@ -1237,6 +1232,7 @@ impl ComponentInstance {
     /// of its slots pointer current.
     pub fn handle_table_insertion<'a>(
         self: Pin<&'a mut Self>,
+        effects: LibcallEffectsRef,
         instance: RuntimeComponentInstanceIndex,
         counter: &'a mut HandleCounter,
     ) -> HandleTableInsertion<'a> {
@@ -1244,9 +1240,11 @@ impl ComponentInstance {
         // SAFETY: `published[instance]` is where compiled code reads
         // `instance`'s handle table.
         unsafe {
-            states[instance]
-                .handle_table()
-                .insert(counter, &mut published[instance.as_u32() as usize])
+            states[instance].handle_table().insert(
+                effects,
+                counter,
+                &mut published[instance.as_u32() as usize],
+            )
         }
     }
 
@@ -1455,8 +1453,13 @@ impl InstanceFlags {
     }
 
     #[inline]
-    pub unsafe fn set_may_leave(&mut self, store: &mut StoreOpaque, val: bool) {
-        libcall_effects::deny(&*store, "writing `may_leave`");
+    pub unsafe fn set_may_leave(
+        &mut self,
+        store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
+        val: bool,
+    ) {
+        libcall_effects::deny(effects, "writing `may_leave`");
         unsafe {
             self.as_raw().as_mut().set_i32(val as i32);
         }
