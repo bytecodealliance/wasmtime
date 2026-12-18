@@ -234,9 +234,21 @@ impl Masm for MacroAssembler {
     }
 
     fn prepare_for_exception_handler(&mut self, target_offset: SPOffset) -> Result<Reg> {
-        self.asm.mov_rr(rbp(), writable!(rsp()), OperandSize::S64);
+        let offset = target_offset.as_u32();
+        // Update RSP directly to the handler's frame offset without first
+        // resetting it to RBP, so the live frame is never exposed below SP.
+        if offset == 0 {
+            self.asm.mov_rr(rbp(), writable!(rsp()), OperandSize::S64);
+        } else {
+            let neg_offset = i32::try_from(-i64::from(offset))?;
+            self.asm.lea(
+                &Address::offset_i32(rbp(), neg_offset),
+                writable!(rsp()),
+                OperandSize::S64,
+            );
+        }
         self.sp_offset = 0;
-        self.reserve_stack(target_offset.as_u32())?;
+        self.increment_sp(offset);
         Ok(regs::rax())
     }
 

@@ -24,14 +24,14 @@
 ;;       movk    x17, #0x20
 ;;       add     x16, x16, x17
 ;;       cmp     sp, x16
-;;       b.lo    #0x2bc
+;;       b.lo    #0x2b0
 ;;   2c: mov     x9, x0
 ;;       sub     x28, x28, #0x10
 ;;       mov     sp, x28
 ;;       stur    x0, [x28, #8]
 ;;       stur    x1, [x28]
 ;;       mov     x0, x9
-;;       bl      #0x47c
+;;       bl      #0x470
 ;;       ├─╼ exception frame offset: SP = FP - 0x20
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x8], handler=0x148
 ;;   48: ldur    x9, [x28, #8]
@@ -50,7 +50,7 @@
 ;;       ldur    w2, [x28, #8]
 ;;       mov     x3, #0x28
 ;;       mov     x4, #8
-;;       bl      #0x42c
+;;       bl      #0x420
 ;;       ├─╼ exception frame offset: SP = FP - 0x30
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x18], handler=0x148
 ;;   8c: add     x28, x28, #0xc
@@ -82,7 +82,7 @@
 ;;       mov     x16, x1
 ;;       add     x16, x16, #0x10
 ;;       cmp     x16, x4, uxtx
-;;       b.hi    #0x2c0
+;;       b.hi    #0x2b4
 ;;  104: mov     x5, x3
 ;;       add     x5, x5, x1, uxtx
 ;;       ldur    x6, [x5, #8]
@@ -96,16 +96,13 @@
 ;;       mov     sp, x28
 ;;       mov     x0, x9
 ;;       ldur    w1, [x28, #0xc]
-;;       bl      #0x4ac
+;;       bl      #0x4a0
 ;;       ├─╼ exception frame offset: SP = FP - 0x30
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x18], handler=0x148
 ;;  13c: add     x28, x28, #0x10
 ;;       mov     sp, x28
 ;;       ldur    x9, [x28, #8]
-;;       mov     x28, x29
-;;       sub     x28, x28, #0x10
-;;       mov     sp, x28
-;;       sub     x28, x28, #0x10
+;;       sub     x28, x29, #0x20
 ;;       mov     sp, x28
 ;;       ldur    x9, [x28, #8]
 ;;       ldur    x1, [x9, #8]
@@ -114,8 +111,8 @@
 ;;       mov     x16, x0
 ;;       add     x16, x16, #0x28
 ;;       cmp     x16, x2, uxtx
-;;       b.hi    #0x2c4
-;;  17c: mov     x2, x1
+;;       b.hi    #0x2b8
+;;  170: mov     x2, x1
 ;;       add     x2, x2, x0, uxtx
 ;;       ldur    w1, [x2, #0x20]
 ;;       sub     x28, x28, #8
@@ -129,28 +126,28 @@
 ;;       stur    w1, [x28]
 ;;       ldur    w0, [x28]
 ;;       tst     w0, w0
-;;       b.eq    #0x268
-;;       b       #0x1bc
-;;  1bc: mov     w16, w0
+;;       b.eq    #0x25c
+;;       b       #0x1b0
+;;  1b0: mov     w16, w0
 ;;       and     w16, w16, #1
 ;;       tst     w16, w16
-;;       b.ne    #0x268
-;;       b       #0x1d0
-;;  1d0: ldur    x1, [x9, #8]
+;;       b.ne    #0x25c
+;;       b       #0x1c4
+;;  1c4: ldur    x1, [x9, #8]
 ;;       ldur    x2, [x1, #0x20]
 ;;       ldur    x1, [x1, #0x18]
 ;;       mov     x16, x0
 ;;       add     x16, x16, #0x14
 ;;       cmp     x16, x2, uxtx
-;;       b.hi    #0x2c8
-;;  1ec: mov     x2, x1
+;;       b.hi    #0x2bc
+;;  1e0: mov     x2, x1
 ;;       add     x2, x2, x0, uxtx
 ;;       ldur    w16, [x2]
 ;;       and     w16, w16, #2
 ;;       tst     w16, w16
-;;       b.ne    #0x268
-;;       b       #0x208
-;;  208: ldur    x3, [x9, #0x20]
+;;       b.ne    #0x25c
+;;       b       #0x1fc
+;;  1fc: ldur    x3, [x9, #0x20]
 ;;       ldur    w16, [x3]
 ;;       stur    w16, [x2, #0x10]
 ;;       ldur    w16, [x2]
@@ -166,14 +163,14 @@
 ;;       ldur    w16, [x3, #8]
 ;;       add     w16, w16, w16, uxtx
 ;;       cmp     w4, w16, uxtx
-;;       b.lo    #0x268
+;;       b.lo    #0x25c
+;;       b       #0x244
+;;  244: cmp     w4, #0x400
+;;       b.lo    #0x25c
 ;;       b       #0x250
-;;  250: cmp     w4, #0x400
-;;       b.lo    #0x268
-;;       b       #0x25c
-;;  25c: mov     x0, x9
-;;       bl      #0x500
-;;  264: ldur    x9, [x28, #0x18]
+;;  250: mov     x0, x9
+;;       bl      #0x4f4
+;;  258: ldur    x9, [x28, #0x18]
 ;;       ╰─╼ stack_map: frame_size=48, frame_offsets=[0, 4]
 ;;       ldur    w0, [x28]
 ;;       add     x28, x28, #4
@@ -196,7 +193,7 @@
 ;;       ldr     x28, [sp], #0x10
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
+;;  2b0: udf     #0xc11f
+;;  2b4: udf     #0xc11f
+;;  2b8: udf     #0xc11f
 ;;  2bc: udf     #0xc11f
-;;  2c0: udf     #0xc11f
-;;  2c4: udf     #0xc11f
-;;  2c8: udf     #0xc11f

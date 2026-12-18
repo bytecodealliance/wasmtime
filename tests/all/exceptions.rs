@@ -663,3 +663,47 @@ fn store_pending_exnref_has_write_barrier(config: &mut Config) -> wasmtime::Resu
 
     Ok(())
 }
+
+#[wasmtime_test(wasm_features(exceptions))]
+#[cfg_attr(miri, ignore)]
+fn catch_in_large_frame(config: &mut Config) -> Result<()> {
+    let engine = Engine::new(config)?;
+    let mut store = Store::new(&engine, ());
+
+    // Enough locals to exceed both x64 disp8 (> 128 B) and aarch64 Imm12
+    // (> 4095 B) frame-offset encodings in exception landing pads.
+    let locals = " i64".repeat(520);
+    let wat = format!(
+        r#"
+        (module
+          (tag $e (param i32))
+
+          (func $throw (param i32)
+            (throw $e (local.get 0)))
+
+          (func (export "catch_large") (result i64 i64 i32)
+            (local{locals})
+            (local $caught i32)
+            (local.set 0 (i64.const 0x1122334455667788))
+            (local.set 519 (i64.const 0x7766554433221100))
+            (block $handler (result i32)
+              (try_table (catch $e $handler)
+                (call $throw (i32.const 42)))
+              (unreachable))
+            (local.set $caught)
+            (local.get 0)
+            (local.get 519)
+            (local.get $caught))
+        )
+        "#
+    );
+
+    let module = Module::new(&engine, &wat)?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let catch_large = instance.get_typed_func::<(), (i64, i64, i32)>(&mut store, "catch_large")?;
+    let (first, last, caught) = catch_large.call(&mut store, ())?;
+    assert_eq!(first, 0x1122334455667788);
+    assert_eq!(last, 0x7766554433221100);
+    assert_eq!(caught, 42);
+    Ok(())
+}
