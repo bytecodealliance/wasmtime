@@ -1,0 +1,183 @@
+test compile
+set opt_level=speed
+target aarch64
+
+function %sadd_brif_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+  v2, v3 = sadd_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i32 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: adds $(=w[0-9]+)
+; nextln: b.vs
+
+function %sadd_brif_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = sadd_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i64 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: adds $(=x[0-9]+)
+; nextln: b.vs
+
+function %sadd_flag_unused(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = sadd_overflow v0, v1
+  return v2
+}
+
+; check: add x0, x0, x1
+; nextln: ret
+
+function %sadd_flag_materialized(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+  v3, v4 = sadd_overflow v0, v1
+  v5 = uextend.i64 v4
+  v6 = iadd v5, v2
+  brif v4, block1, block2
+
+block1:
+  v7 = iadd v3, v6
+  return v7
+
+block2:
+  v8 = iconst.i64 2
+  return v8
+}
+
+; check: cset
+; check: b.vs
+
+function %ssub_brif_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+  v2, v3 = ssub_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i32 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: subs $(=w[0-9]+)
+; nextln: b.vs
+
+function %ssub_brif_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = ssub_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i64 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: subs $(=x[0-9]+)
+; nextln: b.vs
+
+function %ssub_flag_unused(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = ssub_overflow v0, v1
+  return v2
+}
+
+; check: sub x0, x0, x1
+; nextln: ret
+
+function %ssub_flag_materialized(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+  v3, v4 = ssub_overflow v0, v1
+  v5 = uextend.i64 v4
+  v6 = iadd v5, v2
+  brif v4, block1, block2
+
+block1:
+  v7 = iadd v3, v6
+  return v7
+
+block2:
+  v8 = iconst.i64 2
+  return v8
+}
+
+; check: cset
+; check: b.vs
+
+function %usub_brif_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+  v2, v3 = usub_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i32 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: subs $(=w[0-9]+)
+; nextln: b.lo
+
+function %usub_brif_i64(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = usub_overflow v0, v1
+  brif v3, block1, block2
+
+block1:
+  v4 = iconst.i64 2
+  return v4
+
+block2:
+  return v2
+}
+
+; check: subs $(=x[0-9]+)
+; nextln: b.lo
+
+function %usub_flag_unused(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+  v2, v3 = usub_overflow v0, v1
+  return v2
+}
+
+; check: sub x0, x0, x1
+; nextln: ret
+
+function %usub_flag_materialized(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+  v3, v4 = usub_overflow v0, v1
+  v5 = uextend.i64 v4
+  v6 = iadd v5, v2
+  brif v4, block1, block2
+
+block1:
+  v7 = iadd v3, v6
+  return v7
+
+block2:
+  v8 = iconst.i64 2
+  return v8
+}
+
+; check: cset
+; check: b.lo
