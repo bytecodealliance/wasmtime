@@ -70,6 +70,22 @@ pub async fn default_send_request(
 ///
 /// [`rustls-platform-verifier`]: https://docs.rs/rustls-platform-verifier
 pub async fn default_send_request_with_tls_config(
+    req: Request<impl Body<Data = Bytes, Error = Error> + Send + 'static>,
+    options: Option<RequestOptions>,
+    tls_config: Arc<rustls::ClientConfig>,
+) -> Result<
+    (
+        Response<impl Body<Data = Bytes, Error = Error>>,
+        impl Future<Output = Result<(), Error>> + Send,
+    ),
+    Error,
+> {
+    // Run on the Tokio runtime owned by `wasmtime-wasi`, so that this works
+    // when the caller's thread has no runtime entered (e.g. the C API).
+    wasmtime_wasi::runtime::spawn(send_request(req, options, tls_config)).await
+}
+
+async fn send_request(
     mut req: Request<impl Body<Data = Bytes, Error = Error> + Send + 'static>,
     options: Option<RequestOptions>,
     tls_config: Arc<rustls::ClientConfig>,
