@@ -133,8 +133,8 @@ impl Shift {
 }
 
 /// `<op>{s} rd, rn, #imm` -- data processing (immediate). A32 encoding A1,
-/// T32 encoding T1 (modified immediate) of ADD/SUB/AND/.../MOV/MVN/CMP
-/// (immediate); T32 `ADD`/`SUB` without `S` fall back to the 12-bit plain
+/// T32 modified-immediate encodings (T1: AND/BIC/ORR/MVN/EOR/TEQ/TST/CMN/ADC/SBC,
+/// T2: MOV/CMP/RSB, T3: ADD/SUB); T32 `ADD`/`SUB` without `S` fall back to the 12-bit plain
 /// immediate encoding T4 (`ADDW`/`SUBW`) when `imm` is not a modified immediate
 /// but is below 4096.
 ///
@@ -187,8 +187,8 @@ impl DpImm {
             | imm12
     }
 
-    /// ARMv7-M / ARMv7-A encoding T1 (modified immediate), or T4
-    /// (`ADDW`/`SUBW`, plain 12-bit immediate).
+    /// ARMv7-M / ARMv7-A modified-immediate encoding (T1, T2 or T3 depending on
+    /// the operation, see above), or T4 (`ADDW`/`SUBW`, plain 12-bit immediate).
     fn t1(&self) -> Thumb {
         let split = |imm12: u32| ((imm12 >> 11) & 1, (imm12 >> 8) & 7, imm12 & 0xff);
         if let Some(imm12) = encode_thumb_modified_imm(self.imm) {
@@ -258,7 +258,8 @@ impl DpReg {
         self.op == DpOp::Mov && !self.s && self.shift == Shift::NONE
     }
 
-    /// ARMv7-M / ARMv7-A encoding T2 (shifted register, 32-bit); a plain
+    /// ARMv7-M / ARMv7-A shifted-register encoding (32-bit; T1, T2 or T3
+    /// depending on the operation); a plain
     /// `mov rd, rm` uses the 16-bit MOV (register) encoding T1 instead, as the
     /// wide form is unpredictable with `sp` operands.
     fn t2(&self) -> Thumb {

@@ -44,7 +44,7 @@ impl Extend {
     }
 }
 impl Extend {
-    /// encoding T2 (rotation 0).
+    /// encoding T2 (SXTB, SXTH, UXTB, UXTH) / T1 (SXTB16, UXTB16), rotation 0.
     fn t2(&self) -> Thumb {
         let hw1 = match self.op {
             ExtOp::Sxtb => 0xfa4f,

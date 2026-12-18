@@ -51,7 +51,7 @@ impl BitUnary {
     }
 }
 impl BitUnary {
-    /// encoding T1 (CLZ) / T2 (REV, REV16, RBIT, REVSH); `rm` appears
+    /// encoding T1 (CLZ, RBIT) / T2 (REV, REV16, REVSH); `rm` appears
     /// in both register fields.
     fn t1(&self) -> Thumb {
         let (hw1, op2) = match self.op {
