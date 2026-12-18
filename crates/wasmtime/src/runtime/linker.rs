@@ -554,6 +554,34 @@ impl<T> Linker<T> {
         self.func_insert(module, name, func.into_func(&self.engine)?)
     }
 
+    /// Creates a [`Func::wrap_with_type`]-style function named in this linker.
+    ///
+    /// For more information see [`Linker::func_wrap`] and
+    /// [`Func::wrap_with_type`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `func`'s Rust signature is not compatible with
+    /// `ty`, or for the same reasons as [`Linker::func_wrap`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with the same engine
+    /// as this linker.
+    pub fn func_wrap_with_type<Params, Args>(
+        &mut self,
+        module: &str,
+        name: &str,
+        ty: FuncType,
+        func: impl IntoFunc<T, Params, Args>,
+    ) -> Result<&mut Self>
+    where
+        T: 'static,
+    {
+        let func = func.into_func_with_type(&self.engine, ty)?;
+        self.func_insert(module, name, func)
+    }
+
     /// Asynchronous analog of [`Linker::func_wrap`].
     #[cfg(feature = "async")]
     pub fn func_wrap_async<F, Params: crate::WasmTyList, Args: crate::WasmRet>(
@@ -570,6 +598,38 @@ impl<T> Linker<T> {
         T: Send + 'static,
     {
         self.func_insert(module, name, HostFunc::wrap_async(&self.engine, func)?)
+    }
+
+    /// Asynchronous analog of [`Linker::func_wrap_with_type`].
+    ///
+    /// For more information see [`Func::wrap_async_with_type`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `func`'s Rust signature is not compatible with
+    /// `ty`, or for the same reasons as [`Linker::func_wrap`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with the same engine
+    /// as this linker.
+    #[cfg(feature = "async")]
+    pub fn func_wrap_async_with_type<F, Params: crate::WasmTyList, Args: crate::WasmRet>(
+        &mut self,
+        module: &str,
+        name: &str,
+        ty: FuncType,
+        func: F,
+    ) -> Result<&mut Self>
+    where
+        F: for<'a> Fn(Caller<'a, T>, Params) -> Box<dyn Future<Output = Args> + Send + 'a>
+            + Send
+            + Sync
+            + 'static,
+        T: Send + 'static,
+    {
+        let func = HostFunc::wrap_async_with_type(&self.engine, ty, func)?;
+        self.func_insert(module, name, func)
     }
 
     /// Convenience wrapper to define an entire [`Instance`] in this linker.

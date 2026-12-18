@@ -516,7 +516,7 @@ unsafe impl WasmTy for Option<NoFunc> {
             // `(ref null nofunc) <: (ref null $f)` for all function types `$f`.
             Ok(())
         } else {
-            bail!("argument type mismatch: expected non-nullable (ref {ty}), found null reference")
+            bail!("type mismatch: expected non-nullable (ref {ty}), found null reference")
         }
     }
 
@@ -552,7 +552,7 @@ unsafe impl WasmTy for Func {
     ) -> Result<()> {
         let expected = expected.unwrap_concrete_func();
         self.ensure_matches_ty(store, expected)
-            .context("argument type mismatch for reference to concrete type")
+            .context("type mismatch for reference to concrete type")
     }
 
     #[inline]
@@ -598,13 +598,11 @@ unsafe impl WasmTy for Option<Func> {
         if let Some(f) = self {
             let expected = expected.unwrap_concrete_func();
             f.ensure_matches_ty(store, expected)
-                .context("argument type mismatch for reference to concrete type")
+                .context("type mismatch for reference to concrete type")
         } else if nullable {
             Ok(())
         } else {
-            bail!(
-                "argument type mismatch: expected non-nullable (ref {expected}), found null reference"
-            )
+            bail!("type mismatch: expected non-nullable (ref {expected}), found null reference")
         }
     }
 
@@ -752,7 +750,8 @@ macro_rules! impl_wasm_params {
                         let ref_ty = param_ty.unwrap_ref();
                         let heap_ty = ref_ty.heap_type();
                         if heap_ty.is_concrete() {
-                            $t.dynamic_concrete_type_check(_store, ref_ty.is_nullable(), heap_ty)?;
+                            $t.dynamic_concrete_type_check(_store, ref_ty.is_nullable(), heap_ty)
+                                .context("argument type mismatch")?;
                         }
                     }
 

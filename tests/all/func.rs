@@ -1,3 +1,4 @@
+use crate::ErrorExt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
@@ -1702,7 +1703,8 @@ fn typed_concrete_param(config: &mut Config) -> wasmtime::Result<()> {
          `Option<Func>`, it was not an instance of `(ref null $t)`",
     );
     let e = format!("{e:?}");
-    assert!(e.contains("argument type mismatch for reference to concrete type"));
+    assert!(e.contains("argument type mismatch"));
+    assert!(e.contains("type mismatch for reference to concrete type"));
     assert!(e.contains(
         "type mismatch: expected (type (func)), \
          found (type (func (param (ref null (concrete func VMSharedTypeIndex(0))))))"
@@ -1716,7 +1718,8 @@ fn typed_concrete_param(config: &mut Config) -> wasmtime::Result<()> {
          `Func`, it was not an instance of `(ref null $t)`",
     );
     let e = format!("{e:?}");
-    assert!(e.contains("argument type mismatch for reference to concrete type"));
+    assert!(e.contains("argument type mismatch"));
+    assert!(e.contains("type mismatch for reference to concrete type"));
     assert!(e.contains(
         "type mismatch: expected (type (func)), \
          found (type (func (param (ref null (concrete func VMSharedTypeIndex(0))))))"
@@ -2406,6 +2409,280 @@ fn wasm_to_host_trampolines_and_subtyping(config: &mut Config) -> Result<()> {
 
     let f = instance.get_typed_func::<(), ()>(&mut store, "f")?;
     f.call(&mut store, ())?;
+
+    Ok(())
+}
+
+fn nth_import_func_ty(module: &Module, n: usize) -> FuncType {
+    module.imports().nth(n).unwrap().ty().unwrap_func().clone()
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wrap_with_type_concrete_param() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let module = Module::new(
+        store.engine(),
+        r#"
+            (module
+                (type $string (array i8))
+                (import "host" "strlen" (func $strlen (param (ref $string)) (result i32)))
+                (data $d "hello")
+                (func (export "run") (result i32)
+                    (call $strlen (array.new_data $string $d (i32.const 0) (i32.const 5)))
+                )
+            )
+        "#,
+    )?;
+
+    // `Linker::func_wrap` infers `(func (param (ref array)) (result i32))`,
+    // which does not match the import.
+    let mut linker = Linker::new(store.engine());
+    linker.func_wrap(
+        "host",
+        "strlen",
+        |_: Caller<'_, ()>, _: Rooted<ArrayRef>| 0_u32,
+    )?;
+    let err = linker.instantiate(&mut store, &module).unwrap_err();
+    err.assert_contains("types incompatible");
+
+    let mut linker = Linker::new(store.engine());
+    linker.func_wrap_with_type(
+        "host",
+        "strlen",
+        nth_import_func_ty(&module, 0),
+        |caller: Caller<'_, ()>, s: Rooted<ArrayRef>| s.len(&caller),
+    )?;
+    let instance = linker.instantiate(&mut store, &module)?;
+    let run = instance.get_typed_func::<(), u32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, ())?, 5);
+
+    // Closures without a `Caller` and parameters that are a strict supertype
+    // also work.
+    let mut linker = Linker::new(store.engine());
+    linker.func_wrap_with_type(
+        "host",
+        "strlen",
+        nth_import_func_ty(&module, 0),
+        |s: Option<Rooted<AnyRef>>| -> u32 {
+            assert!(s.is_some());
+            42
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, &module)?;
+    let run = instance.get_typed_func::<(), u32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, ())?, 42);
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wrap_with_type_concrete_result() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let module = Module::new(
+        store.engine(),
+        r#"
+            (module
+                (type $string (array i8))
+                (import "host" "make" (func $make (param i32) (result (ref $string))))
+                (func (export "run") (param i32) (result i32)
+                    (array.len (call $make (local.get 0)))
+                )
+            )
+        "#,
+    )?;
+
+    let string_ty = ArrayType::new(
+        store.engine(),
+        FieldType::new(Mutability::Const, StorageType::I8),
+    )?;
+    let other_ty = ArrayType::new(
+        store.engine(),
+        FieldType::new(Mutability::Var, StorageType::I8),
+    )?;
+
+    let make = Func::wrap_with_type(
+        &mut store,
+        nth_import_func_ty(&module, 0),
+        move |mut caller: Caller<'_, ()>, which: i32| -> Result<Option<Rooted<ArrayRef>>> {
+            match which {
+                0 => {
+                    let pre = ArrayRefPre::new(&mut caller, string_ty.clone())?;
+                    Ok(Some(ArrayRef::new(&mut caller, &pre, &Val::I32(0), 3)?))
+                }
+                1 => {
+                    let pre = ArrayRefPre::new(&mut caller, other_ty.clone())?;
+                    Ok(Some(ArrayRef::new(&mut caller, &pre, &Val::I32(0), 3)?))
+                }
+                _ => Ok(None),
+            }
+        },
+    )?;
+    assert!(FuncType::eq(
+        &make.ty(&store),
+        &nth_import_func_ty(&module, 0)
+    ));
+
+    let instance = Instance::new(&mut store, &module, &[make.into()])?;
+    let run = instance.get_typed_func::<i32, u32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, 0)?, 3);
+
+    // Results that do not match the concrete type are dynamically rejected.
+    let err = run.call(&mut store, 1).unwrap_err();
+    err.assert_contains("host function attempted to return an incompatible value");
+    assert!(!format!("{err:?}").contains("argument"), "{err:?}");
+    let err = run.call(&mut store, 2).unwrap_err();
+    err.assert_contains("host function attempted to return an incompatible value");
+    assert!(!format!("{err:?}").contains("argument"), "{err:?}");
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wrap_with_type_concrete_func_result() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let module = Module::new(
+        store.engine(),
+        r#"
+            (module
+                (type $f (func (result i32)))
+                (import "host" "get" (func $get (param i32) (result (ref $f))))
+                (func (export "run") (param i32) (result i32)
+                    (call_ref $f (call $get (local.get 0)))
+                )
+            )
+        "#,
+    )?;
+
+    let good = Func::wrap(&mut store, || 7_i32);
+    let bad = Func::wrap(&mut store, || 7_i64);
+    let get = Func::wrap_with_type(
+        &mut store,
+        nth_import_func_ty(&module, 0),
+        move |which: i32| if which == 0 { good } else { bad },
+    )?;
+
+    let instance = Instance::new(&mut store, &module, &[get.into()])?;
+    let run = instance.get_typed_func::<i32, i32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, 0)?, 7);
+    let err = run.call(&mut store, 1).unwrap_err();
+    err.assert_contains("host function attempted to return an incompatible value");
+    assert!(!format!("{err:?}").contains("argument"), "{err:?}");
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wrap_with_type_subtype() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let engine = store.engine().clone();
+
+    let sup = FuncType::with_finality_and_supertype(
+        &engine,
+        Finality::NonFinal,
+        None,
+        [ValType::I32],
+        [],
+    )?;
+    let sub = FuncType::with_finality_and_supertype(
+        &engine,
+        Finality::Final,
+        Some(&sup),
+        [ValType::I32],
+        [],
+    )?;
+
+    let f = Func::wrap_with_type(&mut store, sub.clone(), |_: i32| {})?;
+    assert!(FuncType::eq(&f.ty(&store), &sub));
+    assert!(f.matches_ty(&store, &sup));
+
+    // A plain `Func::wrap` gets a fresh, final type with no supertype.
+    let g = Func::wrap(&mut store, |_: i32| {});
+    assert!(!g.matches_ty(&store, &sup));
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn wrap_with_type_typecheck_errors() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let engine = store.engine().clone();
+
+    let string_ty = ArrayType::new(&engine, FieldType::new(Mutability::Const, StorageType::I8))?;
+    let string = |nullable| {
+        ValType::Ref(RefType::new(
+            nullable,
+            HeapType::ConcreteArray(string_ty.clone()),
+        ))
+    };
+
+    let ty = |params: Vec<ValType>, results: Vec<ValType>| FuncType::new(&engine, params, results);
+
+    // Wrong parameter type.
+    let err =
+        Func::wrap_with_type(&mut store, ty(vec![ValType::I64], vec![]), |_: i32| {}).unwrap_err();
+    err.assert_contains("host function parameters are incompatible with the given type");
+
+    // Wrong number of parameters.
+    let err = Func::wrap_with_type(
+        &mut store,
+        ty(vec![ValType::I32, ValType::I32], vec![]),
+        |_: i32| {},
+    )
+    .unwrap_err();
+    err.assert_contains("host function parameters are incompatible with the given type");
+
+    // Wrong number of results.
+    let err = Func::wrap_with_type(&mut store, ty(vec![], vec![ValType::I32]), || {}).unwrap_err();
+    err.assert_contains("host function results are incompatible with the given type");
+
+    // Nullable parameters must be received as `Option`s.
+    let err = Func::wrap_with_type(
+        &mut store,
+        ty(vec![string(true)], vec![]),
+        |_: Rooted<ArrayRef>| {},
+    )
+    .unwrap_err();
+    err.assert_contains("host function parameters are incompatible with the given type");
+    Func::wrap_with_type(
+        &mut store,
+        ty(vec![string(true)], vec![]),
+        |_: Option<Rooted<ArrayRef>>| {},
+    )?;
+
+    // Parameters must be a supertype of the declared type, not a subtype.
+    let err = Func::wrap_with_type(
+        &mut store,
+        ty(vec![ValType::ANYREF], vec![]),
+        |_: Option<Rooted<ArrayRef>>| {},
+    )
+    .unwrap_err();
+    err.assert_contains("host function parameters are incompatible with the given type");
+
+    // Concrete results must be in the same type hierarchy.
+    let err = Func::wrap_with_type(
+        &mut store,
+        ty(vec![], vec![string(false)]),
+        || -> Option<Func> { None },
+    )
+    .unwrap_err();
+    err.assert_contains("host function results are incompatible with the given type");
+
+    // Abstract results are checked statically.
+    let err = Func::wrap_with_type(
+        &mut store,
+        ty(
+            vec![],
+            vec![ValType::Ref(RefType::new(false, HeapType::Array))],
+        ),
+        || -> Option<Rooted<ArrayRef>> { None },
+    )
+    .unwrap_err();
+    err.assert_contains("host function results are incompatible with the given type");
 
     Ok(())
 }

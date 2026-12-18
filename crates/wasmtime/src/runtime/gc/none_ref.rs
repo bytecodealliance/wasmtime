@@ -147,7 +147,7 @@ unsafe impl WasmTy for Option<NoneRef> {
             // for concrete function references or such here.
             Ok(())
         } else {
-            bail!("argument type mismatch: expected non-nullable (ref {ty}), found null reference")
+            bail!("type mismatch: expected non-nullable (ref {ty}), found null reference")
         }
     }
 

@@ -241,7 +241,7 @@ unsafe impl WasmTy for I31 {
     ) -> Result<()> {
         // The only concrete types in the `any` hierarchy are struct and array
         // types, and an `i31` is never an instance of either.
-        bail!("argument type mismatch: expected (ref {actual}), found (ref i31)")
+        bail!("type mismatch: expected (ref {actual}), found (ref i31)")
     }
 
     fn store(self, _store: &mut AutoAssertNoGc<'_>, ptr: &mut MaybeUninit<ValRaw>) -> Result<()> {
@@ -281,7 +281,7 @@ unsafe impl WasmTy for Option<I31> {
             None => {
                 ensure!(
                     nullable,
-                    "argument type mismatch: expected non-nullable (ref {actual}), found null reference"
+                    "type mismatch: expected non-nullable (ref {actual}), found null reference"
                 );
                 Ok(())
             }
