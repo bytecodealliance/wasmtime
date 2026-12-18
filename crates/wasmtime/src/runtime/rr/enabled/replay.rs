@@ -5,6 +5,7 @@
 //! beneath a host function. Activations may complete in any order.
 
 use super::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::{AsContext, Extern, Instance, StoreContext, Val};
 use alloc::collections::BTreeMap;
 use core::task::Poll;
@@ -129,7 +130,7 @@ impl Replayer {
         // Recordings made with it replay without it.
         ensure!(!tunables.consume_fuel, "replay does not support fuel");
         let trampolines = Trampolines::new(engine)?;
-        let mut store = Store::try_new(engine, ())?;
+        let mut store = Store::try_new_(LibcallEffectsRef::ALL, engine, ())?;
         store.as_context_mut().0.rr.session = Some(try_new::<Box<_>>(Session {
             objects: Objects::default(),
             mode: Mode::Replaying(Replaying {
@@ -144,7 +145,10 @@ impl Replayer {
         // `Store::epoch_deadline_async_yield_and_update(1)`.
         #[cfg(target_has_atomic = "64")]
         if tunables.epoch_interruption {
-            store.as_context_mut().0.set_epoch_deadline(1);
+            store
+                .as_context_mut()
+                .0
+                .set_epoch_deadline(LibcallEffectsRef::ALL, 1);
         }
         Ok(Replayer {
             store,
@@ -201,7 +205,7 @@ impl Replayer {
                     return Poll::Ready(Ok(ReplayStop::Finished));
                 }
                 let offset = self.replaying().offset;
-                if let Err(e) = self.step() {
+                if let Err(e) = self.step(LibcallEffectsRef::ALL) {
                     let e = e.context(AtRecord(offset));
                     return Poll::Ready(Err(e));
                 }
@@ -259,7 +263,7 @@ impl Replayer {
     }
 
     /// Replays one record.
-    fn step(&mut self) -> Result<()> {
+    fn step(&mut self, effects: LibcallEffectsRef) -> Result<()> {
         ensure!(!self.failed, "replay cannot continue after it failed");
         self.failed = true;
         if let Some(paused) = self.paused.take() {
@@ -268,7 +272,7 @@ impl Replayer {
                 .iter()
                 .position(|a| a.call == paused)
                 .ok_or_else(|| format_err!("unknown activation"))?;
-            self.resume(index, None)?;
+            self.resume(effects, index, None)?;
             self.failed = false;
             return Ok(());
         }
@@ -278,7 +282,7 @@ impl Replayer {
         let mut reader = Reader::at(&trace.bytes, self.replaying().offset);
         let (tag, mut body) = reader.record()?;
         self.replaying().offset = reader.position();
-        self.replay_record(tag, &mut body)?;
+        self.replay_record(effects, tag, &mut body)?;
         if tag == Tag::End {
             reader.end()?;
         }
@@ -295,7 +299,12 @@ impl Replayer {
         }
     }
 
-    fn replay_record(&mut self, tag: Tag, body: &mut Reader<'_>) -> Result<()> {
+    fn replay_record(
+        &mut self,
+        effects: LibcallEffectsRef,
+        tag: Tag,
+        body: &mut Reader<'_>,
+    ) -> Result<()> {
         ensure!(
             self.pending_startup.is_none()
                 || matches!(tag, Tag::EnterWasm | Tag::MemoryWrite | Tag::GlobalWrite),
@@ -307,25 +316,25 @@ impl Replayer {
             self.require_idle()?;
         }
         match tag {
-            Tag::EnterWasm => self.enter_wasm(body),
+            Tag::EnterWasm => self.enter_wasm(effects, body),
             Tag::EnterHost => self.enter_host(body),
-            Tag::LeaveHost => self.leave_host(body),
-            Tag::LeaveWasm => self.leave_wasm(body),
+            Tag::LeaveHost => self.leave_host(effects, body),
+            Tag::LeaveWasm => self.leave_wasm(effects, body),
             Tag::Host => self.init().host(body),
             Tag::Module => self.init().module(body),
             Tag::Global => self.init().global(body),
-            Tag::Memory => self.init().memory(body),
-            Tag::Table => self.init().table(body),
+            Tag::Memory => self.init().memory(effects, body),
+            Tag::Table => self.init().table(effects, body),
             Tag::Instance => {
                 // Allocating the instance may collect garbage.
                 self.publish_parked(None)?;
-                let (instance, startup) = self.init().instance(body)?;
+                let (instance, startup) = self.init().instance(effects, body)?;
                 self.instances.push(instance)?;
                 self.pending_startup = startup;
                 Ok(())
             }
             Tag::MemoryWrite => self.memory_write(body),
-            Tag::MemoryResize => self.memory_resize(body),
+            Tag::MemoryResize => self.memory_resize(effects, body),
             Tag::GlobalWrite => self.global_write(body),
             Tag::Output => self.output(body),
             // The guest code that grows reads these records itself (see
@@ -344,7 +353,7 @@ impl Replayer {
     }
 
     /// Starts a recorded call into Wasm.
-    fn enter_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn enter_wasm(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
         let func: FuncId = body.decode()?;
         let call: RecordedCall = body.decode()?;
         ensure!(
@@ -370,7 +379,7 @@ impl Replayer {
         self.activations.reserve(1)?;
         let activation = Activation::new(store, &self.trampolines, func, call, &args)?;
         self.activations.push(activation)?;
-        self.resume(self.activations.len() - 1, None)
+        self.resume(effects, self.activations.len() - 1, None)
     }
 
     /// Checks a guest's call to a host function.
@@ -412,7 +421,7 @@ impl Replayer {
     }
 
     /// Returns from a host call with the recorded results.
-    fn leave_host(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn leave_host(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
         let call: RecordedCall = body.decode()?;
         let index = self
             .activations
@@ -432,11 +441,11 @@ impl Replayer {
             }
             Err(e) => Some(e),
         };
-        self.resume(index, pending)
+        self.resume(effects, index, pending)
     }
 
     /// Checks how a call into Wasm returned.
-    fn leave_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn leave_wasm(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
         let Some(Observed::Complete { activation, result }) = self.observed.take() else {
             bail!("the guest diverged from the trace: it should have returned");
         };
@@ -464,7 +473,7 @@ impl Replayer {
             }
         );
         let activation = self.activations.swap_remove(index);
-        activation.dispose(self.store.as_context_mut().0);
+        activation.dispose(self.store.as_context_mut().0, effects);
         Ok(())
     }
 
@@ -502,7 +511,7 @@ impl Replayer {
     }
 
     /// Replays a memory's growth by the host.
-    fn memory_resize(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn memory_resize(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
         let memory = self.memory(body.decode()?)?;
         let new_size = body.u64()?;
         body.end()?;
@@ -512,7 +521,7 @@ impl Replayer {
             .checked_sub(old_size)
             .filter(|delta| delta % page_size == 0)
             .ok_or_else(|| format_err!("invalid memory size in trace"))?;
-        memory.grow(&mut self.store, delta / page_size)?;
+        memory.grow_(&mut self.store, effects, delta / page_size)?;
         Ok(())
     }
 
@@ -530,7 +539,12 @@ impl Replayer {
 
     /// Runs the activation at `index`, which is new, parked at a host call, or
     /// stopped, until its next yield; see [`Activation::resume`].
-    fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
+    fn resume(
+        &mut self,
+        effects: LibcallEffectsRef,
+        index: usize,
+        pending: Option<Error>,
+    ) -> Result<()> {
         self.publish_parked(Some(index))?;
         // Drop any exception that the most recent call into Wasm
         // threw to the host, so that `Replayer::pending_exception`
@@ -541,7 +555,7 @@ impl Replayer {
 
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
-        let yielded = activation.resume(store, pending)?;
+        let yielded = activation.resume(store, effects, pending)?;
         // Failures from code that ran on the activation and could not return
         // them.
         if let Some(e) = store.rr_session().failure.take() {
@@ -596,13 +610,13 @@ impl StoreOpaque {
     /// so that `Replayer::run` yields to the async executor, and continues at
     /// the next epoch.
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
+    pub(crate) fn rr_replay_epoch(&mut self, effects: LibcallEffectsRef) -> Option<u64> {
         if !self.rr.replaying() {
             return None;
         }
-        activation::request_stop(self);
-        self.set_epoch_deadline(1);
-        Some(self.get_epoch_deadline())
+        activation::request_stop(self, effects);
+        self.set_epoch_deadline(effects, 1);
+        Some(self.get_epoch_deadline(effects))
     }
 }
 
@@ -624,7 +638,7 @@ impl AsContext for Replayer {
 impl Drop for Replayer {
     fn drop(&mut self) {
         while let Some(activation) = self.activations.pop() {
-            activation.dispose(self.store.as_context_mut().0);
+            activation.dispose(self.store.as_context_mut().0, LibcallEffectsRef::ALL);
         }
     }
 }

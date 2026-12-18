@@ -4,6 +4,7 @@ use crate::component::matching::InstanceType;
 use crate::component::resources::host::{HostResource, HostResourceType};
 use crate::component::{ComponentType, Lift, Lower, ResourceAny, ResourceType};
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use core::fmt;
 use core::mem::MaybeUninit;
 use wasmtime_environ::component::{CanonicalAbiInfo, InterfaceType};
@@ -134,12 +135,22 @@ impl ResourceDynamic {
     ///
     /// [`Resource::try_from_resource_any`]: crate::component::Resource::try_from_resource_any
     pub fn try_from_resource_any(resource: ResourceAny, store: impl AsContextMut) -> Result<Self> {
-        Ok(ResourceDynamic(resource.try_into_host_resource(store)?))
+        Self::try_from_resource_any_(resource, store, LibcallEffectsRef::ALL)
+    }
+
+    pub(crate) fn try_from_resource_any_(
+        resource: ResourceAny,
+        store: impl AsContextMut,
+        effects: LibcallEffectsRef,
+    ) -> Result<Self> {
+        Ok(ResourceDynamic(
+            resource.try_into_host_resource(store, effects)?,
+        ))
     }
 
     /// See [`ResourceAny::try_from_resource`]
     pub fn try_into_resource_any(self, store: impl AsContextMut) -> Result<ResourceAny> {
-        self.0.try_into_resource_any(store)
+        self.0.try_into_resource_any(store, LibcallEffectsRef::ALL)
     }
 }
 

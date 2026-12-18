@@ -1,5 +1,6 @@
 use crate::module::ModuleRegistry;
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::{self, VMStore};
 use crate::store::StoreOpaque;
 use crate::{Engine, StoreContext, StoreContextMut};
@@ -22,13 +23,13 @@ pub struct StoreData {
 }
 
 impl StoreData {
-    pub fn new(engine: &Engine, libcall_effects: &vm::LibcallEffectsSlot) -> Result<StoreData> {
+    pub fn new(engine: &Engine) -> Result<StoreData> {
         #[cfg(not(feature = "component-model"))]
-        let _ = (engine, libcall_effects);
+        let _ = engine;
         Ok(StoreData {
             id: StoreId::allocate(),
             #[cfg(feature = "component-model")]
-            components: crate::component::ComponentStoreData::new(engine, libcall_effects)?,
+            components: crate::component::ComponentStoreData::new(engine)?,
         })
     }
 
@@ -36,11 +37,11 @@ impl StoreData {
         self.id
     }
 
-    pub fn run_manual_drop_routines<T>(store: StoreContextMut<T>) {
+    pub fn run_manual_drop_routines<T>(store: StoreContextMut<T>, effects: LibcallEffectsRef) {
         #[cfg(feature = "component-model")]
-        crate::component::ComponentStoreData::run_manual_drop_routines(store);
+        crate::component::ComponentStoreData::run_manual_drop_routines(store, effects);
         #[cfg(not(feature = "component-model"))]
-        let _ = store;
+        let _ = (store, effects);
     }
 
     pub fn decrement_allocator_resources(&mut self, allocator: &dyn vm::InstanceAllocator) {
@@ -59,15 +60,17 @@ impl StoreData {
     /// use.
     pub unsafe fn publish_to_vm_store_context(
         &mut self,
+        effects: vm::LibcallEffectsRef,
         vm_store_context: &mut vm::VMStoreContext,
     ) {
         // SAFETY: forwarded from this function's own contract.
         #[cfg(feature = "component-model")]
         unsafe {
-            self.components.publish_lazy_lenders(vm_store_context);
+            self.components
+                .publish_lazy_lenders(effects, vm_store_context);
         }
         #[cfg(not(feature = "component-model"))]
-        let _ = vm_store_context;
+        let _ = (effects, vm_store_context);
     }
 }
 

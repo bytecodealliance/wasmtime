@@ -1,6 +1,7 @@
 //! Working with GC `struct` objects.
 #![cfg(feature = "gc")]
 
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::VMGcRef;
 use crate::store::{Asyncness, StoreId};
 #[cfg(feature = "async")]
@@ -253,9 +254,10 @@ impl StructRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque()?;
+            .validate_sync_resource_limiter_and_store_opaque(LibcallEffectsRef::ALL)?;
         vm::assert_ready(Self::_new_async(
             store,
+            LibcallEffectsRef::ALL,
             limiter.as_mut(),
             allocator,
             fields,
@@ -295,12 +297,24 @@ impl StructRef {
         allocator: &StructRefPre,
         fields: &[Val],
     ) -> Result<Rooted<StructRef>> {
-        let (mut limiter, store) = store.as_context_mut().0.resource_limiter_and_store_opaque();
-        Self::_new_async(store, limiter.as_mut(), allocator, fields, Asyncness::Yes).await
+        let (mut limiter, store) = store
+            .as_context_mut()
+            .0
+            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
+        Self::_new_async(
+            store,
+            LibcallEffectsRef::ALL,
+            limiter.as_mut(),
+            allocator,
+            fields,
+            Asyncness::Yes,
+        )
+        .await
     }
 
     pub(crate) async fn _new_async(
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         allocator: &StructRefPre,
         fields: &[Val],
@@ -310,7 +324,7 @@ impl StructRef {
         store.rr.reject("host allocation of GC objects")?;
         Self::type_check_fields(store, allocator, fields)?;
         store
-            .retry_after_gc_async(limiter, (), asyncness, |store, ()| {
+            .retry_after_gc_async(effects, limiter, (), asyncness, |store, ()| {
                 Self::new_unchecked(store, allocator, fields)
             })
             .await

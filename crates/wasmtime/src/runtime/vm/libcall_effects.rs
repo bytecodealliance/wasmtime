@@ -2,15 +2,11 @@
 //!
 //! Compiled code trusts a libcall's declared `LibcallEffects` when optimizing
 //! memory accesses around calls to it, so a libcall that accesses a field it
-//! did not declare can cause a miscompile. To catch that in tests, each store
-//! has a `LibcallEffectsSlot` holding the declared effects of the libcall
-//! running on it, if any. A libcall installs its effects there while its body
-//! runs, not including the store's call hooks around it.
-//!
-//! Each access of a `#[checked]` `VM*` type's field, which is wrapped in
-//! `Checked`, names the store that owns the field and is checked against that
-//! store's effects. Code that uses some other store from within a libcall,
-//! such as an embedder's logger, is therefore unaffected.
+//! did not declare can cause a miscompile. To catch that in tests, each libcall
+//! passes its declared effects, as a `LibcallEffectsRef`, down to every access
+//! of a `#[checked]` `VM*` type's field, which is wrapped in `Checked`, and to
+//! every operation whose effects no declaration can describe. Code outside of
+//! libcalls passes `LibcallEffectsRef::ALL`.
 //!
 //! The checks only exist with `debug_assertions`; otherwise everything here is
 //! a no-op.
@@ -21,180 +17,83 @@ use core::fmt;
 use core::marker::PhantomData;
 use wasmtime_environ::{LibcallEffects, VmField};
 
-#[cfg(debug_assertions)]
-use {
-    crate::prelude::*,
-    alloc::sync::Arc,
-    core::sync::atomic::{AtomicPtr, Ordering::Relaxed},
-};
-
-/// A store's current libcall effects: those of the libcall running on it, or
-/// `LibcallEffects::ALL` if there is none.
+/// The declared effects of the libcall, if any, that an operation is
+/// performed on behalf of.
 ///
-/// Clones share the same effects.
-#[derive(Clone)]
-pub struct LibcallEffectsSlot {
-    /// Always a `&'static LibcallEffects`. A lock here could allocate when
-    /// first used, which must not happen outside of fallible creation.
+/// This is a zero-sized type without `debug_assertions`.
+#[derive(Clone, Copy)]
+pub struct LibcallEffectsRef {
     #[cfg(debug_assertions)]
-    current: Arc<AtomicPtr<LibcallEffects>>,
+    effects: &'static LibcallEffects,
 }
 
-impl LibcallEffectsSlot {
-    /// Create a slot holding `LibcallEffects::ALL`.
-    pub fn new() -> Result<Self, crate::error::OutOfMemory> {
-        Ok(LibcallEffectsSlot {
-            #[cfg(debug_assertions)]
-            current: try_new::<Arc<_>>(AtomicPtr::new(
-                core::ptr::from_ref(&LibcallEffects::ALL).cast_mut(),
-            ))?,
-        })
-    }
-
-    #[cfg(debug_assertions)]
-    fn get(&self) -> &'static LibcallEffects {
-        // SAFETY: `current` only ever holds pointers made from
-        // `&'static LibcallEffects`, and nothing writes through them.
-        unsafe { &*self.current.load(Relaxed) }
-    }
-
-    #[cfg(debug_assertions)]
-    #[cfg_attr(
-        not(feature = "component-model"),
-        allow(dead_code, reason = "only component libcalls declare their effects")
-    )]
-    fn replace(&self, effects: &'static LibcallEffects) -> &'static LibcallEffects {
-        let prev = self
-            .current
-            .swap(core::ptr::from_ref(effects).cast_mut(), Relaxed);
-        // SAFETY: as in `get`.
-        unsafe { &*prev }
-    }
-}
-
-impl fmt::Debug for LibcallEffectsSlot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut s = f.debug_struct("LibcallEffectsSlot");
+impl LibcallEffectsRef {
+    /// The effects of code that is not running on behalf of a libcall with
+    /// restricted effects.
+    pub const ALL: Self = LibcallEffectsRef {
         #[cfg(debug_assertions)]
-        s.field("current", &self.get());
+        effects: &LibcallEffects::ALL,
+    };
+}
+
+impl From<&'static LibcallEffects> for LibcallEffectsRef {
+    #[inline]
+    fn from(effects: &'static LibcallEffects) -> Self {
+        #[cfg(not(debug_assertions))]
+        let _ = effects;
+        LibcallEffectsRef {
+            #[cfg(debug_assertions)]
+            effects,
+        }
+    }
+}
+
+impl fmt::Debug for LibcallEffectsRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut s = f.debug_struct("LibcallEffectsRef");
+        #[cfg(debug_assertions)]
+        s.field("effects", self.effects);
         s.finish_non_exhaustive()
     }
 }
 
-/// A borrowed handle to the `LibcallEffectsSlot` of the store that owns a
-/// checked field or performs a denied operation.
-///
-/// This is what the checks take, via `Into`, so that callers can pass a
-/// store, such as a `&StoreOpaque`, directly.
-#[derive(Clone, Copy)]
-pub struct LibcallEffectsRef<'a> {
-    #[cfg(debug_assertions)]
-    slot: &'a LibcallEffectsSlot,
-    #[cfg(not(debug_assertions))]
-    slot: PhantomData<&'a LibcallEffectsSlot>,
-}
-
-impl<'a> From<&'a LibcallEffectsSlot> for LibcallEffectsRef<'a> {
-    #[inline]
-    fn from(slot: &'a LibcallEffectsSlot) -> Self {
-        #[cfg(not(debug_assertions))]
-        let _ = slot;
-        LibcallEffectsRef {
-            #[cfg(debug_assertions)]
-            slot,
-            #[cfg(not(debug_assertions))]
-            slot: PhantomData,
-        }
-    }
-}
-
-/// Installs a libcall's declared effects in its store's slot for as long as
-/// it is alive, and restores the previous ones when dropped.
-#[must_use]
-#[cfg_attr(
-    not(feature = "component-model"),
-    allow(dead_code, reason = "only component libcalls declare their effects")
-)]
-pub struct LibcallEffectsGuard {
-    #[cfg(debug_assertions)]
-    slot: LibcallEffectsSlot,
-    #[cfg(debug_assertions)]
-    prev: &'static LibcallEffects,
-}
-
-#[cfg_attr(
-    not(feature = "component-model"),
-    allow(dead_code, reason = "only component libcalls declare their effects")
-)]
-impl LibcallEffectsGuard {
-    /// Install `effects` as the declared effects of the libcall running on
-    /// `slot`'s store.
-    #[inline]
-    pub fn new(slot: &LibcallEffectsSlot, effects: &'static LibcallEffects) -> Self {
-        #[cfg(debug_assertions)]
-        {
-            LibcallEffectsGuard {
-                slot: slot.clone(),
-                prev: slot.replace(effects),
-            }
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            let _ = (slot, effects);
-            LibcallEffectsGuard {}
-        }
-    }
-}
-
-impl Drop for LibcallEffectsGuard {
-    #[inline]
-    fn drop(&mut self) {
-        #[cfg(debug_assertions)]
-        self.slot.replace(self.prev);
-    }
-}
-
-/// Assert that the libcall running on `store`, if any, may read `field`.
+/// Assert that `effects` may read `field`.
 #[inline]
-pub fn check_read<'a>(store: impl Into<LibcallEffectsRef<'a>>, field: VmField) {
-    let store = store.into();
+pub fn check_read(effects: LibcallEffectsRef, field: VmField) {
     #[cfg(debug_assertions)]
     assert!(
-        store.slot.get().may_read(field),
+        effects.effects.may_read(field),
         "libcall read `{field:?}`, which is not in its declared reads",
     );
     #[cfg(not(debug_assertions))]
-    let _ = (store, field);
+    let _ = (effects, field);
 }
 
-/// Assert that the libcall running on `store`, if any, may write `field`.
+/// Assert that `effects` may write `field`.
 #[inline]
-pub fn check_write<'a>(store: impl Into<LibcallEffectsRef<'a>>, field: VmField) {
-    let store = store.into();
+pub fn check_write(effects: LibcallEffectsRef, field: VmField) {
     #[cfg(debug_assertions)]
     assert!(
-        store.slot.get().may_write(field),
+        effects.effects.may_write(field),
         "libcall wrote `{field:?}`, which is not in its declared writes",
     );
     #[cfg(not(debug_assertions))]
-    let _ = (store, field);
+    let _ = (effects, field);
 }
 
-/// Assert that the libcall running on `store`, if any, may read and write
-/// anything.
+/// Assert that `effects` may read and write anything.
 ///
 /// For operations whose effects no declaration can describe, such as running
 /// Wasm.
 #[inline]
-pub fn deny<'a>(store: impl Into<LibcallEffectsRef<'a>>, what: &str) {
-    let store = store.into();
+pub fn deny(effects: LibcallEffectsRef, what: &str) {
     #[cfg(debug_assertions)]
     assert!(
-        store.slot.get().is_all(),
+        effects.effects.is_all(),
         "{what} in a libcall with restricted declared effects",
     );
     #[cfg(not(debug_assertions))]
-    let _ = (store, what);
+    let _ = (effects, what);
 }
 
 /// Names the field of a `#[checked]` `VM*` type that a `Checked` holds.
@@ -276,7 +175,7 @@ impl_plain_checked_storage! {
 }
 
 /// A field of a `#[checked]` `VM*` type, whose accesses are checked against
-/// the declared effects of the libcall running on the field's store.
+/// the declared effects of the libcall, if any, that accesses it.
 ///
 /// `S` is how the field is stored and `F` names it. This has the same layout as
 /// `S`, so code that must not create references, such as signal handlers, may
@@ -290,41 +189,36 @@ pub struct Checked<S, F> {
 impl<S: CheckedStorage, F: CheckedFieldName> Checked<S, F> {
     /// Create a field holding `value`.
     ///
-    /// This counts as a write by `store`, since the new field is presumably
+    /// This counts as a write, since the new field is presumably
     /// about to be stored where compiled code can see it.
     #[inline]
-    pub fn new<'a>(store: impl Into<LibcallEffectsRef<'a>>, value: S::Value) -> Self {
-        check_write(store, F::FIELD);
+    pub fn new(effects: LibcallEffectsRef, value: S::Value) -> Self {
+        check_write(effects, F::FIELD);
         Checked {
             storage: S::new(value),
             field: PhantomData,
         }
     }
 
-    /// Read this field, which `store` owns.
+    /// Read this field.
     #[inline]
-    pub fn get<'a>(&self, store: impl Into<LibcallEffectsRef<'a>>) -> S::Value {
-        check_read(store, F::FIELD);
+    pub fn get(&self, effects: LibcallEffectsRef) -> S::Value {
+        check_read(effects, F::FIELD);
         self.storage.get()
     }
 
-    /// Write this field, which `store` owns.
+    /// Write this field.
     #[inline]
-    pub fn set<'a>(&mut self, store: impl Into<LibcallEffectsRef<'a>>, value: S::Value) {
-        check_write(store, F::FIELD);
+    pub fn set(&mut self, effects: LibcallEffectsRef, value: S::Value) {
+        check_write(effects, F::FIELD);
         self.storage.set(value);
     }
 
-    /// Write this field, which `store` owns, returning its old value.
+    /// Write this field, returning its old value.
     #[inline]
-    pub fn replace<'a>(
-        &mut self,
-        store: impl Into<LibcallEffectsRef<'a>>,
-        value: S::Value,
-    ) -> S::Value {
-        let store = store.into();
-        let old = self.get(store);
-        self.set(store, value);
+    pub fn replace(&mut self, effects: LibcallEffectsRef, value: S::Value) -> S::Value {
+        let old = self.get(effects);
+        self.set(effects, value);
         old
     }
 }
@@ -381,24 +275,24 @@ where
 pub struct CheckedAggregate<T>(T);
 
 impl<T> CheckedAggregate<T> {
-    /// Create an aggregate field holding `value`, for `store`.
+    /// Create an aggregate field holding `value`.
     #[inline]
-    pub fn new<'a>(store: impl Into<LibcallEffectsRef<'a>>, value: T) -> Self {
-        deny(store, "creating an aggregate field");
+    pub fn new(effects: LibcallEffectsRef, value: T) -> Self {
+        deny(effects, "creating an aggregate field");
         CheckedAggregate(value)
     }
 
-    /// Borrow this aggregate, which `store` owns.
+    /// Borrow this aggregate.
     #[inline]
-    pub fn get_ref<'a>(&self, store: impl Into<LibcallEffectsRef<'a>>) -> &T {
-        deny(store, "reading an aggregate field");
+    pub fn get_ref(&self, effects: LibcallEffectsRef) -> &T {
+        deny(effects, "reading an aggregate field");
         &self.0
     }
 
-    /// Mutably borrow this aggregate, which `store` owns.
+    /// Mutably borrow this aggregate.
     #[inline]
-    pub fn get_mut<'a>(&mut self, store: impl Into<LibcallEffectsRef<'a>>) -> &mut T {
-        deny(store, "writing an aggregate field");
+    pub fn get_mut(&mut self, effects: LibcallEffectsRef) -> &mut T {
+        deny(effects, "writing an aggregate field");
         &mut self.0
     }
 
@@ -430,106 +324,48 @@ mod tests {
         writes: Some(&[PARENT]),
     };
 
-    fn slot() -> LibcallEffectsSlot {
-        LibcallEffectsSlot::new().unwrap()
+    fn only_parent() -> LibcallEffectsRef {
+        (&ONLY_PARENT).into()
     }
 
     #[test]
-    fn unrestricted_outside_libcalls() {
-        let a = slot();
-        check_read(&a, OTHER);
-        check_write(&a, OTHER);
+    fn unrestricted() {
+        check_read(LibcallEffectsRef::ALL, OTHER);
+        check_write(LibcallEffectsRef::ALL, OTHER);
+        deny(LibcallEffectsRef::ALL, "nothing");
     }
 
     #[test]
     fn declared_accesses_are_allowed() {
-        let a = slot();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        check_read(&a, PARENT);
-        check_write(&a, PARENT);
+        check_read(only_parent(), PARENT);
+        check_write(only_parent(), PARENT);
     }
 
     #[test]
     #[should_panic(expected = "which is not in its declared reads")]
     fn undeclared_read() {
-        let a = slot();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        check_read(&a, OTHER);
+        check_read(only_parent(), OTHER);
     }
 
     #[test]
     #[should_panic(expected = "which is not in its declared writes")]
     fn undeclared_write() {
-        let a = slot();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        check_write(&a, OTHER);
-    }
-
-    #[test]
-    fn deny_outside_libcalls() {
-        deny(&slot(), "nothing");
+        check_write(only_parent(), OTHER);
     }
 
     #[test]
     #[should_panic(expected = "running Wasm in a libcall with restricted declared effects")]
     fn deny_in_restricted_libcall() {
-        let a = slot();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        deny(&a, "running Wasm");
+        deny(only_parent(), "running Wasm");
     }
 
     #[test]
-    fn guards_nest() {
-        let a = slot();
-        {
-            let _outer = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-            {
-                let _inner = LibcallEffectsGuard::new(&a, &LibcallEffects::ALL);
-                check_write(&a, OTHER);
-            }
-            assert!(std::panic::catch_unwind(|| check_write(&a, OTHER)).is_err());
-        }
-        check_write(&a, OTHER);
-    }
-
-    #[test]
-    fn clones_share_effects() {
-        let a = slot();
-        let a2 = a.clone();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        assert!(std::panic::catch_unwind(|| check_write(&a2, OTHER)).is_err());
-    }
-
-    #[test]
-    fn other_stores_are_unrestricted() {
-        let a = slot();
-        let b = slot();
-        let _guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        check_read(&b, OTHER);
-        check_write(&b, OTHER);
-        deny(&b, "running Wasm");
-        let mut field = Checked::<u32, OtherField>::new(&b, 0);
-        field.set(&b, 1);
-        assert_eq!(field.replace(&b, 2), 1);
-        assert_eq!(field.get(&b), 2);
-        CheckedAggregate::new(&b, ()).get_mut(&b);
-
-        // The restricted store is still checked.
-        assert!(std::panic::catch_unwind(|| check_write(&a, OTHER)).is_err());
-        assert!(std::panic::catch_unwind(|| deny(&a, "running Wasm")).is_err());
-    }
-
-    #[test]
-    fn guards_on_different_stores_are_independent() {
-        let a = slot();
-        let b = slot();
-        let _a_guard = LibcallEffectsGuard::new(&a, &ONLY_PARENT);
-        {
-            let _b_guard = LibcallEffectsGuard::new(&b, &ONLY_PARENT);
-            assert!(std::panic::catch_unwind(|| check_write(&b, OTHER)).is_err());
-        }
-        check_write(&b, OTHER);
-        assert!(std::panic::catch_unwind(|| check_write(&a, OTHER)).is_err());
+    fn checked_fields() {
+        let mut field = Checked::<u32, OtherField>::new(LibcallEffectsRef::ALL, 0);
+        field.set(LibcallEffectsRef::ALL, 1);
+        assert_eq!(field.replace(LibcallEffectsRef::ALL, 2), 1);
+        assert_eq!(field.get(LibcallEffectsRef::ALL), 2);
+        assert!(std::panic::catch_unwind(|| field.get(only_parent())).is_err());
     }
 
     struct OtherField;

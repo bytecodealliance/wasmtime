@@ -2,6 +2,7 @@
 
 use super::AnyRef;
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::{self, VMGcRef};
 use crate::store::Asyncness;
 #[cfg(feature = "async")]
@@ -220,9 +221,10 @@ impl ExternRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque()?;
+            .validate_sync_resource_limiter_and_store_opaque(LibcallEffectsRef::ALL)?;
         vm::assert_ready(Self::_new_async(
             store,
+            LibcallEffectsRef::ALL,
             limiter.as_mut(),
             value,
             Asyncness::No,
@@ -309,12 +311,23 @@ impl ExternRef {
     where
         T: 'static + Any + Send + Sync,
     {
-        let (mut limiter, store) = store.as_context_mut().0.resource_limiter_and_store_opaque();
-        Self::_new_async(store, limiter.as_mut(), value, Asyncness::Yes).await
+        let (mut limiter, store) = store
+            .as_context_mut()
+            .0
+            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
+        Self::_new_async(
+            store,
+            LibcallEffectsRef::ALL,
+            limiter.as_mut(),
+            value,
+            Asyncness::Yes,
+        )
+        .await
     }
 
     pub(crate) async fn _new_async<T>(
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         value: T,
         asyncness: Asyncness,
@@ -329,7 +342,7 @@ impl ExternRef {
         let value: Box<dyn Any + Send + Sync> = try_new::<Box<T>>(value)?;
 
         let gc_ref = store
-            .retry_after_gc_async(limiter, value, asyncness, |store, value| {
+            .retry_after_gc_async(effects, limiter, value, asyncness, |store, value| {
                 store
                     .require_gc_store_mut()?
                     .alloc_externref(value)

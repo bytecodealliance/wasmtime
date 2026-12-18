@@ -1,5 +1,6 @@
 #![doc(hidden)]
 
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::{Instance, VMContext};
 use core::ptr::NonNull;
 use wasmtime_environ::{EntityRef, MemoryIndex};
@@ -18,16 +19,20 @@ pub unsafe extern "C" fn resolve_vmctx_memory_ptr(p: *const u32) -> *const u8 {
             VMCTX_AND_MEMORY.0 != NonNull::dangling(),
             "must call `__vmctx->set()` before resolving Wasm pointers"
         );
-        Instance::enter_host_from_wasm(VMCTX_AND_MEMORY.0, |store, instance| {
-            let handle = store.instance_mut(instance);
-            assert!(
-                VMCTX_AND_MEMORY.1 < handle.env_module().memories.len(),
-                "memory index for debugger is out of bounds"
-            );
-            let index = MemoryIndex::new(VMCTX_AND_MEMORY.1);
-            let mem = handle.get_memory(index);
-            mem.base.as_ptr().add(ptr as usize)
-        })
+        Instance::enter_host_from_wasm(
+            LibcallEffectsRef::ALL,
+            VMCTX_AND_MEMORY.0,
+            |store, instance| {
+                let handle = store.instance_mut(instance);
+                assert!(
+                    VMCTX_AND_MEMORY.1 < handle.env_module().memories.len(),
+                    "memory index for debugger is out of bounds"
+                );
+                let index = MemoryIndex::new(VMCTX_AND_MEMORY.1);
+                let mem = handle.get_memory(index);
+                mem.base.as_ptr().add(ptr as usize)
+            },
+        )
     }
 }
 

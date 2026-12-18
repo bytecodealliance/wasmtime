@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::VMFuncRef;
 use crate::store::{AutoAssertNoGc, InstanceId, StoreOpaque};
 use crate::{AsContextMut, Engine, Func, Memory, Store, Val, ValRaw};
@@ -350,11 +351,11 @@ impl<T: 'static> Store<T> {
             mode: Mode::Recording(recording),
             failure: None,
         })?;
-        let mut this = Store::try_new(engine, data)?;
+        let mut this = Store::try_new_(LibcallEffectsRef::ALL, engine, data)?;
         let store = this.as_context_mut().0;
         store.rr.session = Some(session);
-        let (cx, fx) = store.vm_store_context_mut_and_effects();
-        cx.recording.set(fx, 1);
+        let cx = store.vm_store_context_mut();
+        cx.recording.set(LibcallEffectsRef::ALL, 1);
         Ok(this)
     }
 
@@ -370,8 +371,8 @@ impl<T: 'static> Store<T> {
         ensure!(store.rr.recording(), "store is not recording");
         let flushed = store.rr_flush();
         let mut session = store.rr.session.take().unwrap();
-        let (cx, fx) = store.vm_store_context_mut_and_effects();
-        cx.recording.set(fx, 0);
+        let cx = store.vm_store_context_mut();
+        cx.recording.set(LibcallEffectsRef::ALL, 0);
         if let Some(e) = session.failure {
             return Err(e);
         }

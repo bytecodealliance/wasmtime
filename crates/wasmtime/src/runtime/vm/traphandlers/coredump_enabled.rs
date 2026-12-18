@@ -31,7 +31,7 @@ impl CallThreadState {
         }
         let bt = unsafe {
             Backtrace::new_with_trap_state(
-                (&self.libcall_effects).into(),
+                self.effects,
                 vm_store_context,
                 self.unwinder,
                 self,

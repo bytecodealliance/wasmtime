@@ -4,6 +4,7 @@ use crate::RootSet;
 use crate::bail_bug;
 use crate::error::{Context, ensure};
 use crate::module::ModuleRegistry;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::store::{
     Asyncness, AutoAssertNoGc, InstanceId, StoreOpaque, StoreResourceLimiter, yield_now,
 };
@@ -65,7 +66,7 @@ impl<T> Store<T> {
     /// configured](Store::limiter_async) in which case [`Store::gc_async`] must
     /// be used instead.
     pub fn gc(&mut self, why: Option<&crate::GcHeapOutOfMemory<()>>) -> Result<()> {
-        StoreContextMut(&mut self.inner).gc(why)
+        StoreContextMut(&mut self.inner).gc_(LibcallEffectsRef::ALL, why)
     }
 
     /// Returns the current capacity of the GC heap in bytes, or 0 if the GC
@@ -101,7 +102,7 @@ impl<T> Store<T> {
     /// * This method was used when the [`Store::gc_heap_grow_async`] method
     ///   must be used instead.
     pub fn gc_heap_grow(&mut self, bytes: u64) -> Result<()> {
-        StoreContextMut(&mut self.inner).gc_heap_grow(bytes)
+        StoreContextMut(&mut self.inner).gc_heap_grow_(LibcallEffectsRef::ALL, bytes)
     }
 
     /// Set an exception as the currently pending exception, and
@@ -172,8 +173,19 @@ impl<'a, T> StoreContextMut<'a, T> {
     ///
     /// Same as [`Store::gc`].
     pub fn gc(&mut self, why: Option<&GcHeapOutOfMemory<()>>) -> Result<()> {
-        let (mut limiter, store) = self.0.validate_sync_resource_limiter_and_store_opaque()?;
+        self.gc_(LibcallEffectsRef::ALL, why)
+    }
+
+    pub(crate) fn gc_(
+        &mut self,
+        effects: LibcallEffectsRef,
+        why: Option<&GcHeapOutOfMemory<()>>,
+    ) -> Result<()> {
+        let (mut limiter, store) = self
+            .0
+            .validate_sync_resource_limiter_and_store_opaque(effects)?;
         vm::assert_ready(store.gc(
+            effects,
             limiter.as_mut(),
             None,
             why.map(|e| e.bytes_needed()),
@@ -186,8 +198,19 @@ impl<'a, T> StoreContextMut<'a, T> {
     ///
     /// For more information, see the documentation of [`Store::gc_heap_grow`].
     pub fn gc_heap_grow(&mut self, bytes: u64) -> Result<()> {
-        let (mut limiter, store) = self.0.validate_sync_resource_limiter_and_store_opaque()?;
-        vm::assert_ready(store.grow_gc_heap(limiter.as_mut(), bytes, crate::store::Asyncness::No))
+        self.gc_heap_grow_(LibcallEffectsRef::ALL, bytes)
+    }
+
+    pub(crate) fn gc_heap_grow_(&mut self, effects: LibcallEffectsRef, bytes: u64) -> Result<()> {
+        let (mut limiter, store) = self
+            .0
+            .validate_sync_resource_limiter_and_store_opaque(effects)?;
+        vm::assert_ready(store.grow_gc_heap(
+            effects,
+            limiter.as_mut(),
+            bytes,
+            crate::store::Asyncness::No,
+        ))
     }
 
     /// Set an exception as the currently pending exception, and
@@ -233,6 +256,7 @@ impl StoreOpaque {
     /// and its new value is returned as well.
     pub(crate) async fn gc(
         &mut self,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         root: Option<VMGcRef>,
         bytes_needed: Option<u64>,
@@ -255,7 +279,7 @@ impl StoreOpaque {
         };
 
         scope
-            .collect_and_maybe_grow_gc_heap(limiter, bytes_needed, asyncness)
+            .collect_and_maybe_grow_gc_heap(effects, limiter, bytes_needed, asyncness)
             .await?;
 
         Ok(root.map(|r| {
@@ -281,12 +305,13 @@ impl StoreOpaque {
     /// maybe grow for a pending allocation of a given size.
     async fn collect_and_maybe_grow_gc_heap(
         &mut self,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         bytes_needed: Option<u64>,
         asyncness: Asyncness,
     ) -> Result<()> {
         log::trace!("collect_and_maybe_grow_gc_heap(bytes_needed = {bytes_needed:#x?})");
-        self.do_gc(asyncness).await?;
+        self.do_gc(effects, asyncness).await?;
         let (allocatable_bytes, last_gc_heap_usage) = self.gc_store.as_ref().map_or((0, 0), |gc| {
             (
                 gc.gc_heap_allocatable_bytes(),
@@ -297,7 +322,7 @@ impl StoreOpaque {
             && n > u64::try_from(allocatable_bytes)?
                 .saturating_sub(u64::try_from(last_gc_heap_usage).unwrap())
         {
-            if let Err(e) = self.grow_gc_heap(limiter, n, asyncness).await {
+            if let Err(e) = self.grow_gc_heap(effects, limiter, n, asyncness).await {
                 if e.is::<GcHeapGrowthFailed>() {
                     log::trace!("ignoring GC heap growth failure: {e}");
                 } else {
@@ -313,6 +338,7 @@ impl StoreOpaque {
     /// Returns an error if growing the GC heap fails.
     pub(crate) async fn grow_gc_heap(
         &mut self,
+        effects: LibcallEffectsRef,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
         bytes_needed: u64,
         asyncness: Asyncness,
@@ -330,7 +356,7 @@ impl StoreOpaque {
             .as_ref()
             .map_or(false, |gc| gc.gc_heap.get().needs_gc_before_next_growth())
         {
-            self.do_gc(asyncness).await?;
+            self.do_gc(effects, asyncness).await?;
             debug_assert!(
                 !self
                     .gc_store
@@ -341,7 +367,8 @@ impl StoreOpaque {
         }
 
         // Make sure the GC heap is actually allocated to get grown.
-        self.ensure_gc_store(limiter.as_deref_mut()).await?;
+        self.ensure_gc_store(effects, limiter.as_deref_mut())
+            .await?;
 
         let page_size = self.engine().tunables().gc_heap_memory_type().page_size();
 
@@ -383,11 +410,7 @@ impl StoreOpaque {
         // afterwards.
         unsafe {
             heap.memory
-                .grow(
-                    (&heap.store.libcall_effects).into(),
-                    delta_pages_for_alloc,
-                    limiter,
-                )
+                .grow(effects, delta_pages_for_alloc, limiter)
                 .await
                 .context(GcHeapGrowthFailed)?
                 .ok_or(GcHeapGrowthFailed)?;
@@ -396,7 +419,7 @@ impl StoreOpaque {
             .store
             .vm_store_context
             .gc_heap
-            .get_mut(&heap.store.libcall_effects)
+            .get_mut(effects)
             .get_mut() = heap.memory.vmmemory();
 
         let new_size_in_bytes = u64::try_from(heap.memory.byte_size())?;
@@ -470,6 +493,7 @@ impl StoreOpaque {
     /// See [`GcAlloc`] for more information.
     pub(crate) async fn retry_after_gc_async<T, U>(
         &mut self,
+        effects: LibcallEffectsRef,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
         value: T,
         asyncness: Asyncness,
@@ -484,7 +508,7 @@ impl StoreOpaque {
                 return Ok(x);
             }
             alloc
-                .make_room(self, limiter.as_deref_mut(), asyncness)
+                .make_room(self, effects, limiter.as_deref_mut(), asyncness)
                 .await?;
         }
     }
@@ -625,7 +649,7 @@ impl StoreOpaque {
         }
     }
 
-    async fn do_gc(&mut self, asyncness: Asyncness) -> Result<()> {
+    async fn do_gc(&mut self, effects: LibcallEffectsRef, asyncness: Asyncness) -> Result<()> {
         // If the GC heap hasn't been initialized, there is nothing to collect.
         if self.gc_store.is_none() {
             return Ok(());
@@ -649,7 +673,7 @@ impl StoreOpaque {
         let mut roots = core::mem::take(&mut self.gc_data.gc_roots_list);
 
         let result = async {
-            self.trace_roots(&mut roots, asyncness).await?;
+            self.trace_roots(effects, &mut roots, asyncness).await?;
             self.gc_store
                 .as_mut()
                 .unwrap()
@@ -690,6 +714,7 @@ impl StoreOpaque {
 
     async fn trace_roots(
         &mut self,
+        effects: LibcallEffectsRef,
         gc_roots_list: &mut GcRootsList,
         asyncness: Asyncness,
     ) -> Result<(), OutOfMemory> {
@@ -698,7 +723,7 @@ impl StoreOpaque {
         // We shouldn't have any leftover, stale GC roots.
         assert!(gc_roots_list.is_empty());
 
-        self.trace_wasm_stack_roots(gc_roots_list)?;
+        self.trace_wasm_stack_roots(effects, gc_roots_list)?;
         if asyncness != Asyncness::No {
             self.yield_now().await;
         }
@@ -801,12 +826,13 @@ impl StoreOpaque {
 
     fn trace_wasm_stack_roots(
         &mut self,
+        effects: LibcallEffectsRef,
         gc_roots_list: &mut GcRootsList,
     ) -> Result<(), OutOfMemory> {
         log::trace!("Begin trace GC roots :: Wasm stack");
 
         let mut result = Ok(());
-        Backtrace::trace(self, |frame| {
+        Backtrace::trace(self, effects, |frame| {
             match Self::trace_wasm_stack_frame(self.modules(), gc_roots_list, frame) {
                 Ok(()) => core::ops::ControlFlow::Continue(()),
                 Err(oom) => {
@@ -1001,17 +1027,19 @@ impl StoreOpaque {
     #[inline]
     pub(crate) async fn ensure_gc_store(
         &mut self,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<&mut GcStore> {
         if self.gc_store.is_some() {
             return Ok(self.gc_store.as_mut().unwrap());
         }
-        self.allocate_gc_store(limiter).await
+        self.allocate_gc_store(effects, limiter).await
     }
 
     #[inline(never)]
     async fn allocate_gc_store(
         &mut self,
+        effects: LibcallEffectsRef,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<&mut GcStore> {
         log::trace!("allocating GC heap for store {:?}", self.id());
@@ -1020,7 +1048,7 @@ impl StoreOpaque {
         assert_eq!(
             self.vm_store_context
                 .gc_heap
-                .get_mut(&self.libcall_effects)
+                .get_mut(effects)
                 .get_mut()
                 .base
                 .as_non_null(),
@@ -1029,7 +1057,7 @@ impl StoreOpaque {
         assert_eq!(
             self.vm_store_context
                 .gc_heap
-                .get_mut(&self.libcall_effects)
+                .get_mut(effects)
                 .get_mut()
                 .current_length(),
             0
@@ -1087,11 +1115,7 @@ impl StoreOpaque {
             heap,
             engine.tunables().gc_zeal_alloc_counter,
         );
-        *self
-            .vm_store_context
-            .gc_heap
-            .get_mut(&self.libcall_effects)
-            .get_mut() = gc_store.vmmemory_definition();
+        *self.vm_store_context.gc_heap.get_mut(effects).get_mut() = gc_store.vmmemory_definition();
         Ok(self.gc_store.insert(gc_store))
     }
 
@@ -1298,11 +1322,12 @@ where
     pub(crate) async fn make_room(
         &mut self,
         store: &mut StoreOpaque,
+        effects: LibcallEffectsRef,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
         asyncness: Asyncness,
     ) -> Result<()> {
         if store.gc_store.is_none() {
-            return store.ensure_gc_store(limiter).await.map(drop);
+            return store.ensure_gc_store(effects, limiter).await.map(drop);
         }
 
         let bytes_needed = self.bytes_needed;
@@ -1320,16 +1345,21 @@ where
                         "Collecting first, then retrying; growing GC heap if collecting didn't \
                          free up enough space, then retrying again"
                     );
-                    store.gc(limiter, None, None, asyncness).await?;
+                    store.gc(effects, limiter, None, None, asyncness).await?;
                     self.step = GcAllocStep::Collected;
                 } else {
                     log::trace!("Grow GC heap first, collecting if growth failed, then retrying");
                     if let Err(e) = store
-                        .grow_gc_heap(limiter.as_deref_mut(), bytes_needed.max(1), asyncness)
+                        .grow_gc_heap(
+                            effects,
+                            limiter.as_deref_mut(),
+                            bytes_needed.max(1),
+                            asyncness,
+                        )
                         .await
                     {
                         log::trace!("growing GC heap failed: {e}");
-                        store.gc(limiter, None, None, asyncness).await?;
+                        store.gc(effects, limiter, None, None, asyncness).await?;
                     }
                     self.step = GcAllocStep::Done;
                 }
@@ -1343,7 +1373,9 @@ where
             // attempt will fail if growth failed and failure to grow was
             // fatal.
             GcAllocStep::Collected => {
-                let _ = store.grow_gc_heap(limiter, bytes_needed, asyncness).await;
+                let _ = store
+                    .grow_gc_heap(effects, limiter, bytes_needed, asyncness)
+                    .await;
                 self.step = GcAllocStep::Done;
                 Ok(())
             }

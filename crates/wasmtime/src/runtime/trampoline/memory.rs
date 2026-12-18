@@ -1,5 +1,6 @@
 use crate::MemoryType;
 use crate::prelude::*;
+use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::mpk::ProtectionKey;
 use crate::runtime::vm::{
     CompiledModuleId, InstanceAllocationRequest, InstanceAllocator, Memory, MemoryAllocationIndex,
@@ -24,6 +25,7 @@ use wasmtime_environ::component::{Component, VMComponentOffsets};
 /// outside: a host-provided memory import, shared memory.
 pub async fn create_memory(
     store: &mut StoreOpaque,
+    effects: LibcallEffectsRef,
     limiter: Option<&mut StoreResourceLimiter<'_>>,
     memory_ty: &MemoryType,
     preallocation: Option<&SharedMemory>,
@@ -52,6 +54,7 @@ pub async fn create_memory(
     unsafe {
         store
             .allocate_instance(
+                effects,
                 limiter,
                 AllocateInstanceKind::Dummy {
                     allocator: &allocator,

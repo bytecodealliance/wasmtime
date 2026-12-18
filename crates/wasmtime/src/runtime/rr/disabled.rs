@@ -12,7 +12,7 @@ impl PendingGrowth {
         match *self {}
     }
 }
-use crate::runtime::vm::VMFuncRef;
+use crate::runtime::vm::{LibcallEffectsRef, VMFuncRef};
 use crate::store::{InstanceId, StoreOpaque};
 use crate::{
     AsContextMut, Global, Instance, Memory, Module, Ref, Store, StoreContextMut, Table, ValRaw,
@@ -93,7 +93,7 @@ impl StoreOpaque {
 
     #[inline]
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {
+    pub(crate) fn rr_replay_epoch(&mut self, _effects: LibcallEffectsRef) -> Option<u64> {
         None
     }
 
