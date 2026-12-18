@@ -108,7 +108,14 @@ impl FuncTranslator {
             .collect();
         let return_vars: SmallVec<[Variable; 6]> = return_types
             .iter()
-            .map(|ty| builder.declare_var(*ty))
+            .enumerate()
+            .map(|(i, ty)| {
+                let var = builder.declare_var(*ty);
+                if environ.result_needs_stack_map(i) {
+                    builder.declare_var_needs_stack_map(var);
+                }
+                var
+            })
             .collect();
         environ
             .stacks
