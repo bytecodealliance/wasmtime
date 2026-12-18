@@ -358,6 +358,8 @@ wasmtime_option_group! {
         pub debug_info: Option<bool>,
         /// Enable guest debugging insrumentation.
         pub guest_debug: Option<bool>,
+        /// Use a temporary file to share compiled core module pages when guest debugging is enabled.
+        pub file_backed: Option<bool>,
         /// Configure whether compiled code can map native addresses to wasm.
         pub address_map: Option<bool>,
         /// Configure whether logging is enabled.
@@ -1711,6 +1713,8 @@ impl CommonOptions {
                 // Can't infer a path to emit a core dump to from engine
                 // configuration.
                 coredump: None,
+                // The CLI chooses how to load compiled modules
+                file_backed: None,
                 // debugger configuration not part of engine config
                 debugger: None,
                 arg: Vec::new(),

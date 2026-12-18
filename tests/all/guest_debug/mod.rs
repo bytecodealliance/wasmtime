@@ -170,7 +170,7 @@ fn check_output(output: &str, directives: &str) -> Result<()> {
 fn guest_debug_cli_fib_breakpoint() -> Result<()> {
     let mut wt = WasmtimeWithGdbstub::spawn(
         "run",
-        &["-Ccache=n", GUEST_DEBUG_FIB],
+        &["-Ccache=n", "-Dfile-backed", GUEST_DEBUG_FIB],
         Duration::from_secs(30),
     )?;
 
