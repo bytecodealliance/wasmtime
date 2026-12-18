@@ -1223,7 +1223,8 @@ enum GcAllocStep {
     ///
     /// On `make_room` the heap has not been collected or grown yet, so a
     /// heuristic is applied and the state transitions to either `Collected` or
-    /// `Done`.
+    /// `Done`. If the GC zeal allocation counter injected the failure, the
+    /// heap is collected instead and the state transitions to `Collected`.
     Failed,
 
     /// The GC heap has been collected.
@@ -1311,6 +1312,20 @@ where
 
         let bytes_needed = self.bytes_needed;
         match self.step {
+            // The GC zeal allocation counter injected this failure, reporting
+            // `bytes_needed = 0`, to force a collection. Collect (when there
+            // is anything to collect) and move to `Collected`. The retry runs
+            // without the counter, so a failure there reports the real
+            // `bytes_needed`, which the `Collected` step grows the heap by.
+            GcAllocStep::Initial | GcAllocStep::Failed if bytes_needed == 0 => {
+                if store.unwrap_gc_store().gc_heap_allocatable_bytes() > 0 {
+                    log::trace!("GC zeal: collecting, then retrying");
+                    store.gc(limiter, None, None, asyncness).await?;
+                }
+                self.step = GcAllocStep::Collected;
+                Ok(())
+            }
+
             // If the heap hasn't been grown or collected yet then apply the
             // `should_collect_first` first heuristic to figure out what should
             // happen.
@@ -1382,19 +1397,8 @@ fn should_collect_first(
     debug_assert!(last_gc_heap_usage <= allocatable_bytes);
 
     // If we haven't allocated the GC heap yet, there's nothing to collect.
-    //
-    // Make sure to grow in this scenario even when the GC zeal infrastructure
-    // passes `bytes_needed = 0`. This way our retry-after-gc logic doesn't
-    // auto-fail on its second attempt, which would be bad because it doesn't
-    // necessarily retry more than once.
     if allocatable_bytes == 0 {
         return false;
-    }
-
-    // The GC zeal infrastructure will use `bytes_needed = 0` to trigger extra
-    // collections.
-    if bytes_needed == 0 {
-        return true;
     }
 
     let Ok(bytes_needed) = usize::try_from(bytes_needed) else {
@@ -1434,13 +1438,6 @@ mod tests {
         // No GC heap yet special case.
         for bytes_needed in 0..256 {
             assert_eq!(should_collect_first(bytes_needed, 0, 0), false);
-        }
-
-        // GC zeal special case.
-        for cap in 1..256 {
-            for usage in 0..=cap {
-                assert_eq!(should_collect_first(0, cap, usage), true);
-            }
         }
 
         let max_alloc_usize = isize::MAX.cast_unsigned();
