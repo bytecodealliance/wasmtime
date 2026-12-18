@@ -734,6 +734,184 @@ fn test_custom_table_limiter() -> Result<()> {
     Ok(())
 }
 
+fn zero_delta_grow_module(engine: &Engine) -> Result<Module> {
+    Module::new(
+        engine,
+        r#"
+            (module
+                (memory (export "m") 1 2)
+                (table (export "t") 1 2 funcref)
+                (func (export "grow_memory") (param i32) (result i32)
+                    (memory.grow (local.get 0)))
+                (func (export "grow_table") (param i32) (result i32)
+                    (table.grow (ref.null func) (local.get 0))))
+        "#,
+    )
+}
+
+#[derive(Default)]
+struct GrowRecorder {
+    memory_grows: Vec<(usize, usize, Option<usize>)>,
+    table_grows: Vec<(usize, usize, Option<usize>)>,
+    allow: bool,
+}
+
+impl ResourceLimiter for GrowRecorder {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.memory_grows.push((current, desired, maximum));
+        Ok(self.allow)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.table_grows.push((current, desired, maximum));
+        Ok(self.allow)
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+fn zero_delta_grow_notifies_limiter() -> Result<()> {
+    let engine = Engine::default();
+    let module = zero_delta_grow_module(&engine)?;
+
+    let mut store = Store::new(
+        &engine,
+        GrowRecorder {
+            allow: true,
+            ..GrowRecorder::default()
+        },
+    );
+    store.limiter(|s| s as &mut dyn ResourceLimiter);
+    let instance = Instance::new(&mut store, &module, &[])?;
+
+    let memory = instance.get_memory(&mut store, "m").unwrap();
+    let table = instance.get_table(&mut store, "t").unwrap();
+    let grow_memory = instance.get_typed_func::<i32, i32>(&mut store, "grow_memory")?;
+    let grow_table = instance.get_typed_func::<i32, i32>(&mut store, "grow_table")?;
+
+    let old_memory = WASM_PAGE_SIZE;
+    let memory_call = (old_memory, old_memory, Some(2 * old_memory));
+    let table_call = (1, 1, Some(2));
+
+    // Instantiation itself consults the limiter; ignore those calls.
+    store.data_mut().memory_grows.clear();
+    store.data_mut().table_grows.clear();
+
+    // Host APIs report a zero-delta growth as successful and consult the limiter.
+    assert_eq!(memory.grow(&mut store, 0)?, 1);
+    assert_eq!(store.data().memory_grows, [memory_call]);
+    assert_eq!(table.grow(&mut store, 0, Ref::Func(None))?, 1);
+    assert_eq!(store.data().table_grows, [table_call]);
+
+    // Wasm instructions do the same.
+    store.data_mut().memory_grows.clear();
+    store.data_mut().table_grows.clear();
+    assert_eq!(grow_memory.call(&mut store, 0)?, 1);
+    assert_eq!(store.data().memory_grows, [memory_call]);
+    assert_eq!(grow_table.call(&mut store, 0)?, 1);
+    assert_eq!(store.data().table_grows, [table_call]);
+
+    // A limiter may also deny a zero-delta growth.
+    store.data_mut().allow = false;
+    store.data_mut().memory_grows.clear();
+    store.data_mut().table_grows.clear();
+    assert_eq!(
+        memory
+            .grow(&mut store, 0)
+            .map_err(|e| e.to_string())
+            .unwrap_err(),
+        "failed to grow memory by `0`"
+    );
+    assert_eq!(store.data().memory_grows, [memory_call]);
+    assert_eq!(
+        table
+            .grow(&mut store, 0, Ref::Func(None))
+            .map_err(|e| e.to_string())
+            .unwrap_err(),
+        "failed to grow table by `0`"
+    );
+    assert_eq!(store.data().table_grows, [table_call]);
+    assert_eq!(grow_memory.call(&mut store, 0)?, -1);
+    assert_eq!(store.data().memory_grows, [memory_call, memory_call]);
+    assert_eq!(grow_table.call(&mut store, 0)?, -1);
+    assert_eq!(store.data().table_grows, [table_call, table_call]);
+
+    Ok(())
+}
+
+#[derive(Default)]
+struct AsyncGrowRecorder {
+    memory_grows: Vec<(usize, usize, Option<usize>)>,
+    table_grows: Vec<(usize, usize, Option<usize>)>,
+}
+
+#[async_trait::async_trait]
+impl ResourceLimiterAsync for AsyncGrowRecorder {
+    async fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.memory_grows.push((current, desired, maximum));
+        Ok(true)
+    }
+
+    async fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> Result<bool> {
+        self.table_grows.push((current, desired, maximum));
+        Ok(true)
+    }
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn zero_delta_grow_notifies_async_limiter() -> Result<()> {
+    let engine = Engine::default();
+    let module = zero_delta_grow_module(&engine)?;
+
+    let mut store = Store::new(&engine, AsyncGrowRecorder::default());
+    store.limiter_async(|s| s as &mut dyn ResourceLimiterAsync);
+    let instance = Instance::new_async(&mut store, &module, &[]).await?;
+
+    let memory = instance.get_memory(&mut store, "m").unwrap();
+    let table = instance.get_table(&mut store, "t").unwrap();
+    let grow_memory = instance.get_typed_func::<i32, i32>(&mut store, "grow_memory")?;
+    let grow_table = instance.get_typed_func::<i32, i32>(&mut store, "grow_table")?;
+
+    let old_memory = WASM_PAGE_SIZE;
+    let memory_call = (old_memory, old_memory, Some(2 * old_memory));
+    let table_call = (1, 1, Some(2));
+
+    store.data_mut().memory_grows.clear();
+    store.data_mut().table_grows.clear();
+
+    assert_eq!(memory.grow_async(&mut store, 0).await?, 1);
+    assert_eq!(store.data().memory_grows, [memory_call]);
+    assert_eq!(table.grow_async(&mut store, 0, Ref::Func(None)).await?, 1);
+    assert_eq!(store.data().table_grows, [table_call]);
+    assert_eq!(grow_memory.call_async(&mut store, 0).await?, 1);
+    assert_eq!(store.data().memory_grows, [memory_call, memory_call]);
+    assert_eq!(grow_table.call_async(&mut store, 0).await?, 1);
+    assert_eq!(store.data().table_grows, [table_call, table_call]);
+
+    Ok(())
+}
+
 #[derive(Default)]
 struct FailureDetector {
     /// Arguments of most recent call to memory_growing

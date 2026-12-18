@@ -552,11 +552,6 @@ impl LocalMemory {
     ) -> Result<Option<(usize, usize)>, Error> {
         let old_byte_size = self.alloc.byte_size();
 
-        // Wasm spec: when growing by 0 pages, always return the current size.
-        if delta_pages == 0 {
-            return Ok(Some((old_byte_size, old_byte_size)));
-        }
-
         let page_size = usize::try_from(self.ty().page_size()).unwrap();
 
         // The largest wasm-page-aligned region of memory is possible to
@@ -597,6 +592,12 @@ impl LocalMemory {
             {
                 return Ok(None);
             }
+        }
+
+        // Wasm spec: when growing by 0 pages, return the current size without
+        // resizing. The limiter above has already had a chance to reject this.
+        if delta_pages == 0 {
+            return Ok(Some((old_byte_size, old_byte_size)));
         }
 
         // Save the original base pointer to assert the invariant that growth up
