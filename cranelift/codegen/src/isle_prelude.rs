@@ -854,6 +854,11 @@ macro_rules! isle_common_prelude_methods {
         }
 
         #[inline]
+        fn mem_flags_notrap(&mut self, flags: MemFlagsData) -> Option<MemFlagsData> {
+            flags.notrap().then_some(flags)
+        }
+
+        #[inline]
         fn intcc_unsigned(&mut self, x: &IntCC) -> IntCC {
             x.unsigned()
         }
