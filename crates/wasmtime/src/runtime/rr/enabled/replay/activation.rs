@@ -9,7 +9,7 @@
 //!     -> Wasm-to-array -> ReplayHostCall -> fiber switch (asm)
 //! ```
 //!
-//! Its generated code communicates with the replayer only through its
+//! Its generated code communicates with the replay loop only through its
 //! `VMReplayControl`. A guest return or trap is reported by a final yield from
 //! `ReplayStart`, after which the fiber is freed without resuming it.
 //!
@@ -91,7 +91,7 @@ pub(super) enum Yield {
 }
 
 /// Asks the running activation, if any, to stop once the builtin that is
-/// running returns to its trampoline, which then yields to the replayer.
+/// running returns to its trampoline, which then yields to the replay loop.
 /// Returns whether there is a running activation.
 pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
     let Some(control) = store.vm_store_context().replay_control else {
@@ -157,7 +157,7 @@ pub(super) struct Activation {
 /// stack and to the store's `VMStoreContext`.
 struct SendEntryStoreContext(core::mem::ManuallyDrop<EntryStoreContext>);
 
-// SAFETY: this is only used while the replayer, which owns the store and the
+// SAFETY: this is only used while the replay, which owns the store and the
 // fiber that it refers to, is exclusively borrowed, on whichever thread that
 // is: it is swapped into the store around each resumption, and no thread-local
 // state refers to it while the activation is suspended.
@@ -516,7 +516,7 @@ impl Drop for Installed<'_> {
 /// an activation that is not running.
 ///
 /// The thread-local state is always checked, as the async fiber path does,
-/// since a pointer left in it would make moving the replayer to another thread
+/// since a pointer left in it would make moving the replay to another thread
 /// unsound. The store's entry/exit registers are checked only in debug builds:
 /// `EntryStoreContext::swap` restores them after every resumption by
 /// construction.

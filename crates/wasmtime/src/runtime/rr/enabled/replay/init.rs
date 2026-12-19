@@ -1,5 +1,5 @@
 //! Replaying core object construction. Host functions become stubs. (Modules
-//! are compiled by the replayer, which can also preload them.)
+//! are compiled by the replay, which can also preload them.)
 
 use super::super::*;
 use super::Trampolines;

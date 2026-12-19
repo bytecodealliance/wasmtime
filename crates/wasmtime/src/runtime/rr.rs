@@ -9,7 +9,7 @@
 //! Wasmtime generates for them, which other versions of Wasmtime may generate
 //! differently.
 //!
-//! A `Replayer` replays a trace: it compiles each module from bytecode that the
+//! A `Replay` replays a trace: it compiles each module from bytecode that the
 //! embedder provides, and executes guest code without invoking the original
 //! host functions. If the engine enables epoch interruption, it yields to the
 //! async executor whenever the epoch advances. It requires a compiler and a

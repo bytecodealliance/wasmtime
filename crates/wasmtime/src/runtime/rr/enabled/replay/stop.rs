@@ -3,7 +3,7 @@
 //!
 //! Compiled code reaches these points through builtins, which ask the running
 //! activation to stop (see `activation::request_stop`) and note why in the
-//! store. The builtin's trampoline then yields to the replayer.
+//! store. The builtin's trampoline then yields to the replay loop.
 
 use super::super::*;
 use super::activation::request_stop;
@@ -18,7 +18,7 @@ pub(in super::super) enum Stop {
     #[cfg(feature = "debug")]
     Raise(RaiseEvent),
     Interrupt,
-    /// To let the replayer yield to the async executor, as an ordinary async
+    /// To let the replay loop yield to the async executor, as an ordinary async
     /// call would.
     Yield,
 }
@@ -98,7 +98,7 @@ impl StoreOpaque {
     /// `None` when not replaying. Replay never traps or runs callbacks at epoch
     /// deadlines, as the recording did not: it stops the running activation,
     /// either because the embedder asked to interrupt replay, or so that
-    /// `Replayer::run` yields to the async executor, and continues at the next
+    /// `Replay::run` yields to the async executor, and continues at the next
     /// epoch.
     #[cfg(target_has_atomic = "64")]
     pub(crate) fn rr_replay_epoch(&mut self) -> Option<u64> {

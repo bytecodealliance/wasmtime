@@ -545,7 +545,7 @@ impl Compiler {
         })
     }
 
-    /// Yield to the replayer if the running replay activation, if any, has
+    /// Yield to the replay loop if the running replay activation, if any, has
     /// been asked to stop:
     ///
     /// ```ignore
@@ -594,6 +594,47 @@ impl Compiler {
 
         builder.switch_to_block(done);
         builder.seal_block(done);
+    }
+
+    /// In the replay trampoline of a watchpoint builtin (`memory_watch_store`
+    /// or `memory_watch_range`, whose arguments are `args`), calls
+    /// `rr_replay_memory_write` to track the write for checkpoints, just
+    /// before it happens.
+    ///
+    /// This must come after the watchpoint builtin, and after any stop there
+    /// (see `replay_yield_if_stopped`), as the host may have taken or
+    /// restored a checkpoint while replay was stopped. So it can't be folded
+    /// into the watchpoint builtin: it has to observe what the debugger did
+    /// while stopped, and stay logically as close to the actual store as
+    /// possible. (Folding it in would need either a "pending write" or a
+    /// "pending watchpoint" that is reported late in some circumstances, and
+    /// invariants spread across the replay's state.)
+    fn replay_memory_write<O: GetPtrSize>(
+        &self,
+        builder: &mut FunctionBuilder<'_>,
+        alias_regions: &mut AliasRegions<O>,
+        sigs: &BuiltinFunctionSignatures,
+        vmctx: ir::Value,
+        args: &[ir::Value],
+    ) {
+        let memory = args[1];
+        let addr = args[2];
+        // `memory_watch_store`'s length is a `u32`.
+        let len = match builder.func.dfg.value_type(args[3]) {
+            ir::types::I64 => args[3],
+            _ => builder.ins().uextend(ir::types::I64, args[3]),
+        };
+        let write = BuiltinFunctionIndex::rr_replay_memory_write();
+        let call = self.call_builtin(
+            builder,
+            alias_regions,
+            vmctx,
+            &[vmctx, memory, addr, len],
+            write,
+            sigs.host_signature(write),
+        );
+        let succeeded = builder.func.dfg.inst_results(call)[0];
+        self.raise_if_host_trapped(builder, alias_regions, vmctx, succeeded);
     }
 
     /// Suspend a replay activation by calling the fiber switch routine named by
@@ -721,10 +762,10 @@ impl Compiler {
         }
 
         // During replay, a debug event (a breakpoint, watchpoint, trap, or
-        // interrupt at an epoch check) stops the activation by yielding to the replayer
+        // interrupt at an epoch check) stops the activation by yielding to the replay loop
         // once the libcall has returned, so that no host frames remain on the
         // suspended stack. Fuel and epoch checks also yield this way to let the
-        // replayer yield to the async executor.
+        // replay loop yield to the async executor.
         if self.tunables.rr == Some(RrConfig::Replaying)
             && [
                 BuiltinFunctionIndex::breakpoint(),
@@ -737,6 +778,13 @@ impl Compiler {
             .contains(&builtin_func_index)
         {
             self.replay_yield_if_stopped(&mut builder, &mut alias_regions, vmctx);
+        }
+
+        if self.tunables.rr == Some(RrConfig::Replaying)
+            && (builtin_func_index == BuiltinFunctionIndex::memory_watch_store()
+                || builtin_func_index == BuiltinFunctionIndex::memory_watch_range())
+        {
+            self.replay_memory_write(&mut builder, &mut alias_regions, &sigs, vmctx, &args);
         }
 
         // And finally, return all the results of this libcall.
@@ -1742,7 +1790,7 @@ impl Compiler {
 
         // During replay, raising an error is a debug event (a trap, an
         // exception, or a host call's error), at which the activation stops by
-        // yielding to the replayer before the error unwinds anything, as at a
+        // yielding to the replay loop before the error unwinds anything, as at a
         // breakpoint.
         if self.tunables.rr == Some(RrConfig::Replaying) && self.tunables.debug_guest {
             let event = BuiltinFunctionIndex::rr_raise_event();

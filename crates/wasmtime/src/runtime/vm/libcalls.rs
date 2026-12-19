@@ -1456,6 +1456,43 @@ fn watched_write(
     Ok(())
 }
 
+/// Notes during replay, for checkpoints, a write of `len` bytes to a
+/// linear memory, if any of the bytes are clean (see `WATCH_CLEAN`).
+fn rr_replay_memory_write(
+    store: &mut dyn VMStore,
+    instance: InstanceId,
+    memory: u32,
+    addr: u64,
+    len: u64,
+) -> Result<()> {
+    let opaque = &mut **store;
+    let store_id = opaque.id();
+    let memory = match opaque
+        .instance_mut(instance)
+        .get_exported_memory(store_id, wasmtime_environ::MemoryIndex::from_u32(memory))
+    {
+        crate::runtime::vm::ExportMemory::Unshared(memory) => memory,
+        crate::runtime::vm::ExportMemory::Shared(..) => return Ok(()),
+    };
+    let Some(shadow) = memory.vm_shadow(opaque) else {
+        return Ok(());
+    };
+    // An out-of-bounds bulk write traps after this returns.
+    let start = usize::try_from(addr)
+        .unwrap_or(usize::MAX)
+        .min(shadow.bytes().len());
+    let end = usize::try_from(addr.saturating_add(len))
+        .unwrap_or(usize::MAX)
+        .min(shadow.bytes().len());
+    let clean = shadow.bytes()[start..end]
+        .iter()
+        .any(|byte| byte & crate::runtime::vm::WATCH_CLEAN != 0);
+    if clean {
+        opaque.rr_memory_written(memory, start..end)?;
+    }
+    Ok(())
+}
+
 /// Records a call across the guest boundary, for the trampolines of
 /// record/replay engines while their store records.
 fn rr_enter(

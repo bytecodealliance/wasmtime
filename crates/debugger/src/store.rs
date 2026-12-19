@@ -1,22 +1,22 @@
 //! Access to the store of what is being debugged.
 
 #[cfg(feature = "rr")]
-use wasmtime::rr::Replayer;
+use wasmtime::rr::Replay;
 use wasmtime::{
     AsContext, AsContextMut, BreakpointState, FrameHandle, Func, Instance, Result, Store,
     StoreContext, StoreContextMut,
 };
 
 /// How to view a replay's store, which has no host data, as a debuggee's: this
-/// is [`Replayer::store`], so there are only replays where `T` is `()`.
+/// is [`Replay::store`], so there are only replays where `T` is `()`.
 #[cfg(feature = "rr")]
-pub(crate) type ReplayView<T> = for<'a> fn(&'a Replayer) -> StoreContext<'a, T>;
+pub(crate) type ReplayView<T> = for<'a> fn(&'a Replay) -> StoreContext<'a, T>;
 
 /// What a debuggee runs.
 pub(crate) enum Target<T: 'static> {
     Live(Store<T>),
     #[cfg(feature = "rr")]
-    Replay(Replayer, ReplayView<T>),
+    Replay(Replay, ReplayView<T>),
 }
 
 impl<T: Send + 'static> Target<T> {
@@ -24,7 +24,7 @@ impl<T: Send + 'static> Target<T> {
         match self {
             Target::Live(store) => DebuggeeStore::live(store.as_context_mut()),
             #[cfg(feature = "rr")]
-            Target::Replay(replayer, view) => DebuggeeStore(Access::Replay(replayer, *view)),
+            Target::Replay(replay, view) => DebuggeeStore(Access::Replay(replay, *view)),
         }
     }
 }
@@ -41,7 +41,7 @@ pub struct DebuggeeStore<'a, T: 'static>(Access<'a, T>);
 enum Access<'a, T: 'static> {
     Live(StoreContextMut<'a, T>),
     #[cfg(feature = "rr")]
-    Replay(&'a mut Replayer, ReplayView<T>),
+    Replay(&'a mut Replay, ReplayView<T>),
 }
 
 impl<'a, T: 'static> DebuggeeStore<'a, T> {
@@ -53,7 +53,7 @@ impl<'a, T: 'static> DebuggeeStore<'a, T> {
         DebuggeeStore(match &mut self.0 {
             Access::Live(store) => Access::Live(store.as_context_mut()),
             #[cfg(feature = "rr")]
-            Access::Replay(replayer, view) => Access::Replay(replayer, *view),
+            Access::Replay(replay, view) => Access::Replay(replay, *view),
         })
     }
 
@@ -71,7 +71,7 @@ impl<'a, T: 'static> DebuggeeStore<'a, T> {
         match &mut self.0 {
             Access::Live(store) => store.debug_exit_frames().collect(),
             #[cfg(feature = "rr")]
-            Access::Replay(replayer, _) => replayer.debug_exit_frames(),
+            Access::Replay(replay, _) => replay.debug_exit_frames(),
         }
     }
 
@@ -81,7 +81,7 @@ impl<'a, T: 'static> DebuggeeStore<'a, T> {
         match &mut self.0 {
             Access::Live(store) => instance.debug_function(store, index),
             #[cfg(feature = "rr")]
-            Access::Replay(replayer, _) => replayer.debug_function(instance, index),
+            Access::Replay(replay, _) => replay.debug_function(instance, index),
         }
     }
 
@@ -94,15 +94,15 @@ impl<'a, T: 'static> DebuggeeStore<'a, T> {
         match &mut self.0 {
             Access::Live(store) => store.as_context_mut().edit_breakpoints(f),
             #[cfg(feature = "rr")]
-            Access::Replay(replayer, _) => replayer.edit_breakpoints(f),
+            Access::Replay(replay, _) => replay.edit_breakpoints(f),
         }
     }
 }
 
 #[cfg(feature = "rr")]
 impl<'a> DebuggeeStore<'a, ()> {
-    pub(crate) fn replay(replayer: &'a mut Replayer) -> Self {
-        DebuggeeStore(Access::Replay(replayer, Replayer::store))
+    pub(crate) fn replay(replay: &'a mut Replay) -> Self {
+        DebuggeeStore(Access::Replay(replay, Replay::store))
     }
 }
 
@@ -113,7 +113,7 @@ impl<T: 'static> AsContext for DebuggeeStore<'_, T> {
         match &self.0 {
             Access::Live(store) => store.as_context(),
             #[cfg(feature = "rr")]
-            Access::Replay(replayer, view) => view(replayer),
+            Access::Replay(replay, view) => view(replay),
         }
     }
 }
