@@ -1648,7 +1648,14 @@
 (rule 5 (lower (rotl (ty_supported_vec ty) x y))
   (if-let true (has_zvbb))
   (if (ty_vector_not_float ty))
-  (rv_vrol_vx x y (unmasked) ty))
+  (rv_vrol_vx x (value_regs_get y 0) (unmasked) ty))
+
+;; RVV shifts mask the amount according to SEW.
+(rule 4 (lower (rotl (ty_supported_vec ty) x y))
+  (let ((amt XReg (value_regs_get y 0)))
+    (rv_vor_vv (rv_vsll_vx x amt (unmasked) ty)
+               (rv_vsrl_vx x (rv_neg amt) (unmasked) ty)
+               (unmasked) ty)))
 
 (rule 0 (lower (rotl (fits_in_64 ty) rs amount))
   (let
@@ -1710,7 +1717,14 @@
 (rule 5 (lower (rotr (ty_supported_vec ty) x y))
   (if-let true (has_zvbb))
   (if (ty_vector_not_float ty))
-  (rv_vror_vx x y (unmasked) ty))
+  (rv_vror_vx x (value_regs_get y 0) (unmasked) ty))
+
+;; RVV shifts mask the amount according to SEW.
+(rule 4 (lower (rotr (ty_supported_vec ty) x y))
+  (let ((amt XReg (value_regs_get y 0)))
+    (rv_vor_vv (rv_vsll_vx x (rv_neg amt) (unmasked) ty)
+               (rv_vsrl_vx x amt (unmasked) ty)
+               (unmasked) ty)))
 
 (rule (lower (rotr (fits_in_64 ty) rs amount))
   (let

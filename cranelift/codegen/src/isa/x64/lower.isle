@@ -795,10 +795,12 @@
 ;; in higher feature sets like AVX), we lower the `ishl.i8x16` to a sequence of
 ;; instructions. The basic idea, whether the amount to shift by is an immediate
 ;; or not, is to use a 16x8 shift and then mask off the incorrect bits to 0s.
-(rule (lower (ishl ty @ $I8X16 src amt))
+(rule 1 (lower (ishl (ty_vec128_int ty) src amt))
+      (xmm_shl ty src (mask_xmm_shift ty amt)))
+
+(decl xmm_shl (Type Xmm RegMemImm) Xmm)
+(rule (xmm_shl $I8X16 src masked_amt)
       (let (
-            ;; Mask the amount to ensure wrapping behaviour
-            (masked_amt RegMemImm (mask_xmm_shift ty amt))
             ;; Shift `src` using 16x8. Unfortunately, a 16x8 shift will only be
             ;; correct for half of the lanes; the others must be fixed up with
             ;; the mask below.
@@ -841,14 +843,14 @@
 
 ;; 16x8, 32x4, and 64x2 shifts can each use a single instruction, once the shift amount is masked.
 
-(rule (lower (ishl ty @ $I16X8 src amt))
-      (x64_psllw src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shl $I16X8 src amt)
+      (x64_psllw src (mov_rmi_to_xmm amt)))
 
-(rule (lower (ishl ty @ $I32X4 src amt))
-      (x64_pslld src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shl $I32X4 src amt)
+      (x64_pslld src (mov_rmi_to_xmm amt)))
 
-(rule (lower (ishl ty @ $I64X2 src amt))
-      (x64_psllq src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shl $I64X2 src amt)
+      (x64_psllq src (mov_rmi_to_xmm amt)))
 
 ;;;; Rules for `ushr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -901,10 +903,12 @@
 
 ;; There are no 8x16 shifts in x64. Do the same 16x8-shift-and-mask thing we do
 ;; with 8x16 `ishl`.
-(rule (lower (ushr ty @ $I8X16 src amt))
+(rule 1 (lower (ushr (ty_vec128_int ty) src amt))
+      (xmm_shr ty src (mask_xmm_shift ty amt)))
+
+(decl xmm_shr (Type Xmm RegMemImm) Xmm)
+(rule (xmm_shr $I8X16 src masked_amt)
       (let (
-            ;; Mask the amount to ensure wrapping behaviour
-            (masked_amt RegMemImm (mask_xmm_shift ty amt))
             ;; Shift `src` using 16x8. Unfortunately, a 16x8 shift will only be
             ;; correct for half of the lanes; the others must be fixed up with
             ;; the mask below.
@@ -945,14 +949,14 @@
 
 ;; 16x8, 32x4, and 64x2 shifts can each use a single instruction, once the shift amount is masked.
 
-(rule (lower (ushr ty @ $I16X8 src amt))
-      (x64_psrlw src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shr $I16X8 src amt)
+      (x64_psrlw src (mov_rmi_to_xmm amt)))
 
-(rule (lower (ushr ty @ $I32X4 src amt))
-      (x64_psrld src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shr $I32X4 src amt)
+      (x64_psrld src (mov_rmi_to_xmm amt)))
 
-(rule (lower (ushr ty @ $I64X2 src amt))
-      (x64_psrlq src (mov_rmi_to_xmm (mask_xmm_shift ty amt))))
+(rule (xmm_shr $I64X2 src amt)
+      (x64_psrlq src (mov_rmi_to_xmm amt)))
 
 (decl mask_xmm_shift (Type Value) RegMemImm)
 (rule (mask_xmm_shift ty amt)
@@ -1182,6 +1186,24 @@
                  (shl_i128 src_ (x64_sub $I64
                                      (imm $I64 128)
                                      amt_)))))
+
+;; SIMD rotates use the same packed shifts as ishl and ushr.
+;; The opposite count is -amt modulo the lane width, including when amt is zero.
+(decl negated_xmm_shift (Type Value) RegMemImm)
+(rule (negated_xmm_shift ty amt)
+      (gpr_to_reg (x64_and $I64 (x64_neg $I64 (lo_gpr amt))
+                           (RegMemImm.Imm (shift_mask ty)))))
+(rule 1 (negated_xmm_shift ty (u64_from_iconst amt))
+      (if-let masked (u64_try_into_u32 (u64_and (u64_wrapping_sub 0 amt) (ty_shift_mask ty))))
+      (RegMemImm.Imm masked))
+
+(rule 1 (lower (rotl (ty_vec128_int ty) x amt))
+      (x64_por (xmm_shl ty x (mask_xmm_shift ty amt))
+               (xmm_shr ty x (negated_xmm_shift ty amt))))
+
+(rule 1 (lower (rotr (ty_vec128_int ty) x amt))
+      (x64_por (xmm_shl ty x (negated_xmm_shift ty amt))
+               (xmm_shr ty x (mask_xmm_shift ty amt))))
 
 ;;;; Rules for `ineg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

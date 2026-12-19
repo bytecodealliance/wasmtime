@@ -2015,6 +2015,37 @@
             (lo Reg (orr $I64 (value_regs_get rshift 0) (value_regs_get lshift 0))))
         (value_regs lo hi)))
 
+;; SIMD rotates. A signed shift count of -lane_bits makes the right
+;; shift contribute zero when the masked left shift count is zero.
+(decl rotate_vec_left (Type Reg Reg) Reg)
+(rule (rotate_vec_left ty x amt)
+      (let ((size VectorSize (vector_size ty))
+            (left Reg (and_imm $I32 amt (shift_mask ty)))
+            (right Reg (sub $I32 left (imm $I32 (ImmExtend.Zero) (ty_bits (lane_type ty))))))
+        (orr_vec (ushl x (vec_dup left size) size)
+                 (ushl x (vec_dup right size) size)
+                 size)))
+
+(decl rotate_vec_left_imm (Type Reg u64) Reg)
+(rule 1 (rotate_vec_left_imm ty x amt)
+      (if-let 0 (shift_masked_imm ty amt))
+      x)
+(rule (rotate_vec_left_imm ty x amt)
+      (let ((size VectorSize (vector_size ty))
+            (left u8 (shift_masked_imm ty amt))
+            (right u8 (shift_masked_imm ty (u64_wrapping_sub 0 amt))))
+        (orr_vec (ushl_vec_imm x left size) (ushr_vec_imm x right size) size)))
+
+(rule 2 (lower (rotl (ty_vec128_int ty) x amt))
+      (rotate_vec_left ty x (lo_reg amt)))
+(rule 3 (lower (rotl (ty_vec128_int ty) x (u64_from_iconst amt)))
+      (rotate_vec_left_imm ty x amt))
+
+(rule 2 (lower (rotr (ty_vec128_int ty) x amt))
+      (rotate_vec_left ty x (sub $I32 (zero_reg) (lo_reg amt))))
+(rule 3 (lower (rotr (ty_vec128_int ty) x (u64_from_iconst amt)))
+      (rotate_vec_left_imm ty x (u64_wrapping_sub 0 amt)))
+
 ;;;; Rules for `bitrev` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Reversing an 8-bit value with a 32-bit bitrev instruction will place

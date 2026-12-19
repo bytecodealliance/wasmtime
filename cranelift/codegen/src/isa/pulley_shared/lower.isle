@@ -529,10 +529,14 @@
 
 ;; vector shifts
 
-(rule (lower (ishl $I8X16 a b)) (pulley_vshli8x16 a (lo_xreg b)))
-(rule (lower (ishl $I16X8 a b)) (pulley_vshli16x8 a (lo_xreg b)))
-(rule (lower (ishl $I32X4 a b)) (pulley_vshli32x4 a (lo_xreg b)))
-(rule (lower (ishl $I64X2 a b)) (pulley_vshli64x2 a (lo_xreg b)))
+(rule 2 (lower (ishl (ty_vec128_int ty) a b))
+  (vec_shl ty a (lo_xreg b)))
+
+(decl vec_shl (Type VReg XReg) VReg)
+(rule (vec_shl $I8X16 a b) (pulley_vshli8x16 a b))
+(rule (vec_shl $I16X8 a b) (pulley_vshli16x8 a b))
+(rule (vec_shl $I32X4 a b) (pulley_vshli32x4 a b))
+(rule (vec_shl $I64X2 a b) (pulley_vshli64x2 a b))
 
 ;; Helper to extract a constant from `Value`, mask it to 6 bits, and then make a
 ;; `U6`.
@@ -568,10 +572,14 @@
 
 ;; vector shifts
 
-(rule (lower (ushr $I8X16 a b)) (pulley_vshri8x16_u a (lo_xreg b)))
-(rule (lower (ushr $I16X8 a b)) (pulley_vshri16x8_u a (lo_xreg b)))
-(rule (lower (ushr $I32X4 a b)) (pulley_vshri32x4_u a (lo_xreg b)))
-(rule (lower (ushr $I64X2 a b)) (pulley_vshri64x2_u a (lo_xreg b)))
+(rule 2 (lower (ushr (ty_vec128_int ty) a b))
+  (vec_shr ty a (lo_xreg b)))
+
+(decl vec_shr (Type VReg XReg) VReg)
+(rule (vec_shr $I8X16 a b) (pulley_vshri8x16_u a b))
+(rule (vec_shr $I16X8 a b) (pulley_vshri16x8_u a b))
+(rule (vec_shr $I32X4 a b) (pulley_vshri32x4_u a b))
+(rule (vec_shr $I64X2 a b) (pulley_vshri64x2_u a b))
 
 ;;;; Rules for `sshr` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -747,6 +755,15 @@
 
 (rule (lower (rotr $I32 a b)) (pulley_xrotr32 a (lo_xreg b)))
 (rule (lower (rotr $I64 a b)) (pulley_xrotr64 a (lo_xreg b)))
+
+;; Packed shifts already mask the count to the lane width.
+(rule 2 (lower (rotl (ty_vec128_int ty) x y))
+  (let ((amt XReg (lo_xreg y)))
+    (pulley_vbor128 (vec_shl ty x amt) (vec_shr ty x (pulley_xneg32 amt)))))
+
+(rule 2 (lower (rotr (ty_vec128_int ty) x y))
+  (let ((amt XReg (lo_xreg y)))
+    (pulley_vbor128 (vec_shl ty x (pulley_xneg32 amt)) (vec_shr ty x amt))))
 
 ;;;; Rules for `icmp` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
