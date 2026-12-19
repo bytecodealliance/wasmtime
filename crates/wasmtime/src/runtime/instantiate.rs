@@ -97,16 +97,16 @@ impl CompiledModule {
     /// Looks up the `name` section name for the function index `idx`, if one
     /// was specified in the original wasm module.
     pub fn func_name(&self, idx: FuncIndex) -> Option<&str> {
-        // Find entry for `idx`, if present.
-        let i = self.func_names.binary_search_by_key(&idx, |n| n.idx).ok()?;
-        let name = &self.func_names[i];
+        function_name(&self.func_names, self.engine_code.func_name_data(), idx)
+    }
 
-        // Here we `unwrap` the `from_utf8` but this can theoretically be a
-        // `from_utf8_unchecked` if we really wanted since this section is
-        // guaranteed to only have valid utf-8 data. Until it's a problem it's
-        // probably best to double-check this though.
-        let data = self.engine_code.func_name_data();
-        Some(str::from_utf8(&data[name.offset as usize..][..name.len as usize]).unwrap())
+    pub(crate) fn functions(&self) -> impl ExactSizeIterator<Item = crate::ModuleFunction> + '_ {
+        module_functions(
+            &self.module,
+            &self.index,
+            &self.func_names,
+            self.engine_code.func_name_data(),
+        )
     }
 
     /// Returns an iterator over all functions defined within this module with
@@ -261,6 +261,31 @@ impl CompiledModule {
     pub(crate) fn index(&self) -> &Arc<CompiledFunctionsTable> {
         &self.index
     }
+}
+
+fn function_name<'a>(names: &[FunctionName], data: &'a [u8], idx: FuncIndex) -> Option<&'a str> {
+    let name = &names[names.binary_search_by_key(&idx, |n| n.idx).ok()?];
+    Some(str::from_utf8(&data[name.offset as usize..][..name.len as usize]).unwrap())
+}
+
+pub(crate) fn module_functions<'a>(
+    module: &'a Module,
+    table: &'a CompiledFunctionsTable,
+    names: &'a [FunctionName],
+    name_data: &'a [u8],
+) -> impl ExactSizeIterator<Item = crate::ModuleFunction> + 'a {
+    module.defined_func_indices().map(move |defined| {
+        let key = FuncKey::DefinedWasmFunction(module.module_index, defined);
+        let loc = table.func_loc(key).unwrap();
+        let index = module.func_index(defined);
+        crate::ModuleFunction {
+            module: module.module_index,
+            index,
+            name: function_name(names, name_data, index).map(|name| name.to_string()),
+            offset: loc.start as usize,
+            len: loc.length as usize,
+        }
+    })
 }
 
 #[cfg(feature = "addr2line")]

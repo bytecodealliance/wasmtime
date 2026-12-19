@@ -47,9 +47,21 @@ const VERSION: u8 = 0;
 /// compiler options, etc. If a mismatch is found and the compilation metadata
 /// specified is incompatible then an error is returned.
 pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> Result<()> {
-    // Parse the input `mmap` as an ELF file and see if the header matches the
-    // Wasmtime-generated header. This includes a Wasmtime-specific `os_abi` and
-    // the `e_flags` field should indicate whether `expected` matches or not.
+    let data = check_format(&engine.config().module_version, mmap, &expected)?;
+    postcard::from_bytes::<Metadata<'_>>(data)?.check_compatible(engine)
+}
+
+/// Check the artifact's ELF format and kind, engine-section format version,
+/// and version string (according to `version_strategy`). Return the encoded
+/// engine metadata without decoding it or checking the target, compilation
+/// settings, or the rest of the artifact.
+pub(crate) fn check_format<'a>(
+    version_strategy: &ModuleVersionStrategy,
+    mmap: &'a [u8],
+    expected: &ObjectKind,
+) -> Result<&'a [u8]> {
+    // Parse the input `mmap` as an ELF file and see if its `e_flags` field
+    // matches the expected artifact kind.
     //
     // Note that errors generated here could mean that a precompiled module was
     // loaded as a component, or vice versa, both of which aren't supposed to
@@ -115,16 +127,16 @@ pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> R
         data.split_at(len)
     };
 
-    match &engine.config().module_version {
+    match version_strategy {
         ModuleVersionStrategy::None => { /* ignore the version info, accept all */ }
         _ => {
             let version = core::str::from_utf8(&version)?;
-            if version != engine.config().module_version.as_str() {
+            if version != version_strategy.as_str() {
                 bail!("Module was compiled with incompatible version '{version}'");
             }
         }
     }
-    postcard::from_bytes::<Metadata<'_>>(data)?.check_compatible(engine)
+    Ok(data)
 }
 
 #[cfg(any(feature = "cranelift", feature = "winch"))]
