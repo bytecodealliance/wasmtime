@@ -97,7 +97,7 @@ impl CompiledModule {
     /// Looks up the `name` section name for the function index `idx`, if one
     /// was specified in the original wasm module.
     pub fn func_name(&self, idx: FuncIndex) -> Option<&str> {
-        function_name(&self.func_names, self.engine_code.func_name_data(), idx)
+        function_name(&self.func_names, self.engine_code.func_name_data(), idx).unwrap()
     }
 
     pub(crate) fn functions(&self) -> impl ExactSizeIterator<Item = crate::ModuleFunction> + '_ {
@@ -263,9 +263,62 @@ impl CompiledModule {
     }
 }
 
-fn function_name<'a>(names: &[FunctionName], data: &'a [u8], idx: FuncIndex) -> Option<&'a str> {
-    let name = &names[names.binary_search_by_key(&idx, |n| n.idx).ok()?];
-    Some(str::from_utf8(&data[name.offset as usize..][..name.len as usize]).unwrap())
+fn function_name<'a>(
+    names: &[FunctionName],
+    data: &'a [u8],
+    idx: FuncIndex,
+) -> Option<Option<&'a str>> {
+    let Ok(i) = names.binary_search_by_key(&idx, |n| n.idx) else {
+        return Some(None);
+    };
+    let name = &names[i];
+    let bytes = data.get(name.offset as usize..)?.get(..name.len as usize)?;
+    Some(Some(str::from_utf8(bytes).ok()?))
+}
+
+fn module_function<'a>(
+    module: &Module,
+    table: &'a CompiledFunctionsTable,
+    names: &[FunctionName],
+    name_data: &'a [u8],
+    defined: DefinedFuncIndex,
+) -> Option<(FuncIndex, Option<&'a str>, &'a FunctionLoc)> {
+    let key = FuncKey::DefinedWasmFunction(module.module_index, defined);
+    let loc = table.func_loc(key)?;
+    let index = module.func_index(defined);
+    Some((index, function_name(names, name_data, index)?, loc))
+}
+
+pub(crate) fn validate_module_functions(
+    info: &CompiledModuleInfo,
+    table: &CompiledFunctionsTable,
+    code: &crate::CodeMemory,
+) -> Result<()> {
+    let module = &info.module;
+    ensure!(
+        FuncKey::is_valid_module_index(module.module_index)
+            && module.num_imported_funcs <= module.functions.len()
+            && module.functions.len() <= u32::MAX as usize,
+        "invalid compiled module function indices",
+    );
+    for defined in module.defined_func_indices() {
+        let (_, _, loc) = module_function(
+            module,
+            table,
+            &info.func_names,
+            code.func_name_data(),
+            defined,
+        )
+        .ok_or_else(|| format_err!("invalid compiled function metadata"))?;
+        ensure!(
+            code.text()
+                .get(loc.start as usize..)
+                .and_then(|rest| rest.get(..loc.length as usize))
+                .is_some(),
+            "compiled function outside the text section",
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn module_functions<'a>(
@@ -275,13 +328,11 @@ pub(crate) fn module_functions<'a>(
     name_data: &'a [u8],
 ) -> impl ExactSizeIterator<Item = crate::ModuleFunction> + 'a {
     module.defined_func_indices().map(move |defined| {
-        let key = FuncKey::DefinedWasmFunction(module.module_index, defined);
-        let loc = table.func_loc(key).unwrap();
-        let index = module.func_index(defined);
+        let (index, name, loc) = module_function(module, table, names, name_data, defined).unwrap();
         crate::ModuleFunction {
             module: module.module_index,
             index,
-            name: function_name(names, name_data, index).map(|name| name.to_string()),
+            name: name.map(|name| name.to_string()),
             offset: loc.start as usize,
             len: loc.length as usize,
         }

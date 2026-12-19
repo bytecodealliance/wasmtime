@@ -154,8 +154,7 @@ fn annotate_asm(
     } else {
         engine.precompile_module(wasm)?
     };
-    // SAFETY: Wasmtime produced these bytes immediately above.
-    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
     let text = artifact.text();
     let address_map = artifact
         .address_map()

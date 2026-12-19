@@ -36,7 +36,8 @@ pub struct CodeMemory {
 
     // Ranges within `self.mmap` of where the particular sections lie.
     text: Range<usize>,
-    unwind: Range<usize>,
+    eh_frame: Range<usize>,
+    pdata: Range<usize>,
     trap_data: Range<usize>,
     wasm_data: Range<usize>,
     address_map_data: Range<usize>,
@@ -123,14 +124,6 @@ impl CodeMemory {
     /// The returned `CodeMemory` manages the internal `MmapVec` and the
     /// `publish` method is used to actually make the memory executable.
     pub fn new(engine: &Engine, mmap: MmapVec) -> Result<Self> {
-        Self::new_impl(engine, mmap, false)
-    }
-
-    pub(crate) fn new_for_inspection(engine: &Engine, mmap: MmapVec) -> Result<Self> {
-        Self::new_impl(engine, mmap, true)
-    }
-
-    fn new_impl(engine: &Engine, mmap: MmapVec, inspect: bool) -> Result<Self> {
         let mmap_data = &*mmap;
         let header = FileHeader64::<Endianness>::parse(mmap_data)
             .map_err(obj::ObjectCrateErrorWrapper)
@@ -150,7 +143,8 @@ impl CodeMemory {
             .context("failed to parse sections table")?;
 
         let mut text = 0..0;
-        let mut unwind = 0..0;
+        let mut eh_frame = 0..0;
+        let mut pdata = 0..0;
         let mut enable_branch_protection = None;
         let mut needs_executable = true;
         #[cfg(feature = "debug-builtins")]
@@ -218,9 +212,8 @@ impl CodeMemory {
                         needs_executable = false;
                     }
                 }
-                #[cfg(has_host_compiler_backend)]
-                crate::runtime::vm::UnwindRegistration::SECTION_NAME => unwind = range,
-                _ if inspect && matches!(name, ".eh_frame" | ".pdata") => {}
+                ".eh_frame" => eh_frame = range,
+                ".pdata" => pdata = range,
                 obj::ELF_WASM_DATA => wasm_data = range,
                 obj::ELF_WASMTIME_ADDRMAP => address_map_data = range,
                 obj::ELF_WASMTIME_STACK_MAP => stack_map_data = range,
@@ -249,10 +242,6 @@ impl CodeMemory {
                 _ => bail!("unexpected section {name:?} in Wasm compilation artifact"),
             }
         }
-
-        // Silence unused `mut` warning.
-        #[cfg(not(has_host_compiler_backend))]
-        let _ = &mut unwind;
 
         // The code refers to the constants with PC-relative offsets, so their
         // section must directly follow `.text`.
@@ -287,7 +276,8 @@ impl CodeMemory {
             has_native_debug_info,
             custom_code_memory: engine.custom_code_memory().cloned(),
             text,
-            unwind,
+            eh_frame,
+            pdata,
             trap_data,
             address_map_data,
             stack_map_data,
@@ -602,13 +592,23 @@ impl CodeMemory {
     }
 
     unsafe fn register_unwind_info(&mut self) -> Result<()> {
-        if self.unwind.len() == 0 {
-            return Ok(());
-        }
         #[cfg(has_host_compiler_backend)]
         {
+            let (range, foreign_range) = match crate::runtime::vm::UnwindRegistration::SECTION_NAME
+            {
+                ".eh_frame" => (&self.eh_frame, &self.pdata),
+                ".pdata" => (&self.pdata, &self.eh_frame),
+                _ => unreachable!(),
+            };
+            ensure!(
+                foreign_range.is_empty(),
+                "unexpected unwind section for host"
+            );
+            if range.is_empty() {
+                return Ok(());
+            }
             let text = self.text();
-            let unwind_info = &self.mmap[self.unwind.clone()];
+            let unwind_info = &self.mmap[range.clone()];
             let registration = unsafe {
                 crate::runtime::vm::UnwindRegistration::new(
                     text.as_ptr(),
@@ -622,7 +622,11 @@ impl CodeMemory {
         }
         #[cfg(not(has_host_compiler_backend))]
         {
-            bail!("should not have unwind info for non-native backend")
+            ensure!(
+                self.eh_frame.is_empty() && self.pdata.is_empty(),
+                "should not have unwind info for non-native backend"
+            );
+            Ok(())
         }
     }
 

@@ -47,12 +47,16 @@ const VERSION: u8 = 0;
 /// compiler options, etc. If a mismatch is found and the compilation metadata
 /// specified is incompatible then an error is returned.
 pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> Result<()> {
-    postcard::from_bytes::<Metadata<'_>>(check_format(engine, mmap, &expected)?)?
-        .check_compatible(engine)
+    let data = check_format(&engine.config().module_version, mmap, &expected)?;
+    postcard::from_bytes::<Metadata<'_>>(data)?.check_compatible(engine)
 }
 
+/// Check the artifact's ELF identity and kind, engine-section format version,
+/// and version string (according to `version_strategy`). Return the encoded
+/// engine metadata without decoding it or checking the target, compilation
+/// settings, or the rest of the artifact.
 pub(crate) fn check_format<'a>(
-    engine: &Engine,
+    version_strategy: &ModuleVersionStrategy,
     mmap: &'a [u8],
     expected: &ObjectKind,
 ) -> Result<&'a [u8]> {
@@ -76,6 +80,10 @@ pub(crate) fn check_format<'a>(
         .endian()
         .context("failed to parse header endianness")?;
 
+    ensure!(
+        header.e_ident.os_abi == obj::ELFOSABI_WASMTIME && header.e_ident.abi_version == 0,
+        "incompatible object file format"
+    );
     let expected_e_flags = match expected {
         ObjectKind::Module => obj::EF_WASMTIME_MODULE,
         ObjectKind::Component => obj::EF_WASMTIME_COMPONENT,
@@ -124,11 +132,11 @@ pub(crate) fn check_format<'a>(
         data.split_at(len)
     };
 
-    match &engine.config().module_version {
+    match version_strategy {
         ModuleVersionStrategy::None => { /* ignore the version info, accept all */ }
         _ => {
             let version = core::str::from_utf8(&version)?;
-            if version != engine.config().module_version.as_str() {
+            if version != version_strategy.as_str() {
                 bail!("Module was compiled with incompatible version '{version}'");
             }
         }

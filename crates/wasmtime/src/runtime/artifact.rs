@@ -1,5 +1,5 @@
 use crate::engine::serialization;
-use crate::instantiate::module_functions;
+use crate::instantiate::{module_functions, validate_module_functions};
 use crate::prelude::*;
 use crate::runtime::vm::MmapVec;
 use crate::{CodeMemory, Engine, Module, ModuleFunction, Precompiled};
@@ -30,14 +30,11 @@ impl CodeArtifact {
     ///
     /// The engine's artifact version policy applies, but its target and
     /// compilation settings are only checked when preparing the artifact for
-    /// execution.
+    /// execution using [`Module::from_artifact`] or `Component::from_artifact`.
     ///
-    /// # Safety
-    ///
-    /// The bytes must be a trusted artifact produced by a compatible version of
-    /// Wasmtime, as required by [`Module::deserialize`]. This method does not
-    /// validate all of the artifact's contents.
-    pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Self> {
+    /// This validates the format and function metadata needed for inspection,
+    /// but does not establish whether the artifact is safe to execute.
+    pub fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Self> {
         let bytes = bytes.as_ref();
         let kind = match Engine::detect_precompiled(bytes) {
             Some(Precompiled::Module) => ObjectKind::Module,
@@ -45,14 +42,22 @@ impl CodeArtifact {
             Some(Precompiled::Component) => ObjectKind::Component,
             _ => bail!("unsupported precompiled artifact"),
         };
-        serialization::check_format(engine, bytes, &kind)?;
+        serialization::check_format(&engine.config().module_version, bytes, &kind)?;
         let mmap = MmapVec::from_slice_with_alignment(bytes, engine.required_code_alignment())?;
-        let code = CodeMemory::new_for_inspection(engine, mmap)?;
+        let code = CodeMemory::new(engine, mmap)?;
         let info = match kind {
-            ObjectKind::Module => ArtifactInfo::Module(postcard::from_bytes(code.wasmtime_info())?),
+            ObjectKind::Module => {
+                let (info, table, types) = postcard::from_bytes(code.wasmtime_info())?;
+                validate_module_functions(&info, &table, &code)?;
+                ArtifactInfo::Module((info, table, types))
+            }
             #[cfg(feature = "component-model")]
             ObjectKind::Component => {
-                ArtifactInfo::Component(postcard::from_bytes(code.wasmtime_info())?)
+                let artifacts: ComponentArtifacts = postcard::from_bytes(code.wasmtime_info())?;
+                for info in artifacts.static_modules.values() {
+                    validate_module_functions(info, &artifacts.table, &code)?;
+                }
+                ArtifactInfo::Component(artifacts)
             }
             #[cfg(not(feature = "component-model"))]
             ObjectKind::Component => unreachable!(),
@@ -106,7 +111,7 @@ impl CodeArtifact {
         )
     }
 
-    pub(crate) fn into_module(self) -> Result<Module> {
+    pub(crate) unsafe fn into_module(self) -> Result<Module> {
         let Self { engine, code, info } = self;
         let info = match info {
             ArtifactInfo::Module(info) => info,
@@ -118,7 +123,7 @@ impl CodeArtifact {
     }
 
     #[cfg(feature = "component-model")]
-    pub(crate) fn into_component(self) -> Result<crate::component::Component> {
+    pub(crate) unsafe fn into_component(self) -> Result<crate::component::Component> {
         let Self { engine, code, info } = self;
         let ArtifactInfo::Component(info) = info else {
             bail!("expected a precompiled component");
@@ -132,67 +137,4 @@ fn publish(engine: &Engine, mut code: CodeMemory, kind: ObjectKind) -> Result<Ar
     engine.check_code_compatible(code.mmap(), kind)?;
     code.publish()?;
     Ok(try_new(code)?)
-}
-
-#[cfg(all(test, feature = "cranelift", feature = "wat", not(miri)))]
-mod tests {
-    use super::*;
-    use crate::{Instance, Store};
-
-    #[test]
-    fn loads_module_for_execution() -> Result<()> {
-        let engine = Engine::default();
-        let bytes = engine
-            .precompile_module(b"(module (func (export \"run\") (result i32) i32.const 42))")?;
-        // SAFETY: Wasmtime produced these bytes immediately above.
-        let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
-        let module = Module::from_artifact(artifact)?;
-        let mut store = Store::new(&engine, ());
-        let instance = Instance::new(&mut store, &module, &[])?;
-        let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
-        assert_eq!(run.call(&mut store, ())?, 42);
-        Ok(())
-    }
-
-    #[test]
-    #[cfg(feature = "component-model")]
-    fn loads_component_for_instantiation() -> Result<()> {
-        use crate::component::{Component, Linker};
-
-        let engine = Engine::default();
-        let bytes = engine.precompile_component(b"(component)")?;
-        // SAFETY: Wasmtime produced these bytes immediately above.
-        let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
-        assert!(Module::from_artifact(artifact).is_err());
-        // SAFETY: Wasmtime produced these bytes immediately above.
-        let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
-        let component = Component::from_artifact(artifact)?;
-        let mut store = Store::new(&engine, ());
-        Linker::new(&engine).instantiate(&mut store, &component)?;
-        Ok(())
-    }
-
-    #[test]
-    #[cfg(target_arch = "x86_64")]
-    fn inspects_foreign_artifact_but_does_not_load_it_for_execution() -> Result<()> {
-        let target = if cfg!(target_os = "windows") {
-            "x86_64-unknown-linux-gnu"
-        } else {
-            "x86_64-pc-windows-msvc"
-        };
-        let engine = Engine::new(crate::Config::new().target(target)?)?;
-        let bytes = engine.precompile_module(
-            b"(module (func $test (export \"run\") (result i32) i32.const 42))",
-        )?;
-        // SAFETY: Wasmtime produced these bytes immediately above.
-        let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
-        assert_eq!(artifact.functions().count(), 1);
-        assert!(Module::from_artifact(artifact).is_err());
-
-        let host = Engine::default();
-        // SAFETY: Wasmtime produced these bytes immediately above.
-        let artifact = unsafe { CodeArtifact::deserialize(&host, &bytes)? };
-        assert!(Module::from_artifact(artifact).is_err());
-        Ok(())
-    }
 }

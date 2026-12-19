@@ -78,7 +78,11 @@ where
     /// Returns `true` if `k` was not present in the set, i.e. this is a
     /// newly-added element. Returns `false` otherwise.
     pub fn insert(&mut self, k: K) -> Result<bool, OutOfMemory> {
-        self.inner.try_ensure_capacity(k.index() + 1)?;
+        let capacity = k
+            .index()
+            .checked_add(1)
+            .ok_or_else(|| OutOfMemory::new(usize::MAX))?;
+        self.inner.try_ensure_capacity(capacity)?;
         Ok(self.inner.insert(k))
     }
 
