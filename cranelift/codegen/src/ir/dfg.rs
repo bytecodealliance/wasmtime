@@ -1,6 +1,6 @@
 //! Data flow graph tracking Instructions, Values, and blocks.
 
-use crate::entity::{self, PrimaryMap, SecondaryMap};
+use crate::entity::{self, EntitySet, PrimaryMap, SecondaryMap};
 use crate::inst_predicates::has_memory_fence_semantics;
 use crate::ir;
 use crate::ir::dynamic_type::{DynamicTypeData, DynamicTypes};
@@ -122,6 +122,20 @@ pub struct DataFlowGraph {
     /// User-defined stack maps.
     user_stack_maps: alloc::collections::BTreeMap<Inst, UserStackMapEntryVec>,
 
+    /// Values with the `needs_stack_map` attribute: they must be spilled to the
+    /// stack across safepoints and included in those safepoints' stack maps.
+    stack_map_values: EntitySet<Value>,
+
+    /// The alias-region `user_id`s for the stack slots that `needs_stack_map`
+    /// values are spilled to.
+    ///
+    /// The safepoint spiller assigns these to new spill slots round-robin, in
+    /// the order it creates the slots, and gives each slot's spills and reloads
+    /// the region with that `user_id` (creating it if necessary). The verifier
+    /// requires a non-empty range whenever any value has the `needs_stack_map`
+    /// attribute.
+    pub stack_map_regions: Option<core::ops::Range<u32>>,
+
     /// basic blocks in the function and their parameters.
     ///
     /// This map is not in program order. That is handled by `Layout`, and so is the sequence of
@@ -179,6 +193,8 @@ impl DataFlowGraph {
             insts: Insts(PrimaryMap::new()),
             results: SecondaryMap::new(),
             user_stack_maps: alloc::collections::BTreeMap::new(),
+            stack_map_values: EntitySet::new(),
+            stack_map_regions: None,
             blocks: Blocks(PrimaryMap::new()),
             dynamic_types: DynamicTypes::new(),
             value_lists: ValueListPool::new(),
@@ -200,6 +216,8 @@ impl DataFlowGraph {
         self.insts.0.clear();
         self.results.clear();
         self.user_stack_maps.clear();
+        self.stack_map_values.clear();
+        self.stack_map_regions = None;
         self.blocks.0.clear();
         self.dynamic_types.clear();
         self.value_lists.clear();
@@ -559,6 +577,7 @@ impl DataFlowGraph {
         debug_assert_ne!(ty, types::INVALID);
 
         self.values[dest] = ValueData::Alias { ty, original }.into();
+        self.transfer_stack_map_attr(dest, original);
     }
 
     /// Replace the results of one instruction with aliases to the results of another.
@@ -599,6 +618,10 @@ impl DataFlowGraph {
             debug_assert_ne!(ty, types::INVALID);
 
             self.values[dest] = ValueData::Alias { ty, original }.into();
+            // See `transfer_stack_map_attr`.
+            if self.stack_map_values.remove(dest) {
+                self.stack_map_values.insert(original);
+            }
         }
 
         self.clear_results(dest_inst);
@@ -632,6 +655,51 @@ impl DataFlowGraph {
     ) {
         for entry in entries {
             self.append_user_stack_map_entry(inst, entry);
+        }
+    }
+
+    /// Give `v` the `needs_stack_map` attribute: it must be spilled to the
+    /// stack across safepoints and included in those safepoints' stack maps.
+    ///
+    /// Stack maps allow a garbage collector to identify on-stack GC roots and
+    /// update them if it moves objects.
+    ///
+    /// The attribute makes Cranelift manage `v`'s stack map entries
+    /// automatically. Before optimizing, Cranelift spills `v` to a stack slot
+    /// wherever it is live across a safepoint, reloads it afterwards, and
+    /// appends that slot to the safepoint's user stack map entries (written
+    /// `stack_map=[...]` in CLIF). Existing entries are kept, so frontends may
+    /// also manage stack slots and stack map entries themselves. See the
+    /// "Safepoints and stack maps" section of `cranelift/docs/ir.md`.
+    pub fn set_needs_stack_map(&mut self, v: Value) {
+        self.stack_map_values.insert(v);
+    }
+
+    /// Does `v` have the `needs_stack_map` attribute?
+    pub fn needs_stack_map(&self, v: Value) -> bool {
+        self.stack_map_values.contains(v)
+    }
+
+    /// The set of values with the `needs_stack_map` attribute.
+    pub fn stack_map_values(&self) -> &EntitySet<Value> {
+        &self.stack_map_values
+    }
+
+    /// Does any value in this function need inclusion in stack maps?
+    pub fn has_stack_map_values(&self) -> bool {
+        !self.stack_map_values.is_empty()
+    }
+
+    /// Remove every value's `needs_stack_map` attribute.
+    pub fn clear_stack_map_values(&mut self) {
+        self.stack_map_values.clear();
+    }
+
+    /// Aliases never have the `needs_stack_map` attribute, so when `dest`
+    /// becomes an alias of `original`, move its attribute over.
+    fn transfer_stack_map_attr(&mut self, dest: Value, original: Value) {
+        if self.stack_map_values.remove(dest) {
+            self.stack_map_values.insert(original);
         }
     }
 
@@ -1521,9 +1589,9 @@ impl<'a> fmt::Display for DisplayInst<'a> {
         let inst = self.1;
 
         if let Some((first, rest)) = dfg.inst_results(inst).split_first() {
-            write!(f, "{first}")?;
+            write!(f, "{first}{}", crate::write::stack_map_attr(dfg, *first))?;
             for v in rest {
-                write!(f, ", {v}")?;
+                write!(f, ", {v}{}", crate::write::stack_map_attr(dfg, *v))?;
             }
             write!(f, " = ")?;
         }

@@ -54,6 +54,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32):
 ;; @0042                               v5 = load.i32 notrap aligned region1 v0+44
@@ -82,6 +83,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i32, v4: i32):
 ;; @004f                               v5 = load.i32 notrap aligned region1 v0+52
@@ -113,6 +115,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i64, v3: i32, v4: i32):
 ;; @005c                               v6 = load.i32 notrap aligned region1 v0+60
@@ -144,6 +147,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i64, v3: i64, v4: i64):
 ;; @0069                               v5 = load.i32 notrap aligned region1 v0+60
@@ -172,6 +176,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i64, v3: i64, v4: i64):
 ;; @0076                               v5 = load.i32 notrap aligned region1 v0+68
@@ -203,6 +208,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:1 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i64, v4: i32):
 ;; @0083                               v6 = load.i32 notrap aligned region1 v0+44

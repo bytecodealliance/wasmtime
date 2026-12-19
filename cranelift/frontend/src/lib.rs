@@ -63,9 +63,8 @@
 //! ```rust
 //! use cranelift_codegen::ir::types::*;
 //! use cranelift_codegen::ir::{AbiParam, UserFuncName, Function, InstBuilder, Signature};
-//! use cranelift_codegen::isa::{CallConv, TargetFrontendConfig};
+//! use cranelift_codegen::isa::CallConv;
 //! use cranelift_codegen::settings;
-//! use target_lexicon::PointerWidth;
 //! use cranelift_codegen::verifier::verify_function;
 //! use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 //!
@@ -141,11 +140,7 @@
 //!     builder.ins().jump(block1, &[]);
 //!     builder.seal_block(block1);
 //!
-//!     builder.finalize(TargetFrontendConfig {
-//!         default_call_conv: CallConv::SystemV,
-//!         pointer_width: PointerWidth::U64,
-//!         page_size_align_log2: 12,
-//!     });
+//!     builder.finalize();
 //! }
 //!
 //! let flags = settings::Flags::new(settings::builder());
@@ -166,9 +161,9 @@ extern crate alloc;
 extern crate std;
 
 #[cfg(not(feature = "std"))]
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 #[cfg(feature = "std")]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub use crate::frontend::{FuncInstBuilder, FunctionBuilder, FunctionBuilderContext};
 pub use crate::switch::Switch;

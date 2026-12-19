@@ -15,6 +15,7 @@
 ;;     region5 = 68 ""
 ;;     sig0 = (i64 vmctx, i64) tail
 ;;     fn0 = colocated u2415919104:0 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64, v2: i64, v3: i64):
 ;;     jump block1
@@ -46,6 +47,7 @@
 ;;     region0 = 93 ""
 ;;     region1 = 211 ""
 ;;     region2 = 117 ""
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64):
 ;;     v9 = load.i64 notrap aligned region1 v0+56

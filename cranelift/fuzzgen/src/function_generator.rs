@@ -1864,6 +1864,12 @@ where
         let mut fn_builder_ctx = FunctionBuilderContext::new();
         let mut func = Function::with_name_signature(self.name.clone(), self.signature.clone());
 
+        // Small ranges that may overlap the `AACategory` regions' `user_id`s
+        // (0..3), to exercise round-robin wrap-around and region sharing.
+        let start = self.u.int_in_range(0..=4)?;
+        let len = self.u.int_in_range(1..=4)?;
+        func.dfg.stack_map_regions = Some(start..start + len);
+
         let mut builder = FunctionBuilder::new(&mut func, &mut fn_builder_ctx);
 
         // Build the function references before generating the block CFG since we store
@@ -1905,7 +1911,7 @@ where
         }
 
         builder.seal_all_blocks();
-        builder.finalize(self.isa.frontend_config());
+        builder.finalize();
 
         Ok(func)
     }

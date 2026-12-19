@@ -1,5 +1,5 @@
 use crate::TRAP_INTERNAL_ASSERT;
-use crate::alias_region::AliasRegions;
+use crate::alias_region::{AliasRegions, STACK_MAP_REGIONS};
 use crate::debug::DwarfSectionRelocTarget;
 use crate::func_environ::FuncEnvironment;
 use crate::translate::{FuncTranslator, VmctxLoadChain};
@@ -342,7 +342,7 @@ impl Compiler {
             args_len,
         );
         builder.ins().return_(&results);
-        builder.finalize(self.isa().frontend_config());
+        builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -438,7 +438,7 @@ impl Compiler {
         self.replay_yield(&mut builder, &mut alias_regions, control);
         builder.ins().trap(TRAP_INTERNAL_ASSERT);
 
-        builder.finalize(self.isa().frontend_config());
+        builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -535,7 +535,7 @@ impl Compiler {
             .load(&mut builder.cursor(), control);
         builder.ins().return_(&[succeeded]);
 
-        builder.finalize(self.isa().frontend_config());
+        builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -745,7 +745,7 @@ impl Compiler {
         } else {
             builder.ins().return_(&[]);
         }
-        builder.finalize(self.isa().frontend_config());
+        builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -1683,26 +1683,25 @@ impl Compiler {
 
     fn function_compiler(&self) -> FunctionCompiler<'_> {
         let saved_context = self.contexts.lock().unwrap().pop();
-        FunctionCompiler {
-            compiler: self,
-            cx: saved_context
-                .map(|mut ctx| {
-                    ctx.codegen_context.clear();
-                    ctx
+        let mut cx = saved_context
+            .map(|mut ctx| {
+                ctx.codegen_context.clear();
+                ctx
+            })
+            .unwrap_or_else(|| {
+                Box::new(CompilerContext {
+                    incremental_cache_ctx: self.cache_store.as_ref().map(|cache_store| {
+                        IncrementalCacheContext {
+                            cache_store: cache_store.clone(),
+                            num_hits: 0,
+                            num_cached: 0,
+                        }
+                    }),
+                    ..Default::default()
                 })
-                .unwrap_or_else(|| {
-                    Box::new(CompilerContext {
-                        incremental_cache_ctx: self.cache_store.as_ref().map(|cache_store| {
-                            IncrementalCacheContext {
-                                cache_store: cache_store.clone(),
-                                num_hits: 0,
-                                num_cached: 0,
-                            }
-                        }),
-                        ..Default::default()
-                    })
-                }),
-        }
+            });
+        cx.codegen_context.func.dfg.stack_map_regions = Some(STACK_MAP_REGIONS);
+        FunctionCompiler { compiler: self, cx }
     }
 
     /// Invokes the `raise` libcall in `vmctx` if the `succeeded` value
@@ -2216,7 +2215,7 @@ impl Compiler {
         }
         builder.ins().return_(&[false_return]);
 
-        builder.finalize(self.isa().frontend_config());
+        builder.finalize();
         crate::alias_region::debug_assert_all_mem_insts_have_alias_regions(
             &compiler.cx.codegen_context.func,
         );
@@ -2251,13 +2250,13 @@ fn clif_file_stem(symbol: &str) -> String {
 }
 
 impl FunctionCompiler<'_> {
-    fn builder(&mut self, func: ir::Function) -> (FunctionBuilder<'_>, ir::Block) {
+    fn builder(&mut self, mut func: ir::Function) -> (FunctionBuilder<'_>, ir::Block) {
+        func.dfg.stack_map_regions = Some(STACK_MAP_REGIONS);
         self.cx.codegen_context.func = func;
         let mut builder = FunctionBuilder::new(
             &mut self.cx.codegen_context.func,
             self.cx.func_translator.context(),
         );
-        builder.make_stack_map_alias_region(Box::new(AliasRegions::<u8>::stack_map_region));
 
         let block0 = builder.create_block();
         builder.append_block_params_for_function_params(block0);

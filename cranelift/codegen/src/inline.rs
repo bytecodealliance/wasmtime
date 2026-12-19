@@ -412,6 +412,25 @@ fn inline_one(
     assert_eq!(expected_callee_sig.call_conv, callee.signature.call_conv);
     debug_assert_callee_effects_within(func, expected_callee_sig, callee);
 
+    // Inlined `needs_stack_map` values are spilled using the caller's
+    // `stack_map_regions`, so the callee must have declared the same range.
+    if func.dfg.stack_map_regions != callee.dfg.stack_map_regions {
+        let fmt = |r: &Option<core::ops::Range<u32>>| match r {
+            Some(r) => alloc::format!("{}..{}", r.start, r.end),
+            None => "none".into(),
+        };
+        let mut errors = crate::verifier::VerifierErrors::default();
+        errors.report((
+            call_inst,
+            alloc::format!(
+                "cannot inline: callee's stack_map_regions ({}) differ from the caller's ({})",
+                fmt(&callee.dfg.stack_map_regions),
+                fmt(&func.dfg.stack_map_regions),
+            ),
+        ));
+        return Err(errors.into());
+    }
+
     allocs.reset(callee);
 
     // First, append various callee entity arenas to the end of the caller's
@@ -524,10 +543,14 @@ fn inline_one(
 
                 // Update the value map for this instruction's defs.
                 let callee_results = callee.dfg.inst_results(callee_inst);
-                let inlined_results = func.dfg.inst_results(inlined_inst);
-                debug_assert_eq!(callee_results.len(), inlined_results.len());
-                for (callee_val, inlined_val) in callee_results.iter().zip(inlined_results) {
-                    allocs.set_inlined_value(callee, *callee_val, *inlined_val);
+                debug_assert_eq!(
+                    callee_results.len(),
+                    func.dfg.inst_results(inlined_inst).len()
+                );
+                for (i, callee_val) in callee_results.iter().enumerate() {
+                    let inlined_val = func.dfg.inst_results(inlined_inst)[i];
+                    allocs.set_inlined_value(callee, *callee_val, inlined_val);
+                    copy_stack_map_attr(func, callee, *callee_val, inlined_val);
                 }
 
                 if opcode.is_safepoint() {
@@ -1292,6 +1315,9 @@ fn replace_call_with_jump(
         debug_assert_eq!(abi.value_type, callee.dfg.value_type(*callee_param_value));
         debug_assert_eq!(abi.value_type, func.dfg.value_type(caller_arg_value));
         allocs.set_inlined_value(callee, *callee_param_value, caller_arg_value);
+        // Uses of the callee's parameter become uses of the caller's argument,
+        // so the argument must be spilled across the inlined safepoints too.
+        copy_stack_map_attr(func, callee, *callee_param_value, caller_arg_value);
     }
 
     // Replace the caller's call instruction with a jump to the caller's inlined
@@ -1438,6 +1464,22 @@ fn create_entities(
     Ok(entity_map)
 }
 
+/// Give `inlined_val` the `needs_stack_map` attribute if `callee_val` has it.
+fn copy_stack_map_attr(
+    func: &mut ir::Function,
+    callee: &ir::Function,
+    callee_val: ir::Value,
+    inlined_val: ir::Value,
+) {
+    if callee
+        .dfg
+        .needs_stack_map(callee.dfg.resolve_aliases(callee_val))
+    {
+        let inlined_val = func.dfg.resolve_aliases(inlined_val);
+        func.dfg.set_needs_stack_map(inlined_val);
+    }
+}
+
 /// Create inlined blocks in the caller for every block in the callee.
 fn create_blocks(
     allocs: &mut InliningAllocs,
@@ -1465,6 +1507,7 @@ fn create_blocks(
                 let caller_param = func.dfg.append_block_param(caller_block, ty);
 
                 allocs.set_inlined_value(callee, *callee_param, caller_param);
+                copy_stack_map_attr(func, callee, *callee_param, caller_param);
             }
         }
     }

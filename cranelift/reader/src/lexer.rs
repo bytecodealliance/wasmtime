@@ -296,6 +296,8 @@ impl<'a> Lexer<'a> {
         loop {
             match self.next_ch() {
                 Some('-') | Some('_') => {}
+                // `..` ends the number, as in `stack_map_regions = 0..4`.
+                Some('.') if self.looking_at("..") => break,
                 Some('.') => is_float = true,
                 Some('0'..='9') | Some('a'..='z') | Some('A'..='Z') => {}
                 _ => break,

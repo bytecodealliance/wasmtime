@@ -32,6 +32,7 @@
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx, i64) -> i64 tail
 ;;     fn0 = colocated u805306368:24 sig0
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i64, v5: i32):
@@ -96,6 +97,7 @@
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx, i64) -> i64 tail
 ;;     fn0 = colocated u805306368:24 sig0
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32):
@@ -169,6 +171,7 @@
 ;;     fn0 = colocated u0:3 sig0
 ;;     fn1 = colocated u268435456:3 sig1
 ;;     fn2 = colocated u805306368:24 sig2
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32):
@@ -237,6 +240,7 @@
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64):

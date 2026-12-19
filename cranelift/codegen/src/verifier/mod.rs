@@ -457,6 +457,110 @@ impl<'a> Verifier<'a> {
         Ok(())
     }
 
+    /// Check the invariants of values with the `needs_stack_map` attribute,
+    /// which the safepoint spiller relies on.
+    fn verify_stack_map_values(&self, errors: &mut VerifierErrors) -> VerifierStepResult {
+        let dfg = &self.func.dfg;
+        if dfg.has_stack_map_values() {
+            match &dfg.stack_map_regions {
+                None => errors.report((
+                    AnyEntity::Function,
+                    "values have the `needs_stack_map` attribute but there is no \
+                     `stack_map_regions` declaration",
+                )),
+                Some(regions) if regions.is_empty() => errors.report((
+                    AnyEntity::StackMapRegions,
+                    format!(
+                        "values have the `needs_stack_map` attribute but \
+                         `stack_map_regions = {}..{}` is empty",
+                        regions.start, regions.end
+                    ),
+                )),
+                Some(_) => {}
+            }
+        }
+        for v in dfg.stack_map_values().iter() {
+            if !dfg.value_is_valid(v) {
+                errors.report((
+                    v,
+                    format!("invalid value {v} has the `needs_stack_map` attribute"),
+                ));
+                continue;
+            }
+            if dfg.value_is_alias(v) {
+                errors.report((
+                    v,
+                    format!("alias {v} must not have the `needs_stack_map` attribute"),
+                ));
+                continue;
+            }
+            let size = dfg.value_type(v).bytes();
+            if size > 16 || !size.is_power_of_two() {
+                errors.report((
+                    v,
+                    format!(
+                        "{v} has the `needs_stack_map` attribute but its type {} is not \
+                         a power-of-two size of at most 16 bytes",
+                        dfg.value_type(v)
+                    ),
+                ));
+            }
+        }
+
+        // Exception-table context values are not spilled across the call that
+        // throws, so they cannot be GC roots.
+        if dfg.has_stack_map_values() {
+            for (et, data) in dfg.exception_tables.iter() {
+                for item in data.items() {
+                    if let ExceptionTableItem::Context(ctx) = item {
+                        if dfg.value_is_valid(ctx) && dfg.needs_stack_map(dfg.resolve_aliases(ctx))
+                        {
+                            errors.report((
+                                et,
+                                format!(
+                                    "exception-table context {ctx} must not have the \
+                                     `needs_stack_map` attribute"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+
+            // Liveness does not flow from block parameters back to their
+            // arguments, so a parameter without the attribute would silently
+            // drop a GC root.
+            for block in self.func.layout.blocks() {
+                for inst in self.func.layout.block_insts(block) {
+                    for dest in
+                        dfg.insts[inst].branch_destination(&dfg.jump_tables, &dfg.exception_tables)
+                    {
+                        let target = dest.block(&dfg.value_lists);
+                        for (arg, param) in
+                            dest.args(&dfg.value_lists).zip(dfg.block_params(target))
+                        {
+                            let Some(arg) = arg.as_value() else { continue };
+                            if dfg.value_is_valid(arg)
+                                && dfg.needs_stack_map(dfg.resolve_aliases(arg))
+                                && !dfg.needs_stack_map(*param)
+                            {
+                                errors.report((
+                                    inst,
+                                    format!(
+                                        "{param} must have the `needs_stack_map` attribute \
+                                         because it receives the `needs_stack_map` value {arg}"
+                                    ),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     /// Check that the given instruction's effects are within those declared by
     /// the function's signature.
     fn verify_effects(&self, inst: Inst, errors: &mut VerifierErrors) -> VerifierStepResult {
@@ -2383,6 +2487,7 @@ impl<'a> Verifier<'a> {
     pub fn run(&self, errors: &mut VerifierErrors) -> VerifierStepResult {
         self.verify_global_values(errors)?;
         self.verify_alias_regions(errors)?;
+        self.verify_stack_map_values(errors)?;
         self.typecheck_entry_block_params(errors)?;
         self.check_entry_not_cold(errors)?;
         self.typecheck_function_signature(errors)?;

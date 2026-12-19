@@ -1,0 +1,102 @@
+test safepoints
+target x86_64
+
+; A variable redefined on both sides of a diamond, which forces a block
+; parameter at the join point. Stack slots are reused across the values.
+
+function %vars_block_params(i32) -> i32 system_v {
+    stack_map_regions = 0..8
+    sig0 = (i32) system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0: i32):
+    v1 needs_stack_map = iconst.i32 42
+    v2 -> v1
+    v4 -> v1
+    call fn0(v1)
+    brif v0, block1, block2
+
+block1:
+    call fn0(v2)
+    call fn0(v2)
+    v3 needs_stack_map = iconst.i32 36
+    call fn0(v3)
+    jump block3(v3)
+
+block2:
+    call fn0(v4)
+    call fn0(v4)
+    v5 needs_stack_map = iconst.i32 36
+    call fn0(v5)
+    jump block3(v5)
+
+block3(v6 needs_stack_map: i32):
+    call fn0(v6)
+    return v6
+}
+
+; function %vars_block_params(i32) -> i32 system_v {
+;     ss0 = explicit_slot 4, align = 4
+;     ss1 = explicit_slot 4, align = 4
+;     region0 = 0 "stack map"
+;     region1 = 1 "stack map"
+;     sig0 = (i32) system_v
+;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
+;
+; block0(v0: i32):
+;     v1 = iconst.i32 42
+;     v2 -> v1
+;     v4 -> v1
+;     v32 = stack_addr.i64 ss0
+;     store notrap aligned region0 v1, v32  ; v1 = 42
+;     v30 = stack_addr.i64 ss0
+;     v31 = load.i32 notrap aligned region0 v30
+;     call fn0(v31), stack_map=[i32 @ ss0+0]
+;     brif v0, block1, block2
+;
+; block1:
+;     v19 = stack_addr.i64 ss0
+;     v20 = load.i32 notrap aligned region0 v19
+;     call fn0(v20), stack_map=[i32 @ ss0+0]
+;     v17 = stack_addr.i64 ss0
+;     v18 = load.i32 notrap aligned region0 v17
+;     call fn0(v18)
+;     v3 = iconst.i32 36
+;     v16 = stack_addr.i64 ss0
+;     store notrap aligned region0 v3, v16  ; v3 = 36
+;     v14 = stack_addr.i64 ss0
+;     v15 = load.i32 notrap aligned region0 v14
+;     call fn0(v15), stack_map=[i32 @ ss0+0]
+;     v12 = stack_addr.i64 ss0
+;     v13 = load.i32 notrap aligned region0 v12
+;     jump block3(v13)
+;
+; block2:
+;     v28 = stack_addr.i64 ss0
+;     v29 = load.i32 notrap aligned region0 v28
+;     call fn0(v29), stack_map=[i32 @ ss0+0]
+;     v26 = stack_addr.i64 ss0
+;     v27 = load.i32 notrap aligned region0 v26
+;     call fn0(v27)
+;     v5 = iconst.i32 36
+;     v25 = stack_addr.i64 ss1
+;     store notrap aligned region1 v5, v25  ; v5 = 36
+;     v23 = stack_addr.i64 ss1
+;     v24 = load.i32 notrap aligned region1 v23
+;     call fn0(v24), stack_map=[i32 @ ss1+0]
+;     v21 = stack_addr.i64 ss1
+;     v22 = load.i32 notrap aligned region1 v21
+;     jump block3(v22)
+;
+; block3(v6: i32):
+;     v11 = stack_addr.i64 ss0
+;     store notrap aligned region0 v6, v11
+;     v9 = stack_addr.i64 ss0
+;     v10 = load.i32 notrap aligned region0 v9
+;     call fn0(v10), stack_map=[i32 @ ss0+0]
+;     v7 = stack_addr.i64 ss0
+;     v8 = load.i32 notrap aligned region0 v7
+;     return v8
+; }
+

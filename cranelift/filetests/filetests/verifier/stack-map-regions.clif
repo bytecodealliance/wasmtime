@@ -1,0 +1,25 @@
+test verifier
+
+; Functions with `needs_stack_map` values must declare a non-empty
+; `stack_map_regions` range for their spill slots.
+
+function %missing() {
+block0:
+    v0 needs_stack_map = iconst.i32 0
+    return
+}
+; error: there is no `stack_map_regions` declaration
+
+function %empty() {
+    stack_map_regions = 4..4 ; error: `stack_map_regions = 4..4` is empty
+block0:
+    v0 needs_stack_map = iconst.i32 0
+    return
+}
+
+function %empty_but_unused() {
+    stack_map_regions = 4..4
+block0:
+    v0 = iconst.i32 0
+    return
+}

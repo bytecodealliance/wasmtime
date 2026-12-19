@@ -138,11 +138,7 @@ fn switch_error() {
         bcx.ins().return_(&[r]);
 
         bcx.seal_all_blocks();
-        bcx.finalize(cranelift_codegen::isa::TargetFrontendConfig {
-            default_call_conv: CallConv::SystemV,
-            pointer_width: target_lexicon::PointerWidth::U64,
-            page_size_align_log2: 12,
-        });
+        bcx.finalize();
     }
 
     let flags = settings::Flags::new(settings::builder());
@@ -800,7 +796,7 @@ fn far_x86_data_address_resolves_through_got() {
             .symbol_value(module.target_config().pointer_type(), data_ref);
         bcx.ins().return_(&[address]);
         bcx.seal_all_blocks();
-        bcx.finalize(module.target_config());
+        bcx.finalize();
     }
     module.define_function(address_func, &mut ctx).unwrap();
 
@@ -885,7 +881,7 @@ fn near_x86_data_address_relaxes_got_load_to_lea() {
             .symbol_value(module.target_config().pointer_type(), data_ref);
         bcx.ins().return_(&[address]);
         bcx.seal_all_blocks();
-        bcx.finalize(module.target_config());
+        bcx.finalize();
     }
     module.define_function(address_func, &mut ctx).unwrap();
     module.finalize_definitions().unwrap();
@@ -969,7 +965,7 @@ fn far_x86_function_address_resolves_through_got() {
             .func_addr(module.target_config().pointer_type(), target_ref);
         bcx.ins().return_(&[address]);
         bcx.seal_all_blocks();
-        bcx.finalize(module.target_config());
+        bcx.finalize();
     }
     module.define_function(address_func, &mut ctx).unwrap();
 

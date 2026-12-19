@@ -360,6 +360,13 @@ pub enum GcAccess {
     ExnTagDefined,
 }
 
+/// The alias-region `user_id`s that Cranelift assigns to safepoint spill slots,
+/// declared as every function's `stack_map_regions`.
+///
+/// `AliasRegionKey::into_raw` only produces `user_id`s below 256, so spill
+/// slots never share a region with anything else.
+pub(crate) const STACK_MAP_REGIONS: core::ops::Range<u32> = 256..256 + 32;
+
 /// Alias region bookkeeping and load/store helper type.
 ///
 /// This is scoped to a single function: it hands out `ir::AliasRegion`s, which
@@ -378,16 +385,6 @@ impl<Offsets> AliasRegions<Offsets> {
     /// Get the offsets this `AliasRegions` computes its field offsets from.
     pub fn offsets(&self) -> &Offsets {
         &self.offsets
-    }
-
-    /// Make the alias region for a stack map.
-    pub fn stack_map_region(
-        regions: &mut ir::AliasRegionTable,
-        _ty: ir::Type,
-        slot: ir::StackSlot,
-        _offset: u32,
-    ) -> Option<ir::AliasRegion> {
-        Some(Self::insert_region(regions, AliasRegionKey::Stack { slot }))
     }
 
     /// Get the alias region for a stack slot.
@@ -1850,9 +1847,8 @@ where
 /// The Wasm-to-CLIF translation in `crates/cranelift/*` tags 100% of the memory
 /// instructions it emits (loads, stores, and atomics) with an alias region.
 /// This helper upholds that invariant; it is called at each
-/// `FunctionBuilder::finalize` site, after finalization so that the stack-map
-/// spills inserted by the safepoint pass (tagged via the
-/// `FunctionBuilder::make_stack_map_alias_region` hook) are checked too.
+/// `FunctionBuilder::finalize` site. Stack-map spills and reloads are inserted
+/// later, during compilation, and get regions from `STACK_MAP_REGIONS`.
 pub(crate) fn debug_assert_all_mem_insts_have_alias_regions(func: &ir::Function) {
     if cfg!(debug_assertions) {
         for block in func.layout.blocks() {

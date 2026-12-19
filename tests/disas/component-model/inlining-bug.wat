@@ -53,6 +53,7 @@
 ;;     fn0 = colocated u1:0 sig0
 ;;     fn1 = colocated u0:1 sig1
 ;;     fn2 = colocated u0:2 sig2
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64):

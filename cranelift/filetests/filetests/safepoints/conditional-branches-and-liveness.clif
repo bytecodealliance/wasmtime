@@ -1,0 +1,82 @@
+test safepoints
+target x86_64
+
+; `v1` is only live along the `block2` path, so it must not be in the stack
+; map of the call in `block1`.
+
+function %conditional_branches_and_liveness1(i32) system_v {
+    stack_map_regions = 0..8
+    sig0 = () system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0: i32):
+    v1 needs_stack_map = iconst.i64 0x1234_5678
+    brif v0, block1, block2
+
+block1:
+    call fn0()
+    return
+
+block2:
+    v2 = iconst.i64 0
+    v3 = iadd.i64 v1, v2
+    return
+}
+
+; function %conditional_branches_and_liveness1(i32) system_v {
+;     sig0 = () system_v
+;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
+;
+; block0(v0: i32):
+;     v1 = iconst.i64 0x1234_5678
+;     brif v0, block1, block2
+;
+; block1:
+;     call fn0()
+;     return
+;
+; block2:
+;     v2 = iconst.i64 0
+;     v3 = iadd.i64 v1, v2  ; v1 = 0x1234_5678, v2 = 0
+;     return
+; }
+
+function u0:0(i32) system_v {
+    stack_map_regions = 0..8
+    sig0 = () system_v
+    fn0 = colocated u0:0 sig0
+
+block0(v0: i32):
+    v1 needs_stack_map = iconst.i64 0x1234_5678
+    brif v0, block1, block2
+
+block1:
+    v2 = iconst.i64 0
+    v3 = iadd.i64 v1, v2
+    return
+
+block2:
+    call fn0()
+    return
+}
+
+; function u0:0(i32) system_v {
+;     sig0 = () system_v
+;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
+;
+; block0(v0: i32):
+;     v1 = iconst.i64 0x1234_5678
+;     brif v0, block1, block2
+;
+; block1:
+;     v2 = iconst.i64 0
+;     v3 = iadd.i64 v1, v2  ; v1 = 0x1234_5678, v2 = 0
+;     return
+;
+; block2:
+;     call fn0()
+;     return
+; }
+
