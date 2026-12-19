@@ -1993,6 +1993,9 @@
     (Neg)
     ;; Absolute value
     (Abs)
+    (Clz)
+    (Cls)
+    (Rbit)
     ;; Floating-point absolute value
     (Fabs)
     ;; Floating-point negate
@@ -2112,6 +2115,7 @@
     ;; Unsigned extend and add pair of elements
     (Uaddlp8)
     (Uaddlp16)
+    (Uaddlp32)
 ))
 
 ;; An operation across the lanes of vectors.
@@ -3476,6 +3480,9 @@
 
 (decl uaddlp16 (Reg) Reg)
 (rule (uaddlp16 x) (vec_rr_pair_long (VecRRPairLongOp.Uaddlp16) x))
+
+(decl uaddlp32 (Reg) Reg)
+(rule (uaddlp32 x) (vec_rr_pair_long (VecRRPairLongOp.Uaddlp32) x))
 
 ;; Helper for generating `umlal32` instructions.
 (decl umlal32 (Reg Reg Reg bool) Reg)

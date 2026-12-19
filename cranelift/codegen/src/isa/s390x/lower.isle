@@ -1619,6 +1619,8 @@
 
 ;;;; Rules for `bitrev` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Swap adjacent bits, 2-bit groups, and nibbles to reverse each byte.
+;; Then permute bytes within each lane to complete the reversal.
 (rule (lower (bitrev ty x))
       (bitrev_bytes ty
         (bitrev_bits 4 0xf0f0_f0f0_f0f0_f0f0 ty
@@ -1652,12 +1654,29 @@
                                             7 6 5 4 3 2 1 0))))
 
 
+(rule (bitrev_bytes $I8X16 x) x)
+(rule (bitrev_bytes $I16X8 x)
+      (vec_permute $I16X8 x x (vec_imm $I8X16 (imm8x16 1 0 3 2 5 4 7 6 9 8 11 10 13 12 15 14))))
+(rule (bitrev_bytes $I32X4 x)
+      (vec_permute $I32X4 x x (vec_imm $I8X16 (imm8x16 3 2 1 0 7 6 5 4 11 10 9 8 15 14 13 12))))
+(rule (bitrev_bytes $I64X2 x)
+      (vec_permute $I64X2 x x (vec_imm $I8X16 (imm8x16 7 6 5 4 3 2 1 0 15 14 13 12 11 10 9 8))))
+
 ;;;; Rules for `bswap` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (rule (lower (bswap ty x))
       (bitrev_bytes ty x))
 
 ;;;; Rules for `clz` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule 4 (lower (clz (ty_vec128_int ty) x)) (vec_clz ty x))
+;; Mark adjacent bits that differ, then use vector CLZ to count the
+;; redundant sign bits. Set bit zero so uniform lanes return width - 1.
+(rule 4 (lower (cls (ty_vec128_int ty) x))
+      (let ((x Reg x)
+            (changed Reg (vec_xor ty x (vec_add ty x x)))
+            (marked Reg (vec_or ty changed (vec_imm_splat ty 1))))
+        (vec_clz ty marked)))
 
 ;; The FLOGR hardware instruction always operates on the full 64-bit register.
 ;; We can zero-extend smaller types, but then we have to compensate for the

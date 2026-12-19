@@ -2349,11 +2349,12 @@ pub(crate) fn define(
         Reverse the bits of a integer.
 
         Reverses the bits in ``x``.
+        For vectors, this operation is performed independently in each lane.
         "#,
             &formats.unary,
         )
-        .operands_in(&[Operand::new("x", iB)])
-        .operands_out(&[Operand::new("a", iB)]),
+        .operands_in(&[Operand::new("x", Int)])
+        .operands_out(&[Operand::new("a", Int)]),
     );
 
     ig.push(
@@ -2365,11 +2366,12 @@ pub(crate) fn define(
         Starting from the MSB in ``x``, count the number of zero bits before
         reaching the first one bit. When ``x`` is zero, returns the size of x
         in bits.
+        For vectors, this operation is performed independently in each lane.
         "#,
             &formats.unary,
         )
-        .operands_in(&[Operand::new("x", iB)])
-        .operands_out(&[Operand::new("a", iB)]),
+        .operands_in(&[Operand::new("x", Int)])
+        .operands_out(&[Operand::new("a", Int)]),
     );
 
     ig.push(
@@ -2381,11 +2383,12 @@ pub(crate) fn define(
         Starting from the MSB after the sign bit in ``x``, count the number of
         consecutive bits identical to the sign bit. When ``x`` is 0 or -1,
         returns one less than the size of x in bits.
+        For vectors, this operation is performed independently in each lane.
         "#,
             &formats.unary,
         )
-        .operands_in(&[Operand::new("x", iB)])
-        .operands_out(&[Operand::new("a", iB)]),
+        .operands_in(&[Operand::new("x", Int)])
+        .operands_out(&[Operand::new("a", Int)]),
     );
 
     ig.push(
@@ -2424,7 +2427,7 @@ pub(crate) fn define(
             r#"
         Population count
 
-        Count the number of one bits in ``x``.
+        Count the number of one bits in ``x``, independently in each lane for vectors.
         "#,
             &formats.unary,
         )
