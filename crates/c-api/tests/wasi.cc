@@ -31,3 +31,11 @@ TEST(WasiConfig, EmptyArgvEnv) {
   config.argv({});
   config.env({});
 }
+
+TEST(WasiConfig, AllowTcpUdp) {
+  WasiConfig config;
+  config.allow_tcp(true);
+  config.allow_tcp(false);
+  config.allow_udp(true);
+  config.allow_udp(false);
+}

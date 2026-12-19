@@ -97,12 +97,21 @@ class WasiConfig {
   }
 
   /// Allows all network addresses accessible to the host.
+  ///
+  /// This does not enable TCP or UDP by itself; use `allow_tcp` and
+  /// `allow_udp` to enable those protocols.
   void inherit_network() { wasi_config_inherit_network(ptr.get()); }
 
   /// Configures whether `wasi:sockets/ip-name-lookup` is allowed.
   void allow_ip_name_lookup(bool enable) {
     wasi_config_allow_ip_name_lookup(ptr.get(), enable);
   }
+
+  /// Configures whether `wasi:sockets/tcp` is allowed.
+  void allow_tcp(bool enable) { wasi_config_allow_tcp(ptr.get(), enable); }
+
+  /// Configures whether `wasi:sockets/udp` is allowed.
+  void allow_udp(bool enable) { wasi_config_allow_udp(ptr.get(), enable); }
 };
 
 } // namespace wasmtime
