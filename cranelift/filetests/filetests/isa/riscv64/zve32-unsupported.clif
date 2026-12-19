@@ -1,0 +1,46 @@
+test compile expect-fail
+set enable_multi_ret_implicit_sret
+target riscv64 has_zve32x has_zvl128b
+target riscv64 has_zve32f has_zvl128b
+
+function %load_i64x2(i64) -> i64x2 {
+block0(v0: i64):
+    v1 = load.i64x2 v0
+    return v1
+}
+
+function %store_i64x2(i64, i64x2) {
+block0(v0: i64, v1: i64x2):
+    store v1, v0
+    return
+}
+
+function %splat_i64x2(i64) -> i64x2 {
+block0(v0: i64):
+    v1 = splat.i64x2 v0
+    return v1
+}
+
+function %extract_i64x2(i64x2) -> i64 {
+block0(v0: i64x2):
+    v1 = extractlane v0, 0
+    return v1
+}
+
+function %bitcast_i128(i8x16) -> i128 {
+block0(v0: i8x16):
+    v1 = bitcast.i128 little v0
+    return v1
+}
+
+function %bitcast_from_i128(i128) -> i8x16 {
+block0(v0: i128):
+    v1 = bitcast.i8x16 little v0
+    return v1
+}
+
+function %load_f64x2(i64) -> f64x2 {
+block0(v0: i64):
+    v1 = load.f64x2 v0
+    return v1
+}

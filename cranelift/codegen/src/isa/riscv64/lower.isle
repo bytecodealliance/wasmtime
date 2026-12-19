@@ -661,13 +661,13 @@
 (rule 0 (lower (smulhi (ty_int_ref_scalar_64_extract ty) x y))
   (lower_smlhi ty (sext x) (sext y)))
 
-(rule 1 (lower (smulhi (ty_supported_vec ty) x y))
+(rule 1 (lower (smulhi (ty_supported_vec_mulhi ty) x y))
   (rv_vmulh_vv x y (unmasked) ty))
 
-(rule 2 (lower (smulhi (ty_supported_vec ty) (splat _ x) y))
+(rule 2 (lower (smulhi (ty_supported_vec_mulhi ty) (splat _ x) y))
   (rv_vmulh_vx y x (unmasked) ty))
 
-(rule 3 (lower (smulhi (ty_supported_vec ty) x (splat _ y)))
+(rule 3 (lower (smulhi (ty_supported_vec_mulhi ty) x (splat _ y)))
   (rv_vmulh_vx x y (unmasked) ty))
 
 ;;;; Rules for `umulhi` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -678,13 +678,13 @@
 (rule 1 (lower (umulhi $I64 x y))
   (rv_mulhu x y))
 
-(rule 2 (lower (umulhi (ty_supported_vec ty) x y))
+(rule 2 (lower (umulhi (ty_supported_vec_mulhi ty) x y))
   (rv_vmulhu_vv x y (unmasked) ty))
 
-(rule 3 (lower (umulhi (ty_supported_vec ty) (splat _ x) y))
+(rule 3 (lower (umulhi (ty_supported_vec_mulhi ty) (splat _ x) y))
   (rv_vmulhu_vx y x (unmasked) ty))
 
-(rule 4 (lower (umulhi (ty_supported_vec ty) x (splat _ y)))
+(rule 4 (lower (umulhi (ty_supported_vec_mulhi ty) x (splat _ y)))
   (rv_vmulhu_vx x y (unmasked) ty))
 
 ;;;; Rules for `{u,s}mul_overflow` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -2383,14 +2383,16 @@
 (decl gen_load64_extend (Type ExtendOp MemFlagsData AMode) VReg)
 
 (rule (gen_load64_extend ty (ExtendOp.Signed) flags amode)
-  (let ((eew VecElementWidth (element_width_from_type $I64))
-        (load_state VState (vstate_from_type $I64))
+  (if-let load_ty (ty_half_width ty))
+  (let ((eew VecElementWidth (element_width_from_type load_ty))
+        (load_state VState (vstate_from_type load_ty))
         (loaded VReg (vec_load eew (VecAMode.UnitStride amode) flags (unmasked) load_state)))
     (rv_vsext_vf2 loaded (unmasked) ty)))
 
 (rule (gen_load64_extend ty (ExtendOp.Zero) flags amode)
-  (let ((eew VecElementWidth (element_width_from_type $I64))
-        (load_state VState (vstate_from_type $I64))
+  (if-let load_ty (ty_half_width ty))
+  (let ((eew VecElementWidth (element_width_from_type load_ty))
+        (load_state VState (vstate_from_type load_ty))
         (loaded VReg (vec_load eew (VecAMode.UnitStride amode) flags (unmasked) load_state)))
     (rv_vzext_vf2 loaded (unmasked) ty)))
 
@@ -3141,7 +3143,7 @@
         ;;
         ;; TODO: For types that have more lanes than element bits, we can
         ;; use the original type as a VState and avoid a state change.
-        (x_mask XReg (rv_vmv_xs mask (vstate_from_type $I64X2))))
+        (x_mask XReg (rv_vmv_xs mask (vstate_from_type (vec_mask_type)))))
     (gen_andi x_mask (ty_lane_mask ty))))
 
 ;;;; Rules for `swizzle` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;

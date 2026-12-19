@@ -48,7 +48,10 @@ impl RiscvFlags {
             (self.has_v(), 128),
             (self.has_zvl128b(), 128),
             (self.has_zvl64b(), 64),
+            // Zve64* and Zve32* imply Zvl64b and Zvl32b, respectively.
+            (self.supports_zve64x(), 64),
             (self.has_zvl32b(), 32),
+            (self.supports_zve32x(), 32),
         ];
 
         for (has_flag, size) in entries.into_iter() {
@@ -62,6 +65,48 @@ impl RiscvFlags {
         }
 
         return 0;
+    }
+
+    pub(crate) fn supports_vector_element_type(&self, ty: Type) -> bool {
+        match ty {
+            I8 | I16 | I32 => self.supports_zve32x(),
+            I64 => self.supports_zve64x(),
+            // FP16 vector operations require Zvfh.
+            F16 => self.supports_zve32f() && self.has_f() && self.has_zvfh(),
+            F32 => self.supports_zve32f() && self.has_f(),
+            F64 => self.supports_zve64d() && self.has_d(),
+            _ => false,
+        }
+    }
+
+    /// Checks whether `ty` fits in one vector register and has a supported
+    /// element type.
+    pub(crate) fn supports_vector_type(&self, ty: Type) -> bool {
+        ty.is_vector()
+            && u64::from(ty.bits()) <= self.min_vec_reg_size()
+            && self.supports_vector_element_type(ty.lane_type())
+    }
+
+    // V includes Zve64d, which includes Zve64f, which includes Zve64x and
+    // Zve32f, which both include Zve32x.
+    fn supports_zve64d(&self) -> bool {
+        self.has_v() || self.has_zve64d()
+    }
+
+    fn supports_zve64f(&self) -> bool {
+        self.supports_zve64d() || self.has_zve64f()
+    }
+
+    pub(crate) fn supports_zve64x(&self) -> bool {
+        self.supports_zve64f() || self.has_zve64x()
+    }
+
+    fn supports_zve32f(&self) -> bool {
+        self.supports_zve64f() || self.has_zve32f()
+    }
+
+    fn supports_zve32x(&self) -> bool {
+        self.supports_zve64x() || self.supports_zve32f() || self.has_zve32x()
     }
 }
 
