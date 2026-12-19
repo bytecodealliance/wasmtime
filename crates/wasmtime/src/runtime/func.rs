@@ -1687,7 +1687,7 @@ impl EntryStoreContext {
     #[cfg(feature = "rr")]
     pub(crate) fn rr_clone(&self) -> mem::ManuallyDrop<Self> {
         mem::ManuallyDrop::new(Self {
-            stack_chain: self.stack_chain.clone(),
+            stack_chain: self.stack_chain,
             ..*self
         })
     }
