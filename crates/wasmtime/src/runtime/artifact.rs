@@ -1,5 +1,5 @@
 use crate::engine::serialization;
-use crate::instantiate::{module_functions, validate_module_functions};
+use crate::instantiate::module_functions;
 use crate::prelude::*;
 use crate::runtime::vm::MmapVec;
 use crate::{CodeMemory, Engine, Module, ModuleFunction, Precompiled};
@@ -30,11 +30,14 @@ impl CodeArtifact {
     ///
     /// The engine's artifact version policy applies, but its target and
     /// compilation settings are only checked when preparing the artifact for
-    /// execution using [`Module::from_artifact`] or `Component::from_artifact`.
+    /// execution by using [`Module::from_artifact`] or `Component::from_artifact`.
     ///
-    /// This validates the format and function metadata needed for inspection,
-    /// but does not establish whether the artifact is safe to execute.
-    pub fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Self> {
+    /// # Safety
+    ///
+    /// Even for inspection alone, the bytes must be trusted for execution:
+    /// provide unmodified output from a compatible Wasmtime, as required by
+    /// [`Module::deserialize`] or `Component::deserialize`.
+    pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Self> {
         let bytes = bytes.as_ref();
         let kind = match Engine::detect_precompiled(bytes) {
             Some(Precompiled::Module) => ObjectKind::Module,
@@ -46,18 +49,10 @@ impl CodeArtifact {
         let mmap = MmapVec::from_slice_with_alignment(bytes, engine.required_code_alignment())?;
         let code = CodeMemory::new(engine, mmap)?;
         let info = match kind {
-            ObjectKind::Module => {
-                let (info, table, types) = postcard::from_bytes(code.wasmtime_info())?;
-                validate_module_functions(&info, &table, &code)?;
-                ArtifactInfo::Module((info, table, types))
-            }
+            ObjectKind::Module => ArtifactInfo::Module(postcard::from_bytes(code.wasmtime_info())?),
             #[cfg(feature = "component-model")]
             ObjectKind::Component => {
-                let artifacts: ComponentArtifacts = postcard::from_bytes(code.wasmtime_info())?;
-                for info in artifacts.static_modules.values() {
-                    validate_module_functions(info, &artifacts.table, &code)?;
-                }
-                ArtifactInfo::Component(artifacts)
+                ArtifactInfo::Component(postcard::from_bytes(code.wasmtime_info())?)
             }
             #[cfg(not(feature = "component-model"))]
             ObjectKind::Component => unreachable!(),
@@ -77,22 +72,14 @@ impl CodeArtifact {
     /// Get the module and function indices, names, and ranges in [`Self::text`]
     /// for the artifact's defined Wasm functions.
     pub fn functions(&self) -> impl Iterator<Item = ModuleFunction> + '_ {
-        let (module, table) = match &self.info {
-            ArtifactInfo::Module((info, table, _)) => (Some(info), table),
+        let (modules, table) = match &self.info {
+            ArtifactInfo::Module((info, table, _)) => (core::slice::from_ref(info), table),
             #[cfg(feature = "component-model")]
-            ArtifactInfo::Component(artifacts) => (None, &artifacts.table),
-        };
-        let modules = module.into_iter();
-        #[cfg(feature = "component-model")]
-        let modules = modules.chain(
-            match &self.info {
-                ArtifactInfo::Module(_) => None,
-                ArtifactInfo::Component(artifacts) => Some(artifacts.static_modules.values()),
+            ArtifactInfo::Component(artifacts) => {
+                (artifacts.static_modules.as_values_slice(), &artifacts.table)
             }
-            .into_iter()
-            .flatten(),
-        );
-        modules.flat_map(|info| {
+        };
+        modules.iter().flat_map(|info| {
             module_functions(
                 &info.module,
                 table,
@@ -111,7 +98,7 @@ impl CodeArtifact {
         )
     }
 
-    pub(crate) unsafe fn into_module(self) -> Result<Module> {
+    pub(crate) fn into_module(self) -> Result<Module> {
         let Self { engine, code, info } = self;
         let info = match info {
             ArtifactInfo::Module(info) => info,
@@ -123,7 +110,7 @@ impl CodeArtifact {
     }
 
     #[cfg(feature = "component-model")]
-    pub(crate) unsafe fn into_component(self) -> Result<crate::component::Component> {
+    pub(crate) fn into_component(self) -> Result<crate::component::Component> {
         let Self { engine, code, info } = self;
         let ArtifactInfo::Component(info) = info else {
             bail!("expected a precompiled component");

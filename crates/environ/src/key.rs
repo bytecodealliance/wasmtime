@@ -310,11 +310,6 @@ impl FuncKey {
     const KIND_MASK: u32 = ((1 << Self::KIND_BITS) - 1) << Self::KIND_OFFSET;
     const MODULE_MASK: u32 = !Self::KIND_MASK;
 
-    /// Whether a static module index fits in a function key's namespace.
-    pub fn is_valid_module_index(module: StaticModuleIndex) -> bool {
-        module.as_u32() & Self::KIND_MASK == 0
-    }
-
     const fn new_kind(kind: u32) -> u32 {
         assert!(kind < (1 << Self::KIND_BITS));
         kind << Self::KIND_OFFSET
@@ -325,13 +320,13 @@ impl FuncKey {
     pub fn into_parts(self) -> (FuncKeyNamespace, FuncKeyIndex) {
         let (namespace, index) = match self {
             FuncKey::DefinedWasmFunction(module, def_func) => {
-                assert!(Self::is_valid_module_index(module));
+                assert_eq!(module.as_u32() & Self::KIND_MASK, 0);
                 let namespace = FuncKeyKind::DefinedWasmFunction.into_raw() | module.as_u32();
                 let index = def_func.as_u32();
                 (namespace, index)
             }
             FuncKey::ArrayToWasmTrampoline(module, def_func) => {
-                assert!(Self::is_valid_module_index(module));
+                assert_eq!(module.as_u32() & Self::KIND_MASK, 0);
                 let namespace = FuncKeyKind::ArrayToWasmTrampoline.into_raw() | module.as_u32();
                 let index = def_func.as_u32();
                 (namespace, index)

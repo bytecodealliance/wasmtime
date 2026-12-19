@@ -154,13 +154,16 @@ fn annotate_asm(
     } else {
         engine.precompile_module(wasm)?
     };
-    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
-    let text = artifact.text();
-    let address_map = artifact
-        .address_map()
-        .ok_or_else(|| wasmtime::format_err!("address maps must be enabled in the config"))?;
 
-    let mut address_map_iter = address_map.peekable();
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let text = artifact.text();
+    let address_map: Vec<_> = artifact
+        .address_map()
+        .ok_or_else(|| wasmtime::format_err!("address maps must be enabled in the config"))?
+        .collect();
+
+    let mut address_map_iter = address_map.into_iter().peekable();
     let mut current_entry = address_map_iter.next();
     let mut wasm_offset_for_address = |start: usize, address: u32| -> Option<WasmOffset> {
         // Consume any entries that happened before the current function for the

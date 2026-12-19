@@ -252,14 +252,8 @@ impl Component {
     /// This uses the engine supplied to [`CodeArtifact::deserialize`]. It
     /// returns an error if the artifact is a core module, or if its target or
     /// compilation settings are not compatible with the engine and native host.
-    ///
-    /// # Safety
-    ///
-    /// The caller must trust the artifact for execution. The same requirements
-    /// as [`Component::deserialize`] apply to the bytes used to create it.
-    pub unsafe fn from_artifact(artifact: CodeArtifact) -> Result<Self> {
-        // SAFETY: The caller is responsible for trusting the artifact.
-        unsafe { artifact.into_component() }
+    pub fn from_artifact(artifact: CodeArtifact) -> Result<Self> {
+        artifact.into_component()
     }
 
     /// Same as [`Module::deserialize_raw`], but for components.

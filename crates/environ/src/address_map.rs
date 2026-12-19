@@ -176,8 +176,7 @@ impl<'a> AddressMap<'a> {
         let block = self.block_bodies.get(usize::try_from(block_pos).ok()?..)?;
         let remaining = core::cmp::min(
             ADDRMAP_BLOCK_SIZE,
-            self.entries
-                .checked_sub(block_index.checked_mul(ADDRMAP_BLOCK_SIZE)?)?,
+            self.entries.checked_sub(block_index * ADDRMAP_BLOCK_SIZE)?,
         );
         Some(BlockEntries {
             block,

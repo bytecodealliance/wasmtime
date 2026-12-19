@@ -106,9 +106,9 @@ fn artifact_loads_module_for_execution() -> Result<()> {
     let engine = Engine::default();
     let bytes =
         engine.precompile_module(b"(module (func (export \"run\") (result i32) i32.const 42))")?;
-    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
     // SAFETY: Wasmtime produced these bytes immediately above.
-    let module = unsafe { Module::from_artifact(artifact)? };
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let module = Module::from_artifact(artifact)?;
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[])?;
     let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
@@ -124,12 +124,12 @@ fn artifact_loads_component_for_instantiation() -> Result<()> {
 
     let engine = Engine::default();
     let bytes = engine.precompile_component(b"(component)")?;
-    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
     // SAFETY: Wasmtime produced these bytes immediately above.
-    assert!(unsafe { Module::from_artifact(artifact) }.is_err());
-    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    assert!(Module::from_artifact(artifact).is_err());
     // SAFETY: Wasmtime produced these bytes immediately above.
-    let component = unsafe { Component::from_artifact(artifact)? };
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let component = Component::from_artifact(artifact)?;
     let mut store = Store::new(&engine, ());
     Linker::new(&engine).instantiate(&mut store, &component)?;
     Ok(())
@@ -147,41 +147,21 @@ fn artifact_inspects_foreign_code_but_cannot_execute_it() -> Result<()> {
     let engine = Engine::new(Config::new().target(target)?)?;
     let bytes = engine
         .precompile_module(b"(module (func $test (export \"run\") (result i32) i32.const 42))")?;
-    let artifact = CodeArtifact::deserialize(&engine, &bytes)?;
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
     let functions: Vec<_> = artifact.functions().collect();
     assert_eq!(functions.len(), 1);
     let function = &functions[0];
     assert_eq!(function.name.as_deref(), Some("test"));
     assert!(!artifact.text()[function.offset..][..function.len].is_empty());
-    // SAFETY: Wasmtime produced these bytes immediately above.
-    let err = unsafe { Module::from_artifact(artifact) }.unwrap_err();
+    let err = Module::from_artifact(artifact).unwrap_err();
     assert!(format!("{err:#}").contains("does not match the host"));
 
     let host = Engine::default();
-    let artifact = CodeArtifact::deserialize(&host, &bytes)?;
-    // SAFETY: Wasmtime produced these bytes immediately above.
-    let err = unsafe { Module::from_artifact(artifact) }.unwrap_err();
+    // SAFETY: These are the same unmodified bytes produced by Wasmtime.
+    let artifact = unsafe { CodeArtifact::deserialize(&host, &bytes)? };
+    let err = Module::from_artifact(artifact).unwrap_err();
     assert!(format!("{err:#}").contains("compiled for operating system"));
-    Ok(())
-}
-
-#[test]
-#[cfg_attr(miri, ignore)]
-fn artifact_rejects_malformed_function_names() -> Result<()> {
-    use object::{Endianness, Object, ObjectSection, read::elf::ElfFile64};
-
-    let engine = Engine::default();
-    let mut bytes = engine.precompile_module(b"(module (func $test (export \"run\")))")?;
-    let elf = ElfFile64::<Endianness>::parse(bytes.as_slice()).unwrap();
-    let (offset, len) = elf
-        .section_by_name(wasmtime_environ::obj::ELF_NAME_DATA)
-        .unwrap()
-        .file_range()
-        .unwrap();
-    assert!(len > 0);
-    bytes[offset as usize] = 0xff;
-    let err = CodeArtifact::deserialize(&engine, &bytes).err().unwrap();
-    assert!(format!("{err:#}").contains("invalid compiled function metadata"));
     Ok(())
 }
 

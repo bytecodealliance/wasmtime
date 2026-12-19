@@ -51,7 +51,7 @@ pub fn check_compatible(engine: &Engine, mmap: &[u8], expected: ObjectKind) -> R
     postcard::from_bytes::<Metadata<'_>>(data)?.check_compatible(engine)
 }
 
-/// Check the artifact's ELF identity and kind, engine-section format version,
+/// Check the artifact's ELF format and kind, engine-section format version,
 /// and version string (according to `version_strategy`). Return the encoded
 /// engine metadata without decoding it or checking the target, compilation
 /// settings, or the rest of the artifact.
@@ -60,9 +60,8 @@ pub(crate) fn check_format<'a>(
     mmap: &'a [u8],
     expected: &ObjectKind,
 ) -> Result<&'a [u8]> {
-    // Parse the input `mmap` as an ELF file and see if the header matches the
-    // Wasmtime-generated header. This includes a Wasmtime-specific `os_abi` and
-    // the `e_flags` field should indicate whether `expected` matches or not.
+    // Parse the input `mmap` as an ELF file and see if its `e_flags` field
+    // matches the expected artifact kind.
     //
     // Note that errors generated here could mean that a precompiled module was
     // loaded as a component, or vice versa, both of which aren't supposed to
@@ -80,10 +79,6 @@ pub(crate) fn check_format<'a>(
         .endian()
         .context("failed to parse header endianness")?;
 
-    ensure!(
-        header.e_ident.os_abi == obj::ELFOSABI_WASMTIME && header.e_ident.abi_version == 0,
-        "incompatible object file format"
-    );
     let expected_e_flags = match expected {
         ObjectKind::Module => obj::EF_WASMTIME_MODULE,
         ObjectKind::Component => obj::EF_WASMTIME_COMPONENT,

@@ -358,23 +358,21 @@ impl CompiledFunctionsTable {
                 .find_map(|(idx, ns)| if *ns == namespace { Some(idx) } else { None })
         } else {
             self.namespaces
-                .as_values_slice()
-                .binary_search(&namespace)
+                .binary_search_values_by_key(&namespace, |ns| *ns)
                 .ok()
-                .and_then(|index| u32::try_from(index).ok())
-                .map(NamespaceIndex::from_u32)
         }
     }
 
     #[inline]
-    fn func_loc_range(&self, ns_idx: NamespaceIndex) -> Option<Range<FuncLocIndex>> {
-        let start = *self.func_loc_starts.get(ns_idx)?;
-        let next_ns_idx = NamespaceIndex::from_u32(ns_idx.as_u32().checked_add(1)?);
-        let end = match self.func_loc_starts.get(next_ns_idx) {
-            Some(end) => *end,
-            None => FuncLocIndex::from_u32(u32::try_from(self.func_locs.len()).ok()?),
-        };
-        Some(start..end)
+    fn func_loc_range(&self, ns_idx: NamespaceIndex) -> Range<FuncLocIndex> {
+        let start = self.func_loc_starts[ns_idx];
+        let next_ns_idx = NamespaceIndex::from_u32(ns_idx.as_u32() + 1);
+        let end = self
+            .func_loc_starts
+            .get(next_ns_idx)
+            .copied()
+            .unwrap_or_else(|| self.func_locs.next_key());
+        start..end
     }
 
     fn sparse_range(&self, ns_idx: NamespaceIndex) -> Range<SparseIndex> {
@@ -407,7 +405,7 @@ impl CompiledFunctionsTable {
     fn func_loc_index(&self, key: FuncKey) -> Option<FuncLocIndex> {
         let (key_ns, key_index) = key.into_parts();
         let ns_idx = self.namespace_index(key_ns)?;
-        let Range { start, end } = self.func_loc_range(ns_idx)?;
+        let Range { start, end } = self.func_loc_range(ns_idx);
 
         let index = if Self::is_dense(key.kind()) {
             let index = start.as_u32().checked_add(key_index.into_raw())?;
@@ -429,7 +427,7 @@ impl CompiledFunctionsTable {
     #[inline]
     pub fn func_loc(&self, key: FuncKey) -> Option<&FunctionLoc> {
         let index = self.func_loc_index(key)?;
-        let loc = self.func_locs.get(index)?;
+        let loc = &self.func_locs[index];
         if loc.is_empty() { None } else { Some(loc) }
     }
 
