@@ -1087,6 +1087,7 @@ impl StoreOpaque {
                     return Err(e);
                 },
             };
+        let shadow = mem.shadow().map(|s| s.vmmemory_ptr().into());
         heap.attach(mem);
 
         let gc_store = GcStore::new(
@@ -1096,6 +1097,8 @@ impl StoreOpaque {
             engine.tunables().gc_zeal_alloc_counter,
         );
         *self.vm_store_context.gc_heap.get_mut() = gc_store.vmmemory_definition();
+        // The shadow's definition does not move, even as the memory grows.
+        self.vm_store_context.gc_heap_shadow = shadow;
         Ok(self.gc_store.insert(gc_store))
     }
 
@@ -1422,6 +1425,61 @@ fn should_collect_first(
     // predicted GC heap utilization is greater than half of the bytes that can
     // be allocated into the heap before a collection is required.
     predicted_usage < allocatable_bytes / 2
+}
+
+/// The state of a store's GC heap at a record/replay checkpoint.
+#[cfg(feature = "rr")]
+pub(crate) struct RrGcImage {
+    /// The contents of the heap's memory, which share the pages that were not
+    /// written since an earlier checkpoint with it, as a linear memory's do.
+    memory: crate::rr::Image,
+    heap: alloc::boxed::Box<dyn core::any::Any + Send + Sync>,
+    last_post_gc_allocated_bytes: Option<usize>,
+    /// The store's pending exception, a root into the heap: an exception that
+    /// the guest threw and that reached the host.
+    pending_exception: Option<u32>,
+}
+
+#[cfg(feature = "rr")]
+impl StoreOpaque {
+    /// Captures the GC heap for a record/replay checkpoint, tracking writes to
+    /// its memory with pages of `page_size` bytes. With GC enabled, this
+    /// allocates the GC heap if needed, so that every checkpoint has one to
+    /// restore.
+    pub(crate) fn rr_gc_checkpoint(&mut self, page_size: usize) -> Result<Option<RrGcImage>> {
+        if !self.engine().features().gc_types() {
+            return Ok(None);
+        }
+        vm::assert_ready(self.ensure_gc_store(None))?;
+        let gc = self.gc_store.as_mut().unwrap();
+        let memory = gc.gc_heap.get_mut().rr_checkpoint_memory(page_size)?;
+        Ok(Some(RrGcImage {
+            memory,
+            heap: gc.gc_heap.get().rr_save()?,
+            last_post_gc_allocated_bytes: gc.last_post_gc_allocated_bytes,
+            pending_exception: self
+                .gc_data
+                .pending_exception
+                .as_ref()
+                .map(|r| r.as_raw_u32()),
+        }))
+    }
+
+    /// Restores the GC heap from a record/replay checkpoint, invalidating
+    /// `Unrooted` references (as any mutation of the heap does).
+    pub(crate) fn rr_gc_restore(&mut self, image: &RrGcImage) -> Result<()> {
+        self.gc_roots().debug_assert_no_heap_roots();
+        let gc = self.gc_store.as_mut().unwrap();
+        let heap = gc.gc_heap.get_mut();
+        heap.rr_restore_memory(&image.memory)?;
+        heap.rr_restore(&*image.heap)?;
+        *self.vm_store_context.gc_heap.get_mut() = heap.vmmemory();
+        gc.last_post_gc_allocated_bytes = image.last_post_gc_allocated_bytes;
+        // The restored heap accounts for the root as it was at the checkpoint
+        // (e.g. in reference counts), so replace it without barriers.
+        self.gc_data.pending_exception = image.pending_exception.and_then(VMGcRef::from_raw_u32);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

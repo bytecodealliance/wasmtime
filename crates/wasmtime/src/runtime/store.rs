@@ -133,6 +133,8 @@ pub use self::async_::CallHookHandler;
 mod gc;
 #[cfg(any(feature = "gc-drc", feature = "gc-copying"))]
 pub(crate) use gc::GcAlloc;
+#[cfg(all(feature = "gc", feature = "rr"))]
+pub(crate) use gc::RrGcImage;
 #[cfg(not(feature = "gc"))]
 mod gc_disabled;
 
