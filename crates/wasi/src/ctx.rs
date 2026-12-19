@@ -402,8 +402,10 @@ impl WasiCtxBuilder {
     /// Allow all network addresses accessible to the host.
     ///
     /// This method will inherit all network addresses meaning that any address
-    /// can be bound by the guest or connected to by the guest using any
-    /// protocol.
+    /// can be bound by the guest or connected to by the guest. Note that TCP
+    /// and UDP are separately disabled by default; see
+    /// [`allow_tcp`](Self::allow_tcp) and [`allow_udp`](Self::allow_udp) to
+    /// enable them.
     ///
     /// See also [`WasiCtxBuilder::socket_addr_check`].
     pub fn inherit_network(&mut self) -> &mut Self {
