@@ -3,7 +3,7 @@
 use crate::new_subtest;
 use crate::subtest::SubTest;
 use anyhow::{Context as _, Result, bail};
-use cranelift_codegen::isa::TargetIsa;
+use cranelift_codegen::isa::{CallConv, TargetIsa};
 use cranelift_codegen::print_errors::pretty_verifier_error;
 use cranelift_codegen::settings::{Flags, FlagsOrIsa};
 use cranelift_codegen::timing;
@@ -11,10 +11,12 @@ use cranelift_codegen::verify_function;
 use cranelift_reader::{IsaSpec, Location, ParseOptions, TestFile, parse_test};
 use log::info;
 use std::cell::Cell;
+use std::collections::hash_map::{Entry, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::Lines;
 use std::time;
+use target_lexicon::Triple;
 
 /// Load `path` and run the test in it.
 ///
@@ -30,14 +32,21 @@ pub fn run(
     let buffer =
         fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
 
-    let options = ParseOptions {
-        target,
-        passes,
-        machine_code_cfg_info: true,
-        ..ParseOptions::default()
+    let parse = |default_calling_convention, use_host_calling_convention_for_run| {
+        parse_test(
+            &buffer,
+            ParseOptions {
+                target,
+                passes,
+                machine_code_cfg_info: true,
+                default_calling_convention,
+                use_host_calling_convention_for_run,
+                ..ParseOptions::default()
+            },
+        )
     };
 
-    let testfile = match parse_test(&buffer, options) {
+    let testfile = match parse(CallConv::Fast, true) {
         Ok(testfile) => testfile,
         Err(e) => {
             if e.is_warning {
@@ -85,14 +94,43 @@ pub fn run(
 
     let mut file_update = FileUpdate::new(&path);
     let file_path = path.to_string_lossy();
+    let runnable = tests.iter().any(|test| test.name() == "run");
+    let host = Triple::host();
+    let parsed_call_conv = if runnable {
+        CallConv::triple_default(&host)
+    } else {
+        CallConv::Fast
+    };
+    let mut by_call_conv = HashMap::new();
     for (test, flags, isa) in &tuples {
+        // Native execution rebuilds the ISA from the host triple. Cross-compilation
+        // and Pulley execution use the requested target. Parse once per distinct
+        // default ABI so explicit conventions on callees and imports stay intact.
+        let call_conv = match isa {
+            Some(isa) if runnable => {
+                if test.name() == "run" && isa.triple().architecture == host.architecture {
+                    parsed_call_conv
+                } else {
+                    isa.default_call_conv()
+                }
+            }
+            _ => parsed_call_conv,
+        };
+        let testfile = if call_conv == parsed_call_conv {
+            &testfile
+        } else {
+            match by_call_conv.entry(call_conv) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(parse(call_conv, false)?),
+            }
+        };
         // Should we run the verifier before this test?
         if test.needs_verifier() {
             let fisa = FlagsOrIsa { flags, isa: *isa };
-            verify_testfile(&testfile, fisa)?;
+            verify_testfile(testfile, fisa)?;
         }
 
-        test.run_target(&testfile, &mut file_update, file_path.as_ref(), flags, *isa)?;
+        test.run_target(testfile, &mut file_update, file_path.as_ref(), flags, *isa)?;
     }
 
     Ok(started.elapsed())
