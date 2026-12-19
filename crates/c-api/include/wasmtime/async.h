@@ -38,6 +38,7 @@
 #include <wasmtime/config.h>
 #include <wasmtime/error.h>
 #include <wasmtime/func.h>
+#include <wasmtime/future.h>
 #include <wasmtime/linker.h>
 #include <wasmtime/store.h>
 
@@ -153,17 +154,6 @@ typedef void (*wasmtime_func_async_callback_t)(
     void *env, wasmtime_caller_t *caller, const wasmtime_val_t *args,
     size_t nargs, wasmtime_val_t *results, size_t nresults,
     wasm_trap_t **trap_ret, wasmtime_async_continuation_t *continuation_ret);
-
-/**
- * \brief The structure representing a asynchronously running function.
- *
- * This structure is always owned by the caller and must be deleted using
- * #wasmtime_call_future_delete.
- *
- * Functions that return this type require that the parameters to the function
- * are unmodified until this future is destroyed.
- */
-typedef struct wasmtime_call_future wasmtime_call_future_t;
 
 /**
  * \brief Executes WebAssembly in the function.
