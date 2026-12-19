@@ -85,6 +85,37 @@ pub(crate) fn define() -> TargetIsa {
         false,
     );
 
+    let _has_zve32x = setting.add_bool(
+        "has_zve32x",
+        "has extension Zve32x?",
+        "Zve32x: Vector extension for 32-bit integer",
+        false,
+    );
+    let _has_zve32f = setting.add_bool(
+        "has_zve32f",
+        "has extension Zve32f?",
+        "Zve32f: Vector extension for single-precision floating-point",
+        false,
+    );
+    let _has_zve64x = setting.add_bool(
+        "has_zve64x",
+        "has extension Zve64x?",
+        "Zve64x: Vector extension for 64-bit integer",
+        false,
+    );
+    let _has_zve64f = setting.add_bool(
+        "has_zve64f",
+        "has extension Zve64f?",
+        "Zve64f: Vector extension for 64-bit integer and single-precision floating-point",
+        false,
+    );
+    let _has_zve64d = setting.add_bool(
+        "has_zve64d",
+        "has extension Zve64d?",
+        "Zve64d: Vector extension for double-precision floating-point",
+        false,
+    );
+
     let _has_zvfh = setting.add_bool(
         "has_zvfh",
         "has extension Zvfh?",

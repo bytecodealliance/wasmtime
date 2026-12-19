@@ -2,6 +2,7 @@ test compile precise-output
 set enable_multi_ret_implicit_sret
 set unwind_info=false
 target riscv64 has_v has_zvfh=false
+target riscv64 has_zve64x has_zvl128b
 
 function %copy_f16x8(i64, i64) {
 block0(v0: i64, v1: i64):

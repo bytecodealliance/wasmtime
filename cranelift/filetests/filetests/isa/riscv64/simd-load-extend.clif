@@ -11,15 +11,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle8.v v9,0(a1) #avl=8, #vtype=(e8, m1, ta, ma)
 ;   vzext.vf2 v8,v9 #avl=8, #vtype=(e16, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x04, 0xcc
+;   .byte 0x87, 0x84, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x84, 0xcc
 ;   .byte 0x57, 0x24, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc
@@ -34,15 +34,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle8.v v9,0(a1) #avl=8, #vtype=(e8, m1, ta, ma)
 ;   vsext.vf2 v8,v9 #avl=8, #vtype=(e16, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x04, 0xcc
+;   .byte 0x87, 0x84, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x84, 0xcc
 ;   .byte 0x57, 0xa4, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc
@@ -57,15 +57,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle16.v v9,0(a1) #avl=4, #vtype=(e16, m1, ta, ma)
 ;   vzext.vf2 v8,v9 #avl=4, #vtype=(e32, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x82, 0xcc
+;   .byte 0x87, 0xd4, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x02, 0xcd
 ;   .byte 0x57, 0x24, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc
@@ -80,15 +80,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle16.v v9,0(a1) #avl=4, #vtype=(e16, m1, ta, ma)
 ;   vsext.vf2 v8,v9 #avl=4, #vtype=(e32, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x82, 0xcc
+;   .byte 0x87, 0xd4, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x02, 0xcd
 ;   .byte 0x57, 0xa4, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc
@@ -103,15 +103,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle32.v v9,0(a1) #avl=2, #vtype=(e32, m1, ta, ma)
 ;   vzext.vf2 v8,v9 #avl=2, #vtype=(e64, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x01, 0xcd
+;   .byte 0x87, 0xe4, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x81, 0xcd
 ;   .byte 0x57, 0x24, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc
@@ -126,15 +126,15 @@ block0(v0: i64):
 
 ; VCode:
 ; block0:
-;   vle64.v v9,0(a1) #avl=1, #vtype=(e64, m1, ta, ma)
+;   vle32.v v9,0(a1) #avl=2, #vtype=(e32, m1, ta, ma)
 ;   vsext.vf2 v8,v9 #avl=2, #vtype=(e64, m1, ta, ma)
 ;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
 ;   ret
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   .byte 0x57, 0xf0, 0x80, 0xcd
-;   .byte 0x87, 0xf4, 0x05, 0x02 ; trap: heap_oob
+;   .byte 0x57, 0x70, 0x01, 0xcd
+;   .byte 0x87, 0xe4, 0x05, 0x02 ; trap: heap_oob
 ;   .byte 0x57, 0x70, 0x81, 0xcd
 ;   .byte 0x57, 0xa4, 0x93, 0x4a
 ;   .byte 0x57, 0x70, 0x08, 0xcc

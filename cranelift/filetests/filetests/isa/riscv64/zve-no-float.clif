@@ -1,0 +1,34 @@
+test compile expect-fail
+set enable_multi_ret_implicit_sret
+target riscv64 has_zve32x has_zvl128b
+target riscv64 has_zve64x has_zvl128b
+
+function %splat_f32x4(f32) -> f32x4 {
+block0(v0: f32):
+    v1 = splat.f32x4 v0
+    return v1
+}
+
+function %extract_f32x4(f32x4) -> f32 {
+block0(v0: f32x4):
+    v1 = extractlane v0, 0
+    return v1
+}
+
+function %convert_f32x4(f32x4) -> i32x4 {
+block0(v0: f32x4):
+    v1 = fcvt_to_sint_sat.i32x4 v0
+    return v1
+}
+
+function %bitcast_f32(i8x4) -> f32 {
+block0(v0: i8x4):
+    v1 = bitcast.f32 little v0
+    return v1
+}
+
+function %bitcast_from_f32(f32) -> i8x4 {
+block0(v0: f32):
+    v1 = bitcast.i8x4 little v0
+    return v1
+}
