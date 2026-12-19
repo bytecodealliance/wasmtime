@@ -94,6 +94,7 @@ mod opts;
 mod ranges;
 mod remove_constant_phis;
 mod result;
+mod safepoints;
 mod scoped_hash_map;
 mod take_and_replace;
 mod unreachable_code;

@@ -432,6 +432,66 @@ block3:
 
 Indirect function calls use a signature declared in the preamble.
 
+### Safepoints and stack maps
+
+Non-tail calls and `interrupt_poll` are *safepoints*: points where a garbage
+collector may run. A safepoint's *stack map* lists the stack slots holding GC
+roots, written `stack_map=[...]` after the instruction:
+
+```
+call fn0(), stack_map=[i32 @ ss0+0, i64 @ ss1+8]
+```
+
+Stack maps let the collector find on-stack GC roots and update them when it
+moves objects.
+
+When stack maps are explicitly given, the frontend is responsible for spilling
+values into the named slots before a safepoint and reloading them afterwards.
+
+However, if the frontend would prefer not to manage all that itself, it can give
+GC roots the `needs_stack_map` attribute where they are defined, either as
+instruction results or as block parameters, and let Cranelift do the management:
+
+```
+v3 needs_stack_map, v4 = call fn0(v0)
+
+block5(v8 needs_stack_map: i32):
+```
+
+A `needs_stack_map` value's type must be a power-of-two size of at most 16
+bytes.
+
+A block parameter that receives a `needs_stack_map` argument must itself have
+the `needs_stack_map` attribute, because the attribute does not flow through
+block calls.
+
+A function with `needs_stack_map` values must declare a non-empty, half-open
+range of alias-region `user_id`s for its spill slots in its preamble:
+
+```
+stack_map_regions = 256..288
+```
+
+Cranelift assigns these `user_id`s to the spill slots it creates round-robin, in
+creation order, and puts each slot's spills and reloads in the alias region with
+that slot's `user_id`, creating the region if the function does not already have
+one. When inlining, the caller and callee must declare the same range, or both
+declare none.
+
+CLIF therefore effectively comes in two stages:
+
+1. *Needs-stack-map CLIF* may use the `needs_stack_map` attribute. This is what
+   frontends produce and what Cranelift accepts as input.
+
+2. *Safepoint-spilled CLIF* is the subset of CLIF without the `needs_stack_map`
+   attribute. Before optimizing a function, Cranelift lowers needs-stack-map
+   CLIF to safepoint-spilled CLIF: it spills each `needs_stack_map` value that
+   is live across a safepoint to a new stack slot, reloads it from that slot
+   afterwards, appends the slot to the safepoint's stack map entries (keeping
+   any existing ones), and then removes every `needs_stack_map` attribute. All
+   later passes, and the CLIF printed after optimization, use safepoint-spilled
+   CLIF.
+
 ## Memory
 
 Cranelift provides fully general `load` and `store` instructions for accessing

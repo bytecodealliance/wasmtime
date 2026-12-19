@@ -21,6 +21,7 @@
 ;;     region7 = 233 ""
 ;;     sig0 = (i64 sext, i32 sext, i32 sext, i32 sext) -> i8 sext system_v
 ;;     sig1 = (i64 sext vmctx) system_v
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64, v2: i32):
 ;;     v4 = get_frame_pointer.i64 

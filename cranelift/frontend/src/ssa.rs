@@ -235,11 +235,6 @@ impl SSABuilder {
         &self.stack_map_values
     }
 
-    /// Mutable view of [`Self::stack_map_values`].
-    pub fn stack_map_values_mut(&mut self) -> &mut EntitySet<Value> {
-        &mut self.stack_map_values
-    }
-
     /// Propagate the needs-stack-map bit from `var` to `val`.
     fn record_stack_map_binding(&mut self, var: Variable, val: Value) {
         if self.stack_map_vars.contains(var) {

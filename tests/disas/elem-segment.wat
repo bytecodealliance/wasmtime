@@ -19,6 +19,7 @@
 ;;     region5 = 68 ""
 ;;     sig0 = (i64 vmctx, i64) tail
 ;;     fn0 = colocated u2415919104:0 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64, v2: i64, v3: i64):
 ;;     jump block1
@@ -64,6 +65,7 @@
 ;;     fn2 = colocated u268435456:0 sig2
 ;;     fn3 = colocated u268435456:0 sig3
 ;;     fn4 = colocated u268435456:0 sig4
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64):
 ;;     v2 = iconst.i32 0

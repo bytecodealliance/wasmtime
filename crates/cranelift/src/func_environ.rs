@@ -3074,6 +3074,10 @@ impl FuncEnvironment<'_> {
         self.wasm_func_ty.params()[index - 2].is_vmgcref_type_and_not_i31()
     }
 
+    pub fn result_needs_stack_map(&self, index: usize) -> bool {
+        self.val_ty_needs_stack_map(self.wasm_func_ty.results()[index])
+    }
+
     pub fn sig_ref_result_needs_stack_map(&self, sig_ref: ir::SigRef, index: usize) -> bool {
         let wasm_func_ty = self.sig_ref_to_ty[sig_ref].as_ref().unwrap();
         wasm_func_ty.results()[index].is_vmgcref_type_and_not_i31()

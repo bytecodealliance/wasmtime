@@ -18,6 +18,7 @@
 ;;     region6 = 68 ""
 ;;     sig0 = (i64 vmctx, i64, i32, i64) -> i32, i64 tail
 ;;     fn0 = colocated u0:0 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64, v2: i64, v3: i64):
 ;;     v4 = iconst.i64 2

@@ -98,6 +98,12 @@ pub trait FuncWriter {
             self.write_entity_definition(w, func, cref.into(), cval)?;
         }
 
+        if let Some(regions) = &func.dfg.stack_map_regions {
+            any = true;
+            let value = format!("{}..{}", regions.start, regions.end);
+            self.write_entity_definition(w, func, AnyEntity::StackMapRegions, &value)?;
+        }
+
         match func.stack_limit {
             StackLimit::None => {}
             StackLimit::Trap { limit } => {
@@ -222,7 +228,16 @@ pub fn write_function_spec(w: &mut dyn Write, func: &Function) -> fmt::Result {
 
 fn write_arg(w: &mut dyn Write, func: &Function, arg: Value) -> fmt::Result {
     let ty = func.dfg.value_type(arg);
-    write!(w, "{arg}: {ty}")
+    write!(w, "{arg}{}: {ty}", stack_map_attr(&func.dfg, arg))
+}
+
+/// The `needs_stack_map` attribute to print after a value's definition, if any.
+pub(crate) fn stack_map_attr(dfg: &DataFlowGraph, v: Value) -> &'static str {
+    if dfg.needs_stack_map(v) {
+        " needs_stack_map"
+    } else {
+        ""
+    }
 }
 
 /// Write out the basic block header, outdented:
@@ -370,11 +385,12 @@ fn write_instruction(
     // Write out the result values, if any.
     let mut has_results = false;
     for r in func.dfg.inst_results(inst) {
+        let attr = stack_map_attr(&func.dfg, *r);
         if !has_results {
             has_results = true;
-            write!(w, "{r}")?;
+            write!(w, "{r}{attr}")?;
         } else {
-            write!(w, ", {r}")?;
+            write!(w, ", {r}{attr}")?;
         }
     }
     if has_results {

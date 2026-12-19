@@ -30,6 +30,7 @@
 ;;     sig1 = (i64) preserve_all
 ;;     fn0 = colocated u805306368:41 sig0
 ;;     fn1 = colocated patchable u1073741824:46 sig1
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2, handler = fn0
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32):

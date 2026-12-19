@@ -28,6 +28,7 @@
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32):
@@ -46,13 +47,11 @@
 ;; }
 ;;
 ;; function u0:1(i64 vmctx, i64, i32, i32) -> i32 tail {
-;;     ss0 = explicit_slot 4, align = 4
 ;;     region0 = 123 ""
 ;;     region1 = 25 ""
 ;;     region2 = 160 ""
 ;;     region3 = 196 ""
 ;;     region4 = 147 ""
-;;     region5 = 135 ""
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
@@ -61,22 +60,21 @@
 ;;     gv5 = load.i64 notrap aligned region1 gv4+16
 ;;     sig0 = (i64 vmctx, i64, i32, i32) tail
 ;;     fn0 = colocated u0:0 sig0
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32):
-;;                                     v17 = stack_addr.i64 ss0
-;;                                     store notrap aligned region5 v2, v17
 ;; @0037                               jump block2
 ;;
 ;;                                 block2:
 ;;                                     trapz.i32 v2, user16
-;;                                     v19 = load.i64 notrap aligned readonly can_move region0 v0+8
-;;                                     v20 = load.i64 notrap aligned readonly can_move region2 v19+24
-;;                                     v18 = uextend.i64 v2
-;;                                     v21 = iadd v20, v18
-;;                                     v22 = iconst.i64 8
-;;                                     v23 = iadd v21, v22  ; v22 = 8
-;;                                     store.i32 user2 little region4 v3, v23
+;;                                     v12 = load.i64 notrap aligned readonly can_move region0 v0+8
+;;                                     v13 = load.i64 notrap aligned readonly can_move region2 v12+24
+;;                                     v11 = uextend.i64 v2
+;;                                     v14 = iadd v13, v11
+;;                                     v15 = iconst.i64 8
+;;                                     v16 = iadd v14, v15  ; v15 = 8
+;;                                     store.i32 user2 little region4 v3, v16
 ;;                                     jump block3
 ;;
 ;;                                 block3:
