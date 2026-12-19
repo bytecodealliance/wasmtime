@@ -13,6 +13,10 @@
 // See documentation in crates/wasmtime/src/runtime.rs for why this is
 // selectively enabled here.
 #![warn(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+// The alias-region helpers that `for_each_vm_type` generates recurse once per
+// field of a `VM*` type, and `VMStoreContext` has more fields than the default
+// limit allows.
+#![recursion_limit = "256"]
 
 use cranelift_codegen::{
     MachReloc, MachTrap, RelocTarget, binemit,
