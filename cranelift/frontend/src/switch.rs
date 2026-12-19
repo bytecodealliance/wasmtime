@@ -6,6 +6,15 @@ use cranelift_codegen::ir::*;
 
 type EntryIndex = u128;
 
+/// The largest contiguous case range that is lowered as a linear chain of
+/// compares and conditional branches rather than a jump table.
+///
+/// A jump table needs an indirect branch plus table storage, which for a
+/// handful of cases costs more code size than comparing against each index.
+/// The threshold is deliberately small so that larger dense switches keep
+/// the jump table's constant-time dispatch.
+const MAX_LINEAR_CASES: usize = 4;
+
 /// Unlike with `br_table`, `Switch` cases may be sparse or non-0-based.
 /// They emit efficient code using branches, jump tables, or a combination of both.
 ///
@@ -169,6 +178,8 @@ impl Switch {
 
                 if let Some(block) = range.single_block() {
                     bx.ins().brif(val, otherwise, &[], block, &[]);
+                } else if range.blocks.len() <= MAX_LINEAR_CASES {
+                    Self::build_linear_search(bx, val, otherwise, 0, &range.blocks);
                 } else {
                     Self::build_jump_table(bx, val, otherwise, 0, &range.blocks);
                 }
@@ -176,6 +187,8 @@ impl Switch {
                 if let Some(block) = range.single_block() {
                     let is_good_val = icmp_imm_u128(bx, IntCC::Equal, val, range.first_index);
                     bx.ins().brif(is_good_val, block, &[], alternate, &[]);
+                } else if range.blocks.len() <= MAX_LINEAR_CASES {
+                    Self::build_linear_search(bx, val, alternate, range.first_index, &range.blocks);
                 } else {
                     let is_good_val = icmp_imm_u128(
                         bx,
@@ -249,6 +262,46 @@ impl Switch {
         };
 
         bx.ins().br_table(discr, jump_table);
+    }
+
+    /// Lower a single contiguous case range as a linear sequence of compares
+    /// and conditional branches.
+    ///
+    /// `alternate` is the target when no case matches. Blocks are emitted in
+    /// ascending index order, and each intermediate test block is sealed
+    /// before the builder moves into it.
+    fn build_linear_search(
+        bx: &mut FunctionBuilder,
+        val: Value,
+        alternate: Block,
+        first_index: EntryIndex,
+        blocks: &[Block],
+    ) {
+        for (i, &block) in blocks.iter().enumerate() {
+            let index = first_index
+                .checked_add(i as u128)
+                .expect("switch case index overflow");
+            let is_last = i + 1 == blocks.len();
+            let next = if is_last {
+                alternate
+            } else {
+                bx.create_block()
+            };
+
+            if index == 0 {
+                // Zero is a common case and needs no comparison: any nonzero
+                // value takes the fallthrough.
+                bx.ins().brif(val, next, &[], block, &[]);
+            } else {
+                let is_good_val = icmp_imm_u128(bx, IntCC::Equal, val, index);
+                bx.ins().brif(is_good_val, block, &[], next, &[]);
+            }
+
+            if !is_last {
+                bx.seal_block(next);
+                bx.switch_to_block(next);
+            }
+        }
     }
 
     /// Build the switch
@@ -413,8 +466,12 @@ mod tests {
             func,
             "block0:
     v0 = iconst.i8 0
-    v1 = uextend.i32 v0  ; v0 = 0
-    br_table v1, block0, [block1, block2]"
+    brif v0, block3, block1  ; v0 = 0
+
+block3:
+    v1 = iconst.i8 1
+    v2 = icmp.i8 eq v0, v1  ; v0 = 0, v1 = 1
+    brif v2, block2, block0"
         );
     }
 
@@ -435,6 +492,66 @@ block3:
     }
 
     #[test]
+    fn switch_four_contiguous_cases() {
+        // A small contiguous match should become a compare chain rather than a
+        // jump table; this is the shape from issue #15510.
+        let mut func = Function::new();
+        let mut func_ctx = FunctionBuilderContext::new();
+        {
+            let mut bx = FunctionBuilder::new(&mut func, &mut func_ctx);
+            let block0 = bx.create_block();
+            bx.switch_to_block(block0);
+            let val = bx.ins().iconst(types::I32, 0);
+            let mut switch = Switch::new();
+            for i in 0..4 {
+                let block = bx.create_block();
+                switch.set_entry(i, block);
+            }
+            let otherwise = block0;
+            switch.emit(&mut bx, val, otherwise);
+        }
+        let func = func
+            .to_string()
+            .trim_start_matches("function u0:0() fast {\n")
+            .trim_end_matches("\n}\n")
+            .to_string();
+        assert_eq_output!(
+            func,
+            "block0:
+    v0 = iconst.i32 0
+    brif v0, block5, block1  ; v0 = 0
+
+block5:
+    v1 = iconst.i32 1
+    v2 = icmp.i32 eq v0, v1  ; v0 = 0, v1 = 1
+    brif v2, block2, block6
+
+block6:
+    v3 = iconst.i32 2
+    v4 = icmp.i32 eq v0, v3  ; v0 = 0, v3 = 2
+    brif v4, block3, block7
+
+block7:
+    v5 = iconst.i32 3
+    v6 = icmp.i32 eq v0, v5  ; v0 = 0, v5 = 3
+    brif v6, block4, block0"
+        );
+    }
+
+    #[test]
+    fn switch_eight_contiguous_cases_uses_jump_table() {
+        // More cases than MAX_LINEAR_CASES must keep the jump-table lowering.
+        let func = setup!(0, [0, 1, 2, 3, 4, 5, 6, 7,]);
+        assert_eq_output!(
+            func,
+            "block0:
+    v0 = iconst.i8 0
+    v1 = uextend.i32 v0  ; v0 = 0
+    br_table v1, block0, [block1, block2, block3, block4, block5, block6, block7, block8]"
+        );
+    }
+
+    #[test]
     fn switch_many() {
         let func = setup!(0, [0, 1, 5, 7, 10, 11, 12,]);
         assert_eq_output!(
@@ -447,28 +564,36 @@ block3:
 
 block9:
     v3 = iconst.i8 10
-    v4 = icmp.i8 uge v0, v3  ; v0 = 0, v3 = 10
-    brif v4, block11, block10
+    v4 = icmp.i8 eq v0, v3  ; v0 = 0, v3 = 10
+    brif v4, block5, block11
 
 block11:
-    v5 = iconst.i8 10
-    v6 = isub.i8 v0, v5  ; v0 = 0, v5 = 10
-    v7 = uextend.i32 v6
-    br_table v7, block0, [block5, block6, block7]
-
-block10:
-    v8 = iconst.i8 7
-    v9 = icmp.i8 eq v0, v8  ; v0 = 0, v8 = 7
-    brif v9, block4, block0
-
-block8:
-    v10 = iconst.i8 5
-    v11 = icmp.i8 eq v0, v10  ; v0 = 0, v10 = 5
-    brif v11, block3, block12
+    v5 = iconst.i8 11
+    v6 = icmp.i8 eq v0, v5  ; v0 = 0, v5 = 11
+    brif v6, block6, block12
 
 block12:
-    v12 = uextend.i32 v0  ; v0 = 0
-    br_table v12, block0, [block1, block2]"
+    v7 = iconst.i8 12
+    v8 = icmp.i8 eq v0, v7  ; v0 = 0, v7 = 12
+    brif v8, block7, block10
+
+block10:
+    v9 = iconst.i8 7
+    v10 = icmp.i8 eq v0, v9  ; v0 = 0, v9 = 7
+    brif v10, block4, block0
+
+block8:
+    v11 = iconst.i8 5
+    v12 = icmp.i8 eq v0, v11  ; v0 = 0, v11 = 5
+    brif v12, block3, block13
+
+block13:
+    brif.i8 v0, block14, block1  ; v0 = 0
+
+block14:
+    v13 = iconst.i8 1
+    v14 = icmp.i8 eq v0, v13  ; v0 = 0, v13 = 1
+    brif v14, block2, block0"
         );
     }
 
@@ -520,8 +645,12 @@ block3:
     brif v2, block1, block4
 
 block4:
-    v3 = uextend.i32 v0  ; v0 = 0
-    br_table v3, block0, [block2, block3]"
+    brif.i8 v0, block5, block2  ; v0 = 0
+
+block5:
+    v3 = iconst.i8 1
+    v4 = icmp.i8 eq v0, v3  ; v0 = 0, v3 = 1
+    brif v4, block3, block0"
         );
     }
 
@@ -608,13 +737,12 @@ block4:
             func,
             "block0:
     v0 = iconst.i64 0
-    v1 = iconst.i64 0xffff_ffff
-    v2 = icmp ugt v0, v1  ; v0 = 0, v1 = 0xffff_ffff
-    brif v2, block3, block4
+    brif v0, block4, block2  ; v0 = 0
 
 block4:
-    v3 = ireduce.i32 v0  ; v0 = 0
-    br_table v3, block3, [block2, block1]"
+    v1 = iconst.i64 1
+    v2 = icmp.i64 eq v0, v1  ; v0 = 0, v1 = 1
+    brif v2, block1, block3"
         );
     }
 
@@ -646,14 +774,13 @@ block4:
             "block0:
     v0 = iconst.i64 0
     v1 = uextend.i128 v0  ; v0 = 0
-    v2 = iconst.i64 0xffff_ffff
-    v3 = uextend.i128 v2  ; v2 = 0xffff_ffff
-    v4 = icmp ugt v1, v3
-    brif v4, block3, block4
+    brif v1, block4, block2
 
 block4:
-    v5 = ireduce.i32 v1
-    br_table v5, block3, [block2, block1]"
+    v2 = iconst.i64 1
+    v3 = uextend.i128 v2  ; v2 = 1
+    v4 = icmp.i128 eq v1, v3
+    brif v4, block1, block3"
         );
     }
 
@@ -699,6 +826,8 @@ block4:
     fn switch_128bit_jump_table_above_i64_max() {
         // An i128 jump table whose first index is in the interval (i64::MAX, u64::MAX] must
         // zero-extend (not sign-extend) that 64-bit index to 128 bits before subtracting.
+        // Use more cases than the linear-search threshold so this still exercises the
+        // jump-table path.
         let mut func = Function::new();
         let mut func_ctx = FunctionBuilderContext::new();
         {
@@ -708,12 +837,13 @@ block4:
             let val = bx.ins().iconst(types::I64, 0);
             let val = bx.ins().uextend(types::I128, val);
             let mut switch = Switch::new();
-            let block1 = bx.create_block();
-            switch.set_entry((1 << 63) + 1, block1);
-            let block2 = bx.create_block();
-            switch.set_entry((1 << 63) + 2, block2);
-            let block3 = bx.create_block();
-            switch.emit(&mut bx, val, block3);
+            let first = (1u128 << 63) + 1;
+            for i in 0..5 {
+                let block = bx.create_block();
+                switch.set_entry(first + i, block);
+            }
+            let default = bx.create_block();
+            switch.emit(&mut bx, val, default);
         }
         let func = func
             .to_string()
@@ -728,20 +858,20 @@ block4:
     v2 = iconst.i64 -9223372036854775807
     v3 = uextend.i128 v2  ; v2 = -9223372036854775807
     v4 = icmp uge v1, v3
-    brif v4, block4, block3
+    brif v4, block7, block6
 
-block4:
+block7:
     v5 = iconst.i64 -9223372036854775807
     v6 = uextend.i128 v5  ; v5 = -9223372036854775807
     v7 = isub.i128 v1, v6
     v8 = iconst.i64 0xffff_ffff
     v9 = uextend.i128 v8  ; v8 = 0xffff_ffff
     v10 = icmp ugt v7, v9
-    brif v10, block3, block5
+    brif v10, block6, block8
 
-block5:
+block8:
     v11 = ireduce.i32 v7
-    br_table v11, block3, [block1, block2]"
+    br_table v11, block6, [block1, block2, block3, block4, block5]"
         );
     }
 }
