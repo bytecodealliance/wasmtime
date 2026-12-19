@@ -1,0 +1,48 @@
+test run
+set preserve_frame_pointers=true
+target armv7 has_idiv
+
+function %fp_above_sp() -> i8 {
+    ss0 = explicit_slot 16
+block0:
+    v0 = get_stack_pointer.i32
+    v1 = get_frame_pointer.i32
+    v2 = stack_addr.i32 ss0
+    v3 = icmp ule v0, v2
+    v4 = icmp ule v2, v1
+    v5 = band v3, v4
+    return v5
+}
+; run: %fp_above_sp() == 1
+
+function %ret_addr_valid() -> i8 {
+block0:
+    v0 = get_return_address.i32
+    v1 = get_frame_pointer.i32
+    v2 = icmp ne v0, v1
+    v3 = iconst.i32 0
+    v4 = icmp ne v0, v3
+    v5 = band v2, v4
+    return v5
+}
+; run: %ret_addr_valid() == 1
+
+function %callee() -> i32 {
+block0:
+    v0 = get_return_address.i32
+    return v0
+}
+
+;; The callee's return address lies just after the call in this function.
+function %ret_addr_in_caller() -> i8 {
+    fn0 = colocated %callee() -> i32
+    fn1 = colocated %ret_addr_in_caller() -> i8
+block0:
+    v0 = call fn0()
+    v1 = func_addr.i32 fn1
+    v2 = isub v0, v1
+    v3 = iconst.i32 256
+    v4 = icmp ult v2, v3
+    return v4
+}
+; run: %ret_addr_in_caller() == 1

@@ -1,0 +1,84 @@
+test run
+target armv7 has_idiv
+
+function %istore8_i32(i32) -> i32 {
+    ss0 = explicit_slot 16
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i32 -1431655766
+    store.i32 v5, v1
+    istore8 v0, v1
+    v3 = load.i32 v1
+    return v3
+}
+; run: %istore8_i32(0x0) == -1431655936
+; run: %istore8_i32(0xffffffff) == -1431655681
+; run: %istore8_i32(0x80000000) == -1431655936
+; run: %istore8_i32(0x12345678) == -1431655816
+; run: %istore8_i32(0xdeadbeef) == -1431655697
+; run: %istore8_i32(0x8000) == -1431655936
+
+function %istore16_i32(i32) -> i32 {
+    ss0 = explicit_slot 16
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0
+    v5 = iconst.i32 -1431655766
+    store.i32 v5, v1
+    istore16 v0, v1
+    v3 = load.i32 v1
+    return v3
+}
+; run: %istore16_i32(0x0) == -1431699456
+; run: %istore16_i32(0xffffffff) == -1431633921
+; run: %istore16_i32(0x80000000) == -1431699456
+; run: %istore16_i32(0x12345678) == -1431677320
+; run: %istore16_i32(0xdeadbeef) == -1431650577
+; run: %istore16_i32(0x8000) == -1431666688
+
+function %stack_addr_offsets() -> i32 {
+    ss0 = explicit_slot 64
+    ss1 = explicit_slot 8
+block0:
+    v0 = stack_addr.i32 ss0
+    v1 = stack_addr.i32 ss0+32
+    v2 = stack_addr.i32 ss1
+    v3 = isub v1, v0
+    return v3
+}
+; run: %stack_addr_offsets() == 32
+
+function %stack_addr_roundtrip(i32) -> i32 {
+    ss0 = explicit_slot 64
+block0(v0: i32):
+    v1 = stack_addr.i32 ss0+40
+    store.i32 v0, v1
+    v2 = stack_addr.i32 ss0
+    v3 = load.i32 v2+40
+    return v3
+}
+; run: %stack_addr_roundtrip(0) == 0
+; run: %stack_addr_roundtrip(0xdeadbeef) == 0xdeadbeef
+
+function %stack_addr_large() -> i32 {
+    ss0 = explicit_slot 8192
+block0:
+    v0 = stack_addr.i32 ss0
+    v1 = stack_addr.i32 ss0+5000
+    v2 = isub v1, v0
+    v3 = iconst.i32 7
+    store.i32 v3, v1
+    v4 = load.i32 v1
+    v5 = iadd v2, v4
+    return v5
+}
+; run: %stack_addr_large() == 5007
+
+function %sp_below_slot() -> i8 {
+    ss0 = explicit_slot 16
+block0:
+    v0 = get_stack_pointer.i32
+    v1 = stack_addr.i32 ss0
+    v2 = icmp ule v0, v1
+    return v2
+}
+; run: %sp_below_slot() == 1

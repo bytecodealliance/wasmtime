@@ -1,6 +1,7 @@
 test interpret
 test run
 set enable_multi_ret_implicit_sret
+target armv7 has_idiv
 target x86_64
 target aarch64
 target aarch64 sign_return_address
