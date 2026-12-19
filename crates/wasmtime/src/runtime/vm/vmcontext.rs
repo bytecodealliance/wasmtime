@@ -1072,6 +1072,7 @@ impl Default for VMStoreContext {
             lazy_lenders_len: UnsafeCell::new(0),
             replay_control: None,
             activation_count: UnsafeCell::new(0),
+            gc_heap_shadow: None,
             recording: 0,
         }
     }

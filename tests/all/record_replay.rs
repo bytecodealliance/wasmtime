@@ -1850,6 +1850,8 @@ async fn concurrent_component_activations_can_finish_out_of_order() -> Result<()
         })
         .await??;
     let trace = store.finish_recording()?;
+    #[cfg(feature = "debug")]
+    check_rewinds(&modules, config.clone(), &trace).await?;
     config.rr(Some(RrConfig::Replaying));
     modules.replay_with(&Engine::new(&config)?, &trace).await?;
     Ok(())
@@ -1897,6 +1899,8 @@ async fn component_async_adapter_callbacks() -> Result<()> {
     let run = instance.get_typed_func::<(u32,), (u32,)>(&mut store, "run")?;
     assert_eq!(run.call_async(&mut store, (41,)).await?, (42,));
     let trace = store.finish_recording()?;
+    #[cfg(feature = "debug")]
+    check_rewinds(&modules, config.clone(), &trace).await?;
     config.rr(Some(RrConfig::Replaying));
     modules.replay_with(&Engine::new(&config)?, &trace).await?;
     Ok(())
@@ -2006,6 +2010,8 @@ async fn component_async_stream_wait() -> Result<()> {
         })
         .await??;
     let trace = store.finish_recording()?;
+    #[cfg(feature = "debug")]
+    check_rewinds(&modules, config.clone(), &trace).await?;
     config.rr(Some(RrConfig::Replaying));
     modules.replay_with(&Engine::new(&config)?, &trace).await?;
     Ok(())
@@ -2041,6 +2047,8 @@ async fn component_async_lift_callback() -> Result<()> {
     let run = instance.get_typed_func::<(), (u32,)>(&mut store, "run")?;
     assert_eq!(run.call_async(&mut store, ()).await?, (42,));
     let trace = store.finish_recording()?;
+    #[cfg(feature = "debug")]
+    check_rewinds(&modules, config.clone(), &trace).await?;
     config.rr(Some(RrConfig::Replaying));
     let replay = modules.replay_with(&Engine::new(&config)?, &trace).await?;
     let calls = replay.instances()[0]
@@ -2130,6 +2138,8 @@ async fn component_async_lower_futures_and_cancellation() -> Result<()> {
     let run = instance.get_typed_func::<(), (u32,)>(&mut store, "run")?;
     assert_eq!(run.call_async(&mut store, ()).await?, (42,));
     let trace = store.finish_recording()?;
+    #[cfg(feature = "debug")]
+    check_rewinds(&modules, config.clone(), &trace).await?;
     config.rr(Some(RrConfig::Replaying));
     modules.replay_with(&Engine::new(&config)?, &trace).await?;
     Ok(())
@@ -2244,6 +2254,7 @@ async fn gc_during_callbacks_sees_parked_roots() -> Result<()> {
 const GC_LIST: &str = r#"
 (module
   (type $s (struct (field (mut i32)) (field (ref null $s))))
+  (import "" "report" (func $report (param i32)))
   (global $list (export "list") (mut (ref null $s)) (ref.null $s))
   (func $churn (param $n i32)
     (local $i i32)
@@ -2260,6 +2271,7 @@ const GC_LIST: &str = r#"
               (i32.add (struct.get $s 0 (global.get $list)) (i32.const 100)))))
     (global.set $list (struct.new $s (local.get $k) (global.get $list)))
     (call $churn (i32.const 20000))
+    (call $report (local.get $k))
     (local.set $x (global.get $list))
     block
       loop
@@ -2464,8 +2476,9 @@ async fn gc_heaps_are_replayed() -> Result<()> {
     ] {
         let recording = gc_engine(RrConfig::Recording, collector)?;
         let mut store = Store::new_recording(&recording, ())?;
+        let report = Func::wrap(&mut store, |_: i32| ());
         let module = modules.compile(&recording, GC_LIST)?;
-        let instance = Instance::new(&mut store, &module, &[])?;
+        let instance = Instance::new(&mut store, &module, &[report.into()])?;
         let step = instance.get_typed_func::<i32, i32>(&mut store, "step")?;
         for k in 0..6 {
             // Fails with the null collector once its heap is exhausted, which
@@ -2490,8 +2503,9 @@ fn host_mutation_of_gc_objects_poisons_the_recording() -> Result<()> {
     let mut modules = Modules::default();
     let recording = gc_engine(RrConfig::Recording, Collector::Auto)?;
     let mut store = Store::new_recording(&recording, ())?;
+    let report = Func::wrap(&mut store, |_: i32| ());
     let module = modules.compile(&recording, GC_LIST)?;
-    let instance = Instance::new(&mut store, &module, &[])?;
+    let instance = Instance::new(&mut store, &module, &[report.into()])?;
     let step = instance.get_typed_func::<i32, i32>(&mut store, "step")?;
     step.call(&mut store, 1)?;
     let list = instance.get_global(&mut store, "list").unwrap();
@@ -2670,7 +2684,7 @@ mod wasi {
     use super::replay_output;
     use test_programs_artifacts::*;
     use wasmtime::component::{Component, ResourceTable};
-    use wasmtime::rr::{Replay, Trace};
+    use wasmtime::rr::{Replay, ReplayStop, Trace};
     use wasmtime::{Engine, Result, RrConfig, Store, format_err};
     use wasmtime_wasi::cli::{IsTerminal, StdoutStream};
     use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
@@ -2973,6 +2987,50 @@ mod wasi {
         let recorded = record_p3(P3_CLI_MUCH_STDOUT_COMPONENT, &["much", "abc", "50"]).await?;
         assert_eq!(recorded.stdout, "abc".repeat(50).as_bytes());
         check_replay(&recorded).await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn checkpoints_redeliver_output() -> Result<()> {
+        let recorded = record_p1(P1_CLI_MUCH_STDOUT, &["much", "abc", "10"]).await?;
+        let mut replay = Replay::new(&engine(RrConfig::Replaying), recorded.trace)?;
+        replay.add_bytecode(&recorded.wasm)?;
+        let stdout = |output: Vec<(u32, Vec<u8>)>| {
+            output
+                .into_iter()
+                .inspect(|(channel, _)| assert_eq!(*channel, STDOUT))
+                .flat_map(|(_, bytes)| bytes)
+                .collect::<Vec<_>>()
+        };
+
+        let initial = replay.checkpoint()?;
+        let mut checkpoint = None;
+        let mut writes = 0;
+        loop {
+            match replay.run().await? {
+                ReplayStop::Output { channel, bytes } => {
+                    assert_eq!(channel, STDOUT);
+                    assert_eq!(bytes, b"abc");
+                    writes += 1;
+                    if writes == 4 {
+                        checkpoint = Some(replay.checkpoint()?);
+                    }
+                }
+                ReplayStop::Finished => break,
+                stop => panic!("unexpected stop {stop:?}"),
+            }
+        }
+        assert_eq!(writes, 10);
+
+        // Rewinding to after the fourth write re-delivers the remaining six.
+        replay.restore(&checkpoint.unwrap())?;
+        let output = replay_output(&mut replay).await?;
+        assert_eq!(stdout(output), "abc".repeat(6).as_bytes());
+
+        // Rewinding to the start re-delivers all of them.
+        replay.restore(&initial)?;
+        let output = replay_output(&mut replay).await?;
+        assert_eq!(stdout(output), "abc".repeat(10).as_bytes());
         Ok(())
     }
 }
@@ -3602,29 +3660,894 @@ async fn replay_cancelled_at_a_yield_continues() -> Result<()> {
     assert_eq!(replay.run().await?, ReplayStop::Finished);
     Ok(())
 }
+
+/// The counter, memory size, and table size of the counter instance.
+fn counter_state(replay: &mut Replay) -> (i32, usize, u64, Vec<u8>) {
+    let instance = replay.instances()[0];
+    let store = replay.store();
+    let count = instance
+        .get_global(&store, "count")
+        .unwrap()
+        .get(&store)
+        .unwrap_i32();
+    let memory = instance.get_memory(&store, "memory").unwrap();
+    let table = instance.get_table(&store, "table").unwrap();
+    (
+        count,
+        memory.data_size(&store),
+        table.size(&store),
+        memory.data(&store)[..32].to_vec(),
+    )
+}
+
+#[tokio::test]
+async fn checkpoints_rewind_guest_state_and_events() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 6)?;
+    let mut replay = modules.new_replay(&trace)?;
+    // The steps that replaying the rest of the trace reaches.
+    async fn rest(replay: &mut Replay) -> Result<Vec<i32>> {
+        let mut steps = Vec::new();
+        assert_eq!(
+            run_past_output(replay, &mut steps).await?,
+            ReplayStop::Finished
+        );
+        Ok(steps)
+    }
+
+    let initial = replay.checkpoint()?;
+    // Stop at the reports of steps 0 and 3: before and after growth, each
+    // with the guest parked in the middle of a host call.
+    let mut checkpoints = Vec::new();
+    let mut states = Vec::new();
+    let mut seen = Vec::new();
+    loop {
+        let stop = replay.run().await?;
+        let Some(step) = step(&stop) else {
+            assert_eq!(stop, ReplayStop::Finished);
+            break;
+        };
+        seen.push(step);
+        if step == 0 || step == 3 {
+            checkpoints.push(replay.checkpoint()?);
+            states.push(counter_state(&mut replay));
+        }
+    }
+    let end = counter_state(&mut replay);
+    assert_eq!(end.0, 6);
+    assert_eq!((end.1, end.2), (2 << 16, 4));
+    assert_eq!(states[0].0, 1);
+    assert_eq!((states[0].1, states[0].2), (1 << 16, 1));
+    assert_eq!(states[1].0, 4);
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
+
+    // Rewind after the end, to before growth; then jump forward past growth,
+    // back again, and replay to the end from each.
+    for &which in &[0, 1, 0, 1] {
+        replay.restore(&checkpoints[which])?;
+        assert_eq!(counter_state(&mut replay), states[which]);
+        let expected: Vec<i32> = if which == 0 {
+            (1..6).collect()
+        } else {
+            (4..6).collect()
+        };
+        assert_eq!(rest(&mut replay).await?, expected);
+        assert_eq!(counter_state(&mut replay), end);
+    }
+
+    // Restart from before any object existed.
+    replay.restore(&initial)?;
+    assert!(replay.instances().is_empty());
+    assert_eq!(rest(&mut replay).await?, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(counter_state(&mut replay), end);
+
+    // Checkpoints only restore into their own replay.
+    drop(replay);
+    let mut other = modules.new_replay(&trace)?;
+    assert!(other.restore(&checkpoints[0]).is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn checkpoints_at_each_page_size() -> Result<()> {
     let mut modules = Modules::default();
     let trace = record_pages(&mut modules)?;
+    let contents = |replay: &mut Replay| {
+        let instance = replay.instances()[0];
+        let mut store = replay.store();
+        let memory = instance.get_memory(&mut store, "memory").unwrap();
+        memory.data(&store).to_vec()
+    };
     for page_size in [4096, 64, 1] {
         let mut replay = modules.new_replay(&trace)?;
         replay.set_checkpoint_page_size(page_size)?;
         let mut checkpoints = Vec::new();
+        let mut images = Vec::new();
         while let ReplayStop::Output { .. } = replay.run().await? {
             checkpoints.push(replay.checkpoint()?);
+            images.push(contents(&mut replay));
         }
         assert_eq!(checkpoints.len(), 6);
         assert!(set_checkpoint_page_size_fails(&mut replay));
-        // Tracking writes for checkpoints does not disturb replay.
-        let instance = replay.instances()[0];
-        let store = replay.store();
-        let end = instance.get_memory(&store, "memory").unwrap().data(&store);
+        let end = contents(&mut replay);
         assert_eq!(&end[150_000..150_003], b"xyz");
         assert_eq!(&end[200_005..200_008], &[6; 3]);
+
+        for &which in &[3, 0, 5, 1, 4, 2, 2, 0] {
+            replay.restore(&checkpoints[which])?;
+            assert!(contents(&mut replay) == images[which], "checkpoint {which}");
+        }
+        // Replaying forward from a restored checkpoint reproduces the rest.
+        replay.restore(&checkpoints[1])?;
+        replay_output(&mut replay).await?;
+        assert!(contents(&mut replay) == end);
+        replay.restore(&checkpoints[4])?;
+        assert!(contents(&mut replay) == images[4]);
     }
     Ok(())
 }
 
 fn set_checkpoint_page_size_fails(replay: &mut Replay) -> bool {
     replay.set_checkpoint_page_size(128).is_err()
+}
+
+const TABLES: &str = r#"
+(module
+  (import "" "report" (func $report (param i32)))
+  (type $t (func (result i32)))
+  (table $t0 (export "table") 1000 funcref)
+  (elem (table $t0) (i32.const 0) func $f0 $f1 $f2 $f3)
+  (elem $passive func $f3 $f2 $f1)
+  (func $f0 (result i32) i32.const 0)
+  (func $f1 (result i32) i32.const 1)
+  (func $f2 (result i32) i32.const 2)
+  (func $f3 (result i32) i32.const 3)
+  (func (export "step") (param $k i32) (result i32)
+    (table.set $t0 (i32.add (i32.const 100) (local.get $k))
+      (table.get $t0 (i32.rem_u (local.get $k) (i32.const 4))))
+    (table.fill $t0 (i32.add (i32.const 500) (i32.mul (local.get $k) (i32.const 3)))
+      (ref.func $f2) (i32.const 3))
+    (table.copy $t0 $t0 (i32.add (i32.const 700) (local.get $k)) (i32.const 0) (i32.const 2))
+    (table.init $t0 $passive (i32.add (i32.const 900) (local.get $k)) (i32.const 0) (i32.const 3))
+    (if (i32.eq (local.get $k) (i32.const 2))
+      (then (drop (table.grow $t0 (ref.func $f1) (i32.const 10)))))
+    (call $report (local.get $k))
+    (call_indirect $t0 (type $t) (i32.rem_u (local.get $k) (i32.const 4)))))
+"#;
+
+#[tokio::test]
+async fn checkpoints_restore_tables() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let report = Func::wrap(&mut store, |mut caller: Caller<'_, ()>, k: i32| {
+        record_step(&mut caller, k)
+    });
+    let module = modules.compile(&recording, TABLES)?;
+    let instance = Instance::new(&mut store, &module, &[report.into()])?;
+    let step = instance.get_typed_func::<i32, i32>(&mut store, "step")?;
+    for k in 0..6 {
+        step.call(&mut store, k)?;
+    }
+    let trace = store.finish_recording()?;
+
+    // The raw function references of every slot.
+    let contents = |replay: &mut Replay| {
+        let instance = replay.instances()[0];
+        let store = replay.store();
+        let table = instance.get_table(&store, "table").unwrap();
+        (0..table.size(&store))
+            .map(|i| match table.get_if_initialized(&store, i) {
+                Some(Ref::Func(f)) => f.map(|f| f.to_raw(&store) as usize),
+                _ => unreachable!(),
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut replay = modules.new_replay(&trace)?;
+    let mut checkpoints = Vec::new();
+    let mut images = Vec::new();
+    while let ReplayStop::Output { .. } = replay.run().await? {
+        checkpoints.push(replay.checkpoint()?);
+        images.push(contents(&mut replay));
+    }
+    let end = contents(&mut replay);
+    assert_eq!(end.len(), 1010);
+    for &which in &[4, 0, 5, 1, 3, 2, 0] {
+        replay.restore(&checkpoints[which])?;
+        assert!(contents(&mut replay) == images[which], "checkpoint {which}");
+    }
+    replay.restore(&checkpoints[1])?;
+    replay_output(&mut replay).await?;
+    assert_eq!(contents(&mut replay), end);
+    Ok(())
+}
+
+/// The contents of every exported memory of the replayed instances.
+fn exported_memories(replay: &Replay) -> Vec<Vec<u8>> {
+    let store = replay.store();
+    let mut memories = Vec::new();
+    for instance in replay.instances() {
+        for export in instance.module(&store).exports() {
+            if let Some(memory) = instance.get_memory(&store, export.name()) {
+                memories.push(memory.data(&store).to_vec());
+            }
+        }
+    }
+    memories
+}
+
+/// Replays `trace`, single-stepping all guest code and checkpointing every
+/// few stops. Then rewinds to each checkpoint, in several orders, and replays
+/// to the end again: every run must end in the same state.
+#[cfg(feature = "debug")]
+async fn check_rewinds(modules: &Modules, mut config: Config, trace: &Trace) -> Result<()> {
+    config.rr(Some(RrConfig::Replaying)).guest_debug(true);
+    let mut replay = modules.new_replay_with(&Engine::new(&config)?, trace)?;
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    let mut checkpoints = vec![replay.checkpoint()?];
+    let mut stops = 0;
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        stops += 1;
+        if stops % 7 == 0 {
+            checkpoints.push(replay.checkpoint()?);
+        }
+    }
+    assert!(stops > 0);
+    let expected = exported_memories(&replay);
+    replay.edit_breakpoints(|b| b.single_step(false))?;
+    let n = checkpoints.len();
+    let order = (0..n)
+        .rev()
+        .chain((0..n).step_by(2))
+        .chain([n / 2, 0, n - 1]);
+    for k in order {
+        replay.restore(&checkpoints[k])?;
+        replay_output(&mut replay).await?;
+        assert_eq!(exported_memories(&replay), expected);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_while_debugging() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_counter(&mut modules, 4)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let initial = replay.checkpoint()?;
+
+    // Run until the guest first reports, then single-step it to the end,
+    // recording every stop.
+    let mut seen = vec![run_to_step(&mut replay).await?];
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+    let mut trail = Vec::new();
+    let mut checkpoints = Vec::new();
+    while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
+        checkpoints.push(replay.checkpoint()?);
+        trail.push(position(&mut replay)?);
+    }
+    assert!(trail.len() > 20, "{} steps", trail.len());
+    assert_eq!(trail.last().unwrap().3, 4);
+    assert!(trail.windows(2).all(|w| w[0].2 <= w[1].2));
+    assert_eq!(seen, [0, 1, 2, 3]);
+
+    // Step backwards from the end, one stop at a time, by restoring the
+    // previous stop's checkpoint: the guest is exactly where it was.
+    for (k, checkpoint) in checkpoints.iter().enumerate().rev() {
+        replay.restore(checkpoint)?;
+        assert_eq!(position(&mut replay)?, trail[k]);
+    }
+
+    // From the middle, stepping forward again retraces the same path and
+    // re-delivers the same events.
+    let middle = trail.len() / 2;
+    replay.restore(&checkpoints[middle])?;
+    let mut seen = Vec::new();
+    let mut again = Vec::new();
+    while run_past_output(&mut replay, &mut seen).await? == ReplayStop::Breakpoint {
+        again.push(position(&mut replay)?);
+    }
+    assert_eq!(again, trail[middle + 1..]);
+    let reports = trail[middle + 1..]
+        .windows(2)
+        .filter(|w| w[0].2 != w[1].2)
+        .count();
+    assert_eq!(seen.len(), reports);
+
+    // Breakpoints persist across a restore to the very beginning: with a
+    // breakpoint at one PC in the loop, replay stops there once per
+    // iteration.
+    let (_, pc, _, _) = trail[0];
+    replay.restore(&initial)?;
+    assert!(replay.instances().is_empty());
+    assert_eq!(
+        run_past_output(&mut replay, &mut vec![]).await?,
+        ReplayStop::Breakpoint
+    );
+    let instance = replay.instances()[0];
+    let module = instance.module(replay.store()).clone();
+    replay.edit_breakpoints(|breakpoints| {
+        breakpoints.single_step(false)?;
+        breakpoints.add_breakpoint(&module, ModulePC::new(pc))?;
+        Ok(())
+    })?;
+    let mut hits = Vec::new();
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        hits.push(position(&mut replay)?);
+    }
+    assert!(hits.iter().all(|h| h.1 == pc));
+    let iterations = hits.iter().map(|h| h.2).collect::<Vec<_>>();
+    assert!(iterations.windows(2).all(|w| w[0] < w[1]));
+    replay.restore(&initial)?;
+    let mut from_start = Vec::new();
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        from_start.push(position(&mut replay)?);
+    }
+    assert_eq!(from_start.len(), 4);
+    assert!(from_start.ends_with(&hits));
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_into_nested_activations() -> Result<()> {
+    let mut modules = Modules::default();
+    let (mut record, run, _) = nested(&mut modules)?;
+    run.typed::<(), i32>(&record)?.call(&mut record, ())?;
+    let trace = record.finish_recording()?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    replay.edit_breakpoints(|b| b.single_step(true))?;
+
+    // Each stop's defined functions, innermost first: `callback` is 0, `fail`
+    // is 1, and `run` is 2.
+    fn stack(replay: &mut Replay) -> Result<Vec<u32>> {
+        let frames = replay.debug_exit_frames();
+        let store = replay.store();
+        frames
+            .iter()
+            .map(|f| Ok(f.wasm_function_index_and_pc(&store)?.unwrap().0.as_u32()))
+            .collect()
+    }
+    let mut stacks = Vec::new();
+    let mut checkpoints = Vec::new();
+    while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+        stacks.push(stack(&mut replay)?);
+        checkpoints.push(replay.checkpoint()?);
+    }
+    // Callbacks from the host function are separate activations, shown
+    // beneath the stopped one.
+    assert!(stacks.contains(&vec![2]));
+    assert!(stacks.contains(&vec![0, 2]));
+    assert!(stacks.contains(&vec![1, 2]));
+    let end = exported_memories(&replay);
+
+    // Rewind into the callback, with `run` parked in the host function, and
+    // replay onwards from there, twice.
+    let k = stacks.iter().position(|s| s == &[0, 2]).unwrap();
+    for _ in 0..2 {
+        replay.restore(&checkpoints[k])?;
+        assert_eq!(stack(&mut replay)?, stacks[k]);
+        let mut rest = Vec::new();
+        while run_past_output(&mut replay, &mut vec![]).await? == ReplayStop::Breakpoint {
+            rest.push(stack(&mut replay)?);
+        }
+        assert_eq!(rest, stacks[k + 1..]);
+        assert_eq!(exported_memories(&replay), end);
+    }
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_to_watchpoints() -> Result<()> {
+    let mut modules = Modules::default();
+    let trace = record_pages(&mut modules)?;
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    run_to_step(&mut replay).await?;
+    let instance = replay.instances()[0];
+    let memory = instance.get_memory(replay.store(), "memory").unwrap();
+    // Step 1's store, and the second instance's data segment.
+    replay.edit_breakpoints(|b| b.watch(memory, 8192..8194))?;
+    replay.edit_breakpoints(|b| b.watch(memory, 150_002..150_010))?;
+    let first = replay.checkpoint()?;
+
+    let mut hits = Vec::new();
+    let mut at_hits = Vec::new();
+    loop {
+        match replay.run().await? {
+            ReplayStop::Watchpoint(hit) => {
+                assert_eq!(
+                    hit.memory.debug_index_in_store(),
+                    memory.debug_index_in_store()
+                );
+                // The write has not happened yet.
+                let at = usize::try_from(hit.address)?;
+                let data = memory.data(replay.store());
+                assert!(data[at..at + 4].iter().all(|b| *b == 0));
+                at_hits.push(replay.checkpoint()?);
+                hits.push((hit.address, hit.len, hit.value));
+            }
+            ReplayStop::Output { .. } => {}
+            ReplayStop::Finished => break,
+            stop => panic!("unexpected stop {stop:?}"),
+        }
+    }
+    assert_eq!(hits, [(8192, 4, Some(2)), (150_000, 3, None)]);
+    let data = memory.data(replay.store());
+    assert_eq!(&data[8192..8196], &2_u32.to_le_bytes());
+    assert_eq!(&data[150_000..150_003], b"xyz");
+
+    // A checkpoint taken at a watchpoint resumes into the write.
+    replay.restore(&at_hits[0])?;
+    assert_eq!(&memory.data(replay.store())[8192..8196], &[0; 4]);
+    match run_past_output(&mut replay, &mut vec![]).await? {
+        ReplayStop::Watchpoint(hit) => assert_eq!(hit.address, 150_000),
+        stop => panic!("unexpected stop {stop:?}"),
+    }
+    assert_eq!(
+        &memory.data(replay.store())[8192..8196],
+        &2_u32.to_le_bytes()
+    );
+
+    // Watchpoints persist across restores, like breakpoints.
+    replay.restore(&first)?;
+    let mut again = Vec::new();
+    while let ReplayStop::Watchpoint(hit) = run_past_output(&mut replay, &mut vec![]).await? {
+        again.push((hit.address, hit.len, hit.value));
+    }
+    assert_eq!(again, hits);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_to_an_interrupt() -> Result<()> {
+    let mut modules = Modules::default();
+    // A long loop with no recorded output, which only an epoch check can stop.
+    const SPIN: &str = r#"
+    (module
+      (func (export "spin") (param $n i32) (result i32)
+        (local $i i32) (local $acc i32)
+        loop
+          (local.set $acc (i32.add (local.get $acc) (i32.mul (local.get $i) (i32.const 3))))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if 0 (i32.lt_u (local.get $i) (local.get $n)))
+        end
+        local.get $acc))
+    "#;
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let module = modules.compile(&recording, SPIN)?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let spin = instance.get_typed_func::<i32, i32>(&mut store, "spin")?;
+    spin.call(&mut store, 10_000_000)?;
+    let trace = store.finish_recording()?;
+
+    let mut config = Config::new();
+    config
+        .rr(Some(RrConfig::Replaying))
+        .guest_debug(true)
+        .epoch_interruption(true);
+    let engine = Engine::new(&config)?;
+    let mut replay = modules.new_replay_with(&engine, &trace)?;
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    replay.set_interrupt_flag(flag.clone());
+    // An interrupt request stops replay at the next epoch check once the
+    // epoch advances (in practice, from another thread while replay runs).
+    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    engine.increment_epoch();
+    assert_eq!(replay.run().await?, ReplayStop::Interrupted);
+    assert!(!flag.load(std::sync::atomic::Ordering::SeqCst));
+    // Stopped in the loop, which can be inspected and checkpointed.
+    let frames = replay.debug_exit_frames();
+    assert_eq!(frames.len(), 1);
+    frames[0].local(replay.store(), 1)?.unwrap_i32();
+    let checkpoint = replay.checkpoint()?;
+    // Epoch ticks without a request do not stop replay, which continues to
+    // the end, reproducing the recorded result, and again from the
+    // interrupted point.
+    engine.increment_epoch();
+    replay_output(&mut replay).await?;
+    replay.restore(&checkpoint)?;
+    replay_output(&mut replay).await?;
+    Ok(())
+}
+
+#[cfg(feature = "gc")]
+#[tokio::test]
+async fn checkpoints_rewind_gc_heaps() -> Result<()> {
+    let mut modules = Modules::default();
+    for collector in [
+        Collector::DeferredReferenceCounting,
+        Collector::Null,
+        Collector::Copying,
+    ] {
+        let recording = gc_engine(RrConfig::Recording, collector)?;
+        let mut store = Store::new_recording(&recording, ())?;
+        let report = Func::wrap(&mut store, |mut caller: Caller<'_, ()>, k: i32| {
+            record_step(&mut caller, k)
+        });
+        let module = modules.compile(&recording, GC_LIST)?;
+        let instance = Instance::new(&mut store, &module, &[report.into()])?;
+        let step = instance.get_typed_func::<i32, i32>(&mut store, "step")?;
+        for k in 0..6 {
+            // Fails with the null collector once its heap is exhausted;
+            // replay reproduces that too.
+            if step.call(&mut store, k).is_err() {
+                break;
+            }
+        }
+        let trace = store.finish_recording()?;
+
+        let mut replay =
+            modules.new_replay_with(&gc_engine(RrConfig::Replaying, collector)?, &trace)?;
+        let mut checkpoints = Vec::new();
+        let mut lists = Vec::new();
+        while let ReplayStop::Output { .. } = replay.run().await? {
+            checkpoints.push(replay.checkpoint()?);
+            lists.push(gc_list(&replay)?);
+        }
+        assert!(lists.len() >= 2, "{collector:?}");
+        assert_eq!(lists[1], [1, 100]);
+
+        // Rewind in every direction: the heap, and the globals and stacks
+        // referring into it, are as they were. Replaying on from each
+        // checkpoint reproduces the recorded results, which replay checks.
+        let order = (0..lists.len()).rev().chain([0, lists.len() - 1, 1]);
+        for which in order {
+            replay.restore(&checkpoints[which])?;
+            assert_eq!(gc_list(&replay)?, lists[which], "{collector:?}");
+            replay_output(&mut replay).await?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "gc")]
+#[tokio::test]
+async fn unrooted_gc_refs_last_until_replay_moves() -> Result<()> {
+    let mut modules = Modules::default();
+    let collector = Collector::DeferredReferenceCounting;
+    let recording = gc_engine(RrConfig::Recording, collector)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let report = Func::wrap(&mut store, |mut caller: Caller<'_, ()>, k: i32| {
+        record_step(&mut caller, k)
+    });
+    let module = modules.compile(&recording, GC_LIST)?;
+    let instance = Instance::new(&mut store, &module, &[report.into()])?;
+    let step = instance.get_typed_func::<i32, i32>(&mut store, "step")?;
+    for k in 0..3 {
+        step.call(&mut store, k)?;
+    }
+    let trace = store.finish_recording()?;
+
+    let mut replay =
+        modules.new_replay_with(&gc_engine(RrConfig::Replaying, collector)?, &trace)?;
+    run_to_step(&mut replay).await?;
+    let checkpoint = replay.checkpoint()?;
+    let instance = replay.instances()[0];
+    let head = |replay: &Replay| {
+        let s = replay.store();
+        unrooted_anyref(instance.get_global(&s, "list").unwrap().get(&s)).unwrap()
+    };
+    let unrooted = head(&replay);
+    assert!(unrooted.as_struct(&replay.store())?.is_some());
+    // Restoring a checkpoint replaces the heap.
+    replay.restore(&checkpoint)?;
+    assert!(!unrooted.is_valid(&replay.store()));
+    let unrooted = head(&replay);
+    assert!(unrooted.is_valid(&replay.store()));
+    assert_eq!(gc_list(&replay)?, [0]);
+    // So does replaying on.
+    run_to_step(&mut replay).await?;
+    assert!(!unrooted.is_valid(&replay.store()));
+    assert_eq!(gc_list(&replay)?, [1, 100]);
+    replay_output(&mut replay).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn rewinding_restores_dropped_segments() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    let report = Func::wrap(&mut store, |mut caller: Caller<'_, ()>| {
+        record_step(&mut caller, 0)
+    });
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (import "" "report" (func $report))
+        (memory 1) (table 1 funcref)
+        (data $data "x") (elem $elem func $f) (func $f)
+        (func (export "run")
+            (call $report)
+            (memory.init $data (i32.const 0) (i32.const 0) (i32.const 1))
+            (table.init $elem (i32.const 0) (i32.const 0) (i32.const 1))
+            data.drop $data
+            elem.drop $elem)
+        (func (export "data")
+            (memory.init $data (i32.const 0) (i32.const 0) (i32.const 1)))
+        (func (export "elem")
+            (table.init $elem (i32.const 0) (i32.const 0) (i32.const 1))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[report.into()])?;
+    for (name, ok) in [("run", true), ("data", false), ("elem", false)] {
+        let func = instance.get_typed_func::<(), ()>(&mut store, name)?;
+        assert_eq!(func.call(&mut store, ()).is_ok(), ok);
+    }
+    let trace = store.finish_recording()?;
+
+    let mut replay = modules.new_replay(&trace)?;
+    run_to_step(&mut replay).await?;
+    let checkpoint = replay.checkpoint()?;
+    for _ in 0..2 {
+        replay_output(&mut replay).await?;
+        replay.restore(&checkpoint)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rewinding_reuses_objects() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    record_step(&mut store, 0)?;
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (global $g (export "g") (mut i32) (i32.const 1))
+        (func (export "run") (global.set $g (i32.add (global.get $g) (i32.const 1)))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    record_step(&mut store, 1)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+    let trace = store.finish_recording()?;
+
+    let mut replay = modules.new_replay(&trace)?;
+    run_to_step(&mut replay).await?;
+    let checkpoint = replay.checkpoint()?;
+    run_to_step(&mut replay).await?;
+    let instance = replay.instances()[0];
+    let g = instance.get_global(replay.store(), "g").unwrap();
+    for _ in 0..20_000 {
+        replay.restore(&checkpoint)?;
+        assert!(replay.instances().is_empty());
+        run_to_step(&mut replay).await?;
+        assert_eq!(replay.instances().len(), 1);
+        // Handles from the first time still work.
+        assert_eq!(g.get(replay.store()).unwrap_i32(), 1);
+    }
+    replay_output(&mut replay).await?;
+    assert_eq!(g.get(replay.store()).unwrap_i32(), 2);
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_hides_objects_that_are_not_created_yet() -> Result<()> {
+    let mut modules = Modules::default();
+    let recording = engine(RrConfig::Recording)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    record_step(&mut store, 0)?;
+    let module = modules.compile(
+        &recording,
+        r#"(module
+        (memory (export "m") 1)
+        (func (export "run") (i32.store (i32.const 8) (i32.const 7))))"#,
+    )?;
+    let instance = Instance::new(&mut store, &module, &[])?;
+    record_step(&mut store, 1)?;
+    let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+    run.call(&mut store, ())?;
+    record_step(&mut store, 2)?;
+    let trace = store.finish_recording()?;
+
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    run_to_step(&mut replay).await?;
+    let before = replay.checkpoint()?;
+    assert!(replay.store().debug_all_instances().is_empty());
+    run_to_step(&mut replay).await?;
+    let instance = replay.instances()[0];
+    assert_eq!(replay.store().debug_all_instances(), [instance]);
+    let memory = instance.get_memory(replay.store(), "m").unwrap();
+    run_to_step(&mut replay).await?;
+    assert_eq!(memory.data(replay.store())[8], 7);
+
+    // Rewound to before its creation, the instance is hidden, and its memory
+    // is back in its initial state.
+    replay.restore(&before)?;
+    assert!(replay.instances().is_empty());
+    assert!(replay.store().debug_all_instances().is_empty());
+    assert_eq!(memory.data(replay.store())[8], 0);
+
+    // Replaying its creation again reveals the same instance.
+    run_to_step(&mut replay).await?;
+    assert_eq!(replay.instances(), [instance]);
+    assert_eq!(replay.store().debug_all_instances(), [instance]);
+    assert_eq!(memory.data(replay.store())[8], 0);
+    run_to_step(&mut replay).await?;
+    assert_eq!(memory.data(replay.store())[8], 7);
+    Ok(())
+}
+
+/// Every kind of write to the GC heap, by compiled code and by the collector,
+/// is tracked for checkpoints. With tiny checkpoint pages, nearly every write
+/// is alone in its page, so a write that went unreported would leave a page
+/// that a checkpoint thinks is unchanged, which debug builds check (see
+/// `History`), and restoring would not put back.
+#[cfg(feature = "gc")]
+#[tokio::test]
+async fn checkpoints_track_every_write_to_the_gc_heap() -> Result<()> {
+    let mut modules = Modules::default();
+    const WAT: &str = r#"
+    (module
+      (type $s (struct (field (mut i32)) (field (mut (ref null $s)))))
+      (type $a (array (mut i32)))
+      (type $r (array (mut (ref null $s))))
+      (global $keep (mut (ref null $s)) (ref.null $s))
+      (global $keep_array (mut (ref null $r)) (ref.null $r))
+      ;; Written by every call, as only arrays from earlier calls can be.
+      (global $old (mut (ref null $a)) (ref.null $a))
+      (data $d "\01\02\03\04\05\06\07\08\09\0a\0b\0c\0d\0e\0f\10")
+      (elem $e (ref null $s) (item (ref.null $s)) (item (ref.null $s)))
+      (func (export "run") (param $k i32) (result i32)
+        (local $x (ref null $s)) (local $y (ref null $s))
+        (local $a (ref null $a)) (local $b (ref null $a)) (local $r (ref null $r))
+        (local $i i32)
+        (if (ref.is_null (global.get $old))
+          (then (global.set $old (array.new_default $a (i32.const 16)))))
+        (local.set $x (struct.new $s (local.get $k) (global.get $keep)))
+        (local.set $y (struct.new $s (i32.const 7) (local.get $x)))
+        (struct.set $s 0 (local.get $x) (i32.add (local.get $k) (i32.const 1)))
+        (struct.set $s 1 (local.get $y) (global.get $keep))
+        (global.set $keep (local.get $y))
+        (local.set $a (array.new $a (local.get $k) (i32.const 16)))
+        (local.set $b (array.new_default $a (i32.const 16)))
+        (array.set $a (local.get $a) (i32.const 3) (i32.const 99))
+        (array.fill $a (local.get $b) (i32.const 2) (local.get $k) (i32.const 5))
+        (array.copy $a $a (local.get $b) (i32.const 8) (local.get $a) (i32.const 0) (i32.const 6))
+        (local.set $r (array.new_fixed $r 2 (local.get $x) (local.get $y)))
+        (array.set $r (local.get $r) (i32.const 0) (local.get $y))
+        (array.copy $r $r (local.get $r) (i32.const 1) (local.get $r) (i32.const 0) (i32.const 1))
+        (global.set $keep_array (local.get $r))
+        ;; Bulk writes, to new arrays and to one from an earlier call.
+        (drop (array.new_data $a $d (i32.const 0) (i32.const 4)))
+        (drop (array.new_elem $r $e (i32.const 0) (i32.const 2)))
+        (array.copy $a $a (global.get $old) (i32.const 4) (local.get $a) (i32.const 0) (i32.const 3))
+        (array.init_data $a $d (global.get $old) (i32.const 10) (i32.const 0) (i32.const 2))
+        (array.set $a (global.get $old) (i32.and (local.get $k) (i32.const 15)) (local.get $k))
+        ;; Garbage, to collect.
+        loop
+          (drop (array.new $a (i32.const -1) (i32.const 64)))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if 0 (i32.lt_u (local.get $i) (i32.const 300)))
+        end
+        (i32.add
+          (struct.get $s 0 (local.get $x))
+          (array.get $a (local.get $b) (i32.const 10)))))
+    "#;
+    for collector in [
+        Collector::DeferredReferenceCounting,
+        Collector::Copying,
+        Collector::Null,
+    ] {
+        let recording = gc_engine(RrConfig::Recording, collector)?;
+        let mut store = Store::new_recording(&recording, ())?;
+        let module = modules.compile(&recording, WAT)?;
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let run = instance.get_typed_func::<i32, i32>(&mut store, "run")?;
+        let steps = if collector == Collector::Null { 3 } else { 20 };
+        for k in 0..steps {
+            run.call(&mut store, k)?;
+            record_step(&mut store, k)?;
+        }
+        let trace = store.finish_recording()?;
+
+        let engine = gc_engine(RrConfig::Replaying, collector)?;
+        let mut replay = modules.new_replay_with(&engine, &trace)?;
+        replay.set_checkpoint_page_size(8)?;
+        let mut checkpoints = vec![replay.checkpoint()?];
+        while let ReplayStop::Output { .. } = replay.run().await? {
+            checkpoints.push(replay.checkpoint()?);
+        }
+        // Replay checks each call's result against the trace.
+        let n = checkpoints.len();
+        for k in [n / 2, 0, n - 2, 1, n / 2] {
+            replay.restore(&checkpoints[k])?;
+            replay_output(&mut replay).await?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "gc")]
+#[tokio::test]
+async fn rewinding_past_objects_that_refer_to_the_gc_heap() -> Result<()> {
+    let mut modules = Modules::default();
+    const WAT: &str = r#"
+    (module
+      (type $s (struct (field (mut i32)) (field (ref null $s))))
+      (type $a (array (mut i64)))
+      (global (export "keep") (mut (ref null $s)) (struct.new $s (i32.const 7) (ref.null $s)))
+      (table 4 (ref null $s))
+      (elem $e (ref null $s) (item (struct.new $s (i32.const 1) (ref.null $s))))
+      (func (export "run") (result i32) (local $i i32) (local $x (ref null $a))
+        (table.init $e (i32.const 0) (i32.const 0) (i32.const 1))
+        loop
+          (local.set $x (array.new $a (i64.const -1) (i32.const 50)))
+          (local.set $i (i32.add (local.get $i) (i32.const 1)))
+          (br_if 0 (i32.lt_u (local.get $i) (i32.const 20000)))
+        end
+        (struct.get $s 0 (table.get 0 (i32.const 0)))))
+    "#;
+    for collector in [Collector::DeferredReferenceCounting, Collector::Copying] {
+        let recording = gc_engine(RrConfig::Recording, collector)?;
+        let mut store = Store::new_recording(&recording, ())?;
+        let module = modules.compile(&recording, WAT)?;
+        let run = |store: &mut Store<()>| -> Result<()> {
+            let instance = Instance::new(&mut *store, &module, &[])?;
+            let run = instance.get_typed_func::<(), i32>(&mut *store, "run")?;
+            assert_eq!(run.call(&mut *store, ())?, 1);
+            Ok(())
+        };
+        record_step(&mut store, 0)?;
+        run(&mut store)?;
+        record_step(&mut store, 1)?;
+        run(&mut store)?;
+        let trace = store.finish_recording()?;
+
+        let mut replay =
+            modules.new_replay_with(&gc_engine(RrConfig::Replaying, collector)?, &trace)?;
+        run_to_step(&mut replay).await?;
+        let first = replay.checkpoint()?;
+        run_to_step(&mut replay).await?;
+        let second = replay.checkpoint()?;
+        replay_output(&mut replay).await?;
+        // The second instance's references must not be traced while the first
+        // one collects garbage.
+        for checkpoint in [&first, &second, &first, &first] {
+            replay.restore(checkpoint)?;
+            while replay.run().await? != ReplayStop::Finished {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "debug")]
+#[tokio::test]
+async fn rewinding_to_raised_errors() -> Result<()> {
+    let mut modules = Modules::default();
+    let mut config = Config::new();
+    config.rr(Some(RrConfig::Recording)).wasm_exceptions(true);
+    let recording = Engine::new(&config)?;
+    let mut store = Store::new_recording(&recording, ())?;
+    run_raising(&mut store, &modules.compile(&recording, RAISING)?).await?;
+    let trace = store.finish_recording()?;
+
+    // Take a checkpoint at each stop where guest code raises an error.
+    let mut replay = modules.new_replay_with(&debug_engine()?, &trace)?;
+    let mut stops = Vec::new();
+    let mut checkpoints = Vec::new();
+    loop {
+        let stop = replay.run().await?;
+        if stop == ReplayStop::Finished {
+            break;
+        }
+        stops.push(stop);
+        checkpoints.push(replay.checkpoint()?);
+    }
+    assert_eq!(stops.len(), 5);
+
+    // Replay continues from each, raising the error that it stopped at.
+    for i in [4, 1, 3, 0, 2] {
+        replay.restore(&checkpoints[i])?;
+        for stop in &stops[i + 1..] {
+            assert_eq!(replay.run().await?, *stop);
+        }
+        replay_output(&mut replay).await?;
+    }
+    Ok(())
 }

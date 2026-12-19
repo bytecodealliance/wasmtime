@@ -4403,6 +4403,7 @@ impl FuncEnvironment<'_> {
         let copy_byte_len = builder.ins().imul_imm_s(copy_len, i64::from(elem_size));
         if let CheckedEntity::Array { .. } = entity {
             self.emit_defensive_array_bounds_check(builder, dst_elem_addr, copy_byte_len)?;
+            self.watch_gc_heap_range(builder, dst_elem_addr, copy_byte_len);
         }
 
         // If this is a byte array then specialize its fill to use the same
@@ -5163,6 +5164,9 @@ impl FuncEnvironment<'_> {
             .imul_imm_s(copy_len, i64::from(src_element_size));
         if let CheckedEntity::Array { .. } = dst_entity {
             self.emit_defensive_array_bounds_check(builder, dst_elem_addr, dst_copy_byte_len)?;
+            // The copy below may run read barriers, but those never move the
+            // destination: a moving collector has none.
+            self.watch_gc_heap_range(builder, dst_elem_addr, dst_copy_byte_len);
         }
         if let CheckedEntity::Array { .. } = src_entity {
             self.emit_defensive_array_bounds_check(builder, src_elem_addr, src_copy_byte_len)?;

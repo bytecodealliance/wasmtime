@@ -10,11 +10,11 @@
 //! level of the tree. When a clone of an image updates some page, we
 //! clone the spine of the tree down to that updated page.
 //!
-//! Images are captured from linear memories via a watchpoint-based
-//! mechanism: we initially mark every byte in a page as clean via a
-//! new bit (`WATCH_CLEAN`), and we track which regions of memory are
-//! dirty so that a new image from the updated memory state needs only
-//! to capture the changed pages.
+//! Images are captured from linear memories, and from GC heaps, via a
+//! watchpoint-based mechanism: we initially mark every byte in a page as
+//! clean via a new bit (`WATCH_CLEAN`), and we track which regions of
+//! memory are dirty so that a new image from the updated memory state
+//! needs only to capture the changed pages.
 //!
 //! The `History` mechanism then, in concert with an implementation of
 //! the `Tracked` trait on a linear memory, allows for efficient
@@ -33,8 +33,6 @@
 //!   other words, once dirty, writes should not take a slowpath and
 //!   call the host again and again; until we take the next snapshot
 //!   and re-mark everything clean again.
-
-#![allow(dead_code, reason = "replay's checkpoints do not use all of these yet")]
 
 use super::radix_tree::{RadixKey, RadixTree};
 use crate::prelude::*;
@@ -75,7 +73,7 @@ type PageMap = RadixTree<PageIndex, Page>;
 
 /// The contents of a memory at a checkpoint, which only the [`History`] that
 /// captured it can restore.
-pub(crate) struct Image {
+pub struct Image {
     /// The length at the checkpoint, in bytes.
     len: usize,
     /// The contents at the checkpoint of each page that had been written
@@ -85,8 +83,17 @@ pub(crate) struct Image {
     pages: PageMap,
 }
 
+/// A copy of the contents of `memory`.
+#[cfg(debug_assertions)]
+fn copy_contents(memory: &mut dyn Tracked) -> Result<TryVec<u8>> {
+    let bytes = memory.bytes_mut();
+    let mut copy = TryVec::with_capacity(bytes.len())?;
+    copy.extend_from_slice(bytes)?;
+    Ok(copy)
+}
+
 /// A memory whose contents a [`History`] tracks.
-pub(crate) trait Tracked {
+pub trait Tracked {
     fn bytes_mut(&mut self) -> &mut [u8];
 
     /// The shadow, one byte per byte.
@@ -116,7 +123,7 @@ pub(crate) trait Tracked {
 /// a page's original contents are saved the first time that it is written.
 /// The memory's shadow has the [`WATCH_CLEAN`] bit set for every byte of a
 /// page that is not in `dirty`, and cleared for every byte of one that is.
-pub(crate) struct History {
+pub struct History {
     /// The size in bytes of each page; see [`PageIndex`].
     page_size: usize,
     /// The original contents, from when this history began (`History::new`),
@@ -130,22 +137,58 @@ pub(crate) struct History {
     /// The pages written since the last checkpoint or restore, which the next
     /// checkpoint copies.
     dirty: TryBTreeMap<PageIndex, ()>,
+    /// In debug builds, a copy of the memory's contents at the last
+    /// checkpoint or restore, with which each checkpoint checks that every
+    /// write to the memory since was reported (see [`History::write`]): that
+    /// every page that is not in `dirty` is unchanged.
+    #[cfg(debug_assertions)]
+    expected: TryVec<u8>,
 }
 
 impl History {
     /// Starts tracking `memory`.
-    pub fn new(page_size: usize, memory: &mut dyn Tracked) -> Self {
+    pub fn new(page_size: usize, memory: &mut dyn Tracked) -> Result<Self> {
         assert!(page_size > 0);
+        #[cfg(debug_assertions)]
+        let expected = copy_contents(memory)?;
         for byte in memory.shadow_mut() {
             *byte |= WATCH_CLEAN;
         }
         memory.set_shadow_fill(WATCH_CLEAN);
-        History {
+        Ok(History {
             page_size,
             base: TryBTreeMap::new(),
             pages: PageMap::default(),
             dirty: TryBTreeMap::new(),
+            #[cfg(debug_assertions)]
+            expected,
+        })
+    }
+
+    /// Checks, in debug builds, that every page that is not in `dirty` is
+    /// unchanged since the last checkpoint or restore, and so that no write to
+    /// the memory went unreported.
+    #[cfg(debug_assertions)]
+    fn check_unreported_writes(&self, memory: &mut dyn Tracked) {
+        let len = memory.bytes_mut().len();
+        for index in (0..len.div_ceil(self.page_size)).map(PageIndex) {
+            if !self.dirty.contains_key(index) {
+                self.check_unchanged(memory, index);
+            }
         }
+    }
+
+    /// Checks, in debug builds, that page `index`, which is not in `dirty`, is
+    /// unchanged since the last checkpoint or restore. Bytes that the memory
+    /// gained by growing since are not checked.
+    #[cfg(debug_assertions)]
+    fn check_unchanged(&self, memory: &mut dyn Tracked, index: PageIndex) {
+        let bytes = memory.bytes_mut();
+        let range = self.page_range(index, bytes.len().min(self.expected.len()));
+        assert!(
+            bytes[range.clone()] == self.expected[range.clone()],
+            "a write to bytes {range:?} of a tracked memory was not reported"
+        );
     }
 
     /// The bytes of page `index` within a memory of `len` bytes, which may be
@@ -180,6 +223,10 @@ impl History {
             if self.dirty.contains_key(index) {
                 continue;
             }
+            // The page must not have been written yet, or its base would be
+            // wrong.
+            #[cfg(debug_assertions)]
+            self.check_unchanged(memory, index);
             if !self.base.contains_key(index) {
                 let page = self.copy_page(memory.bytes_mut(), index)?;
                 self.base.insert(index, page)?;
@@ -192,6 +239,11 @@ impl History {
 
     /// Captures the memory's current contents.
     pub fn checkpoint(&mut self, memory: &mut dyn Tracked) -> Result<Image> {
+        #[cfg(debug_assertions)]
+        {
+            self.check_unreported_writes(memory);
+            self.expected = copy_contents(memory)?;
+        }
         let len = memory.bytes_mut().len();
         for (index, ()) in &self.dirty {
             if !self.page_range(index, len).is_empty() {
@@ -230,6 +282,10 @@ impl History {
         }
         self.dirty.clear();
         self.pages = image.pages.clone();
+        #[cfg(debug_assertions)]
+        {
+            self.expected = copy_contents(memory)?;
+        }
         Ok(())
     }
 }
@@ -295,7 +351,7 @@ mod tests {
     fn restores_linear_history() {
         let mut memory = TestMemory::new(4 * PAGE);
         memory.bytes[5] = 9; // Contents from before tracking began.
-        let mut history = History::new(PAGE, &mut memory);
+        let mut history = History::new(PAGE, &mut memory).unwrap();
         let start = history.checkpoint(&mut memory).unwrap();
         let start_bytes = memory.bytes.clone();
 
@@ -326,7 +382,7 @@ mod tests {
     #[test]
     fn restores_across_branches() {
         let mut memory = TestMemory::new(2 * PAGE);
-        let mut history = History::new(PAGE, &mut memory);
+        let mut history = History::new(PAGE, &mut memory).unwrap();
         let root = history.checkpoint(&mut memory).unwrap();
 
         // One branch writes page 0, then page 1.
@@ -360,7 +416,7 @@ mod tests {
     #[test]
     fn restores_across_growth() {
         let mut memory = TestMemory::new(PAGE);
-        let mut history = History::new(PAGE, &mut memory);
+        let mut history = History::new(PAGE, &mut memory).unwrap();
         memory.store(&mut history, 0, &[1]);
         let small = history.checkpoint(&mut memory).unwrap();
 
@@ -390,7 +446,7 @@ mod tests {
     #[test]
     fn dropped_images_free_their_pages() {
         let mut memory = TestMemory::new(PAGE);
-        let mut history = History::new(PAGE, &mut memory);
+        let mut history = History::new(PAGE, &mut memory).unwrap();
         memory.store(&mut history, 0, &[1]);
         let first = history.checkpoint(&mut memory).unwrap();
         let page = Arc::downgrade(first.pages.get(PageIndex(0)).unwrap());

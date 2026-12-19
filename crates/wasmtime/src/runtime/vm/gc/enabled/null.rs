@@ -65,6 +65,11 @@ struct NullHeap {
 
     /// The actual storage for the GC heap.
     memory: Option<crate::vm::Memory>,
+
+    /// The history of the contents of `memory` for record/replay checkpoints
+    /// (see `GcHeap::rr_parts`).
+    #[cfg(feature = "rr")]
+    rr_history: Option<crate::rr::History>,
 }
 
 /// The common header for all arrays in the null collector.
@@ -128,6 +133,8 @@ impl NullHeap {
             no_gc_count: 0,
             vmctx_data: SendSyncUnsafeCell::new(VMNullHeapData::detached()),
             memory: None,
+            #[cfg(feature = "rr")]
+            rr_history: None,
         })
     }
 
@@ -211,10 +218,17 @@ unsafe impl GcHeap for NullHeap {
             vmctx_data,
             no_gc_count,
             memory,
+            #[cfg(feature = "rr")]
+            rr_history,
         } = self;
 
         *vmctx_data.get_mut() = VMNullHeapData::detached();
         *no_gc_count = 0;
+        #[cfg(feature = "rr")]
+        {
+            // The history is of this memory's contents.
+            *rr_history = None;
+        }
 
         memory.take().unwrap()
     }
@@ -248,6 +262,29 @@ unsafe impl GcHeap for NullHeap {
     fn vmmemory(&self) -> VMMemoryDefinition {
         debug_assert!(self.is_attached());
         self.memory.as_ref().unwrap().vmmemory()
+    }
+
+    #[cfg(feature = "rr")]
+    fn rr_save(&self) -> Result<Box<dyn Any + Send + Sync>> {
+        // SAFETY: only compiled code running on this heap writes the cell,
+        // and none is running.
+        let next = unsafe { (*self.vmctx_data.get()).next };
+        Ok(try_new::<Box<_>>((next, self.no_gc_count))?)
+    }
+
+    #[cfg(feature = "rr")]
+    fn rr_restore(&mut self, saved: &(dyn Any + Send + Sync)) -> Result<()> {
+        let &(next, no_gc_count) = saved
+            .downcast_ref::<(NonZeroU32, usize)>()
+            .ok_or_else(|| format_err!("GC heap checkpoint from another collector"))?;
+        self.vmctx_data.get_mut().next = next;
+        self.no_gc_count = no_gc_count;
+        Ok(())
+    }
+
+    #[cfg(feature = "rr")]
+    fn rr_parts(&mut self) -> Option<(&mut crate::vm::Memory, &mut Option<crate::rr::History>)> {
+        Some((self.memory.as_mut()?, &mut self.rr_history))
     }
 
     fn clone_gc_ref(&mut self, gc_ref: &VMGcRef) -> VMGcRef {
