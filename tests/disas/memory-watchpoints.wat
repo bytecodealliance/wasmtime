@@ -32,6 +32,7 @@
 ;;     fn2 = colocated u805306368:39 sig2
 ;;     fn3 = colocated u805306368:40 sig3
 ;;     fn4 = colocated u805306368:51 sig4
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2, handler = fn0
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i64):

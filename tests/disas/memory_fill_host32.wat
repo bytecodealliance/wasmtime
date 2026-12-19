@@ -51,6 +51,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:2 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i32):
 ;; @003c                               v5 = load.i32 notrap aligned region1 v0+48
@@ -75,6 +76,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:2 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i64, v3: i64):
 ;; @0048                               v5 = load.i32 notrap aligned region1 v0+56
@@ -99,6 +101,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:2 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i32):
 ;; @0054                               v5 = load.i32 notrap aligned region1 v0+64
@@ -123,6 +126,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:2 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i64, v3: i64):
 ;; @0060                               v5 = load.i32 notrap aligned region1 v0+72
@@ -147,6 +151,7 @@
 ;;     region1 = 153 ""
 ;;     sig0 = (i32 vmctx, i32, i32, i32) tail
 ;;     fn0 = colocated u805306368:2 sig0
+;;     stack_map_regions = 256..288
 ;;
 ;;                                 block0(v0: i32, v1: i32, v2: i32, v3: i32):
 ;; @006c                               v5 = load.i32 notrap aligned region1 v0+80

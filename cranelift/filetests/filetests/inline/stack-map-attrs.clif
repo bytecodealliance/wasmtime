@@ -7,6 +7,7 @@ target x86_64
 ;; result with it.
 
 function %gc() -> i32 {
+    stack_map_regions = 0..8
 block0:
     v0 = iconst.i32 0
     return v0
@@ -15,6 +16,7 @@ block0:
 ; (no functions inlined into %gc)
 
 function %callee(i32, i32) -> i32 {
+    stack_map_regions = 0..8
     fn0 = %gc() -> i32
 block0(v0 needs_stack_map: i32, v1: i32):
     v2 needs_stack_map = call fn0()
@@ -27,6 +29,7 @@ block1(v3 needs_stack_map: i32):
 ; function %callee(i32, i32) -> i32 fast {
 ;     sig0 = () -> i32 fast
 ;     fn0 = %gc sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0 needs_stack_map: i32, v1: i32):
 ;     jump block2
@@ -44,6 +47,7 @@ block1(v3 needs_stack_map: i32):
 ; }
 
 function %caller(i32, i32) -> i32 {
+    stack_map_regions = 0..8
     fn0 = %callee(i32, i32) -> i32
 block0(v0: i32, v1: i32):
     v2 needs_stack_map = call fn0(v0, v1)
@@ -55,6 +59,7 @@ block0(v0: i32, v1: i32):
 ;     sig1 = () -> i32 fast
 ;     fn0 = %callee sig0
 ;     fn1 = %gc sig1
+;     stack_map_regions = 0..8
 ;
 ; block0(v0 needs_stack_map: i32, v1: i32):
 ;     jump block1

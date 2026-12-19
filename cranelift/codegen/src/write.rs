@@ -98,6 +98,12 @@ pub trait FuncWriter {
             self.write_entity_definition(w, func, cref.into(), cval)?;
         }
 
+        if let Some(regions) = &func.dfg.stack_map_regions {
+            any = true;
+            let value = format!("{}..{}", regions.start, regions.end);
+            self.write_entity_definition(w, func, AnyEntity::StackMapRegions, &value)?;
+        }
+
         match func.stack_limit {
             StackLimit::None => {}
             StackLimit::Trap { limit } => {

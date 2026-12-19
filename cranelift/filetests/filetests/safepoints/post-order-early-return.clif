@@ -5,6 +5,7 @@ target x86_64
 ; visit `block2` and put `v1`, which is not in scope there, in its stack map.
 
 function %post_order_early_return(i32) system_v {
+    stack_map_regions = 0..8
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
@@ -28,6 +29,7 @@ block3:
 ; function %post_order_early_return(i32) system_v {
 ;     sig0 = () system_v
 ;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0: i32):
 ;     brif v0, block1, block2

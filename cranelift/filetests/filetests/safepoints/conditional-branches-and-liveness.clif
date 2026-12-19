@@ -5,6 +5,7 @@ target x86_64
 ; map of the call in `block1`.
 
 function %conditional_branches_and_liveness1(i32) system_v {
+    stack_map_regions = 0..8
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
@@ -25,6 +26,7 @@ block2:
 ; function %conditional_branches_and_liveness1(i32) system_v {
 ;     sig0 = () system_v
 ;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0: i32):
 ;     v1 = iconst.i64 0x1234_5678
@@ -41,6 +43,7 @@ block2:
 ; }
 
 function u0:0(i32) system_v {
+    stack_map_regions = 0..8
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
@@ -61,6 +64,7 @@ block2:
 ; function u0:0(i32) system_v {
 ;     sig0 = () system_v
 ;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0: i32):
 ;     v1 = iconst.i64 0x1234_5678

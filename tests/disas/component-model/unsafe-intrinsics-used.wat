@@ -37,6 +37,7 @@
 ;; function u0:0(i64 vmctx, i64) -> i64 tail {
 ;;     region0 = 123 ""
 ;;     region1 = 106 ""
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64):
 ;;     v2 = load.i64 notrap aligned readonly can_move region0 v1+8
@@ -46,6 +47,7 @@
 ;;
 ;; function u0:0(i64 vmctx, i64, i64) -> i32 tail {
 ;;     region0 = 113 ""
+;;     stack_map_regions = 256..288
 ;;
 ;; block0(v0: i64, v1: i64, v2: i64):
 ;;     v3 = load.i8 notrap aligned region0 v2

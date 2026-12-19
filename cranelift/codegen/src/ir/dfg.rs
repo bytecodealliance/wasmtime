@@ -126,6 +126,16 @@ pub struct DataFlowGraph {
     /// stack across safepoints and included in those safepoints' stack maps.
     stack_map_values: EntitySet<Value>,
 
+    /// The alias-region `user_id`s for the stack slots that `needs_stack_map`
+    /// values are spilled to.
+    ///
+    /// The safepoint spiller assigns these to new spill slots round-robin, in
+    /// the order it creates the slots, and gives each slot's spills and reloads
+    /// the region with that `user_id` (creating it if necessary). The verifier
+    /// requires a non-empty range whenever any value has the `needs_stack_map`
+    /// attribute.
+    pub stack_map_regions: Option<core::ops::Range<u32>>,
+
     /// basic blocks in the function and their parameters.
     ///
     /// This map is not in program order. That is handled by `Layout`, and so is the sequence of
@@ -184,6 +194,7 @@ impl DataFlowGraph {
             results: SecondaryMap::new(),
             user_stack_maps: alloc::collections::BTreeMap::new(),
             stack_map_values: EntitySet::new(),
+            stack_map_regions: None,
             blocks: Blocks(PrimaryMap::new()),
             dynamic_types: DynamicTypes::new(),
             value_lists: ValueListPool::new(),
@@ -206,6 +217,7 @@ impl DataFlowGraph {
         self.results.clear();
         self.user_stack_maps.clear();
         self.stack_map_values.clear();
+        self.stack_map_regions = None;
         self.blocks.0.clear();
         self.dynamic_types.clear();
         self.value_lists.clear();

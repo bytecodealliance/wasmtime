@@ -425,6 +425,9 @@ impl<'a> FunctionBuilder<'a> {
     /// and it being reloading again, the stack can be updated to facilitate
     /// moving GCs.
     ///
+    /// The function must also declare `func.dfg.stack_map_regions`, the alias
+    /// regions for the spill slots.
+    ///
     /// This must be called before any definition of the variable.
     ///
     /// # Panics
@@ -543,6 +546,9 @@ impl<'a> FunctionBuilder<'a> {
     /// Stack maps allow the garbage collector to identify the on-stack GC
     /// roots. Between spilling the stack and it being reloading again, the
     /// stack can be updated to facilitate moving GCs.
+    ///
+    /// The function must also declare `func.dfg.stack_map_regions`, the alias
+    /// regions for the spill slots.
     ///
     /// # Panics
     ///

@@ -406,6 +406,19 @@ impl Context {
         Ok(())
     }
 
+    // Configure the stack map regions of the current function.
+    fn add_stack_map_regions(
+        &mut self,
+        regions: core::ops::Range<u32>,
+        loc: Location,
+    ) -> ParseResult<()> {
+        if self.function.dfg.stack_map_regions.is_some() {
+            return err!(loc, "stack_map_regions is already declared");
+        }
+        self.function.dfg.stack_map_regions = Some(regions);
+        Ok(())
+    }
+
     // Configure the stack limit of the current function.
     fn add_stack_limit(&mut self, limit: StackLimit, loc: Location) -> ParseResult<()> {
         if self.function.stack_limit != StackLimit::None {
@@ -1584,6 +1597,12 @@ impl<'a> Parser<'a> {
                     self.parse_alias_region_decl()
                         .and_then(|(ar, dat)| ctx.add_alias_region(ar, dat, self.loc))
                 }
+                Some(Token::Identifier("stack_map_regions")) => {
+                    self.start_gathering_comments();
+                    let loc = self.loc;
+                    self.parse_stack_map_regions_decl()
+                        .and_then(|regions| ctx.add_stack_map_regions(regions, loc))
+                }
                 // More to come..
                 _ => return Ok(()),
             }?;
@@ -2038,6 +2057,34 @@ impl<'a> Parser<'a> {
         self.claim_gathered_comments(ir::AliasRegion::new(usize::try_from(ar_num).unwrap()));
 
         Ok((ar, data))
+    }
+
+    // Parse a stack map regions decl.
+    //
+    // stack-map-regions-decl ::= * "stack_map_regions" "=" Integer ".." Integer
+    fn parse_stack_map_regions_decl(&mut self) -> ParseResult<core::ops::Range<u32>> {
+        self.consume();
+        self.match_token(Token::Equal, "expected '=' in stack_map_regions decl")?;
+        let start = self.match_stack_map_regions_bound()?;
+        self.match_token(Token::Dot, "expected '..' in stack_map_regions decl")?;
+        self.match_token(Token::Dot, "expected '..' in stack_map_regions decl")?;
+        let end = self.match_stack_map_regions_bound()?;
+
+        // Collect any trailing comments.
+        self.token();
+        self.claim_gathered_comments(AnyEntity::StackMapRegions);
+
+        Ok(start..end)
+    }
+
+    fn match_stack_map_regions_bound(&mut self) -> ParseResult<u32> {
+        let bound = match self.token() {
+            Some(Token::Integer(s)) => u32::from_str_radix(s, 10)
+                .map_err(|_| self.error("expected u32 bound in stack_map_regions decl"))?,
+            _ => return err!(self.loc, "expected u32 bound in stack_map_regions decl"),
+        };
+        self.consume();
+        Ok(bound)
     }
 
     // Parse a stack limit decl
@@ -3240,6 +3287,32 @@ block1(v5: i32):
             err.message,
             "value aliases cannot have the `needs_stack_map` attribute"
         );
+    }
+
+    #[test]
+    fn stack_map_regions_decl() {
+        let text = "function %f() system_v {
+    stack_map_regions = 256..288
+
+block0:
+    return
+}
+";
+        let func = parse_functions(text).unwrap().pop().unwrap();
+        assert_eq!(func.dfg.stack_map_regions, Some(256..288));
+        assert_eq!(func.display().to_string(), text);
+
+        let err = Parser::new(
+            "function %f() system_v {
+               stack_map_regions = 0..4
+               stack_map_regions = 0..4
+             block0:
+               return
+             }",
+        )
+        .parse_function()
+        .unwrap_err();
+        assert_eq!(err.message, "stack_map_regions is already declared");
     }
 
     #[test]

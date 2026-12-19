@@ -412,6 +412,25 @@ fn inline_one(
     assert_eq!(expected_callee_sig.call_conv, callee.signature.call_conv);
     debug_assert_callee_effects_within(func, expected_callee_sig, callee);
 
+    // Inlined `needs_stack_map` values are spilled using the caller's
+    // `stack_map_regions`, so the callee must have declared the same range.
+    if func.dfg.stack_map_regions != callee.dfg.stack_map_regions {
+        let fmt = |r: &Option<core::ops::Range<u32>>| match r {
+            Some(r) => alloc::format!("{}..{}", r.start, r.end),
+            None => "none".into(),
+        };
+        let mut errors = crate::verifier::VerifierErrors::default();
+        errors.report((
+            call_inst,
+            alloc::format!(
+                "cannot inline: callee's stack_map_regions ({}) differ from the caller's ({})",
+                fmt(&callee.dfg.stack_map_regions),
+                fmt(&func.dfg.stack_map_regions),
+            ),
+        ));
+        return Err(errors.into());
+    }
+
     allocs.reset(callee);
 
     // First, append various callee entity arenas to the end of the caller's

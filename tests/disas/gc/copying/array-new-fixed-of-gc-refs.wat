@@ -26,14 +26,15 @@
 ;;     region11 = 108 ""
 ;;     region12 = 196 ""
 ;;     region13 = 5 ""
-;;     region14 = 135 ""
-;;     region15 = 187 ""
-;;     region16 = 26 ""
+;;     region14 = 256 "stack map"
+;;     region15 = 257 "stack map"
+;;     region16 = 258 "stack map"
 ;;     gv0 = vmctx
 ;;     gv1 = load.i64 notrap aligned readonly can_move region0 gv0+8
 ;;     gv2 = load.i64 notrap aligned region1 gv1+16
 ;;     sig0 = (i64 vmctx, i32, i32, i32, i32) -> i32 tail
 ;;     fn0 = colocated u805306368:23 sig0
+;;     stack_map_regions = 256..288
 ;;     stack_limit = gv2
 ;;
 ;;                                 block0(v0: i64, v1: i64, v2: i32, v3: i32, v4: i32):

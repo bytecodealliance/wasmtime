@@ -461,6 +461,24 @@ impl<'a> Verifier<'a> {
     /// which the safepoint spiller relies on.
     fn verify_stack_map_values(&self, errors: &mut VerifierErrors) -> VerifierStepResult {
         let dfg = &self.func.dfg;
+        if dfg.has_stack_map_values() {
+            match &dfg.stack_map_regions {
+                None => errors.report((
+                    AnyEntity::Function,
+                    "values have the `needs_stack_map` attribute but there is no \
+                     `stack_map_regions` declaration",
+                )),
+                Some(regions) if regions.is_empty() => errors.report((
+                    AnyEntity::StackMapRegions,
+                    format!(
+                        "values have the `needs_stack_map` attribute but \
+                         `stack_map_regions = {}..{}` is empty",
+                        regions.start, regions.end
+                    ),
+                )),
+                Some(_) => {}
+            }
+        }
         for v in dfg.stack_map_values().iter() {
             if !dfg.value_is_valid(v) {
                 errors.report((

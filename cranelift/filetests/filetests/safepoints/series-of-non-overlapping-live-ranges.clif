@@ -4,6 +4,7 @@ target x86_64
 ; Values with non-overlapping live ranges reuse the same stack slot.
 
 function %series_of_non_overlapping_live_ranges() system_v {
+    stack_map_regions = 0..8
     sig0 = () system_v
     sig1 = (i32) system_v
     fn0 = colocated u0:0 sig0
@@ -27,39 +28,41 @@ block0:
 
 ; function %series_of_non_overlapping_live_ranges() system_v {
 ;     ss0 = explicit_slot 4, align = 4
+;     region0 = 0 "stack map"
 ;     sig0 = () system_v
 ;     sig1 = (i32) system_v
 ;     fn0 = colocated u0:0 sig0
 ;     fn1 = colocated u0:1 sig1
+;     stack_map_regions = 0..8
 ;
 ; block0:
 ;     v0 = iconst.i32 0
 ;     v15 = stack_addr.i64 ss0
-;     store notrap aligned v0, v15  ; v0 = 0
+;     store notrap aligned region0 v0, v15  ; v0 = 0
 ;     call fn0(), stack_map=[i32 @ ss0+0]
 ;     v13 = stack_addr.i64 ss0
-;     v14 = load.i32 notrap aligned v13
+;     v14 = load.i32 notrap aligned region0 v13
 ;     call fn1(v14)
 ;     v1 = iconst.i32 1
 ;     v12 = stack_addr.i64 ss0
-;     store notrap aligned v1, v12  ; v1 = 1
+;     store notrap aligned region0 v1, v12  ; v1 = 1
 ;     call fn0(), stack_map=[i32 @ ss0+0]
 ;     v10 = stack_addr.i64 ss0
-;     v11 = load.i32 notrap aligned v10
+;     v11 = load.i32 notrap aligned region0 v10
 ;     call fn1(v11)
 ;     v2 = iconst.i32 2
 ;     v9 = stack_addr.i64 ss0
-;     store notrap aligned v2, v9  ; v2 = 2
+;     store notrap aligned region0 v2, v9  ; v2 = 2
 ;     call fn0(), stack_map=[i32 @ ss0+0]
 ;     v7 = stack_addr.i64 ss0
-;     v8 = load.i32 notrap aligned v7
+;     v8 = load.i32 notrap aligned region0 v7
 ;     call fn1(v8)
 ;     v3 = iconst.i32 3
 ;     v6 = stack_addr.i64 ss0
-;     store notrap aligned v3, v6  ; v3 = 3
+;     store notrap aligned region0 v3, v6  ; v3 = 3
 ;     call fn0(), stack_map=[i32 @ ss0+0]
 ;     v4 = stack_addr.i64 ss0
-;     v5 = load.i32 notrap aligned v4
+;     v5 = load.i32 notrap aligned region0 v4
 ;     call fn1(v5)
 ;     return
 ; }

@@ -9,16 +9,6 @@ use alloc::vec::Vec;
 use core::ops::{Index, IndexMut};
 use smallvec::SmallVec;
 
-/// An embedder callback that assigns an alias region to the loads and stores
-/// that spill and reload values around safepoints.
-///
-/// It is given the function's alias region table (so it can intern a region),
-/// along with the type, stack slot, and offset of the spill or reload, and
-/// returns the alias region to attach to that load or store, if any.
-pub type MakeStackMapAliasRegion = dyn Fn(&mut ir::AliasRegionTable, ir::Type, ir::StackSlot, u32) -> Option<ir::AliasRegion>
-    + Send
-    + Sync;
-
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum SlotSize {
@@ -584,6 +574,14 @@ struct StackSlots {
     /// anymore. This allows us to reuse stack slots across multiple values
     /// helps cut down on the ultimate size of our stack frames.
     free_stack_slots: SlotSizeMap<SmallVec<[ir::StackSlot; 4]>>,
+
+    /// The alias region of each stack slot we created, from the function's
+    /// `stack_map_regions`.
+    regions: HashMap<ir::StackSlot, ir::AliasRegion>,
+
+    /// How many stack slots we have created, for assigning `regions`
+    /// round-robin.
+    num_created: u32,
 }
 
 impl StackSlots {
@@ -591,9 +589,17 @@ impl StackSlots {
         let StackSlots {
             stack_slots,
             free_stack_slots,
+            regions,
+            num_created,
         } = self;
         stack_slots.clear();
         free_stack_slots.clear();
+        regions.clear();
+        *num_created = 0;
+    }
+
+    fn region(&self, slot: ir::StackSlot) -> Option<ir::AliasRegion> {
+        self.regions.get(&slot).copied()
     }
 
     fn get(&self, val: ir::Value) -> Option<ir::StackSlot> {
@@ -602,28 +608,54 @@ impl StackSlots {
 
     fn get_or_create_stack_slot(&mut self, func: &mut Function, val: ir::Value) -> ir::StackSlot {
         debug_assert!(!func.dfg.value_is_alias(val));
-        *self.stack_slots.entry(val).or_insert_with(|| {
-            log::trace!("rewriting:     {val:?} needs a stack slot");
-            let ty = func.dfg.value_type(val);
-            let size = ty.bytes();
-            match self.free_stack_slots[SlotSize::unwrap_new(size)].pop() {
-                Some(slot) => {
-                    log::trace!("rewriting:       reusing free stack slot {slot:?} for {val:?}");
-                    slot
-                }
-                None => {
-                    debug_assert!(size.is_power_of_two());
-                    let log2_size = size.ilog2();
-                    let slot = func.create_sized_stack_slot(ir::StackSlotData::new(
-                        ir::StackSlotKind::ExplicitSlot,
-                        size,
-                        log2_size.try_into().unwrap(),
-                    ));
-                    log::trace!("rewriting:       created new stack slot {slot:?} for {val:?}");
-                    slot
-                }
+        if let Some(slot) = self.stack_slots.get(&val) {
+            return *slot;
+        }
+
+        log::trace!("rewriting:     {val:?} needs a stack slot");
+        let ty = func.dfg.value_type(val);
+        let size = ty.bytes();
+        let slot = match self.free_stack_slots[SlotSize::unwrap_new(size)].pop() {
+            Some(slot) => {
+                log::trace!("rewriting:       reusing free stack slot {slot:?} for {val:?}");
+                slot
             }
-        })
+            None => {
+                debug_assert!(size.is_power_of_two());
+                let log2_size = size.ilog2();
+                let slot = func.create_sized_stack_slot(ir::StackSlotData::new(
+                    ir::StackSlotKind::ExplicitSlot,
+                    size,
+                    log2_size.try_into().unwrap(),
+                ));
+                log::trace!("rewriting:       created new stack slot {slot:?} for {val:?}");
+                self.assign_region(func, slot);
+                slot
+            }
+        };
+        self.stack_slots.insert(val, slot);
+        slot
+    }
+
+    /// Give the new `slot` the next alias region from the function's
+    /// `stack_map_regions`, round-robin.
+    fn assign_region(&mut self, func: &mut Function, slot: ir::StackSlot) {
+        // The verifier requires a non-empty range, but it may be disabled.
+        let Some(range) = func.dfg.stack_map_regions.clone() else {
+            return;
+        };
+        let len = range.end.saturating_sub(range.start);
+        if len == 0 {
+            return;
+        }
+        let user_id = range.start + self.num_created % len;
+        self.num_created += 1;
+        let region = func.dfg.alias_regions.insert(ir::AliasRegionData {
+            user_id,
+            description: "stack map".into(),
+        });
+        log::trace!("rewriting:       {slot:?} is in {region:?} (user_id = {user_id})");
+        self.regions.insert(slot, region);
     }
 
     fn free_stack_slot(&mut self, size: SlotSize, slot: ir::StackSlot) {
@@ -659,12 +691,7 @@ impl SafepointSpiller {
     /// Identify needs-stack-map values that are live across safepoints, and
     /// rewrite the function's instructions to spill and reload them as
     /// necessary.
-    pub fn run(
-        &mut self,
-        func: &mut Function,
-        pointer_type: ir::Type,
-        make_alias_region: Option<&MakeStackMapAliasRegion>,
-    ) {
+    pub fn run(&mut self, func: &mut Function, pointer_type: ir::Type) {
         log::trace!(
             "values needing inclusion in stack maps: {:?}",
             func.dfg.stack_map_values()
@@ -676,7 +703,7 @@ impl SafepointSpiller {
 
         self.clear();
         self.liveness.run(func);
-        self.rewrite(func, pointer_type, make_alias_region);
+        self.rewrite(func, pointer_type);
 
         log::trace!(
             "after inserting safepoint spills and reloads:\n{}",
@@ -688,26 +715,14 @@ impl SafepointSpiller {
     /// included in stack maps and is live across any safepoints.
     ///
     /// The given cursor must point just after this value's definition.
-    fn rewrite_def(
-        &mut self,
-        pos: &mut FuncCursor<'_>,
-        val: ir::Value,
-        pointer_type: ir::Type,
-        make_alias_region: Option<&MakeStackMapAliasRegion>,
-    ) {
+    fn rewrite_def(&mut self, pos: &mut FuncCursor<'_>, val: ir::Value, pointer_type: ir::Type) {
         debug_assert!(!pos.func.dfg.value_is_alias(val));
         if let Some(slot) = self.stack_slots.get(val) {
             let ty = pos.func.dfg.value_type(val);
 
             let mut flags = ir::MemFlagsData::trusted();
             flags.set_notrap();
-            if let Some(make_alias_region) = make_alias_region {
-                if let Some(region) =
-                    make_alias_region(&mut pos.func.dfg.alias_regions, ty, slot, 0)
-                {
-                    flags.set_alias_region(Some(region));
-                }
-            }
+            flags.set_alias_region(self.stack_slots.region(slot));
 
             let addr = pos.ins().stack_addr(pointer_type, slot, 0);
             let inst = pos.ins().store(flags, val, addr, 0);
@@ -775,7 +790,6 @@ impl SafepointSpiller {
         pos: &mut FuncCursor<'_>,
         val: &mut ir::Value,
         pointer_type: ir::Type,
-        make_alias_region: Option<&MakeStackMapAliasRegion>,
     ) -> bool {
         debug_assert!(!pos.func.dfg.value_is_alias(*val));
         if !self.liveness.live_across_any_safepoint.contains(*val) {
@@ -790,11 +804,7 @@ impl SafepointSpiller {
 
         let mut flags = ir::MemFlagsData::trusted();
         flags.set_notrap();
-        if let Some(make_alias_region) = make_alias_region {
-            if let Some(region) = make_alias_region(&mut pos.func.dfg.alias_regions, ty, slot, 0) {
-                flags.set_alias_region(Some(region));
-            }
-        }
+        flags.set_alias_region(self.stack_slots.region(slot));
 
         let addr = pos.ins().stack_addr(pointer_type, slot, 0);
         *val = pos.ins().load(ty, flags, addr, 0);
@@ -822,7 +832,6 @@ impl SafepointSpiller {
         block: ir::Block,
         inst: ir::Inst,
         pointer_type: ir::Type,
-        make_alias_region: Option<&MakeStackMapAliasRegion>,
     ) {
         let num_dests = func.dfg.insts[inst]
             .branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables)
@@ -864,7 +873,7 @@ impl SafepointSpiller {
                     ir::BlockArg::Value(val) => {
                         let mut val = func.dfg.resolve_aliases(val);
                         let mut pos = FuncCursor::new(func).at_bottom(landing);
-                        self.rewrite_use(&mut pos, &mut val, pointer_type, make_alias_region);
+                        self.rewrite_use(&mut pos, &mut val, pointer_type);
                         jump_args.push(ir::BlockArg::Value(val));
                     }
                     ir::BlockArg::TryCallRet(_) | ir::BlockArg::TryCallExn(_) => {
@@ -903,12 +912,7 @@ impl SafepointSpiller {
     ///
     /// 3. Uses of needs-stack-map values that have been spilled to a stack slot
     ///    need to be replaced with reloads from the slot.
-    fn rewrite(
-        &mut self,
-        func: &mut Function,
-        pointer_type: ir::Type,
-        make_alias_region: Option<&MakeStackMapAliasRegion>,
-    ) {
+    fn rewrite(&mut self, func: &mut Function, pointer_type: ir::Type) {
         // Shared temporary storage for operand and result lists.
         let mut vals: SmallVec<[_; 8]> = Default::default();
 
@@ -946,7 +950,7 @@ impl SafepointSpiller {
                 let mut pos = FuncCursor::new(func).after_inst(inst);
                 vals.extend_from_slice(pos.func.dfg.inst_results(inst));
                 for val in vals.drain(..) {
-                    self.rewrite_def(&mut pos, val, pointer_type, make_alias_region);
+                    self.rewrite_def(&mut pos, val, pointer_type);
                 }
 
                 // If this instruction is a safepoint, then we must add stack
@@ -958,13 +962,7 @@ impl SafepointSpiller {
                     // If this safepoint is also a branch (i.e. a `try_call`),
                     // then values it passes along its edges must be reloaded
                     // *after* the call, on the edge, rather than before it.
-                    self.rewrite_safepoint_edges(
-                        func,
-                        block,
-                        inst,
-                        pointer_type,
-                        make_alias_region,
-                    );
+                    self.rewrite_safepoint_edges(func, block, inst, pointer_type);
                 }
 
                 // Replace all uses of needs-stack-map values with loads from
@@ -974,8 +972,7 @@ impl SafepointSpiller {
                 let mut replaced_any = false;
                 for val in &mut vals {
                     *val = pos.func.dfg.resolve_aliases(*val);
-                    replaced_any |=
-                        self.rewrite_use(&mut pos, val, pointer_type, make_alias_region);
+                    replaced_any |= self.rewrite_use(&mut pos, val, pointer_type);
                 }
                 if replaced_any {
                     pos.func.dfg.overwrite_inst_values(inst, vals.drain(..));
@@ -997,7 +994,7 @@ impl SafepointSpiller {
             vals.clear();
             vals.extend_from_slice(pos.func.dfg.block_params(block));
             for val in vals.drain(..) {
-                self.rewrite_def(&mut pos, val, pointer_type, make_alias_region);
+                self.rewrite_def(&mut pos, val, pointer_type);
             }
         }
     }

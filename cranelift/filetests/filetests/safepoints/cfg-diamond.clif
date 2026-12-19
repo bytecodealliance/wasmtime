@@ -5,6 +5,7 @@ target x86_64
 ; in `block3`.
 
 function %cfg_diamond(i32) system_v {
+    stack_map_regions = 0..8
     sig0 = () system_v
     fn0 = colocated u0:0 sig0
 
@@ -33,8 +34,11 @@ block3(v5 needs_stack_map: i64, v6 needs_stack_map: i64):
 ; function %cfg_diamond(i32) system_v {
 ;     ss0 = explicit_slot 8, align = 8
 ;     ss1 = explicit_slot 8, align = 8
+;     region0 = 0 "stack map"
+;     region1 = 1 "stack map"
 ;     sig0 = () system_v
 ;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0: i32):
 ;     brif v0, block1, block2
@@ -42,36 +46,36 @@ block3(v5 needs_stack_map: i64, v6 needs_stack_map: i64):
 ; block1:
 ;     v1 = iconst.i64 1
 ;     v17 = stack_addr.i64 ss0
-;     store notrap aligned v1, v17  ; v1 = 1
+;     store notrap aligned region0 v1, v17  ; v1 = 1
 ;     v2 = iconst.i64 2
 ;     v16 = stack_addr.i64 ss1
-;     store notrap aligned v2, v16  ; v2 = 2
+;     store notrap aligned region1 v2, v16  ; v2 = 2
 ;     call fn0(), stack_map=[i64 @ ss0+0, i64 @ ss1+0]
 ;     v12 = stack_addr.i64 ss0
-;     v13 = load.i64 notrap aligned v12
+;     v13 = load.i64 notrap aligned region0 v12
 ;     v14 = stack_addr.i64 ss1
-;     v15 = load.i64 notrap aligned v14
+;     v15 = load.i64 notrap aligned region1 v14
 ;     jump block3(v13, v15)
 ;
 ; block2:
 ;     v3 = iconst.i64 3
 ;     v22 = stack_addr.i64 ss0
-;     store notrap aligned v3, v22  ; v3 = 3
+;     store notrap aligned region0 v3, v22  ; v3 = 3
 ;     v4 = iconst.i64 4
 ;     call fn0(), stack_map=[i64 @ ss0+0]
 ;     v18 = stack_addr.i64 ss0
-;     v19 = load.i64 notrap aligned v18
+;     v19 = load.i64 notrap aligned region0 v18
 ;     v20 = stack_addr.i64 ss0
-;     v21 = load.i64 notrap aligned v20
+;     v21 = load.i64 notrap aligned region0 v20
 ;     jump block3(v19, v21)
 ;
 ; block3(v5: i64, v6: i64):
 ;     v11 = stack_addr.i64 ss0
-;     store notrap aligned v5, v11
+;     store notrap aligned region0 v5, v11
 ;     call fn0(), stack_map=[i64 @ ss0+0]
 ;     v7 = iconst.i64 0
 ;     v9 = stack_addr.i64 ss0
-;     v10 = load.i64 notrap aligned v9
+;     v10 = load.i64 notrap aligned region0 v9
 ;     v8 = iadd v10, v7  ; v7 = 0
 ;     return
 ; }

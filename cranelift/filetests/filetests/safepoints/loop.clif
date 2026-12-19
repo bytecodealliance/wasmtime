@@ -5,6 +5,7 @@ target x86_64
 ; every branch argument as live.
 
 function %loop(i32, i32) system_v {
+    stack_map_regions = 0..8
     sig0 = (i32) system_v
     fn0 = colocated u0:0 sig0
 
@@ -19,24 +20,27 @@ block1(v2 needs_stack_map: i32, v3 needs_stack_map: i32):
 ; function %loop(i32, i32) system_v {
 ;     ss0 = explicit_slot 4, align = 4
 ;     ss1 = explicit_slot 4, align = 4
+;     region0 = 0 "stack map"
+;     region1 = 1 "stack map"
 ;     sig0 = (i32) system_v
 ;     fn0 = colocated u0:0 sig0
+;     stack_map_regions = 0..8
 ;
 ; block0(v0: i32, v1: i32):
 ;     jump block1(v0, v1)
 ;
 ; block1(v2: i32, v3: i32):
 ;     v10 = stack_addr.i64 ss0
-;     store notrap aligned v2, v10
+;     store notrap aligned region0 v2, v10
 ;     v11 = stack_addr.i64 ss1
-;     store notrap aligned v3, v11
+;     store notrap aligned region1 v3, v11
 ;     v8 = stack_addr.i64 ss0
-;     v9 = load.i32 notrap aligned v8
+;     v9 = load.i32 notrap aligned region0 v8
 ;     call fn0(v9), stack_map=[i32 @ ss0+0, i32 @ ss1+0]
 ;     v4 = stack_addr.i64 ss0
-;     v5 = load.i32 notrap aligned v4
+;     v5 = load.i32 notrap aligned region0 v4
 ;     v6 = stack_addr.i64 ss1
-;     v7 = load.i32 notrap aligned v6
+;     v7 = load.i32 notrap aligned region1 v6
 ;     jump block1(v5, v7)
 ; }
 

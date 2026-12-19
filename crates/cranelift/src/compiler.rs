@@ -1,5 +1,5 @@
 use crate::TRAP_INTERNAL_ASSERT;
-use crate::alias_region::AliasRegions;
+use crate::alias_region::{AliasRegions, STACK_MAP_REGIONS};
 use crate::debug::DwarfSectionRelocTarget;
 use crate::func_environ::FuncEnvironment;
 use crate::translate::{FuncTranslator, VmctxLoadChain};
@@ -1700,8 +1700,7 @@ impl Compiler {
                     ..Default::default()
                 })
             });
-        cx.codegen_context
-            .set_stack_map_alias_region(Box::new(AliasRegions::<u8>::stack_map_region));
+        cx.codegen_context.func.dfg.stack_map_regions = Some(STACK_MAP_REGIONS);
         FunctionCompiler { compiler: self, cx }
     }
 
@@ -2251,7 +2250,8 @@ fn clif_file_stem(symbol: &str) -> String {
 }
 
 impl FunctionCompiler<'_> {
-    fn builder(&mut self, func: ir::Function) -> (FunctionBuilder<'_>, ir::Block) {
+    fn builder(&mut self, mut func: ir::Function) -> (FunctionBuilder<'_>, ir::Block) {
+        func.dfg.stack_map_regions = Some(STACK_MAP_REGIONS);
         self.cx.codegen_context.func = func;
         let mut builder = FunctionBuilder::new(
             &mut self.cx.codegen_context.func,

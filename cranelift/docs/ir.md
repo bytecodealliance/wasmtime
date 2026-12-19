@@ -465,6 +465,19 @@ A block parameter that receives a `needs_stack_map` argument must itself have
 the `needs_stack_map` attribute, because the attribute does not flow through
 block calls.
 
+A function with `needs_stack_map` values must declare a non-empty, half-open
+range of alias-region `user_id`s for its spill slots in its preamble:
+
+```
+stack_map_regions = 256..288
+```
+
+Cranelift assigns these `user_id`s to the spill slots it creates round-robin, in
+creation order, and puts each slot's spills and reloads in the alias region with
+that slot's `user_id`, creating the region if the function does not already have
+one. When inlining, the caller and callee must declare the same range, or both
+declare none.
+
 CLIF therefore effectively comes in two stages:
 
 1. *Needs-stack-map CLIF* may use the `needs_stack_map` attribute. This is what
