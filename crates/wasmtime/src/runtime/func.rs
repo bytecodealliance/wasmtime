@@ -841,6 +841,92 @@ impl Func {
         Ok(unsafe { host.into_func(store)? })
     }
 
+    /// Same as [`Func::wrap`], except the function's type is the given `ty`
+    /// instead of being inferred from `func`'s Rust signature.
+    ///
+    /// The type that [`Func::wrap`] infers is always a `final` function type
+    /// with no supertype, whose reference-typed parameters and results use
+    /// abstract heap types such as `(ref array)`. That type is not a subtype of
+    /// a Wasm module's function type that mentions concrete types, such as
+    /// `(func (param (ref $string)))`, and so cannot satisfy such an import.
+    /// This constructor allows `Func::wrap`-style host functions to be given
+    /// exactly that type instead.
+    ///
+    /// The Rust signature of `func` must be compatible with `ty`:
+    ///
+    /// * Each of `ty`'s parameter types must be a subtype of the corresponding
+    ///   Rust parameter's Wasm type. For example, a `(ref $string)` parameter
+    ///   may be received as a `Rooted<ArrayRef>`, a `Rooted<AnyRef>`, or their
+    ///   `Option` variants.
+    ///
+    /// * Each Rust result's Wasm type must be a subtype of the corresponding
+    ///   result in `ty`, except when that result type is a reference to a
+    ///   concrete type. In that case the Rust result need only be in the same
+    ///   type hierarchy, and every returned value is dynamically checked
+    ///   against the concrete type. Returning a value that does not match
+    ///   results in a trap.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `func`'s Rust signature is not compatible with
+    /// `ty`, as described above.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with this store's
+    /// engine.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use wasmtime::*;
+    /// # fn main() -> Result<()> {
+    /// let mut config = Config::new();
+    /// config.wasm_gc(true);
+    /// let engine = Engine::new(&config)?;
+    /// let mut store = Store::new(&engine, ());
+    ///
+    /// let module = Module::new(
+    ///     &engine,
+    ///     r#"
+    ///         (module
+    ///             (type $string (array i8))
+    ///             (import "" "strlen" (func (param (ref $string)) (result i32)))
+    ///         )
+    ///     "#,
+    /// )?;
+    ///
+    /// // Get the exact function type that the module imports.
+    /// let ty = module.imports().next().unwrap().ty().unwrap_func().clone();
+    ///
+    /// let strlen = Func::wrap_with_type(
+    ///     &mut store,
+    ///     ty,
+    ///     |caller: Caller<'_, ()>, s: Rooted<ArrayRef>| -> Result<u32> {
+    ///         s.len(&caller)
+    ///     },
+    /// )?;
+    ///
+    /// Instance::new(&mut store, &module, &[strlen.into()])?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn wrap_with_type<T, Params, Results>(
+        mut store: impl AsContextMut<Data = T>,
+        ty: FuncType,
+        func: impl IntoFunc<T, Params, Results>,
+    ) -> Result<Func>
+    where
+        T: 'static,
+    {
+        let store = store.as_context_mut().0;
+        let host = func.into_func_with_type(store.engine(), ty)?;
+
+        // SAFETY: The `T` the closure takes is the same as the `T` of the store
+        // we're inserting into via the type signature above.
+        Ok(unsafe { host.into_func(store)? })
+    }
+
     /// Same as [`Func::wrap`], except the closure asynchronously produces the
     /// result and the arguments are passed within a tuple. For more information
     /// see the [`Func`] documentation.
@@ -861,6 +947,45 @@ impl Func {
         // SAFETY: The `T` the closure takes is the same as the `T` of the store
         // we're inserting into via the type signature above.
         unsafe { host.into_func(store).panic_on_oom() }
+    }
+
+    /// Same as [`Func::wrap_async`], except the function's type is the given
+    /// `ty` instead of being inferred from `func`'s Rust signature.
+    ///
+    /// This is the asynchronous analogue of [`Func::wrap_with_type`]; see its
+    /// documentation for how `func`'s Rust signature must be compatible with
+    /// `ty`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `func`'s Rust signature is not compatible with
+    /// `ty`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with this store's
+    /// engine.
+    #[cfg(feature = "async")]
+    pub fn wrap_async_with_type<T, F, P, R>(
+        mut store: impl AsContextMut<Data = T>,
+        ty: FuncType,
+        func: F,
+    ) -> Result<Func>
+    where
+        F: for<'a> Fn(Caller<'a, T>, P) -> Box<dyn Future<Output = R> + Send + 'a>
+            + Send
+            + Sync
+            + 'static,
+        P: WasmTyList,
+        R: WasmRet,
+        T: Send + 'static,
+    {
+        let store = store.as_context_mut().0;
+        let host = HostFunc::wrap_async_with_type(store.engine(), ty, func)?;
+
+        // SAFETY: The `T` the closure takes is the same as the `T` of the store
+        // we're inserting into via the type signature above.
+        Ok(unsafe { host.into_func(store)? })
     }
 
     /// Returns the underlying wasm type that this `Func` has.
@@ -1785,6 +1910,19 @@ pub unsafe trait WasmRet {
     #[doc(hidden)]
     fn may_gc() -> bool;
 
+    // Check that these results can be returned from a host function whose
+    // declared result types are `results`.
+    //
+    // References to concrete types only need to be in the same type
+    // hierarchy here; `dynamic_concrete_type_check` checks the actual values.
+    #[doc(hidden)]
+    fn typecheck(engine: &Engine, results: impl ExactSizeIterator<Item = ValType>) -> Result<()>;
+
+    // Dynamically check that every reference in `self` matches its
+    // corresponding concrete result type in `ty`, if any.
+    #[doc(hidden)]
+    fn dynamic_concrete_type_check(&self, store: &StoreOpaque, ty: &FuncType) -> Result<()>;
+
     // Utilities used to convert an instance of this type to a `Result`
     // explicitly, used when wrapping async functions which always bottom-out
     // in a function that returns a trap because futures can be cancelled.
@@ -1828,6 +1966,14 @@ where
         FuncType::try_new(engine, params, Some(<Self as WasmTy>::valtype()))
     }
 
+    fn typecheck(engine: &Engine, results: impl ExactSizeIterator<Item = ValType>) -> Result<()> {
+        <(T,) as WasmRet>::typecheck(engine, results)
+    }
+
+    fn dynamic_concrete_type_check(&self, store: &StoreOpaque, ty: &FuncType) -> Result<()> {
+        dynamic_concrete_result_type_check(self, store, ty, 0)
+    }
+
     fn into_fallible(self) -> Result<T> {
         Ok(self)
     }
@@ -1869,6 +2015,17 @@ where
         params: impl Iterator<Item = ValType>,
     ) -> Result<FuncType, OutOfMemory> {
         T::func_type(engine, params)
+    }
+
+    fn typecheck(engine: &Engine, results: impl ExactSizeIterator<Item = ValType>) -> Result<()> {
+        T::typecheck(engine, results)
+    }
+
+    fn dynamic_concrete_type_check(&self, store: &StoreOpaque, ty: &FuncType) -> Result<()> {
+        match self {
+            Ok(x) => x.dynamic_concrete_type_check(store, ty),
+            Err(_) => Ok(()),
+        }
     }
 
     fn into_fallible(self) -> Result<T> {
@@ -1933,6 +2090,29 @@ macro_rules! impl_wasm_host_results {
                 )
             }
 
+            fn typecheck(
+                engine: &Engine,
+                results: impl ExactSizeIterator<Item = ValType>,
+            ) -> Result<()> {
+                // Values flow from the host into Wasm, which is the same
+                // direction as arguments passed to a `TypedFunc`.
+                <Self as WasmParams>::typecheck(engine, results, TypeCheckPosition::Param)
+            }
+
+            fn dynamic_concrete_type_check(
+                &self,
+                _store: &StoreOpaque,
+                _ty: &FuncType,
+            ) -> Result<()> {
+                let ($($t,)*) = self;
+                let mut _i = 0;
+                $(
+                    dynamic_concrete_result_type_check($t, _store, _ty, _i)?;
+                    _i += 1;
+                )*
+                Ok(())
+            }
+
             #[inline]
             fn into_fallible(self) -> Result<Self> {
                 Ok(self)
@@ -1948,6 +2128,24 @@ macro_rules! impl_wasm_host_results {
 
 for_each_function_signature!(impl_wasm_host_results);
 
+/// Dynamically check `val` against `ty`'s `i`th result type, if that is a
+/// reference to a concrete type.
+fn dynamic_concrete_result_type_check<T: WasmTy>(
+    val: &T,
+    store: &StoreOpaque,
+    ty: &FuncType,
+    i: usize,
+) -> Result<()> {
+    if let Some(ValType::Ref(ref_ty)) = ty.result(i) {
+        let heap_ty = ref_ty.heap_type();
+        if heap_ty.is_concrete() {
+            val.dynamic_concrete_type_check(store, ref_ty.is_nullable(), heap_ty)
+                .context("host function attempted to return an incompatible value")?;
+        }
+    }
+    Ok(())
+}
+
 /// Internal trait implemented for all arguments that can be passed to
 /// [`Func::wrap`] and [`Linker::func_wrap`](crate::Linker::func_wrap).
 ///
@@ -1958,6 +2156,11 @@ pub trait IntoFunc<T, Params, Results>: Send + Sync + 'static {
     /// internal `VMFuncRef`.
     #[doc(hidden)]
     fn into_func(self, engine: &Engine) -> Result<HostFunc, OutOfMemory>;
+
+    /// Same as `into_func` but with the explicit function type `ty`, which
+    /// must be compatible with this function's parameters and results.
+    #[doc(hidden)]
+    fn into_func_with_type(self, engine: &Engine, ty: FuncType) -> Result<HostFunc>;
 }
 
 macro_rules! impl_into_func {
@@ -1980,6 +2183,14 @@ macro_rules! impl_into_func {
 
                 f.into_func(engine)
             }
+
+            fn into_func_with_type(self, engine: &Engine, ty: FuncType) -> Result<HostFunc> {
+                let f = move |_: Caller<'_, T>, $arg: $arg| {
+                    self($arg)
+                };
+
+                f.into_func_with_type(engine, ty)
+            }
         }
 
         #[expect(non_snake_case, reason = "macro-generated code")]
@@ -1992,6 +2203,12 @@ macro_rules! impl_into_func {
         {
             fn into_func(self, engine: &Engine) -> Result<HostFunc, OutOfMemory> {
                 HostFunc::wrap(engine, move |caller: Caller<'_, T>, ($arg,)| {
+                    self(caller, $arg)
+                })
+            }
+
+            fn into_func_with_type(self, engine: &Engine, ty: FuncType) -> Result<HostFunc> {
+                HostFunc::wrap_with_type(engine, ty, move |caller: Caller<'_, T>, ($arg,)| {
                     self(caller, $arg)
                 })
             }
@@ -2016,6 +2233,14 @@ macro_rules! impl_into_func {
 
                 f.into_func(engine)
             }
+
+            fn into_func_with_type(self, engine: &Engine, ty: FuncType) -> Result<HostFunc> {
+                let f = move |_: Caller<'_, T>, $($args:$args),*| {
+                    self($($args),*)
+                };
+
+                f.into_func_with_type(engine, ty)
+            }
         }
 
         #[allow(non_snake_case, reason = "macro-generated code")]
@@ -2028,6 +2253,12 @@ macro_rules! impl_into_func {
         {
             fn into_func(self, engine: &Engine) -> Result<HostFunc, OutOfMemory> {
                 HostFunc::wrap(engine, move |caller: Caller<'_, T>, ( $( $args ),* )| {
+                    self(caller, $( $args ),* )
+                })
+            }
+
+            fn into_func_with_type(self, engine: &Engine, ty: FuncType) -> Result<HostFunc> {
+                HostFunc::wrap_with_type(engine, ty, move |caller: Caller<'_, T>, ( $( $args ),* )| {
                     self(caller, $( $args ),* )
                 })
             }
@@ -2059,6 +2290,11 @@ pub unsafe trait WasmTyList {
 
     #[doc(hidden)]
     fn may_gc() -> bool;
+
+    // Check that a host function with these parameters can receive arguments
+    // of the declared parameter types `params`.
+    #[doc(hidden)]
+    fn typecheck(engine: &Engine, params: impl ExactSizeIterator<Item = ValType>) -> Result<()>;
 }
 
 macro_rules! impl_wasm_ty_list {
@@ -2088,6 +2324,15 @@ macro_rules! impl_wasm_ty_list {
 
             fn may_gc() -> bool {
                 $( $args::may_gc() || )* false
+            }
+
+            fn typecheck(
+                engine: &Engine,
+                params: impl ExactSizeIterator<Item = ValType>,
+            ) -> Result<()> {
+                // Values flow from Wasm into the host, which is the same
+                // direction as results returned from a `TypedFunc`.
+                <Self as WasmParams>::typecheck(engine, params, TypeCheckPosition::Result)
             }
         }
     );
@@ -2730,10 +2975,71 @@ impl HostFunc {
         R: WasmRet,
         T: 'static,
     {
-        // NB: this entire function is "duplicated" below in `wrap_async`, so
-        // try to keep the two in sync.
         let ty = R::func_type(engine, None::<ValType>.into_iter().chain(P::valtypes()))?;
+        Self::wrap_inner(engine, ty, None, func)
+    }
 
+    /// Analog of [`Func::wrap_with_type`]
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with the given
+    /// engine.
+    pub fn wrap_with_type<T, F, P, R>(engine: &Engine, ty: FuncType, func: F) -> Result<Self>
+    where
+        F: Fn(Caller<'_, T>, P) -> R + Send + Sync + 'static,
+        P: WasmTyList,
+        R: WasmRet,
+        T: 'static,
+    {
+        let result_ty = Self::typecheck_wrapped::<P, R>(engine, &ty)?;
+        Ok(Self::wrap_inner(engine, ty, result_ty, func)?)
+    }
+
+    /// Check that a host function with parameters `P` and results `R` is
+    /// compatible with `ty`.
+    ///
+    /// Returns the type to dynamically check results against on each call, if
+    /// any.
+    ///
+    /// Panics if `ty` is not associated with `engine`.
+    fn typecheck_wrapped<P, R>(engine: &Engine, ty: &FuncType) -> Result<Option<FuncType>>
+    where
+        P: WasmTyList,
+        R: WasmRet,
+    {
+        assert!(ty.comes_from_same_engine(engine));
+        P::typecheck(engine, ty.params())
+            .context("host function parameters are incompatible with the given type")?;
+        R::typecheck(engine, ty.results())
+            .context("host function results are incompatible with the given type")?;
+
+        // The typechecks above only ensure that results which are references
+        // to concrete types are in the right type hierarchy, so those require
+        // dynamic checks on each call.
+        let has_concrete_result = ty
+            .results()
+            .any(|r| r.as_ref().is_some_and(|r| r.heap_type().is_concrete()));
+        Ok(has_concrete_result.then(|| ty.clone()))
+    }
+
+    /// Shared implementation of `wrap` and `wrap_with_type`.
+    ///
+    /// Results are dynamically checked against `result_ty`, when given.
+    fn wrap_inner<T, F, P, R>(
+        engine: &Engine,
+        ty: FuncType,
+        result_ty: Option<FuncType>,
+        func: F,
+    ) -> Result<Self, OutOfMemory>
+    where
+        F: Fn(Caller<'_, T>, P) -> R + Send + Sync + 'static,
+        P: WasmTyList,
+        R: WasmRet,
+        T: 'static,
+    {
+        // NB: this entire function is "duplicated" below in
+        // `wrap_async_inner`, so try to keep the two in sync.
         let ctx = Self::vmctx_sync(engine, ty, move |mut caller, args| {
             // SAFETY: `args` matching `ty` is provided by `HostFunc` and
             // wasmtime's ambient correctness.
@@ -2741,7 +3047,7 @@ impl HostFunc {
             let ret = func(caller.sub_caller(), params).into_fallible();
             // SAFETY: `args` matching `ty` is provided by `HostFunc` and
             // wasmtime's ambient correctness.
-            unsafe { Self::store_typed_results(caller.store.0, ret, args) }
+            unsafe { Self::store_typed_results(caller.store.0, ret, result_ty.as_ref(), args) }
         })?;
         Ok(HostFunc::new_raw(engine, ctx, Asyncness::No))
     }
@@ -2758,21 +3064,75 @@ impl HostFunc {
         R: WasmRet,
         T: Send + 'static,
     {
-        // NB: this entire function is "duplicated" above in `wrap`, so try to
-        // keep the two in sync.
         let ty = R::func_type(engine, None::<ValType>.into_iter().chain(P::valtypes()))?;
+        Self::wrap_async_inner(engine, ty, None, func)
+    }
 
-        let ctx = Self::vmctx_async(engine, ty, func, move |mut caller, args, func| {
-            Box::new(async move {
-                // SAFETY: `args` matching `ty` is provided by `HostFunc` and
-                // wasmtime's ambient correctness.
-                let params = unsafe { Self::load_typed_params(caller.store.0, args)? };
-                let ret = core::pin::Pin::from(func(caller.sub_caller(), params)).await;
-                // SAFETY: `args` matching `ty` is provided by `HostFunc` and
-                // wasmtime's ambient correctness.
-                unsafe { Self::store_typed_results(caller.store.0, ret.into_fallible(), args) }
-            })
-        })?;
+    /// Analog of [`Func::wrap_async_with_type`]
+    ///
+    /// # Panics
+    ///
+    /// Panics if the given function type is not associated with the given
+    /// engine.
+    #[cfg(feature = "async")]
+    pub fn wrap_async_with_type<T, F, P, R>(engine: &Engine, ty: FuncType, func: F) -> Result<Self>
+    where
+        F: for<'a> Fn(Caller<'a, T>, P) -> Box<dyn Future<Output = R> + Send + 'a>
+            + Send
+            + Sync
+            + 'static,
+        P: WasmTyList,
+        R: WasmRet,
+        T: Send + 'static,
+    {
+        let result_ty = Self::typecheck_wrapped::<P, R>(engine, &ty)?;
+        Ok(Self::wrap_async_inner(engine, ty, result_ty, func)?)
+    }
+
+    /// Shared implementation of `wrap_async` and `wrap_async_with_type`.
+    ///
+    /// Results are dynamically checked against `result_ty`, when given.
+    #[cfg(feature = "async")]
+    fn wrap_async_inner<T, F, P, R>(
+        engine: &Engine,
+        ty: FuncType,
+        result_ty: Option<FuncType>,
+        func: F,
+    ) -> Result<Self, OutOfMemory>
+    where
+        F: for<'a> Fn(Caller<'a, T>, P) -> Box<dyn Future<Output = R> + Send + 'a>
+            + Send
+            + Sync
+            + 'static,
+        P: WasmTyList,
+        R: WasmRet,
+        T: Send + 'static,
+    {
+        // NB: this entire function is "duplicated" above in `wrap_inner`, so
+        // try to keep the two in sync.
+        let ctx = Self::vmctx_async(
+            engine,
+            ty,
+            (func, result_ty),
+            move |mut caller, args, (func, result_ty)| {
+                Box::new(async move {
+                    // SAFETY: `args` matching `ty` is provided by `HostFunc` and
+                    // wasmtime's ambient correctness.
+                    let params = unsafe { Self::load_typed_params(caller.store.0, args)? };
+                    let ret = core::pin::Pin::from(func(caller.sub_caller(), params)).await;
+                    // SAFETY: `args` matching `ty` is provided by `HostFunc` and
+                    // wasmtime's ambient correctness.
+                    unsafe {
+                        Self::store_typed_results(
+                            caller.store.0,
+                            ret.into_fallible(),
+                            result_ty.as_ref(),
+                            args,
+                        )
+                    }
+                })
+            },
+        )?;
         Ok(HostFunc::new_raw(engine, ctx, Asyncness::Yes))
     }
 
@@ -2799,6 +3159,9 @@ impl HostFunc {
 
     /// Stores the results of `R` into the array provided.
     ///
+    /// When given, `result_ty` is the host function's type, against which
+    /// references to concrete types in `ret` are dynamically checked.
+    ///
     /// # Safety
     ///
     /// Requires that `ret` matches the result `storage` space. See `WasmRet`
@@ -2806,6 +3169,7 @@ impl HostFunc {
     unsafe fn store_typed_results<R>(
         store: &mut StoreOpaque,
         ret: R,
+        result_ty: Option<&FuncType>,
         storage: &mut [MaybeUninit<ValRaw>],
     ) -> Result<()>
     where
@@ -2815,6 +3179,10 @@ impl HostFunc {
             ret.compatible_with_store(store),
             "host function attempted to return cross-`Store` value to Wasm",
         );
+
+        if let Some(ty) = result_ty {
+            ret.dynamic_concrete_type_check(store, ty)?;
+        }
 
         let mut store = if R::may_gc() {
             AutoAssertNoGc::new(store)

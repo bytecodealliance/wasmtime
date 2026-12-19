@@ -1261,3 +1261,96 @@ async fn recurse_async() -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn wrap_async_with_type_concrete_param() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let module = Module::new(
+        store.engine(),
+        r#"
+            (module
+                (type $string (array i8))
+                (import "host" "strlen" (func $strlen (param (ref $string)) (result i32)))
+                (data $d "hello")
+                (func (export "run") (result i32)
+                    (call $strlen (array.new_data $string $d (i32.const 0) (i32.const 5)))
+                )
+            )
+        "#,
+    )?;
+    let ty = module.imports().next().unwrap().ty().unwrap_func().clone();
+
+    let mut linker = Linker::new(store.engine());
+    linker.func_wrap_async_with_type(
+        "host",
+        "strlen",
+        ty,
+        |caller: Caller<'_, ()>, (s,): (Rooted<ArrayRef>,)| {
+            Box::new(async move {
+                tokio::task::yield_now().await;
+                s.len(&caller)
+            })
+        },
+    )?;
+    let instance = linker.instantiate_async(&mut store, &module).await?;
+    let run = instance.get_typed_func::<(), u32>(&mut store, "run")?;
+    assert_eq!(run.call_async(&mut store, ()).await?, 5);
+
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg_attr(miri, ignore)]
+async fn wrap_async_with_type_concrete_result() -> Result<()> {
+    let mut store = crate::gc_store()?;
+    let module = Module::new(
+        store.engine(),
+        r#"
+            (module
+                (type $f (func (result i32)))
+                (import "host" "get" (func $get (param i32) (result (ref $f))))
+                (func (export "run") (param i32) (result i32)
+                    (call_ref $f (call $get (local.get 0)))
+                )
+            )
+        "#,
+    )?;
+    let ty = module.imports().next().unwrap().ty().unwrap_func().clone();
+
+    let good = Func::wrap(&mut store, || 7_i32);
+    let bad = Func::wrap(&mut store, || 7_i64);
+    let get = Func::wrap_async_with_type(
+        &mut store,
+        ty.clone(),
+        move |_: Caller<'_, ()>, (which,): (i32,)| {
+            Box::new(async move {
+                tokio::task::yield_now().await;
+                if which == 0 { good } else { bad }
+            })
+        },
+    )?;
+    assert!(FuncType::eq(&get.ty(&store), &ty));
+
+    let instance = Instance::new_async(&mut store, &module, &[get.into()]).await?;
+    let run = instance.get_typed_func::<i32, i32>(&mut store, "run")?;
+    assert_eq!(run.call_async(&mut store, 0).await?, 7);
+    let err = run.call_async(&mut store, 1).await.unwrap_err();
+    assert!(
+        format!("{err:?}").contains("host function attempted to return an incompatible value"),
+        "{err:?}"
+    );
+
+    // Signatures that do not match the type are rejected up front.
+    let err = Func::wrap_async_with_type(&mut store, ty, |_: Caller<'_, ()>, (_,): (i64,)| {
+        Box::new(async { None::<Func> })
+    })
+    .unwrap_err();
+    assert!(
+        format!("{err:?}")
+            .contains("host function parameters are incompatible with the given type"),
+        "{err:?}"
+    );
+
+    Ok(())
+}
