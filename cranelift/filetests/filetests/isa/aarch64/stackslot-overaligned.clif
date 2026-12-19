@@ -1,0 +1,40 @@
+test compile precise-output
+target aarch64
+
+function %read_local(i64) -> i64 {
+    ss0 = explicit_slot 16, align = 64
+block0(v0: i64):
+    v1 = stack_addr.i64 ss0+1
+    store v0, v1+2
+    v2 = load.i64 v1+2
+    return v2
+}
+
+; VCode:
+;   stp fp, lr, [sp, #-16]!
+;   mov fp, sp
+;   sub sp, sp, #64
+; block0:
+;   add x3, sp, #48
+;   and x5, x3, #18446744073709551552
+;   add x7, x5, #1
+;   stur x0, [x7, #2]
+;   ldur x0, [x7, #2]
+;   add sp, sp, #64
+;   ldp fp, lr, [sp], #16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   stp x29, x30, [sp, #-0x10]!
+;   mov x29, sp
+;   sub sp, sp, #0x40
+; block1: ; offset 0xc
+;   add x3, sp, #0x30
+;   and x5, x3, #0xffffffffffffffc0
+;   add x7, x5, #1
+;   stur x0, [x7, #2] ; trap: heap_oob
+;   ldur x0, [x7, #2] ; trap: heap_oob
+;   add sp, sp, #0x40
+;   ldp x29, x30, [sp], #0x10
+;   ret

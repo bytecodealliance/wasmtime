@@ -225,3 +225,44 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ;   lmg %r6, %r15, 0x188(%r15)
 ;   br %r14
 
+function %mixed_slots(i64) system_v {
+    ss0 = explicit_slot 16, align = 16
+    ss1 = explicit_slot 8, align = 8
+    sig0 = (i64) system_v
+    fn0 = colocated u0:0 sig0
+block0(v0: i64):
+    v1 = stack_addr.i64 ss0
+    v2 = stack_addr.i64 ss1
+    store notrap v0, v2
+    call fn0(v1), stack_map=[i64 @ ss1+0]
+    return
+}
+
+; VCode:
+;   stmg %r14, %r15, 112(%r15)
+;   aghi %r15, -192
+; block0:
+;   lgr %r3, %r2
+;   la %r2, 168(%r15)
+;   nill %r2, 65520
+;   la %r4, 184(%r15)
+;   stg %r3, 0(%r4)
+;   brasl %r14, userextname0
+;   ; UserStackMap { by_type: [(types::I64, CompoundBitSet {24})], sp_to_sized_stack_slots: None }
+;   lmg %r14, %r15, 304(%r15)
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   stmg %r14, %r15, 0x70(%r15)
+;   aghi %r15, -0xc0
+; block1: ; offset 0xa
+;   lgr %r3, %r2
+;   la %r2, 0xa8(%r15)
+;   nill %r2, 0xfff0
+;   la %r4, 0xb8(%r15)
+;   stg %r3, 0(%r4)
+;   brasl %r14, 0x20 ; reloc_external PLTRel32Dbl u0:0 2
+;   lmg %r14, %r15, 0x130(%r15)
+;   br %r14
+
