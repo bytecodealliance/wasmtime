@@ -94,6 +94,8 @@ pub use self::malloc::MallocMemory;
 
 mod shadow;
 pub use self::shadow::ShadowMemory;
+#[cfg(feature = "rr")]
+pub use self::shadow::WATCH_CLEAN;
 #[cfg(feature = "debug")]
 pub use self::shadow::WATCH_DEBUG;
 

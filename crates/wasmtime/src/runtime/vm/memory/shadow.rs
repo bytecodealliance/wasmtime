@@ -16,6 +16,11 @@ use wasmtime_environ::MemoryTunables;
 #[cfg(feature = "debug")]
 pub const WATCH_DEBUG: u8 = 1 << 0;
 
+/// A shadow bit set for each byte of a page that record/replay has not seen
+/// written since its last checkpoint.
+#[cfg(feature = "rr")]
+pub const WATCH_CLEAN: u8 = 1 << 1;
+
 /// The shadow of a linear memory: one byte per byte of the memory.
 ///
 /// The shadow is itself a linear memory, of the same type and allocated with

@@ -11,7 +11,9 @@ use core::sync::atomic::AtomicBool;
 use core::task::Poll;
 
 mod activation;
+mod image;
 mod init;
+mod radix_tree;
 mod stop;
 
 use activation::{Activation, Trampolines, Yield};
