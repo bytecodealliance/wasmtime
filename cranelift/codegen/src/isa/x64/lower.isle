@@ -368,6 +368,51 @@
 (rule (lower (uadd_sat (multi_lane 16 8) x y))
       (x64_paddusw x y))
 
+;; Clamp y to the unsigned headroom (~x) before adding it to x.
+(rule 1 (lower (uadd_sat ty @ (multi_lane 32 4) x y))
+      (if-let true (has_pminu ty))
+      (let ((x Xmm (put_in_xmm x))
+            (headroom Xmm (x64_not_vector ty x))
+            (addend Xmm (x64_pminu ty headroom y)))
+        (x64_paddd x addend)))
+
+(rule (lower (uadd_sat ty @ (multi_lane 32 4) x y))
+      (let ((x Xmm (put_in_xmm x))
+            (sum Xmm (x64_paddd x y)))
+        (lower_uadd_sat_by_compare ty x sum)))
+
+(rule (lower (uadd_sat (multi_lane 64 2) x y))
+      ;; The SSE2 path reuses both operands after the add.
+      (let ((x Xmm (put_in_xmm x))
+            (y Xmm (put_in_xmm y))
+            (sum Xmm (x64_paddq x y)))
+        (lower_uadd_sat_i64x2 x y sum)))
+
+(decl lower_uadd_sat_i64x2 (Xmm Xmm Xmm) Xmm)
+(rule 2 (lower_uadd_sat_i64x2 x _ sum)
+      (if-let true (has_avx))
+      (lower_uadd_sat_by_compare $I64X2 x sum))
+(rule 1 (lower_uadd_sat_i64x2 x _ sum)
+      (if-let true (use_sse42))
+      (lower_uadd_sat_by_compare $I64X2 x sum))
+
+;; SSE2 has no packed signed qword comparison. The carry out is the high
+;; bit of (x & y) | ((x | y) & ~sum).
+(rule (lower_uadd_sat_i64x2 x y sum)
+      (let ((both Xmm (x64_pand x y))
+            (either Xmm (x64_por x y))
+            (propagated Xmm (x64_pandn sum either))
+            (carry Xmm (x64_por both propagated)))
+        (x64_por sum (vec_sign_mask $I64X2 carry))))
+
+;; An unsigned lane overflows when its wrapping sum is less than x.
+;; Flipping the high bit lets us use a signed comparison.
+(decl lower_uadd_sat_by_compare (Type Xmm Xmm) Xmm)
+(rule (lower_uadd_sat_by_compare ty x sum)
+      (let ((bias Xmm (flip_high_bit_mask ty))
+            (overflow Xmm (x64_pcmpgt ty (x64_pxor x bias) (x64_pxor sum bias))))
+        (x64_por sum overflow)))
+
 ;;;; Rules for `isub` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; `i64` and smaller.
@@ -464,6 +509,49 @@
 
 (rule (lower (usub_sat (multi_lane 16 8) x y))
       (x64_psubusw x y))
+
+;; Clamp the subtrahend to the minuend to avoid unsigned underflow.
+(rule 1 (lower (usub_sat ty @ (multi_lane 32 4) x y))
+      (if-let true (has_pminu ty))
+      (let ((x Xmm (put_in_xmm x))
+            (subtrahend Xmm (x64_pminu ty x y)))
+        (x64_psubd x subtrahend)))
+
+(rule (lower (usub_sat ty @ (multi_lane 32 4) x y))
+      (let ((x Xmm (put_in_xmm x))
+            (y Xmm (put_in_xmm y))
+            (diff Xmm (x64_psubd x y)))
+        (lower_usub_sat_by_compare ty x y diff)))
+
+(rule (lower (usub_sat (multi_lane 64 2) x y))
+      (let ((x Xmm (put_in_xmm x))
+            (y Xmm (put_in_xmm y))
+            (diff Xmm (x64_psubq x y)))
+        (lower_usub_sat_i64x2 x y diff)))
+
+(decl lower_usub_sat_i64x2 (Xmm Xmm Xmm) Xmm)
+(rule 2 (lower_usub_sat_i64x2 x y diff)
+      (if-let true (has_avx))
+      (lower_usub_sat_by_compare $I64X2 x y diff))
+(rule 1 (lower_usub_sat_i64x2 x y diff)
+      (if-let true (use_sse42))
+      (lower_usub_sat_by_compare $I64X2 x y diff))
+
+;; SSE2 lacks a packed qword comparison. The borrow out is the high bit
+;; of (~x & y) | (~(x ^ y) & diff).
+(rule (lower_usub_sat_i64x2 x y diff)
+      (let ((generated Xmm (x64_pandn x y))
+            (propagated Xmm (x64_pandn (x64_pxor x y) diff))
+            (borrow Xmm (vec_sign_mask $I64X2 (x64_por generated propagated))))
+        (x64_pandn borrow diff)))
+
+;; Flipping the high bits turns the unsigned comparison into a signed one.
+;; Equal lanes already have a zero difference.
+(decl lower_usub_sat_by_compare (Type Xmm Xmm Xmm) Xmm)
+(rule (lower_usub_sat_by_compare ty x y diff)
+      (let ((bias Xmm (flip_high_bit_mask ty))
+            (keep Xmm (x64_pcmpgt ty (x64_pxor x bias) (x64_pxor y bias))))
+        (x64_pand diff keep)))
 
 ;;;; Rules for `band` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

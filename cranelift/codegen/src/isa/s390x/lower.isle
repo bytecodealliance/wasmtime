@@ -149,7 +149,19 @@
 
 ;;;; Rules for `sadd_sat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Add (saturate signed) two vector registers.  $I64X2 not supported.
+;; A qword lane overflows when both operands have a different sign from
+;; the sum. On overflow, that sign selects the opposite signed limit.
+(rule 1 (lower (sadd_sat ty @ (multi_lane 64 2) x y))
+      (let ((sum Reg (vec_add ty x y))
+            (x_xor_sum Reg (vec_xor ty x sum))
+            (y_xor_sum Reg (vec_xor ty y sum))
+            (overflow_bits Reg (vec_and ty x_xor_sum y_xor_sum))
+            (overflow Reg (vec_ashr_imm ty overflow_bits 63))
+            (sum_sign Reg (vec_ashr_imm ty sum 63))
+            (limit Reg (vec_xor ty sum_sign (vec_imm_bit_mask ty 0 0))))
+        (vec_select ty limit sum overflow)))
+
+;; Widen, add, and pack with saturation for the narrower lanes.
 (rule (lower (sadd_sat (ty_vec128 ty) x y))
       (vec_pack_ssat (vec_widen_type ty)
                      (vec_add (vec_widen_type ty) (vec_unpacks_high ty x)
@@ -213,14 +225,26 @@
 
 ;;;; Rules for `usub_sat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Add (saturate unsigned) two vector registers.
+;; Subtract two vector registers with unsigned saturation.
 (rule (lower (usub_sat (ty_vec128 ty) x y))
       (vec_and ty (vec_sub ty x y) (vec_cmphl ty x y)))
 
 
 ;;;; Rules for `ssub_sat` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-;; Add (saturate signed) two vector registers.  $I64X2 not supported.
+;; A signed lane overflows when the operands differ in sign and the wrapped
+;; difference differs in sign from x. The wrapped sign selects the bound.
+(rule 1 (lower (ssub_sat ty @ (multi_lane 64 2) x y))
+      (let ((x Reg x)
+            (y Reg y)
+            (diff Reg (vec_sub ty x y))
+            (overflow_bits Reg (vec_and ty (vec_xor ty x y) (vec_xor ty x diff)))
+            (overflow Reg (vec_ashr_imm ty overflow_bits 63))
+            (diff_sign Reg (vec_ashr_imm ty diff 63))
+            (limit Reg (vec_xor ty diff_sign (vec_imm_bit_mask ty 0 0))))
+        (vec_select ty limit diff overflow)))
+
+;; Widen, subtract, and pack with signed saturation.
 (rule (lower (ssub_sat (ty_vec128 ty) x y))
       (vec_pack_ssat (vec_widen_type ty)
                      (vec_sub (vec_widen_type ty) (vec_unpacks_high ty x)

@@ -1,0 +1,60 @@
+test interpret
+test run
+target x86_64
+target x86_64 has_sse41
+target x86_64 has_sse41 has_sse42
+target x86_64 has_sse41 has_avx
+
+function %uaddsat_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = uadd_sat v0, v1
+    return v2
+}
+; run: %uaddsat_i8x16([255 254 127 0 255 254 127 0 255 254 127 0 255 254 127 0], [1 1 1 19 1 1 1 19 1 1 1 19 1 1 1 19]) == [255 255 128 19 255 255 128 19 255 255 128 19 255 255 128 19]
+
+function %uaddsat_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = uadd_sat v0, v1
+    return v2
+}
+; run: %uaddsat_i16x8([65535 65534 32767 0 65535 65534 32767 0], [1 1 1 19 1 1 1 19]) == [65535 65535 32768 19 65535 65535 32768 19]
+
+function %uaddsat_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = uadd_sat v0, v1
+    return v2
+}
+; run: %uaddsat_i32x4([4294967295 4294967294 2147483647 2147483648], [1 1 1 2147483648]) == [4294967295 4294967295 2147483648 4294967295]
+; run: %uaddsat_i32x4([0 4294967295 17 2147483647], [4294967295 0 25 2147483647]) == [4294967295 4294967295 42 4294967294]
+
+function %uaddsat_i32x4_loaded(i32x4, i32x4) -> i32x4 {
+    ss0 = explicit_slot 16
+block0(v0: i32x4, v1: i32x4):
+    v2 = stack_addr.i64 ss0
+    store v0, v2
+    v3 = load.i32x4 v2
+    v4 = uadd_sat v3, v1
+    return v4
+}
+; run: %uaddsat_i32x4_loaded([4294967295 4294967294 2147483647 2147483648], [1 1 1 2147483648]) == [4294967295 4294967295 2147483648 4294967295]
+
+function %uaddsat_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = uadd_sat v0, v1
+    return v2
+}
+; run: %uaddsat_i64x2([18446744073709551615 18446744073709551614], [1 1]) == [18446744073709551615 18446744073709551615]
+; run: %uaddsat_i64x2([9223372036854775807 4294967295], [1 1]) == [9223372036854775808 4294967296]
+; run: %uaddsat_i64x2([9223372036854775808 0], [9223372036854775808 18446744073709551615]) == [18446744073709551615 18446744073709551615]
+; run: %uaddsat_i64x2([17 18446744073709551615], [25 0]) == [42 18446744073709551615]
+
+function %uaddsat_i64x2_loaded(i64x2, i64x2) -> i64x2 {
+    ss0 = explicit_slot 16
+block0(v0: i64x2, v1: i64x2):
+    v2 = stack_addr.i64 ss0
+    store v1, v2
+    v3 = load.i64x2 v2
+    v4 = uadd_sat v0, v3
+    return v4
+}
+; run: %uaddsat_i64x2_loaded([18446744073709551615 4294967295], [1 1]) == [18446744073709551615 4294967296]
