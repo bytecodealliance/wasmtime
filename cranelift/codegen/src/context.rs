@@ -194,6 +194,15 @@ impl Context {
 
         if opt_level != OptLevel::None {
             self.egraph_pass(isa, ctrl_plane)?;
+            if isa.name() == "aarch64" && opt_level == OptLevel::Speed {
+                crate::loop_address::run(
+                    &mut self.func,
+                    &self.cfg,
+                    &self.domtree,
+                    &self.loop_analysis,
+                );
+                self.verify_if(isa)?;
+            }
         }
 
         Ok(())
