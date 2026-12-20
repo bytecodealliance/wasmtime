@@ -21,13 +21,7 @@ pub(crate) fn deconstruct<'a>(
     contobj: ir::Value,
 ) -> (ir::Value, ir::Value) {
     debug_assert_eq!(pos.func.dfg.value_type(contobj), fatpointer_type(env));
-    let ptr_ty = env.pointer_type();
-    let ptr_bits = ptr_ty.bits();
-
-    let contref = pos.ins().ireduce(ptr_ty, contobj);
-    let shifted = pos.ins().ushr_imm_u(contobj, i64::from(ptr_bits));
-    let revision_counter = pos.ins().ireduce(ptr_ty, shifted);
-
+    let (contref, revision_counter) = pos.ins().isplit(contobj);
     (revision_counter, contref)
 }
 
@@ -40,16 +34,9 @@ pub(crate) fn construct<'a>(
     contref_addr: ir::Value,
 ) -> ir::Value {
     let ptr_ty = env.pointer_type();
-    let ptr_bits = ptr_ty.bits();
-    let fat_ptr_ty = fatpointer_type(env);
 
     debug_assert_eq!(pos.func.dfg.value_type(contref_addr), ptr_ty);
     debug_assert_eq!(pos.func.dfg.value_type(revision_counter), ptr_ty);
 
-    let contref_addr = pos.ins().uextend(fat_ptr_ty, contref_addr);
-    let revision_counter = pos.ins().uextend(fat_ptr_ty, revision_counter);
-    let shifted_counter = pos.ins().ishl_imm_u(revision_counter, i64::from(ptr_bits));
-    let contobj = pos.ins().bor(shifted_counter, contref_addr);
-
-    contobj
+    pos.ins().iconcat(contref_addr, revision_counter)
 }
