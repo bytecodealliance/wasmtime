@@ -47,6 +47,11 @@ pub trait ResourceLimiter: Send {
     /// at this time. Otherwise even when `desired` exceeds `maximum` this
     /// function will still be called.
     ///
+    /// This function is called even for zero-sized growth requests, for
+    /// example `memory.grow` with a delta of 0 pages, in which case `desired`
+    /// is equal to `current`. Returning `Ok(false)` for such a request will
+    /// cause it to fail even though the size of the memory does not change.
+    ///
     /// ## Return Value
     ///
     /// If `Ok(true)` is returned from this function then the growth operation
@@ -107,6 +112,11 @@ pub trait ResourceLimiter: Send {
     ///
     /// Currently in Wasmtime each table element requires a pointer's worth of
     /// space (e.g. `mem::size_of::<usize>()`).
+    ///
+    /// This function is called even for zero-sized growth requests, for
+    /// example `table.grow` with a delta of 0 elements, in which case `desired`
+    /// is equal to `current`. Returning `Ok(false)` for such a request will
+    /// cause it to fail even though the size of the table does not change.
     ///
     /// See the details on the return values for `memory_growing` for what the
     /// return value of this function indicates.

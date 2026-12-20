@@ -610,12 +610,6 @@ impl Table {
     ) -> Result<Option<usize>, Error> {
         let old_size = self.size();
 
-        // Don't try to resize the table if its size isn't changing, just return
-        // success.
-        if delta == 0 {
-            return Ok(Some(old_size));
-        }
-
         // Clamp to maximum usize, the system won't be able to allocate this
         // anyway and we'll go to the normal failure path.
         let delta = usize::try_from(delta).unwrap_or(usize::MAX);
@@ -638,6 +632,12 @@ impl Table {
             {
                 return Ok(None);
             }
+        }
+
+        // Don't try to resize the table if its size isn't changing, just return
+        // success. The limiter above has already had a chance to reject this.
+        if delta == 0 {
+            return Ok(Some(old_size));
         }
 
         // The WebAssembly spec requires failing a `table.grow` request if
