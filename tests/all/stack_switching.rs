@@ -1288,6 +1288,50 @@ fn corruption_of_callthread_state_when_host_function_is_called_on_continuation()
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn continuation_stack_size_overflow() -> Result<()> {
+    let mut config = Config::new();
+    config.wasm_stack_switching(true);
+    config.wasm_function_references(true);
+    config.wasm_exceptions(true);
+
+    let page_size = rustix::param::page_size();
+    // There are two tests here:
+    // 1. An overflow happens when adding the guard page.
+    // 2. An overflow happens when rounding up to a page boundary.
+    for size in [usize::MAX - (page_size - 1), usize::MAX] {
+        config.async_stack_size(size);
+        let engine = Engine::new(&config)?;
+        let module = Module::new(
+            &engine,
+            r#"
+            (module
+              (type $ft (func))
+              (type $ct (cont $ft))
+              (func $f)
+              (elem declare func $f)
+              (func (export "run")
+                (resume $ct (cont.new $ct (ref.func $f)))))
+            "#,
+        )?;
+        let mut store = Store::new(&engine, ());
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let run = instance.get_typed_func::<(), ()>(&mut store, "run")?;
+        let error = run
+            .call(&mut store, ())
+            .expect_err("continuation stack size should overflow");
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::OutOfMemory),
+            "unexpected error for stack size {size}: {error:#}",
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn cont_new_rejects_signature_without_runtime_headroom() -> Result<()> {
     let mut config = Config::new();
     config.wasm_stack_switching(true);
