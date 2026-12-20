@@ -196,7 +196,7 @@ impl PageMap {
 ///   indicates the maximal amount of memory to pass to `reset_manually` and
 ///   this translates to the `max_pages` configuration option to the ioctl. The
 ///   sum total of the size of all regions reported from the ioctl is guaranteed
-///   to be less than `max_pages`. This means that if a scan reaches the
+///   to be at most `max_pages`. This means that if a scan reaches the
 ///   `keep_resident` limit before reaching the end then the ioctl will bail out
 ///   early. That means that the wasm module's working set of memory was larger
 ///   than `keep_resident` and then the rest of it will be `decommit`'d away.
@@ -226,7 +226,8 @@ impl PageMap {
 ///
 /// # Safety
 ///
-/// Requires that `ptr` is valid to read and write for `len` bytes.
+/// `ptr` must be page-aligned and valid for a mutable byte slice of length
+/// `len` during reset.
 ///
 /// [ioctl]: https://www.man7.org/linux/man-pages/man2/PAGEMAP_SCAN.2const.html
 pub unsafe fn reset_with_pagemap(
@@ -281,8 +282,10 @@ pub unsafe fn reset_with_pagemap(
     // decommitted instead of reset in place.
     const MAX_REGIONS: usize = 64;
     let mut storage = [MaybeUninit::uninit(); MAX_REGIONS];
-    let end = ptr.addr() + len.byte_count();
-    let mut cursor = ptr.cast_const();
+    let len = len.byte_count();
+    let base = ptr.addr();
+    let end = base + len;
+    let mut scanned = 0;
     // Pages that may still be reset in place instead of decommitted. Each
     // region the scan reports spends part of it; when it is gone the rest of
     // memory is decommitted.
@@ -290,8 +293,9 @@ pub unsafe fn reset_with_pagemap(
     let mut bytes_resident = 0;
 
     while budget > 0 {
-        let remaining_len = end - cursor.addr();
-        let result = PageMapScanBuilder::new(ptr::slice_from_raw_parts(cursor, remaining_len))
+        let tail = ptr.wrapping_add(scanned);
+        let remaining_len = len - scanned;
+        let result = PageMapScanBuilder::new(ptr::slice_from_raw_parts(tail, remaining_len))
             .max_pages(budget)
             // We specifically want pages that are NOT backed by the zero page
             // or backed by files. Such pages mean that they haven't changed
@@ -319,8 +323,7 @@ pub unsafe fn reset_with_pagemap(
             Ok(result) => result,
 
             // If the ioctl fails for whatever reason, we at least tried, so
-            // fall back to the default behavior for whatever was not scanned
-            // yet: everything before `cursor` has already been reset.
+            // fall back to the default behavior for the unscanned tail.
             //
             // SAFETY: the safety requirement of
             // `pagemap_disabled::reset_with_pagemap` is the same as this
@@ -328,13 +331,13 @@ pub unsafe fn reset_with_pagemap(
             Err(err) => unsafe {
                 log::warn!("failed pagemap scan {err}");
                 let tail_len =
-                    HostAlignedByteCount::new(remaining_len).expect("cursor stays page aligned");
+                    HostAlignedByteCount::new(remaining_len).expect("walk_end is page aligned");
                 let tail_keep =
                     HostAlignedByteCount::new(budget * host_page_size).expect("page multiple");
                 return bytes_resident
                     + crate::runtime::vm::pagemap_disabled::reset_with_pagemap(
                         None,
-                        cursor.cast_mut(),
+                        tail,
                         tail_len,
                         tail_keep,
                         reset_manually,
@@ -346,34 +349,39 @@ pub unsafe fn reset_with_pagemap(
         // Reset every region the scan reported in place. The kernel promises
         // their total size is within `max_pages`, so the budget cannot go
         // negative here.
+        // SAFETY: The caller grants exclusive access to the mapping, and the
+        // tail is within its bounds.
+        let memory = unsafe { std::slice::from_raw_parts_mut(tail, remaining_len) };
+        let tail_addr = tail.addr();
         for region in result.regions() {
-            // SAFETY: we're relying on Linux to pass in valid region ranges
-            // within the `ptr/len` we specified to the original syscall.
-            unsafe {
-                reset_manually(&mut *region.region().cast_mut());
-            }
-            bytes_resident += region.len();
-            budget -= region.len() / host_page_size;
+            let range = region.range();
+            // An address below the tail wraps to an offset past its end.
+            let start = range.start.wrapping_sub(tail_addr);
+            let end = range.end.wrapping_sub(tail_addr);
+            let region = &mut memory[start..end];
+            let region_len = region.len();
+            reset_manually(region);
+            bytes_resident += region_len;
+            budget -= region_len / host_page_size;
         }
 
         let regions_full = result.regions().len() == MAX_REGIONS;
-        cursor = result.walk_end();
-        if cursor.addr() >= end {
+        let walk_end = result.walk_end();
+        if walk_end >= end {
             // The whole memory was scanned: nothing left to decommit.
             return bytes_resident;
         }
+        scanned = walk_end.checked_sub(base).unwrap();
         if !regions_full {
-            // The kernel stopped for a reason other than a full buffer, which
-            // leaves the resident budget: decommit the rest.
+            // The kernel stopped at the page budget. Decommit the rest.
             break;
         }
         // The output buffer filled up: resume from `walk_end` while budget
         // remains.
     }
 
-    // Everything from the cursor to the end of memory was not reset in
-    // place: decommit it so the next instance sees pristine contents.
-    decommit(cursor.cast_mut(), end - cursor.addr());
+    // Decommit the unscanned tail so the next instance sees pristine contents.
+    decommit(ptr.wrapping_add(scanned), len - scanned);
     bytes_resident
 }
 
@@ -383,6 +391,7 @@ mod ioctl {
     use std::ffi::c_void;
     use std::fmt;
     use std::mem::MaybeUninit;
+    use std::ops::Range;
     use std::ptr;
 
     bitflags::bitflags! {
@@ -516,8 +525,9 @@ mod ioctl {
             arg.vec_len = dst.len() as u64;
             arg.vec = dst.as_mut_ptr().expose_provenance() as u64;
 
-            // SAFETY: This fd is a pagemap and the kernel can write to `arg`
-            // and the output buffer for the duration of the ioctl.
+            // SAFETY: The fd is a pagemap, or `/dev/null` after a failed
+            // reopen on fork. With zero ioctl flags the kernel writes only to
+            // `arg` and `dst`, which are writable for the duration of the call.
             let len = unsafe { ioctl(pagemap.0, PageMapScan(&mut arg))? };
             let regions = &dst[..len];
             // SAFETY: A successful scan initializes exactly `len` regions.
@@ -525,7 +535,7 @@ mod ioctl {
                 std::slice::from_raw_parts(regions.as_ptr().cast::<PageRegion>(), regions.len())
             };
             Ok(PageMapScanResult {
-                walk_end: arg.walk_end as *const u8,
+                walk_end: usize::try_from(arg.walk_end).unwrap(),
                 regions,
             })
         }
@@ -550,21 +560,17 @@ mod ioctl {
         return_mask: Categories,
     }
 
-    /// Return result of a [`PageMapScan`] `ioctl`.
-    ///
-    /// This reports where the kernel stopped walking with
-    /// [`PageMapScanResult::walk_end`] and the description of regions found in
-    /// [`PageMapScanResult::regions`].
+    /// The result of [`PageMapScanBuilder::scan`].
     #[derive(Debug)]
     pub struct PageMapScanResult<'a> {
-        walk_end: *const u8,
+        walk_end: usize,
         regions: &'a [PageRegion],
     }
 
     impl PageMapScanResult<'_> {
         /// Where the kernel stopped walking pages, which may be earlier than the
         /// end of the requested region
-        pub fn walk_end(&self) -> *const u8 {
+        pub fn walk_end(&self) -> usize {
             self.walk_end
         }
 
@@ -574,8 +580,7 @@ mod ioctl {
         }
     }
 
-    /// Return value of [`PageMapScan`], description of regions in the original scan
-    /// with the categories queried.
+    /// A region reported by `PAGEMAP_SCAN`.
     #[repr(transparent)]
     #[derive(Copy, Clone)]
     pub struct PageRegion(page_region);
@@ -589,22 +594,10 @@ mod ioctl {
     }
 
     impl PageRegion {
-        /// Returns the region of memory this represents as `*const [u8]`
+        /// Returns the virtual addresses bounding this region.
         #[inline]
-        pub fn region(&self) -> *const [u8] {
-            ptr::slice_from_raw_parts(self.start(), self.len())
-        }
-
-        /// Returns the base pointer into memory this region represents.
-        #[inline]
-        pub fn start(&self) -> *const u8 {
-            self.0.start as *const u8
-        }
-
-        /// Returns the byte length that this region represents.
-        #[inline]
-        pub fn len(&self) -> usize {
-            usize::try_from(self.0.end - self.0.start).unwrap()
+        pub fn range(&self) -> Range<usize> {
+            usize::try_from(self.0.start).unwrap()..usize::try_from(self.0.end).unwrap()
         }
 
         /// Returns the category flags associated with this region.
@@ -624,8 +617,7 @@ mod ioctl {
     impl fmt::Debug for PageRegion {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             f.debug_struct("PageRegion")
-                .field("start", &self.start())
-                .field("len", &self.len())
+                .field("range", &self.range())
                 .field("categories", &self.0.categories)
                 .finish()
         }
@@ -662,6 +654,7 @@ mod tests {
     use crate::prelude::*;
     use crate::runtime::vm::HostAlignedByteCount;
     use rustix::mm::*;
+    use std::ops::Range;
     use std::ptr;
 
     /// Pages backed by something, in memory or in swap. Paired with
@@ -709,23 +702,18 @@ mod tests {
             ptr::slice_from_raw_parts(self.ptr.cast(), self.len)
         }
 
-        fn page_region(&self, pages: std::ops::Range<usize>) -> *const [u8] {
-            ptr::slice_from_raw_parts(
-                self.ptr
-                    .cast::<u8>()
-                    .wrapping_add(pages.start * rustix::param::page_size()),
-                (pages.end - pages.start) * rustix::param::page_size(),
-            )
+        fn page_region(&self, pages: Range<usize>) -> Range<usize> {
+            let base = self.ptr.addr();
+            let page_size = rustix::param::page_size();
+            base + pages.start * page_size..base + pages.end * page_size
         }
 
-        fn end(&self) -> *const u8 {
-            self.ptr.cast::<u8>().wrapping_add(self.len)
+        fn end(&self) -> usize {
+            self.ptr.addr() + self.len
         }
 
-        fn page_end(&self, page: usize) -> *const u8 {
-            self.ptr
-                .cast::<u8>()
-                .wrapping_add((page + 1) * rustix::param::page_size())
+        fn page_end(&self, page: usize) -> usize {
+            self.ptr.addr() + (page + 1) * rustix::param::page_size()
         }
     }
 
@@ -794,25 +782,25 @@ mod tests {
             .unwrap();
         assert_eq!(result.regions().len(), 4);
         assert_eq!(result.walk_end(), mmap.end());
-        assert_eq!(result.regions()[0].region(), mmap.page_region(0..1));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(0..1));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PRESENT | Categories::PFNZERO
         );
 
-        assert_eq!(result.regions()[1].region(), mmap.page_region(1..3));
+        assert_eq!(result.regions()[1].range(), mmap.page_region(1..3));
         assert_eq!(
             result.regions()[1].categories(),
             Categories::WRITTEN | Categories::PRESENT
         );
 
-        assert_eq!(result.regions()[2].region(), mmap.page_region(3..4));
+        assert_eq!(result.regions()[2].range(), mmap.page_region(3..4));
         assert_eq!(
             result.regions()[2].categories(),
             Categories::WRITTEN | Categories::PRESENT | Categories::PFNZERO
         );
 
-        assert_eq!(result.regions()[3].region(), mmap.page_region(5..7));
+        assert_eq!(result.regions()[3].range(), mmap.page_region(5..7));
         assert_eq!(
             result.regions()[3].categories(),
             Categories::WRITTEN | Categories::PRESENT | Categories::PFNZERO
@@ -845,7 +833,7 @@ mod tests {
         assert_eq!(result.regions().len(), 1);
         assert_eq!(result.walk_end(), mmap.end());
 
-        assert_eq!(result.regions()[0].region(), mmap.page_region(1..3));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(1..3));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PRESENT
@@ -874,7 +862,7 @@ mod tests {
         assert_eq!(result.regions().len(), 1);
         assert_eq!(result.walk_end(), mmap.page_end(0));
 
-        assert_eq!(result.regions()[0].region(), mmap.page_region(0..1));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(0..1));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PFNZERO
@@ -890,7 +878,7 @@ mod tests {
         assert_eq!(result.regions().len(), 1);
         assert_eq!(result.walk_end(), mmap.page_end(3));
 
-        assert_eq!(result.regions()[0].region(), mmap.page_region(0..4));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(0..4));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PRESENT
@@ -920,7 +908,7 @@ mod tests {
         assert_eq!(result.regions().len(), 1);
         assert_eq!(result.walk_end(), mmap.page_end(1));
 
-        assert_eq!(result.regions()[0].region(), mmap.page_region(0..2));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(0..2));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PFNZERO
@@ -951,12 +939,12 @@ mod tests {
         assert_eq!(result.regions().len(), 2);
         assert_eq!(result.walk_end(), mmap.page_end(2));
 
-        assert_eq!(result.regions()[0].region(), mmap.page_region(0..1));
+        assert_eq!(result.regions()[0].range(), mmap.page_region(0..1));
         assert_eq!(
             result.regions()[0].categories(),
             Categories::WRITTEN | Categories::PFNZERO
         );
-        assert_eq!(result.regions()[1].region(), mmap.page_region(2..3));
+        assert_eq!(result.regions()[1].range(), mmap.page_region(2..3));
         assert_eq!(
             result.regions()[1].categories(),
             Categories::WRITTEN | Categories::PFNZERO
