@@ -206,11 +206,12 @@ block0:
 ;   ldr x16, [sp, #160]
 ;   stp x16, lr, [sp]
 ;   mov fp, sp
-;   stp x27, x28, [sp, #-16]!
-;   stp x25, x26, [sp, #-16]!
-;   stp x23, x24, [sp, #-16]!
-;   stp x21, x22, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
+;   sub sp, sp, #80
+;   stp x27, x28, [sp, #64]
+;   stp x25, x26, [sp, #48]
+;   stp x23, x24, [sp, #32]
+;   stp x21, x22, [sp, #16]
+;   stp x19, x20, [sp]
 ; block0:
 ;   movz x2, #10
 ;   movz x3, #15
@@ -269,12 +270,13 @@ block0:
 ;   ldur x16, [sp, #0xa0]
 ;   stp x16, x30, [sp]
 ;   mov x29, sp
-;   stp x27, x28, [sp, #-0x10]!
-;   stp x25, x26, [sp, #-0x10]!
-;   stp x23, x24, [sp, #-0x10]!
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-; block1: ; offset 0x2c
+;   sub sp, sp, #0x50
+;   stp x27, x28, [sp, #0x40]
+;   stp x25, x26, [sp, #0x30]
+;   stp x23, x24, [sp, #0x20]
+;   stp x21, x22, [sp, #0x10]
+;   stp x19, x20, [sp]
+; block1: ; offset 0x30
 ;   mov x2, #0xa
 ;   mov x3, #0xf
 ;   mov x4, #0x14
@@ -321,15 +323,16 @@ block0:
 ;   stur x23, [sp, #0xe8]
 ;   stur x24, [sp, #0xf0]
 ;   stur x25, [sp, #0xf8]
-;   ldr x9, #0xec
-;   b #0xf4
+;   ldr x9, #0xf0
+;   b #0xf8
 ;   udf #0 ; reloc_external Abs8 %tail_callee_stack_args 0
 ;   udf #0
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp x19, x20, [sp]
+;   ldp x21, x22, [sp, #0x10]
+;   ldp x23, x24, [sp, #0x20]
+;   ldp x25, x26, [sp, #0x30]
+;   ldp x27, x28, [sp, #0x40]
+;   add sp, sp, #0x50
 ;   ldp x29, x30, [sp], #0x10
 ;   br x9
 
@@ -431,12 +434,12 @@ block2:
 ;   ldr x16, [sp, #176]
 ;   stp x16, lr, [sp]
 ;   mov fp, sp
-;   stp x27, x28, [sp, #-16]!
-;   stp x25, x26, [sp, #-16]!
-;   stp x23, x24, [sp, #-16]!
-;   stp x21, x22, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   sub sp, sp, #16
+;   sub sp, sp, #96
+;   stp x27, x28, [sp, #80]
+;   stp x25, x26, [sp, #64]
+;   stp x23, x24, [sp, #48]
+;   stp x21, x22, [sp, #32]
+;   stp x19, x20, [sp, #16]
 ; block0:
 ;   movz x0, #10
 ;   str x0, [sp]
@@ -525,12 +528,12 @@ block2:
 ;   ldur x16, [sp, #0xb0]
 ;   stp x16, x30, [sp]
 ;   mov x29, sp
-;   stp x27, x28, [sp, #-0x10]!
-;   stp x25, x26, [sp, #-0x10]!
-;   stp x23, x24, [sp, #-0x10]!
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   sub sp, sp, #0x10
+;   sub sp, sp, #0x60
+;   stp x27, x28, [sp, #0x50]
+;   stp x25, x26, [sp, #0x40]
+;   stp x23, x24, [sp, #0x30]
+;   stp x21, x22, [sp, #0x20]
+;   stp x19, x20, [sp, #0x10]
 ; block1: ; offset 0x30
 ;   mov x0, #0xa
 ;   stur x0, [sp]
@@ -588,12 +591,12 @@ block2:
 ;   udf #0 ; reloc_external Abs8 %different_callee2 0
 ;   udf #0
 ;   ldur x2, [sp]
-;   add sp, sp, #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp x19, x20, [sp, #0x10]
+;   ldp x21, x22, [sp, #0x20]
+;   ldp x23, x24, [sp, #0x30]
+;   ldp x25, x26, [sp, #0x40]
+;   ldp x27, x28, [sp, #0x50]
+;   add sp, sp, #0x60
 ;   ldp x29, x30, [sp], #0x10
 ;   br x9
 ; block3: ; offset 0x12c
@@ -622,12 +625,12 @@ block2:
 ;   b #0x190
 ;   udf #0 ; reloc_external Abs8 %different_callee1 0
 ;   udf #0
-;   add sp, sp, #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp x19, x20, [sp, #0x10]
+;   ldp x21, x22, [sp, #0x20]
+;   ldp x23, x24, [sp, #0x30]
+;   ldp x25, x26, [sp, #0x40]
+;   ldp x27, x28, [sp, #0x50]
+;   add sp, sp, #0x60
 ;   ldp x29, x30, [sp], #0x10
 ;   add sp, sp, #0x10
 ;   br x9

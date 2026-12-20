@@ -30,10 +30,11 @@ block0(v0: i64):
 ;   stp x16, lr, [sp]
 ;   mov fp, sp
 ;   unwind FrameRecordMoved { size: 32 }
-;   stp x21, x22, [sp, #-16]!
+;   sub sp, sp, #32
+;   stp x21, x22, [sp, #16]
 ;   unwind SaveReg { clobber_offset: 16, reg: p21i }
 ;   unwind SaveReg { clobber_offset: 24, reg: p22i }
-;   stp x19, x20, [sp, #-16]!
+;   stp x19, x20, [sp]
 ;   unwind SaveReg { clobber_offset: 0, reg: p19i }
 ;   unwind SaveReg { clobber_offset: 8, reg: p20i }
 ; block0:
@@ -73,26 +74,27 @@ block0(v0: i64):
 ;   ldur x16, [sp, #0x20]
 ;   stp x16, x30, [sp]
 ;   mov x29, sp
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-; block1: ; offset 0x20
+;   sub sp, sp, #0x20
+;   stp x21, x22, [sp, #0x10]
+;   stp x19, x20, [sp]
+; block1: ; offset 0x24
 ;   mov x19, x2
-;   ldr x11, #0x2c
-;   b #0x34
+;   ldr x11, #0x30
+;   b #0x38
 ;   udf #0 ; reloc_external Abs8 %h 0
 ;   udf #0
 ;   blr x11
 ;   mov x22, x2
-;   ldr x11, #0x44
-;   b #0x4c
+;   ldr x11, #0x48
+;   b #0x50
 ;   udf #0 ; reloc_external Abs8 %h 0
 ;   udf #0
 ;   blr x11
 ;   mov x21, x2
 ;   mov x2, x22
 ;   add x20, x19, x2
-;   ldr x11, #0x64
-;   b #0x6c
+;   ldr x11, #0x68
+;   b #0x70
 ;   udf #0 ; reloc_external Abs8 %h 0
 ;   udf #0
 ;   blr x11
@@ -105,8 +107,8 @@ block0(v0: i64):
 ;   stur x19, [sp, #0x40]
 ;   mov x2, x22
 ;   stur x2, [sp, #0x48]
-;   ldr x9, #0x9c
-;   b #0xa4
+;   ldr x9, #0xa0
+;   b #0xa8
 ;   udf #0 ; reloc_external Abs8 %g 0
 ;   udf #0
 ;   mov x6, x20
@@ -114,8 +116,9 @@ block0(v0: i64):
 ;   mov x4, x2
 ;   mov x3, x19
 ;   mov x2, x11
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
+;   ldp x19, x20, [sp]
+;   ldp x21, x22, [sp, #0x10]
+;   add sp, sp, #0x20
 ;   ldp x29, x30, [sp], #0x10
 ;   br x9
 

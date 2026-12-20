@@ -907,38 +907,58 @@ impl ABIMachineSpec for AArch64MachineDeps {
             }
         }
 
-        // We use pre-indexed addressing modes here, rather than the possibly
-        // more efficient "subtract sp once then used fixed offsets" scheme,
-        // because (i) we cannot necessarily guarantee that the offset of a
-        // clobber-save slot will be within a SImm7Scaled (+504-byte) offset
-        // range of the whole frame including other slots, it is more complex to
-        // conditionally generate a two-stage SP adjustment (clobbers then fixed
-        // frame) otherwise, and generally we just want to maintain simplicity
-        // here for maintainability.  Because clobbers are at the top of the
-        // frame, just below FP, all that is necessary is to use the pre-indexed
-        // "push" `[sp, #-16]!` addressing mode.
+        // Each slot pushed with `[sp, #-16]!` has to wait for the SP update of the
+        // one before it, so when the slots are in reach, allocate the clobbers
+        // and the fixed frame together and store at fixed offsets instead.
         //
-        // `frame_offset` tracks offset above start-of-clobbers for unwind-info
-        // purposes.
+        // `clobber_offset` tracks offset above start-of-clobbers.
+        let stack_size = frame_layout.fixed_frame_storage_size + frame_layout.outgoing_args_size;
+        let single_sp_update = clobbers_use_single_sp_update(frame_layout);
+        if single_sp_update {
+            let size = frame_layout.clobber_size + stack_size;
+            insts.extend(Self::gen_sp_reg_adjust(-(size as i32)));
+        }
         let mut clobber_offset = frame_layout.clobber_size;
         let clobber_offset_change = 16;
+        let single_amode = |clobber_offset: u32| {
+            if single_sp_update {
+                AMode::SPOffset {
+                    off: i64::from(stack_size + clobber_offset),
+                }
+            } else {
+                AMode::SPPreIndexed {
+                    simm9: SImm9::maybe_from_i64(-clobber_offset_change).unwrap(),
+                }
+            }
+        };
+        let pair_amode = |clobber_offset: u32, ty| {
+            if single_sp_update {
+                PairAMode::SignedOffset {
+                    reg: stack_reg(),
+                    simm7: SImm7Scaled::maybe_from_i64(i64::from(stack_size + clobber_offset), ty)
+                        .unwrap(),
+                }
+            } else {
+                PairAMode::SPPreIndexed {
+                    simm7: SImm7Scaled::maybe_from_i64(-clobber_offset_change, ty).unwrap(),
+                }
+            }
+        };
         let iter = clobbered_int.chunks_exact(2);
 
         if let [rd] = iter.remainder() {
             let rd: Reg = rd.to_reg().into();
 
             debug_assert_eq!(rd.class(), RegClass::Int);
-            // str rd, [sp, #-16]!
+            // str rd, [sp, #-16]! or str rd, [sp, #off]
+            clobber_offset -= clobber_offset_change as u32;
             insts.push(Inst::Store64 {
                 rd,
-                mem: AMode::SPPreIndexed {
-                    simm9: SImm9::maybe_from_i64(-clobber_offset_change).unwrap(),
-                },
+                mem: single_amode(clobber_offset),
                 flags: MemFlagsData::trusted(),
             });
 
             if flags.unwind_info() {
-                clobber_offset -= clobber_offset_change as u32;
                 insts.push(Inst::Unwind {
                     inst: UnwindInst::SaveReg {
                         clobber_offset,
@@ -958,18 +978,16 @@ impl ABIMachineSpec for AArch64MachineDeps {
             debug_assert!(rt.class() == RegClass::Int);
             debug_assert!(rt2.class() == RegClass::Int);
 
-            // stp rt, rt2, [sp, #-16]!
+            // stp rt, rt2, [sp, #-16]! or stp rt, rt2, [sp, #off]
+            clobber_offset -= clobber_offset_change as u32;
             insts.push(Inst::StoreP64 {
                 rt,
                 rt2,
-                mem: PairAMode::SPPreIndexed {
-                    simm7: SImm7Scaled::maybe_from_i64(-clobber_offset_change, types::I64).unwrap(),
-                },
+                mem: pair_amode(clobber_offset, types::I64),
                 flags: MemFlagsData::trusted(),
             });
 
             if flags.unwind_info() {
-                clobber_offset -= clobber_offset_change as u32;
                 insts.push(Inst::Unwind {
                     inst: UnwindInst::SaveReg {
                         clobber_offset,
@@ -988,11 +1006,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
         if call_conv == isa::CallConv::PreserveAll {
             // Store full vector registers in PreserveAll convention.
             for reg in clobbered_vec.iter().rev() {
+                clobber_offset -= clobber_offset_change as u32;
                 let inst = Inst::FpuStore128 {
                     rd: reg.to_reg().into(),
-                    mem: AMode::SPPreIndexed {
-                        simm9: SImm9::maybe_from_i64(-clobber_offset_change).unwrap(),
-                    },
+                    mem: single_amode(clobber_offset),
                     flags: MemFlagsData::trusted(),
                 };
                 insts.push(inst);
@@ -1000,11 +1017,9 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 // represent "full register" anyway.
             }
         } else {
-            let store_vec_reg_half = |rd| Inst::FpuStore64 {
+            let store_vec_reg_half = |rd, clobber_offset| Inst::FpuStore64 {
                 rd,
-                mem: AMode::SPPreIndexed {
-                    simm9: SImm9::maybe_from_i64(-clobber_offset_change).unwrap(),
-                },
+                mem: single_amode(clobber_offset),
                 flags: MemFlagsData::trusted(),
             };
             let iter = clobbered_vec.chunks_exact(2);
@@ -1013,10 +1028,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 let rd: Reg = rd.to_reg().into();
 
                 debug_assert_eq!(rd.class(), RegClass::Float);
-                insts.push(store_vec_reg_half(rd));
+                clobber_offset -= clobber_offset_change as u32;
+                insts.push(store_vec_reg_half(rd, clobber_offset));
 
                 if flags.unwind_info() {
-                    clobber_offset -= clobber_offset_change as u32;
                     insts.push(Inst::Unwind {
                         inst: UnwindInst::SaveReg {
                             clobber_offset,
@@ -1026,21 +1041,11 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 }
             }
 
-            let store_vec_reg_half_pair = |rt, rt2| {
-                let clobber_offset_change = 16;
-
-                (
-                    Inst::FpuStoreP64 {
-                        rt,
-                        rt2,
-                        mem: PairAMode::SPPreIndexed {
-                            simm7: SImm7Scaled::maybe_from_i64(-clobber_offset_change, F64)
-                                .unwrap(),
-                        },
-                        flags: MemFlagsData::trusted(),
-                    },
-                    clobber_offset_change as u32,
-                )
+            let store_vec_reg_half_pair = |rt, rt2, clobber_offset| Inst::FpuStoreP64 {
+                rt,
+                rt2,
+                mem: pair_amode(clobber_offset, F64),
+                flags: MemFlagsData::trusted(),
             };
             let mut iter = iter.rev();
 
@@ -1051,12 +1056,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 debug_assert_eq!(rt.class(), RegClass::Float);
                 debug_assert_eq!(rt2.class(), RegClass::Float);
 
-                let (inst, clobber_offset_change) = store_vec_reg_half_pair(rt, rt2);
-
-                insts.push(inst);
+                clobber_offset -= clobber_offset_change as u32;
+                insts.push(store_vec_reg_half_pair(rt, rt2, clobber_offset));
 
                 if flags.unwind_info() {
-                    clobber_offset -= clobber_offset_change;
                     insts.push(Inst::Unwind {
                         inst: UnwindInst::SaveReg {
                             clobber_offset,
@@ -1065,7 +1068,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
                     });
                     insts.push(Inst::Unwind {
                         inst: UnwindInst::SaveReg {
-                            clobber_offset: clobber_offset + clobber_offset_change / 2,
+                            clobber_offset: clobber_offset + (clobber_offset_change / 2) as u32,
                             reg: rt2.to_real_reg().unwrap(),
                         },
                     });
@@ -1074,9 +1077,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
         }
 
         // Allocate the fixed frame below the clobbers if necessary.
-        let stack_size = frame_layout.fixed_frame_storage_size + frame_layout.outgoing_args_size;
         if stack_size > 0 {
-            insts.extend(Self::gen_sp_reg_adjust(-(stack_size as i32)));
+            if !single_sp_update {
+                insts.extend(Self::gen_sp_reg_adjust(-(stack_size as i32)));
+            }
             if flags.unwind_info() {
                 insts.push(Inst::Unwind {
                     inst: UnwindInst::StackAlloc { size: stack_size },
@@ -1095,39 +1099,63 @@ impl ABIMachineSpec for AArch64MachineDeps {
         let mut insts = SmallVec::new();
         let (clobbered_int, clobbered_vec) = frame_layout.clobbered_callee_saves_by_class();
 
-        // Free the fixed frame if necessary.
+        // Free the fixed frame if necessary, unless it is freed together with the
+        // clobbers below.
         let stack_size = frame_layout.fixed_frame_storage_size + frame_layout.outgoing_args_size;
-        if stack_size > 0 {
+        let single_sp_update = clobbers_use_single_sp_update(frame_layout);
+        if stack_size > 0 && !single_sp_update {
             insts.extend(Self::gen_sp_reg_adjust(stack_size as i32));
         }
+
+        let mut clobber_offset = 0;
+        let clobber_offset_change = 16;
+        let single_amode = |clobber_offset: u32| {
+            if single_sp_update {
+                AMode::SPOffset {
+                    off: i64::from(stack_size + clobber_offset),
+                }
+            } else {
+                AMode::SPPostIndexed {
+                    simm9: SImm9::maybe_from_i64(clobber_offset_change).unwrap(),
+                }
+            }
+        };
+        let pair_amode = |clobber_offset: u32, ty| {
+            if single_sp_update {
+                PairAMode::SignedOffset {
+                    reg: stack_reg(),
+                    simm7: SImm7Scaled::maybe_from_i64(i64::from(stack_size + clobber_offset), ty)
+                        .unwrap(),
+                }
+            } else {
+                PairAMode::SPPostIndexed {
+                    simm7: SImm7Scaled::maybe_from_i64(clobber_offset_change, ty).unwrap(),
+                }
+            }
+        };
 
         if call_conv == isa::CallConv::PreserveAll {
             for reg in clobbered_vec.iter() {
                 let inst = Inst::FpuLoad128 {
                     rd: reg.map(|r| r.into()),
-                    mem: AMode::SPPostIndexed {
-                        simm9: SImm9::maybe_from_i64(16).unwrap(),
-                    },
+                    mem: single_amode(clobber_offset),
                     flags: MemFlagsData::trusted(),
                 };
                 insts.push(inst);
+                clobber_offset += clobber_offset_change as u32;
                 // N.B.: no unwind info; we don't have a way to
                 // represent "full vector register saved" anyway.
             }
         } else {
-            let load_vec_reg_half = |rd| Inst::FpuLoad64 {
+            let load_vec_reg_half = |rd, clobber_offset| Inst::FpuLoad64 {
                 rd,
-                mem: AMode::SPPostIndexed {
-                    simm9: SImm9::maybe_from_i64(16).unwrap(),
-                },
+                mem: single_amode(clobber_offset),
                 flags: MemFlagsData::trusted(),
             };
-            let load_vec_reg_half_pair = |rt, rt2| Inst::FpuLoadP64 {
+            let load_vec_reg_half_pair = |rt, rt2, clobber_offset| Inst::FpuLoadP64 {
                 rt,
                 rt2,
-                mem: PairAMode::SPPostIndexed {
-                    simm7: SImm7Scaled::maybe_from_i64(16, F64).unwrap(),
-                },
+                mem: pair_amode(clobber_offset, F64),
                 flags: MemFlagsData::trusted(),
             };
 
@@ -1139,7 +1167,8 @@ impl ABIMachineSpec for AArch64MachineDeps {
 
                 debug_assert_eq!(rt.to_reg().class(), RegClass::Float);
                 debug_assert_eq!(rt2.to_reg().class(), RegClass::Float);
-                insts.push(load_vec_reg_half_pair(rt, rt2));
+                insts.push(load_vec_reg_half_pair(rt, rt2, clobber_offset));
+                clobber_offset += clobber_offset_change as u32;
             }
 
             debug_assert!(iter.remainder().len() <= 1);
@@ -1148,7 +1177,8 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 let rd: Writable<Reg> = rd.map(|r| r.into());
 
                 debug_assert_eq!(rd.to_reg().class(), RegClass::Float);
-                insts.push(load_vec_reg_half(rd));
+                insts.push(load_vec_reg_half(rd, clobber_offset));
+                clobber_offset += clobber_offset_change as u32;
             }
         }
 
@@ -1160,15 +1190,14 @@ impl ABIMachineSpec for AArch64MachineDeps {
 
             debug_assert_eq!(rt.to_reg().class(), RegClass::Int);
             debug_assert_eq!(rt2.to_reg().class(), RegClass::Int);
-            // ldp rt, rt2, [sp], #16
+            // ldp rt, rt2, [sp], #16 or ldp rt, rt2, [sp, #off]
             insts.push(Inst::LoadP64 {
                 rt,
                 rt2,
-                mem: PairAMode::SPPostIndexed {
-                    simm7: SImm7Scaled::maybe_from_i64(16, I64).unwrap(),
-                },
+                mem: pair_amode(clobber_offset, I64),
                 flags: MemFlagsData::trusted(),
             });
+            clobber_offset += clobber_offset_change as u32;
         }
 
         debug_assert!(iter.remainder().len() <= 1);
@@ -1177,14 +1206,17 @@ impl ABIMachineSpec for AArch64MachineDeps {
             let rd: Writable<Reg> = rd.map(|r| r.into());
 
             debug_assert_eq!(rd.to_reg().class(), RegClass::Int);
-            // ldr rd, [sp], #16
+            // ldr rd, [sp], #16 or ldr rd, [sp, #off]
             insts.push(Inst::ULoad64 {
                 rd,
-                mem: AMode::SPPostIndexed {
-                    simm9: SImm9::maybe_from_i64(16).unwrap(),
-                },
+                mem: single_amode(clobber_offset),
                 flags: MemFlagsData::trusted(),
             });
+        }
+
+        if single_sp_update {
+            let size = frame_layout.clobber_size + stack_size;
+            insts.extend(Self::gen_sp_reg_adjust(size as i32));
         }
 
         insts
@@ -1379,6 +1411,17 @@ impl ABIMachineSpec for AArch64MachineDeps {
             _ => &[],
         }
     }
+}
+
+/// Whether to allocate the clobbers and the fixed frame below them with a single
+/// SP update, rather than pushing each clobber-save slot.
+fn clobbers_use_single_sp_update(frame_layout: &FrameLayout) -> bool {
+    let total = frame_layout.clobber_size
+        + frame_layout.fixed_frame_storage_size
+        + frame_layout.outgoing_args_size;
+    // A lone 16-byte push already updates SP only once. Above 512 bytes, the
+    // highest slot is out of reach of `stp` and `ldp`, whose offsets go up to 504.
+    total > 16 && total <= 512
 }
 
 impl AArch64MachineDeps {
