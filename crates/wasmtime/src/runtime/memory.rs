@@ -1,6 +1,6 @@
 use crate::Trap;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{self, ExportMemory};
 use crate::store::{StoreInstanceId, StoreOpaque, StoreResourceLimiter};
 use crate::trampoline::generate_memory_export;
@@ -276,19 +276,19 @@ impl Memory {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn new(store: impl AsContextMut, ty: MemoryType) -> Result<Memory> {
-        Self::new_(store, LibcallEffectsRef::ALL, ty)
+        Self::new_(store, VmDataPermissions::ALL, ty)
     }
 
     pub(crate) fn new_(
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         ty: MemoryType,
     ) -> Result<Memory> {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque(effects)?;
-        vm::assert_ready(Self::_new(store, effects, limiter.as_mut(), ty))
+            .validate_sync_resource_limiter_and_store_opaque(perms)?;
+        vm::assert_ready(Self::_new(store, perms, limiter.as_mut(), ty))
     }
 
     /// Async variant of [`Memory::new`]. You must use this variant with
@@ -310,14 +310,14 @@ impl Memory {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
-        Self::_new(store, LibcallEffectsRef::ALL, limiter.as_mut(), ty).await
+            .resource_limiter_and_store_opaque(VmDataPermissions::ALL);
+        Self::_new(store, VmDataPermissions::ALL, limiter.as_mut(), ty).await
     }
 
     /// Helper function for attaching the memory to a "frankenstein" instance
     async fn _new(
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         ty: MemoryType,
     ) -> Result<Memory> {
@@ -325,7 +325,7 @@ impl Memory {
             bail!("shared memories must be created through `SharedMemory`")
         }
         store.bump_memory_count()?;
-        let memory = generate_memory_export(store, effects, limiter, &ty, None)
+        let memory = generate_memory_export(store, perms, limiter, &ty, None)
             .await?
             .unshared()
             .unwrap();
@@ -537,13 +537,13 @@ impl Memory {
         &self,
         store: impl Into<StoreContextMut<'a, T>>,
     ) -> (&'a mut [u8], &'a mut T) {
-        self.data_and_store_mut_(store, LibcallEffectsRef::ALL)
+        self.data_and_store_mut_(store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn data_and_store_mut_<'a, T: 'static>(
         &self,
         store: impl Into<StoreContextMut<'a, T>>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> (&'a mut [u8], &'a mut T) {
         // Note the unsafety here. Our goal is to simultaneously borrow the
         // memory and custom data from `store`, and the store it's connected
@@ -557,7 +557,7 @@ impl Memory {
         // array, which is safe so long as the indices are separate.
         unsafe {
             let store = store.into();
-            let data = &mut *(store.0.data_mut(effects) as *mut T);
+            let data = &mut *(store.0.data_mut(perms) as *mut T);
             (self.data_mut(store), data)
         }
     }
@@ -679,17 +679,17 @@ impl Memory {
         &self,
         store: impl Into<StoreContextMut<'a, T>>,
     ) -> (MemoryRanges<'a>, &'a mut T) {
-        self.data_ranges_and_store_data_mut_(store, LibcallEffectsRef::ALL)
+        self.data_ranges_and_store_data_mut_(store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn data_ranges_and_store_data_mut_<'a, T: 'static>(
         &self,
         store: impl Into<StoreContextMut<'a, T>>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> (MemoryRanges<'a>, &'a mut T) {
         let store = store.into();
         assert!(self.comes_from_same_store(store.0));
-        let (data, opaque) = store.0.data_and_opaque_mut(effects);
+        let (data, opaque) = store.0.data_and_opaque_mut(perms);
         (
             MemoryRanges {
                 memory: *self,
@@ -868,19 +868,18 @@ impl Memory {
     /// # }
     /// ```
     pub fn grow(&self, store: impl AsContextMut, delta: u64) -> Result<u64> {
-        self.grow_(store, LibcallEffectsRef::ALL, delta)
+        self.grow_(store, VmDataPermissions::ALL, delta)
     }
 
     pub(crate) fn grow_(
         &self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         delta: u64,
     ) -> Result<u64> {
         let store = store.as_context_mut().0;
-        let (mut limiter, store) =
-            store.validate_sync_resource_limiter_and_store_opaque(effects)?;
-        vm::assert_ready(self._grow(store, effects, limiter.as_mut(), delta))
+        let (mut limiter, store) = store.validate_sync_resource_limiter_and_store_opaque(perms)?;
+        vm::assert_ready(self._grow(store, perms, limiter.as_mut(), delta))
     }
 
     /// Async variant of [`Memory::grow`]. Required when using a
@@ -900,15 +899,15 @@ impl Memory {
         let store = store.as_context_mut();
         let (mut limiter, store) = store
             .0
-            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
-        self._grow(store, LibcallEffectsRef::ALL, limiter.as_mut(), delta)
+            .resource_limiter_and_store_opaque(VmDataPermissions::ALL);
+        self._grow(store, VmDataPermissions::ALL, limiter.as_mut(), delta)
             .await
     }
 
     async fn _grow(
         &self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         delta: u64,
     ) -> Result<u64> {
@@ -916,7 +915,7 @@ impl Memory {
         let result = self
             .instance
             .get_mut(store)
-            .memory_grow(effects, limiter, self.index, delta)
+            .memory_grow(perms, limiter, self.index, delta)
             .await?;
         match result {
             Some(size) => {
@@ -1654,14 +1653,14 @@ impl SharedMemory {
     pub(crate) fn vmimport(
         &self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> crate::runtime::vm::VMMemoryImport {
         // Note `vm::assert_ready` shouldn't panic here because this isn't
         // actually allocating any new memory (also no limiter), so resource
         // limiting shouldn't kick in.
         let memory = vm::assert_ready(generate_memory_export(
             store,
-            effects,
+            perms,
             None,
             &self.ty(),
             Some(&self.vm),

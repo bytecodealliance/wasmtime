@@ -12,7 +12,7 @@ impl PendingGrowth {
         match *self {}
     }
 }
-use crate::runtime::vm::{LibcallEffectsRef, VMFuncRef};
+use crate::runtime::vm::{VMFuncRef, VmDataPermissions};
 use crate::store::{InstanceId, StoreOpaque};
 use crate::{
     AsContextMut, Global, Instance, Memory, Module, Ref, Store, StoreContextMut, Table, ValRaw,
@@ -92,19 +92,19 @@ impl StoreOpaque {
     }
 
     #[inline]
-    pub(crate) fn rr_stop_at_breakpoint(&mut self, _effects: LibcallEffectsRef) -> bool {
+    pub(crate) fn rr_stop_at_breakpoint(&mut self, _perms: VmDataPermissions) -> bool {
         false
     }
 
     #[inline]
     #[cfg(feature = "debug")]
-    pub(crate) fn rr_stop_at_raise(&mut self, _effects: LibcallEffectsRef) {}
+    pub(crate) fn rr_stop_at_raise(&mut self, _perms: VmDataPermissions) {}
 
     #[inline]
     #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_watchpoint(
         &mut self,
-        _effects: LibcallEffectsRef,
+        _perms: VmDataPermissions,
         _hit: crate::WatchpointHit,
     ) -> bool {
         false
@@ -112,12 +112,12 @@ impl StoreOpaque {
 
     #[inline]
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self, _effects: LibcallEffectsRef) -> Option<u64> {
+    pub(crate) fn rr_replay_epoch(&mut self, _perms: VmDataPermissions) -> Option<u64> {
         None
     }
 
     #[inline]
-    pub(crate) fn rr_replay_fuel(&mut self, _effects: LibcallEffectsRef) -> Result<bool> {
+    pub(crate) fn rr_replay_fuel(&mut self, _perms: VmDataPermissions) -> Result<bool> {
         Ok(false)
     }
 

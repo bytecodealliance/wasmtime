@@ -1,6 +1,6 @@
 #![doc(hidden)]
 
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{Instance, VMContext};
 use core::ptr::NonNull;
 use wasmtime_environ::{EntityRef, MemoryIndex};
@@ -20,7 +20,7 @@ pub unsafe extern "C" fn resolve_vmctx_memory_ptr(p: *const u32) -> *const u8 {
             "must call `__vmctx->set()` before resolving Wasm pointers"
         );
         Instance::enter_host_from_wasm(
-            LibcallEffectsRef::ALL,
+            VmDataPermissions::ALL,
             VMCTX_AND_MEMORY.0,
             |store, instance| {
                 let handle = store.instance_mut(instance);

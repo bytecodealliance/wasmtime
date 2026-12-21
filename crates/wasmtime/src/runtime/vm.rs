@@ -115,7 +115,7 @@ pub use crate::runtime::vm::instance::{
     PoolConcurrencyLimitError, PoolingAllocatorMetrics, PoolingInstanceAllocator,
 };
 pub use crate::runtime::vm::interpreter::*;
-pub use crate::runtime::vm::libcall_effects::{Checked, LibcallEffectsRef};
+pub use crate::runtime::vm::libcall_effects::{Checked, VmDataPermissions};
 pub use crate::runtime::vm::memory::WATCH_CLEAN;
 #[cfg(feature = "debug")]
 pub use crate::runtime::vm::memory::WATCH_DEBUG;
@@ -211,13 +211,13 @@ pub unsafe trait VMStore: 'static {
     /// time.
     fn resource_limiter_and_store_opaque(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> (Option<StoreResourceLimiter<'_>>, &mut StoreOpaque);
 
     /// Invoke this store's configured call hook, if any, to notify the
     /// embedder of a transition between the host and WebAssembly.
     #[cfg(feature = "call-hook")]
-    fn call_hook(&mut self, effects: LibcallEffectsRef, s: crate::CallHook) -> Result<()>;
+    fn call_hook(&mut self, perms: VmDataPermissions, s: crate::CallHook) -> Result<()>;
 
     /// Callback invoked whenever an instance observes a new epoch
     /// number. Cannot fail; cooperative epoch-based yielding is
@@ -241,7 +241,7 @@ pub unsafe trait VMStore: 'static {
     #[cfg(feature = "component-model")]
     unsafe fn call_resource_destructor(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         dtor: NonNull<VMFuncRef>,
         rep: u32,
         instance: Option<crate::component::RuntimeInstance>,
@@ -251,7 +251,7 @@ pub unsafe trait VMStore: 'static {
     #[cfg(feature = "debug")]
     fn block_on_debug_handler(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         event: crate::DebugEvent,
     ) -> crate::Result<()>;
 

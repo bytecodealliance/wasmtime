@@ -1,4 +1,4 @@
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::{Store, StoreInner};
 
 /// A temporary handle to a [`&Store<T>`][`Store`].
@@ -250,12 +250,12 @@ impl<'a, T> StoreHookState<'a, T> {
 
     /// Returns a shared reference to the underlying store data.
     pub fn data(&self) -> &T {
-        self.inner.0.data(LibcallEffectsRef::ALL)
+        self.inner.0.data(VmDataPermissions::ALL)
     }
 
     /// Returns a mutable reference to the underlying store data.
     pub fn data_mut(&mut self) -> &mut T {
-        self.inner.0.data_mut(LibcallEffectsRef::ALL)
+        self.inner.0.data_mut(VmDataPermissions::ALL)
     }
 }
 

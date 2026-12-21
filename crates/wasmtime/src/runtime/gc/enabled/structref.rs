@@ -1,8 +1,8 @@
 //! Working with GC `struct` objects.
 #![cfg(feature = "gc")]
 
-use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::VMGcRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::{Asyncness, StoreId};
 #[cfg(feature = "async")]
 use crate::vm::VMStore;
@@ -254,10 +254,10 @@ impl StructRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque(LibcallEffectsRef::ALL)?;
+            .validate_sync_resource_limiter_and_store_opaque(VmDataPermissions::ALL)?;
         vm::assert_ready(Self::_new_async(
             store,
-            LibcallEffectsRef::ALL,
+            VmDataPermissions::ALL,
             limiter.as_mut(),
             allocator,
             fields,
@@ -300,10 +300,10 @@ impl StructRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .resource_limiter_and_store_opaque(LibcallEffectsRef::ALL);
+            .resource_limiter_and_store_opaque(VmDataPermissions::ALL);
         Self::_new_async(
             store,
-            LibcallEffectsRef::ALL,
+            VmDataPermissions::ALL,
             limiter.as_mut(),
             allocator,
             fields,
@@ -314,7 +314,7 @@ impl StructRef {
 
     pub(crate) async fn _new_async(
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         allocator: &StructRefPre,
         fields: &[Val],
@@ -324,7 +324,7 @@ impl StructRef {
         store.rr.reject("host allocation of GC objects")?;
         Self::type_check_fields(store, allocator, fields)?;
         store
-            .retry_after_gc_async(effects, limiter, (), asyncness, |store, ()| {
+            .retry_after_gc_async(perms, limiter, (), asyncness, |store, ()| {
                 Self::new_unchecked(store, allocator, fields)
             })
             .await

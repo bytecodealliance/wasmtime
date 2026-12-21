@@ -1,6 +1,6 @@
 use crate::error::OutOfMemory;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{
     self, CallKind, Checked, InterpreterRef, SendSyncPtr, StoreBox, VMArrayCallHostFuncContext,
     VMCommonStackInformation, VMContext, VMFuncRef, VMFunctionImport, VMOpaqueContext,
@@ -976,7 +976,7 @@ impl Func {
 
         self.call_impl_check_args(&mut store, params, results)?;
 
-        unsafe { self.call_impl_do_call(&mut store, LibcallEffectsRef::ALL, params, results) }
+        unsafe { self.call_impl_do_call(&mut store, VmDataPermissions::ALL, params, results) }
     }
 
     /// Invokes this function in an "unchecked" fashion, reading parameters and
@@ -1021,13 +1021,13 @@ impl Func {
         params_and_returns: *mut [ValRaw],
     ) -> Result<()> {
         // SAFETY: same contract as this function.
-        unsafe { self.call_unchecked_(store, LibcallEffectsRef::ALL, params_and_returns) }
+        unsafe { self.call_unchecked_(store, VmDataPermissions::ALL, params_and_returns) }
     }
 
     pub(crate) unsafe fn call_unchecked_(
         &self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params_and_returns: *mut [ValRaw],
     ) -> Result<()> {
         let mut store = store.as_context_mut();
@@ -1039,7 +1039,7 @@ impl Func {
         unsafe {
             Self::call_unchecked_raw(
                 &mut store,
-                effects,
+                perms,
                 func_ref,
                 params_and_returns,
                 CallKind::Core,
@@ -1049,14 +1049,14 @@ impl Func {
 
     pub(crate) unsafe fn call_unchecked_raw<T>(
         store: &mut StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         func_ref: NonNull<VMFuncRef>,
         params_and_returns: NonNull<[ValRaw]>,
         call_kind: CallKind,
     ) -> Result<()> {
         // SAFETY: the safety of this function call is the same as the contract
         // of this function.
-        invoke_wasm_and_catch_traps(store, effects, call_kind, |caller, vm| unsafe {
+        invoke_wasm_and_catch_traps(store, perms, call_kind, |caller, vm| unsafe {
             VMFuncRef::array_call(func_ref, vm, caller, params_and_returns)
         })
     }
@@ -1149,8 +1149,8 @@ impl Func {
         self.call_impl_check_args(&mut store, params, results)?;
 
         let result = store
-            .on_fiber(LibcallEffectsRef::ALL, |store| unsafe {
-                self.call_impl_do_call(store, LibcallEffectsRef::ALL, params, results)
+            .on_fiber(VmDataPermissions::ALL, |store| unsafe {
+                self.call_impl_do_call(store, VmDataPermissions::ALL, params, results)
             })
             .await??;
         Ok(result)
@@ -1208,7 +1208,7 @@ impl Func {
     unsafe fn call_impl_do_call<T>(
         &self,
         store: &mut StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
@@ -1225,7 +1225,7 @@ impl Func {
         unsafe {
             self.call_unchecked_(
                 &mut *store,
-                effects,
+                perms,
                 core::ptr::slice_from_raw_parts_mut(values_vec.as_mut_ptr(), values_vec_size),
             )?;
         }
@@ -1492,7 +1492,7 @@ impl Func {
 /// can pass to the called wasm function, if desired.
 pub(crate) fn invoke_wasm_and_catch_traps<T>(
     store: &mut StoreContextMut<'_, T>,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     call_kind: crate::runtime::vm::CallKind,
     closure: impl FnMut(NonNull<VMContext>, Option<InterpreterRef<'_>>) -> bool,
 ) -> Result<()> {
@@ -1514,15 +1514,15 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
     // SAFETY: `initial_stack_csi` outlives `previous_runtime_state`, which is
     // dropped below, before `store`'s borrow ends.
     let mut previous_runtime_state =
-        unsafe { EntryStoreContext::enter_wasm(store, effects, &mut initial_stack_csi) };
+        unsafe { EntryStoreContext::enter_wasm(store, perms, &mut initial_stack_csi) };
 
-    if let Err(trap) = store.0.call_hook(effects, CallHook::CallingWasm) {
+    if let Err(trap) = store.0.call_hook(perms, CallHook::CallingWasm) {
         // `previous_runtime_state` implicitly dropped here
         return Err(trap);
     }
     let result = crate::runtime::vm::catch_traps(
         store.0,
-        effects,
+        perms,
         &mut previous_runtime_state,
         call_kind,
         closure,
@@ -1531,7 +1531,7 @@ pub(crate) fn invoke_wasm_and_catch_traps<T>(
         store.0.set_trapped();
     }
     core::mem::drop(previous_runtime_state);
-    store.0.call_hook(effects, CallHook::ReturningFromWasm)?;
+    store.0.call_hook(perms, CallHook::ReturningFromWasm)?;
     result
 }
 
@@ -1575,7 +1575,7 @@ impl EntryStoreContext {
     /// `store`, which the returned value restores when dropped.
     pub unsafe fn enter_wasm<T>(
         store: &mut StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         initial_stack_information: *mut VMCommonStackInformation,
     ) -> Self {
         let stack_limit;
@@ -1622,7 +1622,7 @@ impl EntryStoreContext {
                 stack_pointer.saturating_sub(store.engine().config().max_wasm_stack);
             // SAFETY: the store is exclusively borrowed, so nothing else is
             // accessing its `VMStoreContext`.
-            let prev_stack = store.0.vm_store_context().stack_limit.get(effects);
+            let prev_stack = store.0.vm_store_context().stack_limit.get(perms);
 
             // If this is a recursive call, e.g. our stack limit is already set,
             // then we may be able to keep the previous limit.
@@ -2267,14 +2267,14 @@ impl<T> Caller<'_, T> {
     ///
     /// Same as [`Store::data`](crate::Store::data)
     pub fn data(&self) -> &T {
-        self.store.0.data(LibcallEffectsRef::ALL)
+        self.store.0.data(VmDataPermissions::ALL)
     }
 
     /// Access the underlying data owned by this `Store`.
     ///
     /// Same as [`Store::data_mut`](crate::Store::data_mut)
     pub fn data_mut(&mut self) -> &mut T {
-        self.store.0.data_mut(LibcallEffectsRef::ALL)
+        self.store.0.data_mut(VmDataPermissions::ALL)
     }
 
     /// Returns the underlying [`Engine`] this store is connected to.
@@ -2287,7 +2287,7 @@ impl<T> Caller<'_, T> {
     /// Same as [`Store::gc`](crate::Store::gc).
     #[cfg(feature = "gc")]
     pub fn gc(&mut self, why: Option<&crate::GcHeapOutOfMemory<()>>) -> Result<()> {
-        self.store.gc_(LibcallEffectsRef::ALL, why)
+        self.store.gc_(VmDataPermissions::ALL, why)
     }
 
     /// Returns the current capacity of the GC heap in bytes.
@@ -2306,21 +2306,21 @@ impl<T> Caller<'_, T> {
     where
         T: Send + 'static,
     {
-        self.store.gc_async_(LibcallEffectsRef::ALL, why).await
+        self.store.gc_async_(VmDataPermissions::ALL, why).await
     }
 
     /// Returns the remaining fuel in the store.
     ///
     /// For more information see [`Store::get_fuel`](crate::Store::get_fuel)
     pub fn get_fuel(&self) -> Result<u64> {
-        self.store.0.get_fuel(LibcallEffectsRef::ALL)
+        self.store.0.get_fuel(VmDataPermissions::ALL)
     }
 
     /// Set the amount of fuel in this store to be consumed when executing wasm code.
     ///
     /// For more information see [`Store::set_fuel`](crate::Store::set_fuel)
     pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
-        self.store.0.set_fuel(LibcallEffectsRef::ALL, fuel)
+        self.store.0.set_fuel(VmDataPermissions::ALL, fuel)
     }
 
     /// Configures this `Store` to yield while executing futures every N units of fuel.
@@ -2331,7 +2331,7 @@ impl<T> Caller<'_, T> {
     pub fn fuel_async_yield_interval(&mut self, interval: Option<u64>) -> Result<()> {
         self.store
             .0
-            .fuel_async_yield_interval(LibcallEffectsRef::ALL, interval)
+            .fuel_async_yield_interval(VmDataPermissions::ALL, interval)
     }
 }
 
@@ -2509,7 +2509,7 @@ impl HostFunc {
         // Generally it's a lie to run async things on top of sync things and
         // it's caused many headaches. For now it's the best that can be done.
         Self::vmctx_sync(engine, ty, move |Caller { store, caller }, args| {
-            store.with_blocking(LibcallEffectsRef::ALL, |store, cx| {
+            store.with_blocking(VmDataPermissions::ALL, |store, cx| {
                 cx.block_on(core::pin::Pin::from(func(
                     Caller { store, caller },
                     args,
@@ -2593,7 +2593,7 @@ impl HostFunc {
         // SAFETY: this is an entrypoint of wasm which requires correct type
         // ascription of `T` itself, meaning that this should be safe to call
         // both `enter_host_from_wasm` as well as `unchecked_context_mut`.
-        unsafe { vm::Instance::enter_host_from_wasm(LibcallEffectsRef::ALL, caller_vmctx, run) }
+        unsafe { vm::Instance::enter_host_from_wasm(VmDataPermissions::ALL, caller_vmctx, run) }
     }
     /// Analog of [`Func::new_unchecked`]
     ///

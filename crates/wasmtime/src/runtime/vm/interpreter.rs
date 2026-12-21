@@ -1,5 +1,5 @@
 use crate::error::OutOfMemory;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::vmcontext::VMArrayCallNative;
 use crate::runtime::vm::{
     Instance, StoreBox, TrapRegisters, VMContext, VMOpaqueContext, f32x4, f64x2, i8x16, tls,
@@ -539,7 +539,7 @@ impl InterpreterRef<'_> {
                 // borrowed, per this function's contract.
                 unsafe {
                     Instance::enter_host_from_wasm(
-                        LibcallEffectsRef::ALL,
+                        VmDataPermissions::ALL,
                         caller,
                         |store, _instance| {
                             trap = store

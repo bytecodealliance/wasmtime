@@ -16,7 +16,7 @@ use crate::component::resources::{HostResourceIndex, HostResourceTables};
 use crate::component::{ComponentType, Lift, Lower, Resource, ResourceDynamic, ResourceType};
 use crate::component::{Instance, RuntimeInstance};
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{CallKind, VMFuncRef, ValRaw};
 use crate::{AsContextMut, StoreContextMut};
 use core::mem::MaybeUninit;
@@ -129,15 +129,15 @@ impl ResourceAny {
         resource: Resource<T>,
         store: impl AsContextMut,
     ) -> Result<Self> {
-        Self::try_from_resource_(resource, store, LibcallEffectsRef::ALL)
+        Self::try_from_resource_(resource, store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn try_from_resource_<T: 'static>(
         resource: Resource<T>,
         store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<Self> {
-        resource.try_into_resource_any_(store, effects)
+        resource.try_into_resource_any_(store, perms)
     }
 
     /// Attempts to convert this value into a statically typed, host-defined
@@ -156,7 +156,7 @@ impl ResourceAny {
     /// memory allocation fails. See the `OutOfMemory` type's documentation for
     /// details on Wasmtime's out-of-memory handling.
     pub fn try_into_resource<T: 'static>(self, store: impl AsContextMut) -> Result<Resource<T>> {
-        Resource::try_from_resource_any_(self, store, LibcallEffectsRef::ALL)
+        Resource::try_from_resource_any_(self, store, VmDataPermissions::ALL)
     }
 
     /// Attempts to convert this value into a dynamically typed, host-defined
@@ -171,14 +171,14 @@ impl ResourceAny {
     /// See [`Resource::try_from_resource_any`] for the conditions under which
     /// this conversion fails.
     pub fn try_into_resource_dynamic(self, store: impl AsContextMut) -> Result<ResourceDynamic> {
-        ResourceDynamic::try_from_resource_any_(self, store, LibcallEffectsRef::ALL)
+        ResourceDynamic::try_from_resource_any_(self, store, VmDataPermissions::ALL)
     }
 
     /// See [`Resource::try_from_resource_any`]
     pub(crate) fn try_into_host_resource<T, D>(
         self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<HostResource<T, D>>
     where
         T: HostResourceType<D>,
@@ -193,7 +193,7 @@ impl ResourceAny {
             }
             ResourceAnyIndex::Table(idx) => {
                 let store = store.as_context_mut();
-                let mut tables = HostResourceTables::new_host(store.0, effects)?;
+                let mut tables = HostResourceTables::new_host(store.0, perms)?;
                 if owned {
                     let rep = tables.host_resource_lift_own(idx)?;
                     Ok(HostResource::new_own(rep, ty))
@@ -255,7 +255,7 @@ impl ResourceAny {
     pub fn resource_drop(self, mut store: impl AsContextMut) -> Result<()> {
         let mut store = store.as_context_mut();
         store.0.validate_sync_call()?;
-        self.resource_drop_impl(&mut store, LibcallEffectsRef::ALL)
+        self.resource_drop_impl(&mut store, VmDataPermissions::ALL)
     }
 
     /// Releases this borrowed resource.
@@ -274,13 +274,13 @@ impl ResourceAny {
     /// Also returns an error if this borrow does not belong to `store` or has
     /// already been released.
     pub fn drop_borrow(self, store: impl AsContextMut) -> Result<()> {
-        self.drop_borrow_(store, LibcallEffectsRef::ALL)
+        self.drop_borrow_(store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn drop_borrow_(
         self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<()> {
         ensure!(
             !self.owned,
@@ -288,7 +288,7 @@ impl ResourceAny {
         );
         // This is guaranteed to not actually recursively invoke wasm or other
         // destructors so it's safe to call.
-        self.resource_drop_impl(&mut store.as_context_mut(), effects)
+        self.resource_drop_impl(&mut store.as_context_mut(), perms)
     }
 
     /// Same as [`ResourceAny::resource_drop`] except for use with async stores
@@ -308,16 +308,16 @@ impl ResourceAny {
         #[cfg(feature = "component-model-async")]
         if store.0.concurrency_support() {
             return store
-                .run_concurrent_trap_on_idle(LibcallEffectsRef::ALL, async |store| {
-                    self.resource_drop_concurrent_(store, LibcallEffectsRef::ALL)
+                .run_concurrent_trap_on_idle(VmDataPermissions::ALL, async |store| {
+                    self.resource_drop_concurrent_(store, VmDataPermissions::ALL)
                         .await
                 })
                 .await?;
         }
 
         store
-            .on_fiber(LibcallEffectsRef::ALL, |store| {
-                self.resource_drop_impl(store, LibcallEffectsRef::ALL)
+            .on_fiber(VmDataPermissions::ALL, |store| {
+                self.resource_drop_impl(store, VmDataPermissions::ALL)
             })
             .await?
     }
@@ -343,7 +343,7 @@ impl ResourceAny {
         self,
         accessor: impl crate::component::AsAccessor,
     ) -> Result<()> {
-        self.resource_drop_concurrent_(accessor, LibcallEffectsRef::ALL)
+        self.resource_drop_concurrent_(accessor, VmDataPermissions::ALL)
             .await
     }
 
@@ -351,14 +351,14 @@ impl ResourceAny {
     pub(crate) async fn resource_drop_concurrent_(
         self,
         accessor: impl crate::component::AsAccessor,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<()> {
         let receiver = accessor.as_accessor().with(|mut store| -> Result<_> {
             let mut store = store.as_context_mut();
             let (sender, receiver) = futures::channel::oneshot::channel();
             let token = crate::store::StoreToken::new(store.as_context_mut());
-            store.0.queue_task(effects, move |store| {
-                _ = sender.send(self.resource_drop_impl(&mut token.as_context_mut(store), effects));
+            store.0.queue_task(perms, move |store| {
+                _ = sender.send(self.resource_drop_impl(&mut token.as_context_mut(store), perms));
                 Ok(())
             })?;
             Ok(receiver)
@@ -371,7 +371,7 @@ impl ResourceAny {
     fn resource_drop_impl<T: 'static>(
         self,
         store: &mut StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<()> {
         // Attempt to remove `self.idx` from the host table in `store`.
         //
@@ -381,7 +381,7 @@ impl ResourceAny {
             ResourceAnyIndex::Table(idx) => idx,
             ResourceAnyIndex::Borrow(_) => return Ok(()),
         };
-        let pair = HostResourceTables::new_host(store.0, effects)?.host_resource_drop(idx)?;
+        let pair = HostResourceTables::new_host(store.0, perms)?.host_resource_drop(idx)?;
 
         let (rep, slot) = match (pair, self.owned) {
             (Some(pair), true) => pair,
@@ -404,7 +404,7 @@ impl ResourceAny {
         // which means it's valid and still alive. Additionally destructors
         // have all been previously type-checked and are guaranteed to take one
         // i32 argument and return no results.
-        unsafe { call_destructor(store, effects, dtor.as_non_null(), rep, slot.instance) }
+        unsafe { call_destructor(store, perms, dtor.as_non_null(), rep, slot.instance) }
     }
 
     fn lower_to_index<U>(&self, cx: &mut LowerContext<'_, U>, ty: InterfaceType) -> Result<u32> {
@@ -531,13 +531,13 @@ unsafe impl Lift for ResourceAny {
 /// `dtor` must belong to `store`, and must take one `i32` and return nothing.
 pub(crate) unsafe fn call_destructor<T: 'static>(
     store: &mut StoreContextMut<'_, T>,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     dtor: NonNull<VMFuncRef>,
     rep: u32,
     instance: Option<RuntimeInstance>,
 ) -> Result<()> {
     if let Some(instance) = instance {
-        store.0.enter_guest_sync_call(effects, false, instance)?;
+        store.0.enter_guest_sync_call(perms, false, instance)?;
     }
 
     let mut args = [ValRaw::u32(rep)];
@@ -546,7 +546,7 @@ pub(crate) unsafe fn call_destructor<T: 'static>(
     let result = unsafe {
         crate::Func::call_unchecked_raw(
             store,
-            effects,
+            perms,
             dtor,
             NonNull::from(&mut args),
             CallKind::Component,
@@ -564,9 +564,9 @@ pub(crate) unsafe fn call_destructor<T: 'static>(
         let instance = Instance::from_wasmtime(store.0, instance.instance);
         store
             .0
-            .component_resource_tables(effects, Some(instance))?
+            .component_resource_tables(perms, Some(instance))?
             .validate_scope_exit()?;
-        store.0.exit_guest_sync_call(effects)?;
+        store.0.exit_guest_sync_call(perms)?;
     }
     Ok(())
 }

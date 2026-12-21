@@ -15,8 +15,8 @@ use crate::runtime::vm::vmcontext::{
     VMTableDefinition, VMTableImport, VMTagDefinition, VMTagImport,
 };
 use crate::runtime::vm::{
-    CallKind, GcStore, HostResult, Imports, LibcallEffectsRef, ModuleRuntimeInfo, SendSyncPtr,
-    VMGcRef, VMGlobalKind, VMStore, VMStoreRawPtr, VmPtr, VmSafe, WasmFault,
+    CallKind, GcStore, HostResult, Imports, ModuleRuntimeInfo, SendSyncPtr, VMGcRef, VMGlobalKind,
+    VMStore, VMStoreRawPtr, VmDataPermissions, VmPtr, VmSafe, WasmFault,
     catch_unwind_and_record_trap,
 };
 use crate::store::{InstanceId, StoreId, StoreInstanceId, StoreOpaque, StoreResourceLimiter};
@@ -168,7 +168,7 @@ impl Instance {
     /// being allocated according to `req.runtime_info`. Additionally `memories`
     /// and `tables` must have been allocated for `req.store`.
     unsafe fn new(
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         req: InstanceAllocationRequest,
         memories: &mut TryPrimaryMap<DefinedMemoryIndex, (MemoryAllocationIndex, Memory)>,
         tables: &mut TryPrimaryMap<DefinedTableIndex, (TableAllocationIndex, Table)>,
@@ -224,7 +224,7 @@ impl Instance {
         // should be safe to initialize with the same values here.
         unsafe {
             ret.get_mut()
-                .initialize_vmctx(req.store, effects, req.imports);
+                .initialize_vmctx(req.store, perms, req.imports);
         }
 
         Ok(ret)
@@ -328,7 +328,7 @@ impl Instance {
     /// invoked.
     #[inline]
     pub(crate) unsafe fn enter_host_from_wasm<R>(
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         vmctx: NonNull<VMContext>,
         f: impl FnOnce(&mut dyn VMStore, InstanceId) -> R,
     ) -> R::Abi
@@ -352,7 +352,7 @@ impl Instance {
         // SAFETY: the safety requirement of `catch_unwind_and_record_trap` is
         // additionally a requirement of this function itself.
         unsafe {
-            catch_unwind_and_record_trap(store, effects, CallKind::Core, |store| f(store, instance))
+            catch_unwind_and_record_trap(store, perms, CallKind::Core, |store| f(store, instance))
         }
     }
 
@@ -561,25 +561,22 @@ impl Instance {
     #[cfg(target_has_atomic = "64")]
     pub fn epoch_ptr(
         self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> &mut Option<VmPtr<AtomicU64>> {
         let offset = self.offsets().ptr.vmctx().epoch_ptr();
-        unsafe { self.vmctx_plus_offset_mut(effects, offset) }
+        unsafe { self.vmctx_plus_offset_mut(perms, offset) }
     }
 
     /// Return a pointer to the collector-specific heap data.
-    pub fn gc_heap_data(
-        self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
-    ) -> &mut Option<VmPtr<u8>> {
+    pub fn gc_heap_data(self: Pin<&mut Self>, perms: VmDataPermissions) -> &mut Option<VmPtr<u8>> {
         let offset = self.offsets().ptr.vmctx().gc_heap_data();
-        unsafe { self.vmctx_plus_offset_mut(effects, offset) }
+        unsafe { self.vmctx_plus_offset_mut(perms, offset) }
     }
 
     pub(crate) unsafe fn set_store(
         mut self: Pin<&mut Self>,
         store: &StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) {
         // FIXME: should be more targeted ideally with the `unsafe` than just
         // throwing this entire function in a large `unsafe` block.
@@ -589,29 +586,29 @@ impl Instance {
                 .write(Some(store.vm_store_context_ptr().into()));
             #[cfg(target_has_atomic = "64")]
             {
-                *self.as_mut().epoch_ptr(effects) =
+                *self.as_mut().epoch_ptr(perms) =
                     Some(NonNull::from(store.engine().epoch_counter()).into());
             }
 
             if self.env_module().needs_gc_heap {
                 self.as_mut()
-                    .set_gc_heap(effects, Some(store.unwrap_gc_store()));
+                    .set_gc_heap(perms, Some(store.unwrap_gc_store()));
             } else {
-                self.as_mut().set_gc_heap(effects, None);
+                self.as_mut().set_gc_heap(perms, None);
             }
         }
     }
 
     unsafe fn set_gc_heap(
         self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         gc_store: Option<&GcStore>,
     ) {
         if let Some(gc_store) = gc_store {
-            *self.gc_heap_data(effects) =
+            *self.gc_heap_data(perms) =
                 Some(unsafe { gc_store.gc_heap.get().vmctx_gc_heap_data().into() });
         } else {
-            *self.gc_heap_data(effects) = None;
+            *self.gc_heap_data(perms) = None;
         }
     }
 
@@ -805,7 +802,7 @@ impl Instance {
     /// successful.
     pub(crate) async fn memory_grow(
         mut self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         idx: DefinedMemoryIndex,
         delta: u64,
@@ -815,7 +812,7 @@ impl Instance {
         // SAFETY: this is the safe wrapper around `Memory::grow` because it
         // automatically updates the `VMMemoryDefinition` in this instance after
         // a growth operation below.
-        let result = unsafe { memory.grow(effects, delta, limiter).await };
+        let result = unsafe { memory.grow(perms, delta, limiter).await };
 
         // Update the state used by a non-shared Wasm memory in case the base
         // pointer and/or the length changed.
@@ -863,7 +860,7 @@ impl Instance {
     /// elements with an appropriately typed value.
     pub(crate) unsafe fn defined_table_grow_unchecked(
         mut self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         table_index: DefinedTableIndex,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         new_size: usize,
@@ -872,7 +869,7 @@ impl Instance {
         // SAFETY: updating the `VMContext` table pointers and such is done
         // below, and the responsibility of filling in the new table elements
         // is forwarded to the caller.
-        let result = unsafe { table.grow_unchecked(effects, limiter, new_size)? };
+        let result = unsafe { table.grow_unchecked(perms, limiter, new_size)? };
         let element = table.vmtable();
         self.set_table(table_index, element);
         Ok(result)
@@ -1238,7 +1235,7 @@ impl Instance {
     unsafe fn initialize_vmctx(
         self: Pin<&mut Self>,
         store: &StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         imports: Imports,
     ) {
         let (module, mut instance) = self.module_and_self();
@@ -1254,7 +1251,7 @@ impl Instance {
 
         // SAFETY: it's up to the caller to provide a valid store pointer here.
         unsafe {
-            instance.as_mut().set_store(store, effects);
+            instance.as_mut().set_store(store, perms);
         }
 
         // Initialize shared types
@@ -1872,10 +1869,10 @@ pub unsafe trait InstanceLayout {
     /// See the safety documentation of `vmctx_plus_offset_raw`.
     unsafe fn vmctx_plus_offset_mut<T: VmSafe>(
         self: Pin<&mut Self>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         offset: impl Into<u32>,
     ) -> &mut T {
-        libcall_effects::deny(effects, "writing a vmctx field");
+        libcall_effects::deny(perms, "writing a vmctx field");
         // SAFETY: this method has the same safety requirements as
         // `vmctx_plus_offset_raw`.
         unsafe { self.vmctx_plus_offset_raw(offset).as_mut() }

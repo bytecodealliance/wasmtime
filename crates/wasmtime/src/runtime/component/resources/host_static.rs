@@ -14,7 +14,7 @@ use crate::component::matching::InstanceType;
 use crate::component::resources::host::{HostResource, HostResourceType};
 use crate::component::{ComponentType, Lift, Lower, ResourceAny, ResourceType};
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use core::fmt;
 use core::mem::MaybeUninit;
 use wasmtime_environ::component::{CanonicalAbiInfo, InterfaceType};
@@ -209,28 +209,28 @@ where
     /// This function will panic if `resource` does not belong to the `store`
     /// specified.
     pub fn try_from_resource_any(resource: ResourceAny, store: impl AsContextMut) -> Result<Self> {
-        Self::try_from_resource_any_(resource, store, LibcallEffectsRef::ALL)
+        Self::try_from_resource_any_(resource, store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn try_from_resource_any_(
         resource: ResourceAny,
         store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<Self> {
-        Ok(Resource(resource.try_into_host_resource(store, effects)?))
+        Ok(Resource(resource.try_into_host_resource(store, perms)?))
     }
 
     /// See [`ResourceAny::try_from_resource`]
     pub fn try_into_resource_any(self, store: impl AsContextMut) -> Result<ResourceAny> {
-        self.try_into_resource_any_(store, LibcallEffectsRef::ALL)
+        self.try_into_resource_any_(store, VmDataPermissions::ALL)
     }
 
     pub(crate) fn try_into_resource_any_(
         self,
         store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<ResourceAny> {
-        self.0.try_into_resource_any(store, effects)
+        self.0.try_into_resource_any(store, perms)
     }
 }
 

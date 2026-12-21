@@ -1,7 +1,7 @@
 //! Exception-throw logic for Wasm exceptions.
 
 use super::VMContext;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{
     store::{InstanceId, StoreOpaque},
     vm::Instance,
@@ -18,7 +18,7 @@ use wasmtime_unwinder::{ExceptionTable, Frame, Handler};
 /// must have a zeroed exit FP if no Wasm is on the stack.
 pub unsafe fn compute_handler(
     store: &mut StoreOpaque,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     throwing_tag_instance_id: InstanceId,
     throwing_tag_defined_tag_index: DefinedTagIndex,
 ) -> Option<Handler> {
@@ -29,9 +29,9 @@ pub unsafe fn compute_handler(
     // Get the state needed for a stack walk.
     let (exit_pc, exit_fp, entry_fp) = unsafe {
         (
-            store.vm_store_context().last_wasm_exit_pc.get(effects),
-            store.vm_store_context().last_wasm_exit_fp(effects),
-            store.vm_store_context().last_wasm_entry_fp.get(effects),
+            store.vm_store_context().last_wasm_exit_pc.get(perms),
+            store.vm_store_context().last_wasm_exit_fp(perms),
+            store.vm_store_context().last_wasm_entry_fp.get(perms),
         )
     };
 

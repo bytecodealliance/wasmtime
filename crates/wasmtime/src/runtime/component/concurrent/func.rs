@@ -2,8 +2,8 @@ use crate::component::concurrent::{self, PreparedCall, TaskGroupId, TaskId};
 use crate::component::func::LowerContext;
 use crate::component::{AsAccessor, ComponentNamedList, Func, Lift, Lower, TypedFunc, Val};
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
 use crate::runtime::vm::SendSyncPtr;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{AsContextMut, StoreContextMut, ValRaw};
 use core::marker;
 use core::mem::MaybeUninit;
@@ -117,20 +117,20 @@ impl Func {
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
-        self.call_concurrent_(accessor, LibcallEffectsRef::ALL, params, results)
+        self.call_concurrent_(accessor, VmDataPermissions::ALL, params, results)
             .await
     }
 
     pub(crate) async fn call_concurrent_(
         self,
         accessor: impl AsAccessor<Data: Send>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
         let accessor = accessor.as_accessor();
         let call =
-            accessor.with(|store| self.start_call_concurrent_(store, effects, params, results))?;
+            accessor.with(|store| self.start_call_concurrent_(store, perms, params, results))?;
         self.finish_call_concurrent(accessor, call).await
     }
 
@@ -146,17 +146,17 @@ impl Func {
         params: &'a [Val],
         results: &'a mut [Val],
     ) -> Result<FuncCallConcurrent<'a, T>> {
-        self.start_call_concurrent_(store, LibcallEffectsRef::ALL, params, results)
+        self.start_call_concurrent_(store, VmDataPermissions::ALL, params, results)
     }
 
     pub(crate) fn start_call_concurrent_<'a, T: Send + 'static>(
         self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &'a [Val],
         results: &'a mut [Val],
     ) -> Result<FuncCallConcurrent<'a, T>> {
-        let result = self.do_start_call_concurrent(&mut store, effects, params, results);
+        let result = self.do_start_call_concurrent(&mut store, perms, params, results);
 
         if result.is_err() {
             store.as_context_mut().0.set_trapped();
@@ -168,14 +168,13 @@ impl Func {
     fn do_start_call_concurrent<'a, T: Send + 'static>(
         self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &'a [Val],
         results: &'a mut [Val],
     ) -> Result<FuncCallConcurrent<'a, T>> {
         self.check_params_results(store.as_context_mut(), params, results)?;
-        let prepared =
-            self.prepare_call_dynamic(store.as_context_mut(), effects, params.to_vec())?;
-        let call = concurrent::StagedCall::new(store.as_context_mut(), effects, prepared)?;
+        let prepared = self.prepare_call_dynamic(store.as_context_mut(), perms, params.to_vec())?;
+        let call = concurrent::StagedCall::new(store.as_context_mut(), perms, prepared)?;
         Ok(FuncCallConcurrent {
             call,
             results,
@@ -207,7 +206,7 @@ impl Func {
     fn prepare_call_dynamic<'a, T: Send + 'static>(
         self,
         mut store: StoreContextMut<'a, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Vec<Val>,
     ) -> Result<PreparedCall<Vec<Val>>> {
         let store = store.as_context_mut();
@@ -217,11 +216,11 @@ impl Func {
 
         concurrent::prepare_call(
             store,
-            effects,
+            perms,
             self,
             MAX_FLAT_PARAMS,
             move |store, params_out| {
-                Func::with_lower_context(instance, store, effects, options, ty, |cx, ty| {
+                Func::with_lower_context(instance, store, perms, options, ty, |cx, ty| {
                     Self::lower_args(cx, &params, ty, params_out)
                 })
             },
@@ -232,7 +231,7 @@ impl Func {
                     MAX_FLAT_RESULTS
                 };
                 let results =
-                    Func::with_lift_context(instance, store, effects, options, ty, |cx, ty| {
+                    Func::with_lift_context(instance, store, perms, options, ty, |cx, ty| {
                         Self::lift_results(cx, ty, results, max_flat)?.collect::<Result<Vec<_>>>()
                     })?;
                 Ok(Box::new(results))
@@ -256,7 +255,7 @@ where
     pub(crate) async fn call_async_concurrent(
         &self,
         mut store: impl AsContextMut<Data: Send>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Params,
     ) -> Result<Return>
     where
@@ -264,9 +263,9 @@ where
     {
         let mut store = store.as_context_mut();
         // See `Func::call_async` for why this is checked up front.
-        store.0.check_event_loop_not_running(effects)?;
+        store.0.check_event_loop_not_running(perms)?;
         let ptr = SendSyncPtr::from(NonNull::from(&params).cast::<u8>());
-        let prepared = self.prepare_call(store.as_context_mut(), effects, move |cx, ty, dst| {
+        let prepared = self.prepare_call(store.as_context_mut(), perms, move |cx, ty, dst| {
             // SAFETY: The goal here is to get `Params`, a non-`'static`
             // value, to live long enough to the lowering of the
             // parameters. We're guaranteed that `Params` lives in the
@@ -291,14 +290,14 @@ where
 
         struct SignalOnDrop<'a, T: 'static> {
             store: StoreContextMut<'a, T>,
-            effects: LibcallEffectsRef,
+            perms: VmDataPermissions,
             task: TaskId,
         }
 
         impl<'a, T> Drop for SignalOnDrop<'a, T> {
             fn drop(&mut self) {
                 self.task
-                    .host_future_dropped(self.store.0, self.effects)
+                    .host_future_dropped(self.store.0, self.perms)
                     .unwrap();
             }
         }
@@ -306,20 +305,15 @@ where
         // This will increment the task's refcount, and the
         // `TaskId::host_future_dropped` function called from
         // `SignalOnDrop::drop` wiil decrement it.
-        let task = prepared.acquire_task_id(store.0, effects)?;
+        let task = prepared.acquire_task_id(store.0, perms)?;
 
-        let mut wrapper = SignalOnDrop {
-            store,
-            effects,
-            task,
-        };
+        let mut wrapper = SignalOnDrop { store, perms, task };
 
-        let result =
-            concurrent::StagedCall::new(wrapper.store.as_context_mut(), effects, prepared)?;
+        let result = concurrent::StagedCall::new(wrapper.store.as_context_mut(), perms, prepared)?;
         wrapper
             .store
             .as_context_mut()
-            .run_concurrent_trap_on_idle(effects, async |_| result.await)
+            .run_concurrent_trap_on_idle(perms, async |_| result.await)
             .await?
     }
 
@@ -395,7 +389,7 @@ where
     {
         let call = accessor
             .as_accessor()
-            .with(|store| self.start_call_concurrent_(store, LibcallEffectsRef::ALL, params))?;
+            .with(|store| self.start_call_concurrent_(store, VmDataPermissions::ALL, params))?;
         self.finish_call_concurrent(accessor, call).await
     }
 
@@ -415,13 +409,13 @@ where
         Params: 'static,
         Return: 'static,
     {
-        self.start_call_concurrent_(store, LibcallEffectsRef::ALL, params)
+        self.start_call_concurrent_(store, VmDataPermissions::ALL, params)
     }
 
     pub(crate) fn start_call_concurrent_<T>(
         self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Params,
     ) -> Result<TypedFuncCallConcurrent<T, Params, Return>>
     where
@@ -429,7 +423,7 @@ where
         Params: 'static,
         Return: 'static,
     {
-        let effects = effects;
+        let perms = perms;
         let mut store = store.as_context_mut();
         let mut store = store.as_context_mut();
         ensure!(
@@ -437,10 +431,10 @@ where
             "cannot use `call_concurrent` Config::concurrency_support disabled",
         );
 
-        let prepared = self.prepare_call(store.as_context_mut(), effects, move |cx, ty, dst| {
+        let prepared = self.prepare_call(store.as_context_mut(), perms, move |cx, ty, dst| {
             Self::lower_args(cx, ty, dst, &params)
         })?;
-        let call = concurrent::StagedCall::new(store, effects, prepared)?;
+        let call = concurrent::StagedCall::new(store, perms, prepared)?;
         Ok(TypedFuncCallConcurrent {
             call,
             _marker: marker::PhantomData,
@@ -472,7 +466,7 @@ where
     fn prepare_call<T>(
         self,
         store: StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         lower: impl FnOnce(
             &mut LowerContext<T>,
             InterfaceType,
@@ -503,17 +497,17 @@ where
 
         concurrent::prepare_call(
             store,
-            effects,
+            perms,
             *self.func(),
             param_count,
             move |store, params_out| {
-                Func::with_lower_context(instance, store, effects, options, ty, |cx, ty| {
+                Func::with_lower_context(instance, store, perms, options, ty, |cx, ty| {
                     lower(cx, ty, params_out)
                 })
             },
             move |store, results| {
                 let result = if Return::flatten_count() <= max_results {
-                    Func::with_lift_context(instance, store, effects, options, ty, |cx, ty| {
+                    Func::with_lift_context(instance, store, perms, options, ty, |cx, ty| {
                         // SAFETY: Per the safety requirements documented for the
                         // `ComponentType` trait, `Return::Lower` must be
                         // compatible at the binary level with a `[ValRaw; N]`,
@@ -535,7 +529,7 @@ where
                         Self::lift_stack_result(cx, ty, results)
                     })?
                 } else {
-                    Func::with_lift_context(instance, store, effects, options, ty, |cx, ty| {
+                    Func::with_lift_context(instance, store, perms, options, ty, |cx, ty| {
                         Self::lift_heap_result(cx, ty, &results[0])
                     })?
                 };

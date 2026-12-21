@@ -4,7 +4,7 @@ use super::store::AsStoreOpaque;
 use crate::code::StoreCode;
 use crate::module::RegisterBreakpointState;
 use crate::runtime::epoch_state::EpochStateHandle;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::WasmState;
 use crate::sync::RwLock;
 use crate::vm::{Activation, Backtrace};
@@ -49,7 +49,7 @@ impl<T> Store<T> {
     /// for the engine containing this store.
     pub fn debug_exit_frames(&mut self) -> impl Iterator<Item = FrameHandle> {
         self.as_store_opaque()
-            .debug_exit_frames(LibcallEffectsRef::ALL)
+            .debug_exit_frames(VmDataPermissions::ALL)
     }
 
     /// Edit this store's breakpoints, single-stepping, or
@@ -99,7 +99,7 @@ impl<'a, T> StoreContextMut<'a, T> {
     pub fn debug_exit_frames(&mut self) -> impl Iterator<Item = FrameHandle> {
         self.0
             .as_store_opaque()
-            .debug_exit_frames(LibcallEffectsRef::ALL)
+            .debug_exit_frames(VmDataPermissions::ALL)
     }
 
     /// Edit this store's breakpoints, single-stepping, or
@@ -139,7 +139,7 @@ impl<'a, T> Caller<'a, T> {
         self.store
             .0
             .as_store_opaque()
-            .debug_exit_frames(LibcallEffectsRef::ALL)
+            .debug_exit_frames(VmDataPermissions::ALL)
     }
 
     /// Edit this store's breakpoints, single-stepping, or
@@ -202,12 +202,9 @@ impl StoreOpaque {
         }
     }
 
-    fn debug_exit_frames(
-        &mut self,
-        effects: LibcallEffectsRef,
-    ) -> impl Iterator<Item = FrameHandle> {
+    fn debug_exit_frames(&mut self, perms: VmDataPermissions) -> impl Iterator<Item = FrameHandle> {
         let activations = if self.engine().tunables().debug_guest {
-            Backtrace::activations(self, effects)
+            Backtrace::activations(self, perms)
         } else {
             vec![]
         };

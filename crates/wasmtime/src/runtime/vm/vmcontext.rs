@@ -6,7 +6,7 @@ mod vm_host_func_context;
 pub use self::vm_host_func_context::VMArrayCallHostFuncContext;
 use crate::prelude::*;
 use crate::runtime::vm::libcall_effects::{
-    Checked, CheckedAggregate, CheckedFieldName, LibcallEffectsRef,
+    Checked, CheckedAggregate, CheckedFieldName, VmDataPermissions,
 };
 use crate::runtime::vm::{InterpreterRef, VMGcRef, VmPtr, VmSafe, f32x4, f64x2, i8x16};
 use crate::store::StoreOpaque;
@@ -1117,8 +1117,8 @@ impl VMStoreContext {
     /// This function requires that the `last_wasm_exit_trampoline_fp`
     /// field either points to an active trampoline frame or is a null
     /// pointer.
-    pub(crate) unsafe fn last_wasm_exit_fp(&self, effects: LibcallEffectsRef) -> usize {
-        let trampoline_fp = self.last_wasm_exit_trampoline_fp.get(effects);
+    pub(crate) unsafe fn last_wasm_exit_fp(&self, perms: VmDataPermissions) -> usize {
+        let trampoline_fp = self.last_wasm_exit_trampoline_fp.get(perms);
         // SAFETY: the helper function's safety condition is the same as ours.
         unsafe { Self::wasm_exit_fp_from_trampoline_fp(trampoline_fp) }
     }
@@ -1163,33 +1163,33 @@ unsafe impl VmSafe for VMStoreContext {}
 
 impl VMStoreContext {
     /// Create a store's `VMStoreContext`.
-    pub fn new(effects: LibcallEffectsRef) -> VMStoreContext {
+    pub fn new(perms: VmDataPermissions) -> VMStoreContext {
         VMStoreContext {
-            fuel_consumed: Checked::new(effects, 0),
-            epoch_deadline: Checked::new(effects, 0),
-            stack_limit: Checked::new(effects, usize::MAX),
+            fuel_consumed: Checked::new(perms, 0),
+            epoch_deadline: Checked::new(perms, 0),
+            stack_limit: Checked::new(perms, usize::MAX),
             gc_heap: CheckedAggregate::new(
-                effects,
+                perms,
                 UnsafeCell::new(VMMemoryDefinition {
                     base: NonNull::dangling().into(),
                     current_length: AtomicUsize::new(0),
                 }),
             ),
-            last_wasm_exit_trampoline_fp: Checked::new(effects, 0),
-            last_wasm_exit_pc: Checked::new(effects, 0),
-            last_wasm_entry_fp: Checked::new(effects, 0),
-            last_wasm_entry_sp: Checked::new(effects, 0),
-            last_wasm_entry_trap_handler: Checked::new(effects, 0),
-            stack_chain: Checked::new(effects, None),
-            async_guard_range: CheckedAggregate::new(effects, ptr::null_mut()..ptr::null_mut()),
-            store_data: Checked::new(effects, VmPtr::dangling()),
-            component_context: Checked::new(effects, [0; NUM_COMPONENT_CONTEXT_SLOTS]),
-            current_thread: Checked::new(effects, VMLazyThread::none()),
-            lazy_lenders: Checked::new(effects, VmPtr::dangling()),
-            lazy_lenders_len: Checked::new(effects, 0),
-            replay_control: Checked::new(effects, None),
-            activation_count: Checked::new(effects, 0),
-            recording: Checked::new(effects, 0),
+            last_wasm_exit_trampoline_fp: Checked::new(perms, 0),
+            last_wasm_exit_pc: Checked::new(perms, 0),
+            last_wasm_entry_fp: Checked::new(perms, 0),
+            last_wasm_entry_sp: Checked::new(perms, 0),
+            last_wasm_entry_trap_handler: Checked::new(perms, 0),
+            stack_chain: Checked::new(perms, None),
+            async_guard_range: CheckedAggregate::new(perms, ptr::null_mut()..ptr::null_mut()),
+            store_data: Checked::new(perms, VmPtr::dangling()),
+            component_context: Checked::new(perms, [0; NUM_COMPONENT_CONTEXT_SLOTS]),
+            current_thread: Checked::new(perms, VMLazyThread::none()),
+            lazy_lenders: Checked::new(perms, VmPtr::dangling()),
+            lazy_lenders_len: Checked::new(perms, 0),
+            replay_control: Checked::new(perms, None),
+            activation_count: Checked::new(perms, 0),
+            recording: Checked::new(perms, 0),
         }
     }
 }

@@ -61,7 +61,7 @@ use crate::hash_set::HashSet;
 #[cfg(feature = "gc")]
 use crate::module::ModuleRegistry;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::{Store, StoreId, StoreInner, StoreOpaque, StoreToken};
 #[cfg(feature = "gc")]
 use crate::vm::GcRootsList;
@@ -247,12 +247,12 @@ where
 
     /// Get mutable access to the store data.
     pub fn data_mut(&mut self) -> &mut T {
-        self.store.0.data_mut(LibcallEffectsRef::ALL)
+        self.store.0.data_mut(VmDataPermissions::ALL)
     }
 
     /// Get mutable access to the store data.
     pub fn get(&mut self) -> D::Data<'_> {
-        (self.get_data)(self.store.0.data_mut(LibcallEffectsRef::ALL))
+        (self.get_data)(self.store.0.data_mut(VmDataPermissions::ALL))
     }
 
     /// Spawn a background task.
@@ -268,7 +268,7 @@ where
         };
         self.store
             .as_context_mut()
-            .spawn_with_accessor(LibcallEffectsRef::ALL, accessor, task)
+            .spawn_with_accessor(VmDataPermissions::ALL, accessor, task)
     }
 
     /// Returns the getter this accessor is using to project from `T` into
@@ -542,7 +542,7 @@ where
         self.with(|mut access| {
             access
                 .as_context_mut()
-                .spawn_with_accessor(LibcallEffectsRef::ALL, accessor, task)
+                .spawn_with_accessor(VmDataPermissions::ALL, accessor, task)
         })
     }
 
@@ -843,9 +843,9 @@ impl GuestCall {
     /// - the call is for a not-yet started task and the (sub-)component
     ///   instance to be called has backpressure enabled _or_ there are pending
     ///   tasks waiting in front of this task
-    fn is_ready(&self, store: &mut StoreOpaque, effects: LibcallEffectsRef) -> Result<bool> {
+    fn is_ready(&self, store: &mut StoreOpaque, perms: VmDataPermissions) -> Result<bool> {
         let task = store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(self.thread.task)?;
         let async_typed = task.async_typed;
         let async_lifted = task.async_lifted;
@@ -936,14 +936,14 @@ enum WorkItem {
 /// after all fallible destination checks have completed.
 struct ResumingFiber<'a> {
     store: &'a mut StoreOpaque,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     fiber: Option<StoreFiber<'static>>,
 }
 
 impl Drop for ResumingFiber<'_> {
     fn drop(&mut self) {
         if let Some(mut fiber) = self.fiber.take() {
-            fiber.dispose(self.store, self.effects);
+            fiber.dispose(self.store, self.perms);
         }
     }
 }
@@ -992,7 +992,7 @@ pub(crate) enum WaitResult {
 /// lowering the result to the guest's stack and linear memory.
 pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
     store: &mut dyn VMStore,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     host_task: EnteredHostTask,
     future: impl Future<Output = Result<R>> + Send + 'static,
 ) -> Result<R> {
@@ -1023,16 +1023,16 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
         // then use `GuestThread::sync_call_set` to wait for the task to
         // complete, suspending the current fiber until it does so.
         Poll::Pending => {
-            let Some(task) = store.materialize_host_task_id(effects)? else {
+            let Some(task) = store.materialize_host_task_id(perms)? else {
                 bail_bug!("current thread is not a host thread")
             };
 
             // Wrap the future in a closure which will stash its result in the
             // host task and resume this fiber when it completes.
             let future = Box::pin(async move {
-                let result = run_with_host_task_set(effects, task, future).await??;
+                let result = run_with_host_task_set(perms, task, future).await??;
                 tls::get(move |store| {
-                    let state = store.concurrent_state_mut(effects)?;
+                    let state = store.concurrent_state_mut(perms)?;
                     let host_state = &mut state.get_mut(task)?.state;
                     assert!(matches!(host_state, HostTaskState::CalleeStarted));
                     *host_state = HostTaskState::CalleeFinished(Box::new(result));
@@ -1049,19 +1049,19 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
             }) as HostTaskFuture;
 
             let caller_instance = store
-                .concurrent_state_mut(effects)?
+                .concurrent_state_mut(perms)?
                 .get_mut(caller.task)?
                 .instance;
-            store.switch_or_trap_if_may_not_suspend(effects, caller_instance)?;
+            store.switch_or_trap_if_may_not_suspend(perms, caller_instance)?;
 
-            let state = store.concurrent_state_mut(effects)?;
+            let state = store.concurrent_state_mut(perms)?;
             state.push_future(Some(task), future);
 
             let set = state.get_mut(caller.thread)?.sync_call_set;
             Waitable::Host(task).join(state, Some(set))?;
 
             store.suspend(
-                effects,
+                perms,
                 SuspendReason::Waiting {
                     set,
                     thread: caller,
@@ -1071,13 +1071,13 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
             // Remove the `task` from the `sync_call_set` to ensure that when
             // this function returns and the task is deleted that there are no
             // more lingering references to this host task.
-            Waitable::Host(task).join(store.concurrent_state_mut(effects)?, None)?;
+            Waitable::Host(task).join(store.concurrent_state_mut(perms)?, None)?;
             task
         }
     };
 
     // Retrieve and return the result.
-    let host_state = &mut store.concurrent_state_mut(effects)?.get_mut(task)?.state;
+    let host_state = &mut store.concurrent_state_mut(perms)?.get_mut(task)?.state;
     match mem::replace(host_state, HostTaskState::CalleeDone { cancelled: false }) {
         HostTaskState::CalleeFinished(result) => Ok(match result.downcast() {
             Ok(result) => *result,
@@ -1090,7 +1090,7 @@ pub(crate) fn poll_and_block<R: Send + Sync + 'static>(
 /// Execute the specified guest call.
 fn handle_guest_call(
     store: &mut dyn VMStore,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     call: GuestCall,
 ) -> Result<()> {
     match call.kind {
@@ -1099,12 +1099,12 @@ fn handle_guest_call(
             // `Instance::wait_with_callback`, ends here.
             if let Some(set) = set {
                 store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(set)?
                     .stop_waiting()?;
             }
             let (event, waitable) =
-                match instance.get_event(store, effects, call.thread.task, set, true)? {
+                match instance.get_event(store, perms, call.thread.task, set, true)? {
                     Some(pair) => pair,
                     None => match set {
                         // The event which woke this thread up was taken by another
@@ -1118,7 +1118,7 @@ fn handle_guest_call(
                             );
                             return instance.wait_with_callback(
                                 &mut **store,
-                                effects,
+                                perms,
                                 call.thread,
                                 set,
                             );
@@ -1130,7 +1130,7 @@ fn handle_guest_call(
                         None => (Event::None, None),
                     },
                 };
-            let state = store.concurrent_state_mut(effects)?;
+            let state = store.concurrent_state_mut(perms)?;
             // If this thread was woken up by an event in `set` but is instead
             // receiving its own task's event (e.g. a cancellation), then the
             // set's event is left for another thread waiting on it, so wake
@@ -1152,10 +1152,10 @@ fn handle_guest_call(
 
             instance.handle_callback_code(
                 store,
-                effects,
+                perms,
                 call.thread,
                 runtime_instance,
-                |store| invoke_callback(store, effects, call.thread.task, event, handle),
+                |store| invoke_callback(store, perms, call.thread.task, event, handle),
             )?;
         }
         GuestCallKind::StartImplicit { closure, .. } => {
@@ -1173,13 +1173,13 @@ fn handle_guest_call(
 /// `handle`, returning the callback code it produces.
 fn invoke_callback(
     store: &mut dyn VMStore,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     task: TableId<GuestTask>,
     event: Event,
     handle: u32,
 ) -> Result<u32> {
     let Some(callback) = store
-        .concurrent_state_mut(effects)?
+        .concurrent_state_mut(perms)?
         .get_mut(task)?
         .callback
         .take()
@@ -1189,7 +1189,7 @@ fn invoke_callback(
 
     let code = callback(store, event, handle)?;
 
-    store.concurrent_state_mut(effects)?.get_mut(task)?.callback = Some(callback);
+    store.concurrent_state_mut(perms)?.get_mut(task)?.callback = Some(callback);
 
     Ok(code)
 }
@@ -1205,20 +1205,20 @@ impl<T> Store<T> {
             "cannot use `run_concurrent` when Config::concurrency_support disabled",
         );
         self.as_context_mut()
-            .run_concurrent_(LibcallEffectsRef::ALL, fun)
+            .run_concurrent_(VmDataPermissions::ALL, fun)
             .await
     }
 
     #[doc(hidden)]
     pub fn assert_concurrent_state_empty(&mut self) {
         self.as_context_mut()
-            .assert_concurrent_state_empty_(LibcallEffectsRef::ALL);
+            .assert_concurrent_state_empty_(VmDataPermissions::ALL);
     }
 
     #[doc(hidden)]
     pub fn concurrent_state_table_size(&mut self) -> usize {
         self.as_context_mut()
-            .concurrent_state_table_size_(LibcallEffectsRef::ALL)
+            .concurrent_state_table_size_(VmDataPermissions::ALL)
     }
 
     #[doc(hidden)]
@@ -1235,7 +1235,7 @@ impl<T> Store<T> {
     where
         T: 'static,
     {
-        self.as_context_mut().spawn_(LibcallEffectsRef::ALL, task)
+        self.as_context_mut().spawn_(VmDataPermissions::ALL, task)
     }
 }
 
@@ -1252,16 +1252,16 @@ impl<T> StoreContextMut<'_, T> {
     /// Only intended for use in Wasmtime's own testing.
     #[doc(hidden)]
     pub fn assert_concurrent_state_empty(self) {
-        self.assert_concurrent_state_empty_(LibcallEffectsRef::ALL)
+        self.assert_concurrent_state_empty_(VmDataPermissions::ALL)
     }
 
-    pub(crate) fn assert_concurrent_state_empty_(self, effects: LibcallEffectsRef) {
+    pub(crate) fn assert_concurrent_state_empty_(self, perms: VmDataPermissions) {
         let store = self.0;
         store
             .store_data_mut()
             .components
-            .assert_instance_states_empty(effects);
-        let state = store.concurrent_state_mut(effects).unwrap();
+            .assert_instance_states_empty(perms);
+        let state = store.concurrent_state_mut(perms).unwrap();
         assert!(
             state.table.get_mut().is_empty(),
             "non-empty table: {:?}",
@@ -1284,12 +1284,12 @@ impl<T> StoreContextMut<'_, T> {
     /// Only intended for use in Wasmtime's own testing.
     #[doc(hidden)]
     pub fn concurrent_state_table_size(&mut self) -> usize {
-        self.concurrent_state_table_size_(LibcallEffectsRef::ALL)
+        self.concurrent_state_table_size_(VmDataPermissions::ALL)
     }
 
-    pub(crate) fn concurrent_state_table_size_(&mut self, effects: LibcallEffectsRef) -> usize {
+    pub(crate) fn concurrent_state_table_size_(&mut self, perms: VmDataPermissions) -> usize {
         self.0
-            .concurrent_state_mut(effects)
+            .concurrent_state_mut(perms)
             .unwrap()
             .table
             .get_mut()
@@ -1323,26 +1323,26 @@ impl<T> StoreContextMut<'_, T> {
     where
         T: 'static,
     {
-        self.spawn_(LibcallEffectsRef::ALL, task)
+        self.spawn_(VmDataPermissions::ALL, task)
     }
 
     pub(crate) fn spawn_(
         mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         task: impl for<'fut> AccessorTask<'fut, T>,
     ) -> Result<JoinHandle>
     where
         T: 'static,
     {
         let accessor = Accessor::new(StoreToken::new(self.as_context_mut()));
-        self.spawn_with_accessor(effects, accessor, task)
+        self.spawn_with_accessor(perms, accessor, task)
     }
 
     /// Internal implementation of `spawn` functions where a `store` is
     /// available along with an `Accessor`.
     fn spawn_with_accessor<D>(
         self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         accessor: Accessor<T, D>,
         task: impl for<'fut> AccessorTask<'fut, T, D>,
     ) -> Result<JoinHandle>
@@ -1354,7 +1354,7 @@ impl<T> StoreContextMut<'_, T> {
         // hook calls to poll and possibly spawn more background tasks on each
         // iteration.
         let (handle, future) = JoinHandle::run(async move { task.run(&accessor).await });
-        self.0.concurrent_state_mut(effects)?.push_future(
+        self.0.concurrent_state_mut(perms)?.push_future(
             None,
             Box::pin(async move { future.await.unwrap_or(Ok(())) }),
         );
@@ -1448,12 +1448,12 @@ impl<T> StoreContextMut<'_, T> {
     where
         T: Send + 'static,
     {
-        self.run_concurrent_(LibcallEffectsRef::ALL, fun).await
+        self.run_concurrent_(VmDataPermissions::ALL, fun).await
     }
 
     pub(crate) async fn run_concurrent_<R>(
         self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         fun: impl AsyncFnOnce(&Accessor<T>) -> R,
     ) -> Result<R>
     where
@@ -1463,39 +1463,39 @@ impl<T> StoreContextMut<'_, T> {
             self.0.concurrency_support(),
             "cannot use `run_concurrent` when Config::concurrency_support disabled",
         );
-        self.do_run_concurrent(effects, fun, false).await
+        self.do_run_concurrent(perms, fun, false).await
     }
 
     pub(super) async fn run_concurrent_trap_on_idle<R>(
         self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         fun: impl AsyncFnOnce(&Accessor<T>) -> R,
     ) -> Result<R> {
-        self.do_run_concurrent(effects, fun, true).await
+        self.do_run_concurrent(perms, fun, true).await
     }
 
     async fn do_run_concurrent<R>(
         mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         fun: impl AsyncFnOnce(&Accessor<T>) -> R,
         trap_on_idle: bool,
     ) -> Result<R> {
         debug_assert!(self.0.concurrency_support());
-        self.0.check_event_loop_not_running(effects)?;
+        self.0.check_event_loop_not_running(perms)?;
 
         // Deferred host tasks are generally not expected when running an event
         // loop itself. This only happens in odd situations like manually
         // calling `poll` in a sync host function, but nevertheless just put
         // things into a defined state for the event loop itself.
         self.0
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .materialize_host_task()?;
 
         let token = StoreToken::new(self.as_context_mut());
 
         struct Dropper<'a, T: 'static, V> {
             store: StoreContextMut<'a, T>,
-            effects: LibcallEffectsRef,
+            perms: VmDataPermissions,
             value: ManuallyDrop<V>,
         }
 
@@ -1503,7 +1503,7 @@ impl<T> StoreContextMut<'_, T> {
             fn drop(&mut self) {
                 self.store
                     .0
-                    .concurrent_state_mut_already_forced_current_thread(self.effects)
+                    .concurrent_state_mut_already_forced_current_thread(self.perms)
                     .event_loop_running = false;
 
                 tls::set(self.store.0, || {
@@ -1518,11 +1518,11 @@ impl<T> StoreContextMut<'_, T> {
 
         let accessor = &Accessor::new(token);
         self.0
-            .concurrent_state_mut_already_forced_current_thread(effects)
+            .concurrent_state_mut_already_forced_current_thread(perms)
             .event_loop_running = true;
         let dropper = &mut Dropper {
             store: self,
-            effects,
+            perms,
             value: ManuallyDrop::new(fun(accessor)),
         };
         // SAFETY: We never move `dropper` nor its `value` field.
@@ -1531,7 +1531,7 @@ impl<T> StoreContextMut<'_, T> {
         let result = dropper
             .store
             .as_context_mut()
-            .poll_until(effects, future, trap_on_idle)
+            .poll_until(perms, future, trap_on_idle)
             .await;
 
         if result.is_err() {
@@ -1548,13 +1548,13 @@ impl<T> StoreContextMut<'_, T> {
     /// progress.
     async fn poll_until<R>(
         mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         mut future: Pin<&mut impl Future<Output = R>>,
         trap_on_idle: bool,
     ) -> Result<R> {
         struct Reset<'a, T: 'static> {
             store: StoreContextMut<'a, T>,
-            effects: LibcallEffectsRef,
+            perms: VmDataPermissions,
             futures: Option<FuturesUnordered<HostTaskFuture>>,
         }
 
@@ -1564,7 +1564,7 @@ impl<T> StoreContextMut<'_, T> {
                     *self
                         .store
                         .0
-                        .concurrent_state_mut_already_forced_current_thread(self.effects)
+                        .concurrent_state_mut_already_forced_current_thread(self.perms)
                         .futures
                         .get_mut() = Some(futures);
                 }
@@ -1581,15 +1581,10 @@ impl<T> StoreContextMut<'_, T> {
             // Take `ConcurrentState::futures` out of the store so we can poll
             // it while also safely giving any of the futures inside access to
             // `self`.
-            let futures = self
-                .0
-                .concurrent_state_mut(effects)?
-                .futures
-                .get_mut()
-                .take();
+            let futures = self.0.concurrent_state_mut(perms)?.futures.get_mut().take();
             let mut reset = Reset {
                 store: self.as_context_mut(),
-                effects,
+                perms,
                 futures,
             };
             let mut next = match reset.futures.as_mut() {
@@ -1643,7 +1638,7 @@ impl<T> StoreContextMut<'_, T> {
                 // - `low_priority`: Work items such as resuming a fiber after
                 // it yields, in which case the point is to let other items run
                 // first.
-                let state = reset.store.0.concurrent_state_mut(effects)?;
+                let state = reset.store.0.concurrent_state_mut(perms)?;
                 let mut ready = state.switch_item.take();
                 let mut low_priority = false;
                 if ready.is_none() {
@@ -1700,7 +1695,7 @@ impl<T> StoreContextMut<'_, T> {
                                 // If there are any tasks belonging to
                                 // an instance which may not suspend, trap with
                                 // `CannotBlockSyncTask`:
-                                Poll::Ready(Err(if reset.store.0.any_may_not_suspend(effects)? {
+                                Poll::Ready(Err(if reset.store.0.any_may_not_suspend(perms)? {
                                     Trap::CannotBlockSyncTask.into()
                                 } else {
                                     // Otherwise, trap with `AsyncDeadlock`:
@@ -1768,23 +1763,17 @@ impl<T> StoreContextMut<'_, T> {
                     if low_priority {
                         if let Some(item) = ready.take() {
                             self.0
-                                .concurrent_state_mut(effects)?
+                                .concurrent_state_mut(perms)?
                                 .low_priority
                                 .push_back(item);
                         }
                         self.0.yield_now().await;
                         turns_without_yield = 0;
-                        ready = self
-                            .0
-                            .concurrent_state_mut(effects)?
-                            .low_priority
-                            .pop_back();
+                        ready = self.0.concurrent_state_mut(perms)?.low_priority.pop_back();
                     }
 
                     if let Some(item) = ready {
-                        self.as_context_mut()
-                            .handle_work_item(effects, item)
-                            .await?;
+                        self.as_context_mut().handle_work_item(perms, item).await?;
                     }
 
                     turns_without_yield += 1;
@@ -1800,7 +1789,7 @@ impl<T> StoreContextMut<'_, T> {
     /// Handle the specified work item, possibly resuming a fiber if applicable.
     fn handle_work_item(
         self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         item: WorkItem,
     ) -> impl Future<Output = Result<()>> {
         // Construct the guarded future before returning, even when the caller
@@ -1812,7 +1801,7 @@ impl<T> StoreContextMut<'_, T> {
                 thread,
                 fiber,
             } => {
-                let future = self.0.resume_fiber(effects, fiber);
+                let future = self.0.resume_fiber(perms, fiber);
                 log::trace!(
                     "handle work item ResumeFiber {{ instance: {instance:?}, thread: {thread:?} }}"
                 );
@@ -1825,7 +1814,7 @@ impl<T> StoreContextMut<'_, T> {
             match item {
                 WorkItem::PushFuture { future, .. } => {
                     self.0
-                        .concurrent_state_mut(effects)?
+                        .concurrent_state_mut(perms)?
                         .futures_mut()?
                         .push(future.into_inner());
                 }
@@ -1833,7 +1822,7 @@ impl<T> StoreContextMut<'_, T> {
                 WorkItem::ResumeThread { thread, .. } => {
                     let slot = &mut self
                         .0
-                        .concurrent_state_mut(effects)?
+                        .concurrent_state_mut(perms)?
                         .get_mut(thread.thread)?
                         .state;
                     if !matches!(slot, GuestThreadState::Ready { .. }) {
@@ -1844,32 +1833,32 @@ impl<T> StoreContextMut<'_, T> {
                     else {
                         unreachable!()
                     };
-                    self.0.resume_fiber(effects, fiber).await?;
+                    self.0.resume_fiber(perms, fiber).await?;
                 }
                 WorkItem::GuestCall { mut call, .. } => {
-                    if call.is_ready(self.0, effects)? {
+                    if call.is_ready(self.0, perms)? {
                         if let GuestCallKind::StartImplicit {
                             was_pending: true, ..
                         } = &call.kind
                         {
                             let instance = self
                                 .0
-                                .concurrent_state_mut(effects)?
+                                .concurrent_state_mut(perms)?
                                 .get_mut(call.thread.task)?
                                 .instance;
 
-                            self.0.decrement_pending_start_count(effects, instance, 1)?;
+                            self.0.decrement_pending_start_count(perms, instance, 1)?;
                         }
 
                         self.0
-                            .concurrent_state_mut(effects)?
+                            .concurrent_state_mut(perms)?
                             .get_mut(call.thread.thread)?
                             .wake_on_cancel = WakeOnCancel::None;
 
-                        self.run_on_worker(effects, WorkerItem::GuestCall(call))
+                        self.run_on_worker(perms, WorkerItem::GuestCall(call))
                             .await?;
                     } else {
-                        let state = self.0.concurrent_state_mut(effects)?;
+                        let state = self.0.concurrent_state_mut(perms)?;
                         let task = state.get_mut(call.thread.task)?;
                         if !task.starting_sent {
                             task.starting_sent = true;
@@ -1930,7 +1919,7 @@ impl<T> StoreContextMut<'_, T> {
                         //
                         // Note that `was_pending` is now set, so `is_ready`
                         // doesn't depend on `pending_start_count` here.
-                        let requeue = increment && call.is_ready(self.0, effects)?;
+                        let requeue = increment && call.is_ready(self.0, perms)?;
 
                         if increment {
                             self.0
@@ -1941,7 +1930,7 @@ impl<T> StoreContextMut<'_, T> {
 
                         if requeue {
                             self.0
-                                .concurrent_state_mut(effects)?
+                                .concurrent_state_mut(perms)?
                                 .push_high_priority(WorkItem::GuestCall { instance, call });
                         } else {
                             self.0
@@ -1953,8 +1942,7 @@ impl<T> StoreContextMut<'_, T> {
                     }
                 }
                 WorkItem::WorkerFunction(fun) => {
-                    self.run_on_worker(effects, WorkerItem::Function(fun))
-                        .await?;
+                    self.run_on_worker(perms, WorkerItem::Function(fun)).await?;
                 }
             }
 
@@ -1963,8 +1951,8 @@ impl<T> StoreContextMut<'_, T> {
     }
 
     /// Execute the specified guest call on a worker fiber.
-    async fn run_on_worker(self, effects: LibcallEffectsRef, item: WorkerItem) -> Result<()> {
-        let state = self.0.concurrent_state_mut(effects)?;
+    async fn run_on_worker(self, perms: VmDataPermissions, item: WorkerItem) -> Result<()> {
+        let state = self.0.concurrent_state_mut(perms)?;
         if state.worker_item.is_some() {
             bail_bug!("worker item already set when taking worker fiber");
         }
@@ -1992,16 +1980,16 @@ impl<T> StoreContextMut<'_, T> {
             unsafe {
                 fiber::make_fiber_unchecked(self.0, move |store| {
                     loop {
-                        let Some(item) = store.concurrent_state_mut(effects)?.worker_item.take()
+                        let Some(item) = store.concurrent_state_mut(perms)?.worker_item.take()
                         else {
                             bail_bug!("worker_item not present when resuming fiber")
                         };
                         match item {
-                            WorkerItem::GuestCall(call) => handle_guest_call(store, effects, call)?,
+                            WorkerItem::GuestCall(call) => handle_guest_call(store, perms, call)?,
                             WorkerItem::Function(fun) => fun.into_inner()(store)?,
                         }
 
-                        store.suspend(effects, SuspendReason::NeedWork)?;
+                        store.suspend(perms, SuspendReason::NeedWork)?;
                     }
                 })?
             }
@@ -2010,10 +1998,10 @@ impl<T> StoreContextMut<'_, T> {
         // No fallible operation between taking the fiber and guarding it in
         // resume_fiber; the current thread was forced before the take.
         self.0
-            .concurrent_state_mut_already_forced_current_thread(effects)
+            .concurrent_state_mut_already_forced_current_thread(perms)
             .worker_item = Some(item);
 
-        self.0.resume_fiber(effects, worker).await
+        self.0.resume_fiber(perms, worker).await
     }
 
     /// Wrap the specified host function in a future which will call it, passing
@@ -2038,19 +2026,19 @@ impl<T> StoreContextMut<'_, T> {
 
     pub(crate) async fn start_instance(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: ModuleInstance,
         callee: Option<RuntimeInstance>,
     ) -> Result<ModuleInstance> {
         // See `Func::call_async` for why this is checked up front.
-        self.0.check_event_loop_not_running(effects)?;
+        self.0.check_event_loop_not_running(perms)?;
         let (tx, rx) = oneshot::channel();
         let token = StoreToken::new(self.as_context_mut());
-        self.0.queue_task(effects, move |store| {
+        self.0.queue_task(perms, move |store| {
             _ = tx.send(
                 super::instance::start_raw(
                     &mut token.as_context_mut(store),
-                    effects,
+                    perms,
                     instance,
                     callee,
                 )
@@ -2059,7 +2047,7 @@ impl<T> StoreContextMut<'_, T> {
             Ok(())
         })?;
         self.as_context_mut()
-            .run_concurrent_trap_on_idle(effects, async |_| {
+            .run_concurrent_trap_on_idle(perms, async |_| {
                 rx.await
                     .map_err(|_| format_err!("oneshot channel canceled"))
             })
@@ -2076,12 +2064,9 @@ impl<T> StoreContextMut<'_, T> {
 pub type EnteredHostTask = Option<QualifiedThreadId>;
 
 impl StoreOpaque {
-    pub(crate) fn check_event_loop_not_running(
-        &mut self,
-        effects: LibcallEffectsRef,
-    ) -> Result<()> {
+    pub(crate) fn check_event_loop_not_running(&mut self, perms: VmDataPermissions) -> Result<()> {
         if self
-            .concurrent_state_mut_already_forced_current_thread(effects)
+            .concurrent_state_mut_already_forced_current_thread(perms)
             .event_loop_running
         {
             bail!("Recursive `StoreContextMut::run_concurrent` calls not supported")
@@ -2093,7 +2078,7 @@ impl StoreOpaque {
     /// thread into a fully-materialized `CurrentThread`. Deferred [`HostTask`]s
     /// are not materialized.
     #[inline]
-    pub(crate) fn current_thread(&mut self, effects: LibcallEffectsRef) -> Result<CurrentThread> {
+    pub(crate) fn current_thread(&mut self, perms: VmDataPermissions) -> Result<CurrentThread> {
         // Without concurrency support there is nothing to force.
         if !self.concurrency_support() {
             return Ok(CurrentThread::None);
@@ -2104,24 +2089,21 @@ impl StoreOpaque {
         if !self
             .vm_store_context()
             .current_thread
-            .get(effects)
+            .get(perms)
             .is_deferred()
         {
             return Ok(self
-                .concurrent_state_mut_already_forced_current_thread(effects)
+                .concurrent_state_mut_already_forced_current_thread(perms)
                 .unforced_current_thread);
         }
 
-        self.force_deferred_current_thread(effects)
+        self.force_deferred_current_thread(perms)
     }
 
     /// Slow path of [`Self::current_thread`]: promote the deferred lazy
     /// thread into a fully-materialized `CurrentThread`.
     #[cold]
-    fn force_deferred_current_thread(
-        &mut self,
-        effects: LibcallEffectsRef,
-    ) -> Result<CurrentThread> {
+    fn force_deferred_current_thread(&mut self, perms: VmDataPermissions) -> Result<CurrentThread> {
         // The component instance whose adapters pushed the deferred frames; all
         // frames in a guest-to-guest, sync-to-sync call chain of fused adapters
         // live within a single `wasmtime::component::Instance` (because
@@ -2139,7 +2121,7 @@ impl StoreOpaque {
         // Collect the deferred frames pushed inline by fused adapters, walking
         // the `parent` chain from innermost to the base.
         let mut frames = SmallVec::<[_; 8]>::new();
-        let mut cur = self.vm_store_context().current_thread.get(effects);
+        let mut cur = self.vm_store_context().current_thread.get(perms);
         while let Some(ptr) = cur.as_deferred() {
             // SAFETY: `ptr` points at a `VMDeferredThread` living in a fused
             // adapter's stack frame that is suspended below us on the stack
@@ -2147,23 +2129,23 @@ impl StoreOpaque {
             // referent is still valid and exclusively ours to read.
             let deferred = unsafe { ptr.as_non_null().as_ref() };
             frames.push((
-                deferred.callee_async.get(effects) != 0,
-                deferred.callee_instance.get(effects),
-                deferred.saved_context.get(effects),
-                deferred.lazy_lenders_start.get(effects),
+                deferred.callee_async.get(perms) != 0,
+                deferred.callee_instance.get(perms),
+                deferred.saved_context.get(perms),
+                deferred.lazy_lenders_start.get(perms),
             ));
-            cur = deferred.parent.get(effects);
+            cur = deferred.parent.get(perms);
         }
 
         // Mark the current thread forced *before* replaying so that any
         // reentrant `force_current_thread` call short-circuits via the
         // non-deferred path above.
         let cx = self.vm_store_context_mut();
-        cx.current_thread.set(effects, VMLazyThread::forced());
+        cx.current_thread.set(perms, VMLazyThread::forced());
 
         // Save the current context, as we need to overwrite it while replaying
         // below.
-        let current_context = self.vm_store_context().component_context.get(effects);
+        let current_context = self.vm_store_context().component_context.get(perms);
 
         // Replay the deferred `enter_guest_sync_call`s outermost-first so that
         // the resulting `ConcurrentState` matches what the non-deferred path
@@ -2171,7 +2153,7 @@ impl StoreOpaque {
         //
         // A frame's own lazy lends run from its start to that of the frame
         // pushed after it, or to the end of the buffer for the innermost.
-        let lazy_lenders_end = self.vm_store_context().lazy_lenders_len.get(effects);
+        let lazy_lenders_end = self.vm_store_context().lazy_lenders_len.get(perms);
         frames.reverse();
         let lazy_lenders_base = match frames.first() {
             Some((_, _, _, start)) => *start,
@@ -2190,26 +2172,26 @@ impl StoreOpaque {
             // values into the caller's thread, exactly as the non-deferred path
             // would have on entry.
             let cx = self.vm_store_context_mut();
-            cx.component_context.set(effects, saved_context);
+            cx.component_context.set(perms, saved_context);
             let callee = RuntimeInstance {
                 instance: id,
                 index: RuntimeComponentInstanceIndex::from_u32(callee_instance),
             };
-            self.enter_guest_sync_call(effects, callee_async, callee)?;
+            self.enter_guest_sync_call(perms, callee_async, callee)?;
 
             // Now that this frame has a real `GuestTask`, promote any lazy
             // lends it recorded while deferred.
-            self.promote_current_lazy_lends(effects, id, start, lenders_end)?;
+            self.promote_current_lazy_lends(perms, id, start, lenders_end)?;
         }
 
         // Every lazy-lend record was promoted, so the length resets back to
         // where the outermost frame found it.
         let cx = self.vm_store_context_mut();
-        debug_assert_eq!(cx.lazy_lenders_len.get(effects), lazy_lenders_end);
-        cx.lazy_lenders_len.set(effects, lazy_lenders_base);
+        debug_assert_eq!(cx.lazy_lenders_len.get(perms), lazy_lenders_end);
+        cx.lazy_lenders_len.set(perms, lazy_lenders_base);
 
         // Replaying done; restore the current context.
-        cx.component_context.set(effects, current_context);
+        cx.component_context.set(perms, current_context);
 
         Ok(self
             .concurrent_state_mut_without_forcing_current_thread()
@@ -2223,7 +2205,7 @@ impl StoreOpaque {
     /// lent there all along.
     fn promote_current_lazy_lends(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         id: ComponentInstanceId,
         start: usize,
         end: usize,
@@ -2241,11 +2223,11 @@ impl StoreOpaque {
             None => bail_bug!("replayed deferred frame is not a guest thread"),
         };
         let instance = Instance::from_wasmtime(self, id);
-        self.promote_lazy_lends(effects, instance, scope, start, end)
+        self.promote_lazy_lends(perms, instance, scope, start, end)
     }
 
-    fn current_guest_thread(&mut self, effects: LibcallEffectsRef) -> Result<QualifiedThreadId> {
-        match self.current_thread(effects)?.guest() {
+    fn current_guest_thread(&mut self, perms: VmDataPermissions) -> Result<QualifiedThreadId> {
+        match self.current_thread(perms)?.guest() {
             Some(id) => Ok(*id),
             None => bail_bug!("current thread is not a guest thread"),
         }
@@ -2256,9 +2238,9 @@ impl StoreOpaque {
     // cases we don't have an ID for the task.
     pub(crate) fn current_materialized_host_task(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<Option<TableId<HostTask>>> {
-        match self.current_thread(effects)? {
+        match self.current_thread(perms)? {
             CurrentThread::Host(id) => Ok(Some(id)),
             CurrentThread::DeferredHost(_) | CurrentThread::None => Ok(None),
             CurrentThread::Guest(_) => {
@@ -2278,25 +2260,21 @@ impl StoreOpaque {
     /// one is active. `None` represents a call from the top-level host.
     fn materialize_host_task_id(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<Option<TableId<HostTask>>> {
         Ok(self
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .materialize_current_host_task_id()?)
     }
 
-    fn enter_sync_call(
-        &mut self,
-        effects: LibcallEffectsRef,
-        callee: RuntimeInstance,
-    ) -> Result<()> {
+    fn enter_sync_call(&mut self, perms: VmDataPermissions, callee: RuntimeInstance) -> Result<()> {
         log::trace!("enter sync-typed call {callee:?}");
         let state = self.instance_state(callee).concurrent_state();
         let old_do_not_suspend = state.do_not_suspend;
         state.do_not_suspend = true;
 
-        let thread = self.current_guest_thread(effects)?;
-        let thread = self.concurrent_state_mut(effects)?.get_mut(thread.thread)?;
+        let thread = self.current_guest_thread(perms)?;
+        let thread = self.concurrent_state_mut(perms)?.get_mut(thread.thread)?;
         if thread.old_do_not_suspend.is_some() {
             bail_bug!("current thread already has `old_do_not_suspend` value");
         }
@@ -2306,14 +2284,10 @@ impl StoreOpaque {
         Ok(())
     }
 
-    fn exit_sync_call(
-        &mut self,
-        effects: LibcallEffectsRef,
-        callee: RuntimeInstance,
-    ) -> Result<()> {
+    fn exit_sync_call(&mut self, perms: VmDataPermissions, callee: RuntimeInstance) -> Result<()> {
         log::trace!("exit sync-typed call {callee:?}");
-        let thread = self.current_guest_thread(effects)?;
-        let thread = self.concurrent_state_mut(effects)?.get_mut(thread.thread)?;
+        let thread = self.current_guest_thread(perms)?;
+        let thread = self.concurrent_state_mut(perms)?.get_mut(thread.thread)?;
         let Some(old_do_not_suspend) = thread.old_do_not_suspend.take() else {
             bail_bug!("current thread missing `old_do_not_suspend` value");
         };
@@ -2335,7 +2309,7 @@ impl StoreOpaque {
     /// sync!
     pub(crate) fn enter_guest_sync_call(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         callee_async_typed: bool,
         callee: RuntimeInstance,
     ) -> Result<()> {
@@ -2347,21 +2321,21 @@ impl StoreOpaque {
         // Stash the next switch item (if any) for the duration of this call
         // since it's for the caller's caller, not for us.  We'll restore this
         // in `exit_guest_sync_call`.
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
         let item = state.next_switch_item.take();
         state.saved_next_switch_items.push(item);
 
-        let thread = self.current_thread(effects)?;
+        let thread = self.current_thread(perms)?;
         let caller = if let Some(thread) = thread.guest() {
             Caller::Guest { thread: *thread }
         } else {
             Caller::Host {
                 tx: None,
-                caller: self.materialize_host_task_id(effects)?,
+                caller: self.materialize_host_task_id(perms)?,
             }
         };
 
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
         let guest_thread = GuestTask::new(
             state,
             Box::new(move |_, _| bail_bug!("cannot lower params in sync call")),
@@ -2381,13 +2355,13 @@ impl StoreOpaque {
         Instance::from_wasmtime(self, callee.instance).add_guest_thread_to_instance_table(
             guest_thread.thread,
             self,
-            effects,
+            perms,
             callee.index,
         )?;
-        self.set_thread(effects, guest_thread)?;
+        self.set_thread(perms, guest_thread)?;
 
         if !callee_async_typed {
-            self.enter_sync_call(effects, callee)?;
+            self.enter_sync_call(perms, callee)?;
         }
 
         Ok(())
@@ -2400,16 +2374,16 @@ impl StoreOpaque {
     /// task's contruction was forced and if not avoid calling out of the JIT
     /// code to this function. See `lower_fact_exit_sync_call`. Make sure all
     /// this stuff stays in sync!
-    pub(crate) fn exit_guest_sync_call(&mut self, effects: LibcallEffectsRef) -> Result<()> {
+    pub(crate) fn exit_guest_sync_call(&mut self, perms: VmDataPermissions) -> Result<()> {
         if !self.concurrency_support() {
             return Ok(self.exit_call_not_concurrent());
         }
 
-        let thread = match self.current_thread(effects)?.guest() {
+        let thread = match self.current_thread(perms)?.guest() {
             Some(t) => *t,
             None => bail_bug!("expected task when exiting"),
         };
-        let task = self.concurrent_state_mut(effects)?.get_mut(thread.task)?;
+        let task = self.concurrent_state_mut(perms)?.get_mut(thread.task)?;
         let instance = task.instance;
 
         let caller = match &task.caller {
@@ -2423,10 +2397,10 @@ impl StoreOpaque {
         let async_typed = task.async_typed;
 
         if !async_typed {
-            self.exit_sync_call(effects, instance)?;
+            self.exit_sync_call(perms, instance)?;
         }
 
-        self.set_thread(effects, caller)?;
+        self.set_thread(perms, caller)?;
 
         log::trace!("exit sync-lifted call {instance:?}");
 
@@ -2435,15 +2409,15 @@ impl StoreOpaque {
             // resolve any outstanding sync-typed call which might be in
             // progress, so we may need to switch or trap before exiting this
             // thread:
-            self.switch_or_trap_if_may_not_suspend(effects, instance)?;
+            self.switch_or_trap_if_may_not_suspend(perms, instance)?;
         }
 
-        self.cleanup_thread(effects, thread, instance)?;
+        self.cleanup_thread(perms, thread, instance)?;
 
-        self.concurrent_state_mut(effects)?
+        self.concurrent_state_mut(perms)?
             .decrement_task_ref_count(thread.task)?;
 
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
         let Some(item) = state.saved_next_switch_items.pop() else {
             bail_bug!("unable to pop from `saved_next_switch_items`");
         };
@@ -2463,19 +2437,16 @@ impl StoreOpaque {
     /// This initially records a deferred host call. A full [`HostTask`] should
     /// be allocated later if needed via
     /// [`StoreOpaque::materialize_host_task_id`].
-    pub(crate) fn host_task_create(
-        &mut self,
-        effects: LibcallEffectsRef,
-    ) -> Result<EnteredHostTask> {
+    pub(crate) fn host_task_create(&mut self, perms: VmDataPermissions) -> Result<EnteredHostTask> {
         if !self.concurrency_support() {
             self.enter_call_not_concurrent()?;
             return Ok(None);
         }
-        let caller = self.current_guest_thread(effects)?;
+        let caller = self.current_guest_thread(perms)?;
         log::trace!("new deferred host task with caller {caller:?}");
 
-        self.set_thread(effects, CurrentThread::DeferredHost(caller))?;
-        let state = self.concurrent_state_mut(effects)?;
+        self.set_thread(perms, CurrentThread::DeferredHost(caller))?;
+        let state = self.concurrent_state_mut(perms)?;
         debug_assert!(state.deferred_host_call_context.is_none());
         state.deferred_host_call_context = Some(CallContext::default());
         state.debug_assert_deferred_host_invariant();
@@ -2490,15 +2461,15 @@ impl StoreOpaque {
     /// and will be cleaned up separately in `subtask_drop`
     pub(crate) fn host_task_delete(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         original_task: EnteredHostTask,
         materialized_task: Option<TableId<HostTask>>,
     ) -> Result<()> {
         match original_task {
             Some(caller) => {
-                self.set_thread(effects, caller)?;
+                self.set_thread(perms, caller)?;
                 if materialized_task.is_none() {
-                    let state = self.concurrent_state_mut(effects)?;
+                    let state = self.concurrent_state_mut(perms)?;
                     let context = state
                         .deferred_host_call_context
                         .take()
@@ -2510,7 +2481,7 @@ impl StoreOpaque {
                     "delete host task with caller {original_task:?} and materialized as {materialized_task:?}"
                 );
                 if let Some(task) = materialized_task {
-                    self.concurrent_state_mut(effects)?.delete_host_task(task)?;
+                    self.concurrent_state_mut(perms)?.delete_host_task(task)?;
                 }
             }
             None => {
@@ -2543,13 +2514,13 @@ impl StoreOpaque {
     /// Begins inserting into the handle table of the specified instance.
     fn handle_table_insertion(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: RuntimeInstance,
     ) -> HandleTableInsertion<'_> {
         let (component, counter) = self
             .store_data_mut()
             .component_instance_and_handle_counter_mut(instance.instance);
-        component.handle_table_insertion(effects, instance.index, counter)
+        component.handle_table_insertion(perms, instance.index, counter)
     }
 
     /// Configure the currently running `thread`.
@@ -2559,11 +2530,11 @@ impl StoreOpaque {
     /// needed too.
     pub(crate) fn set_thread(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         thread: impl Into<CurrentThread>,
     ) -> Result<CurrentThread> {
         let thread = thread.into();
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
         state.debug_assert_deferred_host_invariant();
         let old_thread = mem::replace(&mut state.unforced_current_thread, thread);
 
@@ -2577,30 +2548,30 @@ impl StoreOpaque {
         // this also leaves behind sentinel values to try to uncover bugs where
         // this may be forgotten.
         if let Some(old_thread) = old_thread.guest() {
-            let old_context = self.vm_store_context().component_context.get(effects);
-            self.concurrent_state_mut(effects)?
+            let old_context = self.vm_store_context().component_context.get(perms);
+            self.concurrent_state_mut(perms)?
                 .get_mut(old_thread.thread)?
                 .context = old_context;
         }
         if cfg!(debug_assertions) {
             let cx = self.vm_store_context_mut();
             cx.component_context
-                .set(effects, [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS]);
+                .set(perms, [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS]);
         }
         if let Some(thread) = thread.guest() {
-            let thread = self.concurrent_state_mut(effects)?.get_mut(thread.thread)?;
+            let thread = self.concurrent_state_mut(perms)?.get_mut(thread.thread)?;
             let context = thread.context;
             if cfg!(debug_assertions) {
                 thread.context = [u32::MAX; NUM_COMPONENT_CONTEXT_SLOTS];
             }
             let cx = self.vm_store_context_mut();
-            cx.component_context.set(effects, context);
+            cx.component_context.set(perms, context);
         }
 
         // Keep the JIT-visible current-thread pointer in sync.
         let cx = self.vm_store_context_mut();
         cx.current_thread.set(
-            effects,
+            perms,
             if thread.is_none() {
                 VMLazyThread::none()
             } else {
@@ -2614,10 +2585,10 @@ impl StoreOpaque {
     /// Call `switch_if_may_not_suspend` and trap if it returns `false`.
     fn switch_or_trap_if_may_not_suspend(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: RuntimeInstance,
     ) -> Result<()> {
-        if self.switch_if_may_not_suspend(effects, instance)? {
+        if self.switch_if_may_not_suspend(perms, instance)? {
             Ok(())
         } else {
             Err(Trap::CannotBlockSyncTask.into())
@@ -2629,13 +2600,13 @@ impl StoreOpaque {
     /// such thread exists, return false.
     fn switch_if_may_not_suspend(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: RuntimeInstance,
     ) -> Result<bool> {
         // Call this for the side effect of forcing any deferred task creation,
         // which may influence the value of `ConcurrentState::do_not_suspend`
         // below:
-        self.concurrent_state_mut(effects)?;
+        self.concurrent_state_mut(perms)?;
 
         Ok(!self.concurrency_support()
             || !self
@@ -2643,7 +2614,7 @@ impl StoreOpaque {
                 .concurrent_state()
                 .do_not_suspend
             || self
-                .concurrent_state_mut(effects)?
+                .concurrent_state_mut(perms)?
                 .promote_instance_local_thread_work_item(instance)?)
     }
 
@@ -2660,16 +2631,12 @@ impl StoreOpaque {
     /// Record that we've exited a (sub-)component instance previously entered
     /// with `Self::enter_instance` and then calls `Self::partition_pending`.
     /// See the documentation for the latter for details.
-    fn exit_instance(
-        &mut self,
-        effects: LibcallEffectsRef,
-        instance: RuntimeInstance,
-    ) -> Result<()> {
+    fn exit_instance(&mut self, perms: VmDataPermissions, instance: RuntimeInstance) -> Result<()> {
         log::trace!("exit {instance:?}");
         self.instance_state(instance)
             .concurrent_state()
             .do_not_enter = false;
-        self.partition_pending(effects, instance)
+        self.partition_pending(perms, instance)
     }
 
     /// Iterate over `InstanceState::pending`, moving any ready items into the
@@ -2680,7 +2647,7 @@ impl StoreOpaque {
     /// See `GuestCall::is_ready` for details.
     fn partition_pending(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: RuntimeInstance,
     ) -> Result<()> {
         let mut any_ready = false;
@@ -2688,9 +2655,9 @@ impl StoreOpaque {
             mem::take(&mut self.instance_state(instance).concurrent_state().pending)
         {
             let call = GuestCall { thread, kind };
-            if call.is_ready(self, effects)? {
+            if call.is_ready(self, perms)? {
                 any_ready = true;
-                self.concurrent_state_mut(effects)?
+                self.concurrent_state_mut(perms)?
                     .push_high_priority(WorkItem::GuestCall { instance, call });
             } else {
                 self.instance_state(instance)
@@ -2701,11 +2668,7 @@ impl StoreOpaque {
         }
 
         if any_ready {
-            if let Some(waker) = self
-                .concurrent_state_mut(effects)?
-                .backpressure_waker
-                .take()
-            {
+            if let Some(waker) = self.concurrent_state_mut(perms)?.backpressure_waker.take() {
                 waker.wake();
             }
         }
@@ -2716,7 +2679,7 @@ impl StoreOpaque {
     /// Implements the `backpressure.{inc,dec}` intrinsics.
     pub(crate) fn backpressure_modify(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeInstance,
         modify: impl FnOnce(u16) -> Option<u16>,
     ) -> Result<()> {
@@ -2730,7 +2693,7 @@ impl StoreOpaque {
         if old > 0 && new == 0 {
             // Backpressure was previously enabled and is now disabled; move any
             // newly-eligible guest calls to the "high priority" queue.
-            self.partition_pending(effects, caller_instance)?;
+            self.partition_pending(perms, caller_instance)?;
         }
 
         Ok(())
@@ -2740,24 +2703,24 @@ impl StoreOpaque {
     /// store.
     fn resume_fiber(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         fiber: StoreFiber<'static>,
     ) -> impl Future<Output = Result<()>> + '_ {
         let mut resuming = ResumingFiber {
             store: self,
-            effects,
+            perms,
             fiber: Some(fiber),
         };
         async move {
-            let old_thread = resuming.store.current_thread(effects)?;
+            let old_thread = resuming.store.current_thread(perms)?;
             log::trace!("resume_fiber: save current thread {old_thread:?}");
 
             let fiber = resuming.fiber.take().unwrap();
-            resuming.fiber = fiber::resolve_or_release(resuming.store, effects, fiber).await?;
+            resuming.fiber = fiber::resolve_or_release(resuming.store, perms, fiber).await?;
 
-            resuming.store.set_thread(effects, old_thread)?;
+            resuming.store.set_thread(perms, old_thread)?;
 
-            let state = resuming.store.concurrent_state_mut(effects)?;
+            let state = resuming.store.concurrent_state_mut(perms)?;
 
             if let Some(ot) = old_thread.guest() {
                 state.set_thread_running(ot.thread)?;
@@ -2849,7 +2812,7 @@ impl StoreOpaque {
     /// it should be resumed.
     ///
     /// See the `SuspendReason` documentation for details.
-    fn suspend(&mut self, effects: LibcallEffectsRef, reason: SuspendReason) -> Result<()> {
+    fn suspend(&mut self, perms: VmDataPermissions, reason: SuspendReason) -> Result<()> {
         log::trace!("suspend fiber: {reason:?}");
 
         // We'll panic if we call `Self::with_blocking` when the fiber is being
@@ -2858,7 +2821,7 @@ impl StoreOpaque {
             return Err(format_err!("future dropped"));
         }
 
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
 
         // If we're yielding or waiting on behalf of a guest thread, we'll be
         // overwriting the current thread, so save it now and restore it once
@@ -2890,7 +2853,7 @@ impl StoreOpaque {
         };
 
         let old_guest_thread = if save_and_restore_thread {
-            self.current_thread(effects)?
+            self.current_thread(perms)?
         } else {
             CurrentThread::None
         };
@@ -2900,7 +2863,7 @@ impl StoreOpaque {
             _ => None,
         };
 
-        let suspend_reason = &mut self.concurrent_state_mut(effects)?.suspend_reason;
+        let suspend_reason = &mut self.concurrent_state_mut(perms)?.suspend_reason;
         if suspend_reason.is_some() {
             bail_bug!("suspend reason unexpectedly already set for store");
         }
@@ -2909,25 +2872,23 @@ impl StoreOpaque {
         // Count this thread as waiting on `waiting_set`, if any, for as long as
         // it's suspended.
         if let Some(set) = waiting_set {
-            self.concurrent_state_mut(effects)?
-                .get_mut(set)?
-                .num_waiting += 1;
+            self.concurrent_state_mut(perms)?.get_mut(set)?.num_waiting += 1;
         }
 
-        self.with_blocking(effects, |_, cx| cx.suspend(StoreFiberYield::ReleaseStore))?;
+        self.with_blocking(perms, |_, cx| cx.suspend(StoreFiberYield::ReleaseStore))?;
 
         if let Some(set) = waiting_set {
-            self.concurrent_state_mut(effects)?
+            self.concurrent_state_mut(perms)?
                 .get_mut(set)?
                 .stop_waiting()?;
         }
 
         if save_and_restore_thread {
-            self.set_thread(effects, old_guest_thread)?;
+            self.set_thread(perms, old_guest_thread)?;
         }
 
         if let Some(item) = old_next_switch_item {
-            let state = self.concurrent_state_mut(effects)?;
+            let state = self.concurrent_state_mut(perms)?;
             state.restore_next_switch_item(item)?;
         }
 
@@ -2936,28 +2897,28 @@ impl StoreOpaque {
 
     fn wait_for_event(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeInstance,
         waitable: Waitable,
     ) -> Result<()> {
-        let caller = self.current_guest_thread(effects)?;
-        let state = self.concurrent_state_mut(effects)?;
+        let caller = self.current_guest_thread(perms)?;
+        let state = self.concurrent_state_mut(perms)?;
 
         waitable.trap_if_in_waitable_set(state)?;
 
         let set = state.get_mut(caller.thread)?.sync_call_set;
         waitable.join(state, Some(set))?;
 
-        self.switch_or_trap_if_may_not_suspend(effects, caller_instance)?;
+        self.switch_or_trap_if_may_not_suspend(perms, caller_instance)?;
 
         self.suspend(
-            effects,
+            perms,
             SuspendReason::Waiting {
                 set,
                 thread: caller,
             },
         )?;
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
 
         waitable.join(state, None)
     }
@@ -2981,11 +2942,11 @@ impl StoreOpaque {
     /// destruction operations are funneled through.
     fn cleanup_thread(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_thread: QualifiedThreadId,
         runtime_instance: RuntimeInstance,
     ) -> Result<()> {
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
         // If we never suspended, we never had a chance to deliver a subtask
         // status update, if any, to our caller, so we do that here:
         state.take_next_switch_item()?;
@@ -2994,9 +2955,9 @@ impl StoreOpaque {
         if let Some(guest_id) = thread_data.instance_rep {
             self.instance_state(runtime_instance)
                 .thread_handle_table()
-                .guest_thread_remove(effects, guest_id)?;
+                .guest_thread_remove(perms, guest_id)?;
         }
-        let state = self.concurrent_state_mut(effects)?;
+        let state = self.concurrent_state_mut(perms)?;
 
         // Clean up any pending subtasks in the sync_call_set
         for waitable in mem::take(&mut state.get_mut(sync_call_set)?.ready) {
@@ -3054,11 +3015,11 @@ impl StoreOpaque {
     /// This is used for task cancellation via `subtask.cancel`, the intrinsic.
     fn cancel_guest_subtask_without_lowered_parameters(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeInstance,
         guest_task: TableId<GuestTask>,
     ) -> Result<()> {
-        let concurrent_state = self.concurrent_state_mut(effects)?;
+        let concurrent_state = self.concurrent_state_mut(perms)?;
         let task = concurrent_state.get_mut(guest_task)?;
         assert!(!task.already_lowered_parameters());
         // The task is in a `starting` state, meaning it hasn't run at
@@ -3079,14 +3040,14 @@ impl StoreOpaque {
         let thread = *task.threads.iter().next().unwrap();
         let next_switch_item = concurrent_state.save_next_switch_item()?;
         self.cleanup_thread(
-            effects,
+            perms,
             QualifiedThreadId {
                 task: guest_task,
                 thread,
             },
             caller_instance,
         )?;
-        self.concurrent_state_mut(effects)?
+        self.concurrent_state_mut(perms)?
             .restore_next_switch_item(next_switch_item)?;
 
         // Not yet started; cancel and remove from pending
@@ -3135,7 +3096,7 @@ impl StoreOpaque {
                 count != queue.len()
             };
 
-            let state = self.concurrent_state_mut(effects)?;
+            let state = self.concurrent_state_mut(perms)?;
             let mut found = remove(&mut state.high_priority);
             found |= remove(&mut state.low_priority);
 
@@ -3151,14 +3112,14 @@ impl StoreOpaque {
             }
         }
 
-        self.decrement_pending_start_count(effects, instance, decrement)?;
+        self.decrement_pending_start_count(perms, instance, decrement)?;
 
         Ok(())
     }
 
     fn decrement_pending_start_count(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: RuntimeInstance,
         decrement: usize,
     ) -> Result<()> {
@@ -3175,7 +3136,7 @@ impl StoreOpaque {
             *count -= decrement;
 
             // Give the next tasks in line, if any, a chance to start:
-            self.partition_pending(effects, instance)?;
+            self.partition_pending(perms, instance)?;
         }
 
         Ok(())
@@ -3185,7 +3146,7 @@ impl StoreOpaque {
     /// in the future.
     pub(crate) fn current_scope(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<Option<CurrentScope>> {
         if !self.concurrency_support() {
             return Ok(self
@@ -3193,7 +3154,7 @@ impl StoreOpaque {
                 .map(|id| CurrentScope::Id(VMScope::id(id))));
         }
 
-        Ok(match self.current_thread(effects)? {
+        Ok(match self.current_thread(perms)? {
             CurrentThread::Guest(id) => Some(CurrentScope::Id(VMScope::id(id.task.rep()))),
             CurrentThread::Host(id) => Some(CurrentScope::Id(VMScope::host_id(id.rep()))),
             CurrentThread::DeferredHost(_) => Some(CurrentScope::DeferredHost),
@@ -3203,10 +3164,10 @@ impl StoreOpaque {
 
     pub(crate) fn queue_task(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         task: impl FnOnce(&mut dyn VMStore) -> Result<()> + Send + 'static,
     ) -> Result<()> {
-        self.concurrent_state_mut(effects)?
+        self.concurrent_state_mut(perms)?
             .push_high_priority(WorkItem::WorkerFunction(AlwaysMut::new(Box::new(task))));
         Ok(())
     }
@@ -3219,7 +3180,7 @@ impl StoreOpaque {
     /// work to be added) and a "cannot block sync task" condition where at
     /// least once instance has an outstanding sync-typed task running, in which
     /// case we'll trap with a different error message.
-    fn any_may_not_suspend(&mut self, effects: LibcallEffectsRef) -> Result<bool> {
+    fn any_may_not_suspend(&mut self, perms: VmDataPermissions) -> Result<bool> {
         // Note that this currently requires a linear search across the whole
         // `ConcurrentState::table`.  We _could_ optimize that, but since (1)
         // this function is only used when trapping, (2) the only thing you can
@@ -3228,7 +3189,7 @@ impl StoreOpaque {
         // store anyway to dispose of fibers, it's reasonable for us to also do
         // a linear search here.
         Ok(self
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .table
             .get_mut()
             .iter_mut()
@@ -3255,12 +3216,12 @@ impl Instance {
     fn get_event(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_task: TableId<GuestTask>,
         set: Option<TableId<WaitableSet>>,
         cancellable: bool,
     ) -> Result<Option<(Event, Option<(Waitable, u32)>)>> {
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
 
         let task = state.get_mut(guest_task)?;
         let event = &mut task.event;
@@ -3301,7 +3262,7 @@ impl Instance {
             "deliver event {event:?} to {guest_task:?} for {waitable:?} (handle {handle}); set {set:?}"
         );
 
-        waitable.on_delivery(store, effects, self, event)?;
+        waitable.on_delivery(store, perms, self, event)?;
 
         Ok(Some((event, Some((waitable, handle)))))
     }
@@ -3315,12 +3276,12 @@ impl Instance {
     fn handle_callback_code(
         self,
         store: &mut dyn VMStore,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_thread: QualifiedThreadId,
         runtime_instance: RuntimeInstance,
         call: impl FnOnce(&mut dyn VMStore) -> Result<u32>,
     ) -> Result<()> {
-        let old_thread = store.set_thread(effects, guest_thread)?;
+        let old_thread = store.set_thread(perms, guest_thread)?;
         log::trace!(
             "callback-lifted call: replaced {old_thread:?} with {guest_thread:?} as current thread"
         );
@@ -3338,19 +3299,19 @@ impl Instance {
             unpack_callback_code(code).0,
             callback_code::YIELD | callback_code::WAIT
         ) && let Some((event, _)) =
-            self.get_event(store, effects, guest_thread.task, None, true)?
+            self.get_event(store, perms, guest_thread.task, None, true)?
         {
             let (unpacked, set) = unpack_callback_code(code);
             log::trace!(
                 "{guest_thread:?} returned callback code {unpacked} (set: {set}) with a pending \
                  cancellation; delivering it via callback"
             );
-            code = invoke_callback(store, effects, guest_thread.task, event, 0)?;
+            code = invoke_callback(store, perms, guest_thread.task, event, 0)?;
         }
 
-        store.exit_instance(effects, runtime_instance)?;
+        store.exit_instance(perms, runtime_instance)?;
 
-        store.set_thread(effects, old_thread)?;
+        store.set_thread(perms, old_thread)?;
         log::trace!("callback-lifted call: restored {old_thread:?} as current thread");
 
         let store = &mut **store;
@@ -3358,7 +3319,7 @@ impl Instance {
 
         log::trace!("received callback code from {guest_thread:?}: {code} (set: {set})");
 
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
 
         state.take_next_switch_item()?;
 
@@ -3366,7 +3327,7 @@ impl Instance {
             let set = store
                 .instance_state(runtime_instance)
                 .handle_table()
-                .waitable_set_rep(effects, handle)?;
+                .waitable_set_rep(perms, handle)?;
 
             Ok(TableId::<WaitableSet>::new(set))
         };
@@ -3375,7 +3336,7 @@ impl Instance {
             callback_code::EXIT => {
                 log::trace!("implicit thread {guest_thread:?} completed");
                 let task = store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_thread.task)?;
                 task.exited = true;
                 task.callback = None;
@@ -3384,9 +3345,9 @@ impl Instance {
                 // won't help resolve any outstanding sync-typed call which
                 // might be in progress, so we may need to switch or trap before
                 // exiting this thread:
-                store.switch_or_trap_if_may_not_suspend(effects, runtime_instance)?;
+                store.switch_or_trap_if_may_not_suspend(perms, runtime_instance)?;
 
-                store.cleanup_thread(effects, guest_thread, runtime_instance)?;
+                store.cleanup_thread(perms, guest_thread, runtime_instance)?;
             }
             callback_code::YIELD => {
                 // Set `GuestTask::wake_on_cancel` to allow `subtask.cancel` to
@@ -3421,7 +3382,7 @@ impl Instance {
             }
             callback_code::WAIT => {
                 let set = get_set(store, set)?;
-                self.wait_with_callback(store, effects, guest_thread, set)?;
+                self.wait_with_callback(store, perms, guest_thread, set)?;
             }
             _ => bail!(Trap::UnsupportedCallbackCode),
         }
@@ -3437,11 +3398,11 @@ impl Instance {
     fn wait_with_callback(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_thread: QualifiedThreadId,
         set: TableId<WaitableSet>,
     ) -> Result<()> {
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
         // This thread's wait ends when that work item is handled in
         // `handle_guest_call`.
         state.get_mut(set)?.num_waiting += 1;
@@ -3470,17 +3431,17 @@ impl Instance {
         // switch to another ready thread of that instance, or trap if there is
         // none.
         let instance = store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(guest_thread.task)?
             .instance;
-        store.switch_or_trap_if_may_not_suspend(effects, instance)?;
+        store.switch_or_trap_if_may_not_suspend(perms, instance)?;
 
         // Register to be woken up when an event is published for this waitable
         // set.
         //
         // Here we also set `GuestTask::wake_on_cancel` which allows
         // `subtask.cancel` to interrupt the wait.
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
         let old = state
             .get_mut(guest_thread.thread)?
             .wake_on_cancel
@@ -3507,7 +3468,7 @@ impl Instance {
     unsafe fn stage_call<T: 'static>(
         self,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_thread: QualifiedThreadId,
         callee: SendSyncPtr<VMFuncRef>,
         param_count: usize,
@@ -3533,7 +3494,7 @@ impl Instance {
         /// the returned closure is called.
         unsafe fn make_call<T: 'static>(
             store: StoreContextMut<T>,
-            effects: LibcallEffectsRef,
+            perms: VmDataPermissions,
             guest_thread: QualifiedThreadId,
             callee: SendSyncPtr<VMFuncRef>,
             param_count: usize,
@@ -3548,10 +3509,10 @@ impl Instance {
                 let mut storage = [MaybeUninit::uninit(); MAX_FLAT_PARAMS];
 
                 store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .set_thread_running(guest_thread.thread)?;
                 let task = store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_thread.task)?;
                 let lower = match task.lower_params.take() {
                     Some(l) => l,
@@ -3567,7 +3528,7 @@ impl Instance {
                 unsafe {
                     crate::Func::call_unchecked_raw(
                         &mut store,
-                        effects,
+                        perms,
                         callee.as_non_null(),
                         NonNull::new(
                             &mut storage[..param_count.max(result_count)]
@@ -3588,7 +3549,7 @@ impl Instance {
         let call = unsafe {
             make_call(
                 store.as_context_mut(),
-                effects,
+                perms,
                 guest_thread,
                 callee,
                 param_count,
@@ -3598,7 +3559,7 @@ impl Instance {
 
         let callee_instance = store
             .0
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(guest_thread.task)?
             .instance;
 
@@ -3609,10 +3570,10 @@ impl Instance {
                 self.add_guest_thread_to_instance_table(
                     guest_thread.thread,
                     store,
-                    effects,
+                    perms,
                     callee_instance.index,
                 )?;
-                self.handle_callback_code(store, effects, guest_thread, callee_instance, |store| {
+                self.handle_callback_code(store, perms, guest_thread, callee_instance, |store| {
                     let storage = call(store)?;
 
                     // SAFETY: `wasmparser` will have validated that the
@@ -3626,17 +3587,17 @@ impl Instance {
                 self.add_guest_thread_to_instance_table(
                     guest_thread.thread,
                     store,
-                    effects,
+                    perms,
                     callee_instance.index,
                 )?;
-                let old_thread = store.set_thread(effects, guest_thread)?;
+                let old_thread = store.set_thread(perms, guest_thread)?;
                 log::trace!(
                     "sync/async-stackful call: replaced {old_thread:?} with {guest_thread:?} as current thread",
                 );
                 let flags = self.id().get(store).instance_flags(callee_instance.index);
 
                 let callee_async_typed = store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_thread.task)?
                     .async_typed;
 
@@ -3648,7 +3609,7 @@ impl Instance {
                 }
 
                 if !callee_async_typed {
-                    store.enter_sync_call(effects, callee_instance)?;
+                    store.enter_sync_call(perms, callee_instance)?;
                 }
 
                 // SAFETY: See the documentation for `make_call` to review the
@@ -3660,7 +3621,7 @@ impl Instance {
                 let storage = call(store)?;
 
                 if !callee_async_typed {
-                    store.exit_sync_call(effects, callee_instance)?;
+                    store.exit_sync_call(perms, callee_instance)?;
                 }
 
                 if !async_ {
@@ -3670,11 +3631,11 @@ impl Instance {
                     // subtask has returned.
 
                     if callee_async_typed {
-                        store.exit_instance(effects, callee_instance)?;
+                        store.exit_instance(perms, callee_instance)?;
                     }
 
                     let lift = {
-                        let state = store.concurrent_state_mut(effects)?;
+                        let state = store.concurrent_state_mut(perms)?;
                         if !state.get_mut(guest_thread.task)?.result.is_none() {
                             bail_bug!("task has already produced a result");
                         }
@@ -3704,26 +3665,20 @@ impl Instance {
                     unsafe {
                         call_post_return(
                             token.as_context_mut(store),
-                            effects,
+                            perms,
                             post_return.map(|v| v.as_non_null()),
                             post_return_arg,
                             flags,
                         )?;
                     }
 
-                    self.task_complete(
-                        store,
-                        effects,
-                        guest_thread.task,
-                        result,
-                        Status::Returned,
-                    )?;
+                    self.task_complete(store, perms, guest_thread.task, result, Status::Returned)?;
                 }
 
-                store.set_thread(effects, old_thread)?;
+                store.set_thread(perms, old_thread)?;
 
                 store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_thread.task)?
                     .exited = true;
 
@@ -3736,16 +3691,16 @@ impl Instance {
                     // won't help resolve any outstanding sync-typed call which
                     // might be in progress, so we may need to switch or trap
                     // before exiting this thread:
-                    store.switch_or_trap_if_may_not_suspend(effects, callee_instance)?;
+                    store.switch_or_trap_if_may_not_suspend(perms, callee_instance)?;
                 }
 
                 // This is a callback-less call, so the implicit thread has now completed
-                store.cleanup_thread(effects, guest_thread, callee_instance)?;
+                store.cleanup_thread(perms, guest_thread, callee_instance)?;
                 Ok(())
             })
         };
 
-        store.0.concurrent_state_mut(effects)?.push_work_item(
+        store.0.concurrent_state_mut(perms)?.push_work_item(
             WorkItem::GuestCall {
                 instance: callee_instance,
                 call: GuestCall {
@@ -3786,7 +3741,7 @@ impl Instance {
     unsafe fn prepare_call<T: 'static>(
         self,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         start: NonNull<VMFuncRef>,
         return_: NonNull<VMFuncRef>,
         caller_instance: RuntimeComponentInstanceIndex,
@@ -3839,9 +3794,9 @@ impl Instance {
         let start = SendSyncPtr::new(start);
         let return_ = SendSyncPtr::new(return_);
         let token = StoreToken::new(store.as_context_mut());
-        let old_thread = store.0.current_guest_thread(effects)?;
+        let old_thread = store.0.current_guest_thread(perms)?;
 
-        let state = store.0.concurrent_state_mut(effects)?;
+        let state = store.0.concurrent_state_mut(perms)?;
 
         debug_assert_eq!(
             state.get_mut(old_thread.task)?.instance,
@@ -3884,7 +3839,7 @@ impl Instance {
                 unsafe {
                     crate::Func::call_unchecked_raw(
                         &mut store,
-                        effects,
+                        perms,
                         start.as_non_null(),
                         NonNull::new(
                             &mut src[..count.max(dst.len())] as *mut [MaybeUninit<ValRaw>] as _,
@@ -3894,8 +3849,8 @@ impl Instance {
                     )?;
                 }
                 dst.copy_from_slice(&src[..dst.len()]);
-                let task = store.0.current_guest_thread(effects)?.task;
-                let state = store.0.concurrent_state_mut(effects)?;
+                let task = store.0.current_guest_thread(perms)?.task;
+                let state = store.0.concurrent_state_mut(perms)?;
                 Waitable::Guest(task).set_event(
                     state,
                     Some(Event::Subtask {
@@ -3923,15 +3878,15 @@ impl Instance {
                     unsafe {
                         crate::Func::call_unchecked_raw(
                             &mut store,
-                            effects,
+                            perms,
                             return_.as_non_null(),
                             my_src.as_mut_slice().into(),
                             CallKind::Component,
                         )?;
                     }
 
-                    let thread = store.0.current_guest_thread(effects)?;
-                    let state = store.0.concurrent_state_mut(effects)?;
+                    let thread = store.0.current_guest_thread(perms)?;
+                    let state = store.0.concurrent_state_mut(perms)?;
                     if sync_caller {
                         state.get_mut(thread.task)?.sync_result = SyncResult::Produced(
                             if let ResultInfo::Stack { result_count } = &result_info {
@@ -3962,7 +3917,7 @@ impl Instance {
 
         // Make the new thread the current one so that `Self::start_call` knows
         // which one to start.
-        store.0.set_thread(effects, guest_thread)?;
+        store.0.set_thread(perms, guest_thread)?;
         log::trace!("pushed {guest_thread:?} as current thread; old thread was {old_thread:?}");
 
         Ok(())
@@ -3975,7 +3930,7 @@ impl Instance {
     unsafe fn call_callback<T>(
         self,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         function: SendSyncPtr<VMFuncRef>,
         event: Event,
         handle: u32,
@@ -3993,7 +3948,7 @@ impl Instance {
         unsafe {
             crate::Func::call_unchecked_raw(
                 &mut store,
-                effects,
+                perms,
                 function.as_non_null(),
                 params.as_mut_slice().into(),
                 CallKind::Component,
@@ -4022,7 +3977,7 @@ impl Instance {
     unsafe fn start_call<T: 'static>(
         self,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         callback: *mut VMFuncRef,
         post_return: *mut VMFuncRef,
         callee: NonNull<VMFuncRef>,
@@ -4033,8 +3988,8 @@ impl Instance {
     ) -> Result<()> {
         let token = StoreToken::new(store.as_context_mut());
         let async_caller = (flags & START_FLAG_ASYNC_CALLER) != 0;
-        let guest_thread = store.0.current_guest_thread(effects)?;
-        let state = store.0.concurrent_state_mut(effects)?;
+        let guest_thread = store.0.current_guest_thread(perms)?;
+        let state = store.0.concurrent_state_mut(perms)?;
 
         // FIXME(#14950): this in theory should be a `bail_bug!`, but this can
         // be hit through `Func::call` for example. This isn't great because it
@@ -4066,7 +4021,7 @@ impl Instance {
             let callback = SendSyncPtr::new(callback);
             task.callback = Some(Box::new(move |store, event, handle| {
                 let store = token.as_context_mut(store);
-                unsafe { self.call_callback::<T>(store, effects, callback, event, handle) }
+                unsafe { self.call_callback::<T>(store, perms, callback, event, handle) }
             }));
         }
 
@@ -4082,7 +4037,7 @@ impl Instance {
         unsafe {
             self.stage_call(
                 store.as_context_mut(),
-                effects,
+                perms,
                 guest_thread,
                 callee,
                 param_count,
@@ -4109,7 +4064,7 @@ impl Instance {
             None
         };
 
-        let state = store.0.concurrent_state_mut(effects)?;
+        let state = store.0.concurrent_state_mut(perms)?;
 
         // Use the caller's `GuestThread::sync_call_set` to register interest in
         // the subtask...
@@ -4118,7 +4073,7 @@ impl Instance {
         let set = state.get_mut(caller.thread)?.sync_call_set;
         guest_waitable.join(state, Some(set))?;
 
-        store.0.set_thread(effects, CurrentThread::None)?;
+        store.0.set_thread(perms, CurrentThread::None)?;
 
         // ... and suspend this fiber temporarily while we wait for it to start.
         //
@@ -4138,7 +4093,7 @@ impl Instance {
         let mut yielded = false;
         let (status, waitable) = loop {
             store.0.suspend(
-                effects,
+                perms,
                 if yielded {
                     SuspendReason::Waiting {
                         set,
@@ -4158,7 +4113,7 @@ impl Instance {
                     .do_not_suspend = old_do_not_suspend;
             }
 
-            let state = store.0.concurrent_state_mut(effects)?;
+            let state = store.0.concurrent_state_mut(perms)?;
 
             log::trace!("taking event for {:?}", guest_thread.task);
             let event = guest_waitable.take_event(state)?;
@@ -4177,11 +4132,11 @@ impl Instance {
                 // waitable and return the status.
                 let handle = store
                     .0
-                    .handle_table_insertion(effects, caller_instance)
+                    .handle_table_insertion(perms, caller_instance)
                     .subtask_guest(guest_thread.task.rep())?;
                 store
                     .0
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_thread.task)?
                     .common
                     .handle = Some(handle);
@@ -4192,18 +4147,18 @@ impl Instance {
                 // callee returns.
                 store
                     .0
-                    .switch_or_trap_if_may_not_suspend(effects, caller_instance)?;
+                    .switch_or_trap_if_may_not_suspend(perms, caller_instance)?;
             }
         };
 
-        guest_waitable.join(store.0.concurrent_state_mut(effects)?, old_set)?;
+        guest_waitable.join(store.0.concurrent_state_mut(perms)?, old_set)?;
 
         // Reset the current thread to point to the caller as it resumes control.
-        store.0.set_thread(effects, caller)?;
+        store.0.set_thread(perms, caller)?;
 
         store
             .0
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .set_thread_running(caller.thread)?;
 
         log::trace!("popped current thread {guest_thread:?}; new thread is {caller:?}");
@@ -4216,7 +4171,7 @@ impl Instance {
         } else {
             // The caller used a sync-lowered import, in which case the result,
             // if any, has been stashed in `GuestTask::sync_result`.
-            let state = store.0.concurrent_state_mut(effects)?;
+            let state = store.0.concurrent_state_mut(perms)?;
             let task = state.get_mut(guest_thread.task)?;
             if let Some(Some(result)) = task.sync_result.take()? {
                 storage[0] = MaybeUninit::new(result);
@@ -4226,7 +4181,7 @@ impl Instance {
         if status == Status::Returned {
             store
                 .0
-                .concurrent_state_mut(effects)?
+                .concurrent_state_mut(perms)?
                 .decrement_task_ref_count(guest_thread.task)?;
         }
 
@@ -4251,7 +4206,7 @@ impl Instance {
     pub(crate) fn first_poll<T: 'static, R: Send + 'static>(
         self,
         mut store: StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         host_task: EnteredHostTask,
         result_may_require_realloc: bool,
         future: impl Future<Output = Result<R>> + Send + 'static,
@@ -4282,7 +4237,7 @@ impl Instance {
                 let result = result.transpose()?;
                 // Check if the host task was materialized so that it can be
                 // deleted in `lower`.
-                let task = store.0.current_materialized_host_task(effects)?;
+                let task = store.0.current_materialized_host_task(perms)?;
                 lower(store.as_context_mut(), result, true, task)?;
                 return Ok(Status::Returned.pack(None));
             }
@@ -4294,11 +4249,11 @@ impl Instance {
         // The future will outlive this call frame, so materialize the deferred
         // host task and attach its cancellation handle before publishing it to
         // the event loop.
-        let Some(task) = store.0.materialize_host_task_id(effects)? else {
+        let Some(task) = store.0.materialize_host_task_id(perms)? else {
             bail_bug!("current thread is not a host thread")
         };
         {
-            let state = &mut store.0.concurrent_state_mut(effects)?.get_mut(task)?.state;
+            let state = &mut store.0.concurrent_state_mut(perms)?.get_mut(task)?.state;
             assert!(matches!(state, HostTaskState::CalleeStarted));
             *state = HostTaskState::CalleeRunning(join_handle);
         }
@@ -4311,7 +4266,7 @@ impl Instance {
         // the guest's stack and memory, as well as notifying any waiters that
         // the task returned.
         let future = Box::pin(async move {
-            let result = match run_with_host_task_set(effects, task, future).await? {
+            let result = match run_with_host_task_set(perms, task, future).await? {
                 Some(result) => Some(result?),
                 None => None,
             };
@@ -4321,7 +4276,7 @@ impl Instance {
                 // how to manipulate borrows and knows which scope of borrows
                 // to check.
                 let mut store = token.as_context_mut(store);
-                let old = store.0.set_thread(effects, task)?;
+                let old = store.0.set_thread(perms, task)?;
 
                 let status = if result.is_some() {
                     Status::Returned
@@ -4330,7 +4285,7 @@ impl Instance {
                 };
 
                 lower(store.as_context_mut(), result, false, Some(task))?;
-                let state = store.0.concurrent_state_mut(effects)?;
+                let state = store.0.concurrent_state_mut(perms)?;
                 let resume_item = match &mut state.get_mut(task)?.state {
                     // Cancellation is only complete once lowering has finished
                     // and the terminal event can be published.
@@ -4356,7 +4311,7 @@ impl Instance {
 
                 Waitable::Host(task).set_event(state, Some(Event::Subtask { status }))?;
 
-                store.0.set_thread(effects, old)?;
+                store.0.set_thread(perms, old)?;
                 Ok(())
             };
 
@@ -4366,7 +4321,7 @@ impl Instance {
                     // it on a worker fiber. This is required because the guest
                     // might try to suspend the fiber which is unsound when it's
                     // not actually on a fiber.
-                    store.concurrent_state_mut(effects)?.push_high_priority(
+                    store.concurrent_state_mut(perms)?.push_high_priority(
                         WorkItem::WorkerFunction(AlwaysMut::new(Box::new(on_complete))),
                     );
                     Ok(())
@@ -4384,16 +4339,16 @@ impl Instance {
             Some(caller) => caller,
             None => bail_bug!("host task wasn't created but should have been"),
         };
-        let state = store.0.concurrent_state_mut(effects)?;
+        let state = store.0.concurrent_state_mut(perms)?;
         state.push_future(Some(task), future);
         let instance = state.get_mut(caller.task)?.instance;
         let handle = store
             .0
-            .handle_table_insertion(effects, instance)
+            .handle_table_insertion(perms, instance)
             .subtask_host(task.rep())?;
         store
             .0
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(task)?
             .common
             .handle = Some(handle);
@@ -4402,7 +4357,7 @@ impl Instance {
         // Restore the currently running thread to this host task's
         // caller. Note that the host task isn't deallocated as it's
         // within the store and will get deallocated later.
-        store.0.set_thread(effects, caller)?;
+        store.0.set_thread(perms, caller)?;
         Ok(Status::Started.pack(Some(handle)))
     }
 
@@ -4411,13 +4366,13 @@ impl Instance {
     pub(crate) fn task_return(
         self,
         store: &mut dyn VMStore,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         ty: TypeTupleIndex,
         options: OptionsIndex,
         storage: &[ValRaw],
     ) -> Result<()> {
-        let guest_thread = store.current_guest_thread(effects)?;
-        let state = store.concurrent_state_mut(effects)?;
+        let guest_thread = store.current_guest_thread(perms)?;
+        let state = store.concurrent_state_mut(perms)?;
         if !state.get_mut(guest_thread.task)?.async_lifted {
             bail!(Trap::TaskReturnOrCancelSyncLifted);
         }
@@ -4460,17 +4415,17 @@ impl Instance {
         log::trace!("task.return for {guest_thread:?}");
 
         let result = (lift.lift)(store, storage)?;
-        self.task_complete(store, effects, guest_thread.task, result, Status::Returned)
+        self.task_complete(store, perms, guest_thread.task, result, Status::Returned)
     }
 
     /// Implements the `task.cancel` intrinsic.
     pub(crate) fn task_cancel(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<()> {
-        let guest_thread = store.current_guest_thread(effects)?;
-        let state = store.concurrent_state_mut(effects)?;
+        let guest_thread = store.current_guest_thread(perms)?;
+        let state = store.concurrent_state_mut(perms)?;
         let task = state.get_mut(guest_thread.task)?;
         if !task.async_lifted {
             bail!(Trap::TaskReturnOrCancelSyncLifted);
@@ -4491,7 +4446,7 @@ impl Instance {
 
         self.task_complete(
             store,
-            effects,
+            perms,
             guest_thread.task,
             Box::new(DummyResult),
             Status::ReturnCancelled,
@@ -4506,16 +4461,16 @@ impl Instance {
     fn task_complete(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         guest_task: TableId<GuestTask>,
         result: Box<dyn Any + Send + Sync>,
         status: Status,
     ) -> Result<()> {
         store
-            .component_resource_tables(effects, Some(self))?
+            .component_resource_tables(perms, Some(self))?
             .validate_scope_exit()?;
 
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
         let task = state.get_mut(guest_task)?;
 
         // A cancellation request is only delivered to a task which hasn't yet
@@ -4539,14 +4494,14 @@ impl Instance {
     pub(crate) fn waitable_set_new(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeComponentInstanceIndex,
     ) -> Result<u32> {
         let set = store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .push(WaitableSet::default())?;
         let handle = store
-            .handle_table_insertion(effects, self.runtime_instance(caller_instance))
+            .handle_table_insertion(perms, self.runtime_instance(caller_instance))
             .waitable_set(set.rep())?;
         log::trace!("new waitable set {set:?} (handle {handle})");
         Ok(handle)
@@ -4556,14 +4511,14 @@ impl Instance {
     pub(crate) fn waitable_set_drop(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeComponentInstanceIndex,
         set: u32,
     ) -> Result<()> {
         let rep = store
             .instance_state(self.runtime_instance(caller_instance))
             .handle_table()
-            .waitable_set_remove(effects, set)?;
+            .waitable_set_remove(perms, set)?;
 
         log::trace!("drop waitable set {rep} (handle {set})");
 
@@ -4571,14 +4526,14 @@ impl Instance {
         // set to avoid dropping any waiters in `WaitMode::Fiber(_)`, which
         // would panic.  See `drop-waitable-set-with-waiters.wast` for details.
         let set = store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(TableId::<WaitableSet>::new(rep))?;
         if set.num_waiting > 0 {
             bail!(Trap::WaitableSetDropHasWaiters);
         }
 
         store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .delete(TableId::<WaitableSet>::new(rep))?;
 
         Ok(())
@@ -4588,50 +4543,50 @@ impl Instance {
     pub(crate) fn waitable_join(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeComponentInstanceIndex,
         waitable_handle: u32,
         set_handle: u32,
     ) -> Result<()> {
         let mut instance = self.id().get_mut(store);
         let waitable =
-            Waitable::from_instance(effects, instance.as_mut(), caller_instance, waitable_handle)?;
+            Waitable::from_instance(perms, instance.as_mut(), caller_instance, waitable_handle)?;
 
         let set = if set_handle == 0 {
             None
         } else {
             let set = instance.instance_states().0[caller_instance]
                 .handle_table()
-                .waitable_set_rep(effects, set_handle)?;
+                .waitable_set_rep(perms, set_handle)?;
 
             Some(TableId::<WaitableSet>::new(set))
         };
 
-        waitable.trap_if_has_sync_waiter(store.concurrent_state_mut(effects)?)?;
+        waitable.trap_if_has_sync_waiter(store.concurrent_state_mut(perms)?)?;
 
         log::trace!(
             "waitable {waitable:?} (handle {waitable_handle}) join set {set:?} (handle {set_handle})",
         );
 
-        waitable.join(store.concurrent_state_mut(effects)?, set)
+        waitable.join(store.concurrent_state_mut(perms)?, set)
     }
 
     /// Implements the `subtask.drop` intrinsic.
     pub(crate) fn subtask_drop(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeComponentInstanceIndex,
         task_id: u32,
     ) -> Result<()> {
-        self.waitable_join(store, effects, caller_instance, task_id, 0)?;
+        self.waitable_join(store, perms, caller_instance, task_id, 0)?;
 
         let (rep, is_host) = store
             .instance_state(self.runtime_instance(caller_instance))
             .handle_table()
-            .subtask_remove(effects, task_id)?;
+            .subtask_remove(perms, task_id)?;
 
-        let concurrent_state = store.concurrent_state_mut(effects)?;
+        let concurrent_state = store.concurrent_state_mut(perms)?;
         let waitable = if is_host {
             let id = TableId::<HostTask>::new(rep);
             let task = concurrent_state.get_mut(id)?;
@@ -4673,7 +4628,7 @@ impl Instance {
     pub(crate) fn waitable_set_wait(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         set: u32,
         payload: u32,
@@ -4686,11 +4641,11 @@ impl Instance {
         let rep = store
             .instance_state(self.runtime_instance(caller_instance))
             .handle_table()
-            .waitable_set_rep(effects, set)?;
+            .waitable_set_rep(perms, set)?;
 
         self.waitable_check(
             store,
-            effects,
+            perms,
             caller,
             WaitableCheck::Wait,
             WaitableCheckParams {
@@ -4705,7 +4660,7 @@ impl Instance {
     pub(crate) fn waitable_set_poll(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         set: u32,
         payload: u32,
@@ -4718,11 +4673,11 @@ impl Instance {
         let rep = store
             .instance_state(caller)
             .handle_table()
-            .waitable_set_rep(effects, set)?;
+            .waitable_set_rep(perms, set)?;
 
         self.waitable_check(
             store,
-            effects,
+            perms,
             caller,
             WaitableCheck::Poll,
             WaitableCheckParams {
@@ -4737,11 +4692,11 @@ impl Instance {
     pub(crate) fn thread_index(
         &self,
         store: &mut dyn VMStore,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<u32> {
-        let thread_id = store.current_guest_thread(effects)?.thread;
+        let thread_id = store.current_guest_thread(perms)?.thread;
         match store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(thread_id)?
             .instance_rep
         {
@@ -4754,7 +4709,7 @@ impl Instance {
     pub(crate) fn thread_new_indirect<T: 'static>(
         self,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         runtime_instance: RuntimeComponentInstanceIndex,
         start_func_ty: ModuleInternedTypeIndex,
         start_func_table_idx: RuntimeTableIndex,
@@ -4778,7 +4733,7 @@ impl Instance {
         let token = StoreToken::new(store.as_context_mut());
         let start_func = Box::new(
             move |store: &mut dyn VMStore, guest_thread: QualifiedThreadId| -> Result<()> {
-                let old_thread = store.set_thread(effects, guest_thread)?;
+                let old_thread = store.set_thread(perms, guest_thread)?;
                 log::trace!(
                     "thread start: replaced {old_thread:?} with {guest_thread:?} as current thread"
                 );
@@ -4792,14 +4747,14 @@ impl Instance {
                 unsafe {
                     crate::Func::call_unchecked_raw(
                         &mut store,
-                        effects,
+                        perms,
                         func_ref,
                         NonNull::from(&mut params[..]),
                         CallKind::Component,
                     )?;
                 }
 
-                store.0.set_thread(effects, old_thread)?;
+                store.0.set_thread(perms, old_thread)?;
 
                 let runtime_instance = self.runtime_instance(runtime_instance);
 
@@ -4807,14 +4762,14 @@ impl Instance {
                 // or trap if the instance has an outstanding sync-typed call:
                 store
                     .0
-                    .switch_or_trap_if_may_not_suspend(effects, runtime_instance)?;
+                    .switch_or_trap_if_may_not_suspend(perms, runtime_instance)?;
 
                 store
                     .0
-                    .cleanup_thread(effects, guest_thread, runtime_instance)?;
+                    .cleanup_thread(perms, guest_thread, runtime_instance)?;
 
                 log::trace!("explicit thread {guest_thread:?} completed");
-                let state = store.0.concurrent_state_mut(effects)?;
+                let state = store.0.concurrent_state_mut(perms)?;
                 if let Some(t) = old_thread.guest() {
                     state.set_thread_running(t.thread)?;
                 }
@@ -4824,8 +4779,8 @@ impl Instance {
             },
         );
 
-        let current_thread = store.0.current_guest_thread(effects)?;
-        let state = store.0.concurrent_state_mut(effects)?;
+        let current_thread = store.0.current_guest_thread(perms)?;
+        let state = store.0.concurrent_state_mut(perms)?;
         let parent_task = current_thread.task;
 
         let new_thread = GuestThread::new_explicit(state, parent_task, start_func)?;
@@ -4834,27 +4789,27 @@ impl Instance {
 
         log::trace!("new thread with id {thread_id:?} created");
 
-        self.add_guest_thread_to_instance_table(thread_id, store.0, effects, runtime_instance)
+        self.add_guest_thread_to_instance_table(thread_id, store.0, perms, runtime_instance)
     }
 
     pub(crate) fn resume_thread(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         runtime_instance: RuntimeComponentInstanceIndex,
         thread_idx: u32,
         how: ResumeThread,
     ) -> Result<bool> {
         let thread_id = GuestThread::from_instance(
-            effects,
+            perms,
             self.id().get_mut(store),
             runtime_instance,
             thread_idx,
         )?;
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
         let guest_thread = QualifiedThreadId::qualify(state, thread_id)?;
 
-        if store.current_guest_thread(effects)? == guest_thread {
+        if store.current_guest_thread(perms)? == guest_thread {
             bail!(Trap::CannotResumeThread);
         }
 
@@ -4871,7 +4826,7 @@ impl Instance {
                     .concurrent_state()
                     .do_not_enter;
                 return store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .promote_work_item_matching(|item: &WorkItem| match item {
                         WorkItem::ResumeThread { thread, .. }
                         | WorkItem::ResumeFiber { thread, .. } => *thread == guest_thread,
@@ -4903,7 +4858,7 @@ impl Instance {
             }
         };
 
-        let state = store.concurrent_state_mut(effects)?;
+        let state = store.concurrent_state_mut(perms)?;
         let thread = state.get_mut(guest_thread.thread)?;
 
         // When resuming a thread it must be in a suspended state otherwise
@@ -4947,7 +4902,7 @@ impl Instance {
         self,
         thread_id: TableId<GuestThread>,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         runtime_instance: RuntimeComponentInstanceIndex,
     ) -> Result<u32> {
         let (state, counter) =
@@ -4955,9 +4910,9 @@ impl Instance {
         let guest_id =
             state
                 .thread_handle_table()
-                .guest_thread_insert(effects, counter, thread_id.rep())?;
+                .guest_thread_insert(perms, counter, thread_id.rep())?;
         store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(thread_id)?
             .instance_rep = Some(guest_id);
         Ok(guest_id)
@@ -4969,17 +4924,17 @@ impl Instance {
     pub(crate) fn suspension_intrinsic(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller: RuntimeComponentInstanceIndex,
         yielding: bool,
         to_thread: SuspensionTarget,
     ) -> Result<WaitResult> {
         let check_suspend = match to_thread {
             SuspensionTarget::Promote(thread) => {
-                !self.resume_thread(store, effects, caller, thread, ResumeThread::Promote)?
+                !self.resume_thread(store, perms, caller, thread, ResumeThread::Promote)?
             }
             SuspensionTarget::Resume(thread) => {
-                if !self.resume_thread(store, effects, caller, thread, ResumeThread::Resume)? {
+                if !self.resume_thread(store, perms, caller, thread, ResumeThread::Resume)? {
                     bail_bug!(
                         "`resume_thread` should only ever return false \
                          when `ResumeThread::Promote` is passed to it"
@@ -4991,7 +4946,7 @@ impl Instance {
         };
 
         if check_suspend
-            && !store.switch_if_may_not_suspend(effects, self.runtime_instance(caller))?
+            && !store.switch_if_may_not_suspend(perms, self.runtime_instance(caller))?
         {
             return if yielding {
                 Ok(WaitResult::Completed)
@@ -5000,7 +4955,7 @@ impl Instance {
             };
         }
 
-        let guest_thread = store.current_guest_thread(effects)?;
+        let guest_thread = store.current_guest_thread(perms)?;
 
         let reason = if yielding {
             SuspendReason::Yielding {
@@ -5012,7 +4967,7 @@ impl Instance {
             }
         };
 
-        store.suspend(effects, reason)?;
+        store.suspend(perms, reason)?;
 
         Ok(WaitResult::Completed)
     }
@@ -5021,12 +4976,12 @@ impl Instance {
     fn waitable_check(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller: RuntimeInstance,
         check: WaitableCheck,
         params: WaitableCheckParams,
     ) -> Result<u32> {
-        let guest_thread = store.current_guest_thread(effects)?;
+        let guest_thread = store.current_guest_thread(perms)?;
 
         log::trace!("waitable check for {guest_thread:?}; set {:?}", params.set);
 
@@ -5041,7 +4996,7 @@ impl Instance {
                 // taken the event (e.g. via `waitable-set.poll`), in which case
                 // we keep waiting.
                 loop {
-                    let state = store.concurrent_state_mut(effects)?;
+                    let state = store.concurrent_state_mut(perms)?;
                     let task = state.get_mut(guest_thread.task)?;
                     if !(task.event.is_none() || matches!(task.event, Some(Event::Cancelled)))
                         || !state.get_mut(set)?.ready.is_empty()
@@ -5049,10 +5004,10 @@ impl Instance {
                         break;
                     }
 
-                    store.switch_or_trap_if_may_not_suspend(effects, caller)?;
+                    store.switch_or_trap_if_may_not_suspend(perms, caller)?;
 
                     store.suspend(
-                        effects,
+                        perms,
                         SuspendReason::Waiting {
                             set,
                             thread: guest_thread,
@@ -5069,7 +5024,7 @@ impl Instance {
         );
 
         // Deliver any pending events to the guest and return.
-        let event = self.get_event(store, effects, guest_thread.task, Some(params.set), false)?;
+        let event = self.get_event(store, perms, guest_thread.task, Some(params.set), false)?;
 
         let (ordinal, handle, result) = match &check {
             WaitableCheck::Wait => {
@@ -5114,7 +5069,7 @@ impl Instance {
     pub(crate) fn subtask_cancel(
         self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         caller_instance: RuntimeComponentInstanceIndex,
         async_: bool,
         task_id: u32,
@@ -5123,32 +5078,32 @@ impl Instance {
         let (rep, is_host) = store
             .instance_state(caller_instance)
             .handle_table()
-            .subtask_rep(effects, task_id)?;
+            .subtask_rep(perms, task_id)?;
         let waitable = if is_host {
             Waitable::Host(TableId::<HostTask>::new(rep))
         } else {
             Waitable::Guest(TableId::<GuestTask>::new(rep))
         };
-        let concurrent_state = store.concurrent_state_mut(effects)?;
+        let concurrent_state = store.concurrent_state_mut(perms)?;
 
         log::trace!("subtask_cancel {waitable:?} (handle {task_id}; async {async_})");
 
         waitable.trap_if_in_waitable_set(concurrent_state)?;
 
         let yield_with_reason = |store: &mut StoreOpaque, reason: SuspendReason| {
-            let caller = store.current_guest_thread(effects)?;
+            let caller = store.current_guest_thread(perms)?;
 
             // Temporarily add the waitable to the caller's
             // `sync_call_set` to ensure that (1) it isn't already
             // part of a different set and (2) it can't be added to
             // a different set while we yield to the subtask.
-            let state = store.concurrent_state_mut(effects)?;
+            let state = store.concurrent_state_mut(perms)?;
             let set = state.get_mut(caller.thread)?.sync_call_set;
             waitable.join(state, Some(set))?;
 
-            store.suspend(effects, reason)?;
+            store.suspend(perms, reason)?;
 
-            let state = store.concurrent_state_mut(effects)?;
+            let state = store.concurrent_state_mut(perms)?;
             waitable.join(state, None)?;
 
             Ok::<(), crate::Error>(())
@@ -5171,17 +5126,17 @@ impl Instance {
                     // If we're being called on a fiber from the guest, yield to
                     // the subtask to give it a chance to finish; otherwise,
                     // block.
-                    if store.current_thread(effects)?.guest().is_some() {
+                    if store.current_thread(perms)?.guest().is_some() {
                         // If the host task is queued as a
                         // `WorkItem::PushFuture`, ensure it runs now:
                         store
-                            .concurrent_state_mut(effects)?
+                            .concurrent_state_mut(perms)?
                             .promote_host_task(host_task)?;
 
                         // Yield to the subtask, which will resume this thread
                         // once the `on_complete` closure in
                         // `Instance::first_poll` has run.
-                        let caller = store.current_guest_thread(effects)?;
+                        let caller = store.current_guest_thread(perms)?;
                         yield_with_reason(
                             store,
                             SuspendReason::YieldingToHostSubtask {
@@ -5190,11 +5145,7 @@ impl Instance {
                             },
                         )?;
 
-                        match &store
-                            .concurrent_state_mut(effects)?
-                            .get_mut(host_task)?
-                            .state
-                        {
+                        match &store.concurrent_state_mut(perms)?.get_mut(host_task)?.state {
                             HostTaskState::CalleeDone { .. } => {}
                             state => bail_bug!("unexpected host task state: {state:?}"),
                         }
@@ -5236,7 +5187,7 @@ impl Instance {
 
             if !task.already_lowered_parameters() {
                 store.cancel_guest_subtask_without_lowered_parameters(
-                    effects,
+                    perms,
                     caller_instance,
                     guest_task,
                 )?;
@@ -5256,7 +5207,7 @@ impl Instance {
                         task: guest_task,
                         thread,
                     };
-                    let concurrent_state = store.concurrent_state_mut(effects)?;
+                    let concurrent_state = store.concurrent_state_mut(perms)?;
                     let thread_mut = concurrent_state.get_mut(thread.thread)?;
 
                     let yield_ = |store: &mut StoreOpaque| {
@@ -5268,7 +5219,7 @@ impl Instance {
                         let old_do_not_suspend = state.do_not_suspend;
                         state.do_not_suspend = false;
 
-                        let caller = store.current_guest_thread(effects)?;
+                        let caller = store.current_guest_thread(perms)?;
                         yield_with_reason(
                             store,
                             SuspendReason::YieldingToGuestSubtask { thread: caller },
@@ -5331,7 +5282,7 @@ impl Instance {
                                 // restore `wake_on_cancel` and move on to the
                                 // next thread.
                                 store
-                                    .concurrent_state_mut(effects)?
+                                    .concurrent_state_mut(perms)?
                                     .get_mut(thread.thread)?
                                     .wake_on_cancel = WakeOnCancel::Yielding;
                             } else {
@@ -5345,7 +5296,7 @@ impl Instance {
                 // Guest tasks need to block if they have not yet returned or
                 // cancelled, even as a result of the event delivery above.
                 needs_block = !store
-                    .concurrent_state_mut(effects)?
+                    .concurrent_state_mut(perms)?
                     .get_mut(guest_task)?
                     .returned_or_cancelled()
             } else {
@@ -5371,28 +5322,24 @@ impl Instance {
             // A guest subtask, however, may genuinely block, so skip this in
             // that case.
             let old_next_switch_item = if is_host {
-                Some(
-                    store
-                        .concurrent_state_mut(effects)?
-                        .save_next_switch_item()?,
-                )
+                Some(store.concurrent_state_mut(perms)?.save_next_switch_item()?)
             } else {
                 None
             };
 
             // Wait for this waitable to get signaled with its terminal
             // status. Once that's done fall through to the shared code.
-            store.wait_for_event(effects, caller_instance, waitable)?;
+            store.wait_for_event(perms, caller_instance, waitable)?;
 
             if let Some(item) = old_next_switch_item {
-                let state = store.concurrent_state_mut(effects)?;
+                let state = store.concurrent_state_mut(perms)?;
                 state.restore_next_switch_item(item)?;
             }
 
             // .. fall through to determine what event's in store for us.
         }
 
-        let event = waitable.take_event(store.concurrent_state_mut(effects)?)?;
+        let event = waitable.take_event(store.concurrent_state_mut(perms)?)?;
         if let Some(Event::Subtask {
             status: status @ (Status::Returned | Status::ReturnCancelled),
         }) = event
@@ -5419,7 +5366,7 @@ pub trait VMComponentAsyncStore {
     /// ABI, only when at least one is async is this used.
     unsafe fn prepare_call(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         memory: *mut VMMemoryDefinition,
         start: NonNull<VMFuncRef>,
@@ -5438,7 +5385,7 @@ pub trait VMComponentAsyncStore {
     /// set up with `prepare_call`.
     unsafe fn start_call(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         callback: *mut VMFuncRef,
         post_return: *mut VMFuncRef,
@@ -5453,7 +5400,7 @@ pub trait VMComponentAsyncStore {
     /// The `future.write` intrinsic.
     fn future_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeFutureTableIndex,
@@ -5465,7 +5412,7 @@ pub trait VMComponentAsyncStore {
     /// The `future.read` intrinsic.
     fn future_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeFutureTableIndex,
@@ -5477,7 +5424,7 @@ pub trait VMComponentAsyncStore {
     /// The `future.drop-writable` intrinsic.
     fn future_drop_writable(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeFutureTableIndex,
         writer: u32,
@@ -5486,7 +5433,7 @@ pub trait VMComponentAsyncStore {
     /// The `stream.write` intrinsic.
     fn stream_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5499,7 +5446,7 @@ pub trait VMComponentAsyncStore {
     /// The `stream.read` intrinsic.
     fn stream_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5513,7 +5460,7 @@ pub trait VMComponentAsyncStore {
     /// "flat" (i.e. memcpy-able) payloads.
     fn flat_stream_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5529,7 +5476,7 @@ pub trait VMComponentAsyncStore {
     /// (i.e. memcpy-able) payloads.
     fn flat_stream_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5544,7 +5491,7 @@ pub trait VMComponentAsyncStore {
     /// The `stream.drop-writable` intrinsic.
     fn stream_drop_writable(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeStreamTableIndex,
         writer: u32,
@@ -5553,7 +5500,7 @@ pub trait VMComponentAsyncStore {
     /// The `error-context.debug-message` intrinsic.
     fn error_context_debug_message(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeComponentLocalErrorContextTableIndex,
         options: OptionsIndex,
@@ -5564,7 +5511,7 @@ pub trait VMComponentAsyncStore {
     /// The `thread.new-indirect` intrinsic
     fn thread_new_indirect(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         func_ty_idx: ModuleInternedTypeIndex,
@@ -5578,7 +5525,7 @@ pub trait VMComponentAsyncStore {
 impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
     unsafe fn prepare_call(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         memory: *mut VMMemoryDefinition,
         start: NonNull<VMFuncRef>,
@@ -5600,7 +5547,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         unsafe {
             instance.prepare_call(
                 StoreContextMut(self),
-                effects,
+                perms,
                 start,
                 return_,
                 caller_instance,
@@ -5629,7 +5576,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     unsafe fn start_call(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         callback: *mut VMFuncRef,
         post_return: *mut VMFuncRef,
@@ -5643,7 +5590,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         unsafe {
             instance.start_call(
                 StoreContextMut(self),
-                effects,
+                perms,
                 callback,
                 post_return,
                 callee,
@@ -5659,7 +5606,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn future_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeFutureTableIndex,
@@ -5670,7 +5617,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_write(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Future(ty),
                 options,
@@ -5684,7 +5631,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn future_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeFutureTableIndex,
@@ -5695,7 +5642,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_read(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Future(ty),
                 options,
@@ -5709,7 +5656,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn stream_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5721,7 +5668,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_write(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Stream(ty),
                 options,
@@ -5735,7 +5682,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn stream_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5747,7 +5694,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_read(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Stream(ty),
                 options,
@@ -5761,17 +5708,17 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn future_drop_writable(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeFutureTableIndex,
         writer: u32,
     ) -> Result<()> {
-        instance.guest_drop_writable(self, effects, TransmitIndex::Future(ty), writer)
+        instance.guest_drop_writable(self, perms, TransmitIndex::Future(ty), writer)
     }
 
     fn flat_stream_write(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5785,7 +5732,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_write(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Stream(ty),
                 options,
@@ -5802,7 +5749,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn flat_stream_read(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         ty: TypeStreamTableIndex,
@@ -5816,7 +5763,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
         instance
             .guest_read(
                 StoreContextMut(self),
-                effects,
+                perms,
                 caller,
                 TransmitIndex::Stream(ty),
                 options,
@@ -5833,17 +5780,17 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn stream_drop_writable(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeStreamTableIndex,
         writer: u32,
     ) -> Result<()> {
-        instance.guest_drop_writable(self, effects, TransmitIndex::Stream(ty), writer)
+        instance.guest_drop_writable(self, perms, TransmitIndex::Stream(ty), writer)
     }
 
     fn error_context_debug_message(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         ty: TypeComponentLocalErrorContextTableIndex,
         options: OptionsIndex,
@@ -5852,7 +5799,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
     ) -> Result<()> {
         instance.error_context_debug_message(
             StoreContextMut(self),
-            effects,
+            perms,
             ty,
             options,
             err_ctx_handle,
@@ -5862,7 +5809,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
 
     fn thread_new_indirect(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         instance: Instance,
         caller: RuntimeComponentInstanceIndex,
         func_ty_idx: ModuleInternedTypeIndex,
@@ -5872,7 +5819,7 @@ impl<T: 'static> VMComponentAsyncStore for StoreInner<T> {
     ) -> Result<u32> {
         instance.thread_new_indirect(
             StoreContextMut(self),
-            effects,
+            perms,
             caller,
             func_ty_idx,
             start_func_table_idx,
@@ -5887,7 +5834,7 @@ type HostTaskFuture = Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>
 /// Runs the given future with the current thread set to `task` each time it is
 /// polled.
 async fn run_with_host_task_set<F>(
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     task: TableId<HostTask>,
     future: F,
 ) -> Result<F::Output>
@@ -5896,12 +5843,12 @@ where
 {
     let mut future = pin!(future);
     future::poll_fn(|cx| {
-        let old_thread = match tls::get(|store| store.set_thread(effects, task)) {
+        let old_thread = match tls::get(|store| store.set_thread(perms, task)) {
             Ok(thread) => thread,
             Err(error) => return Poll::Ready(Err(error)),
         };
         let result = future.as_mut().poll(cx);
-        match tls::get(|store| store.set_thread(effects, old_thread)) {
+        match tls::get(|store| store.set_thread(perms, old_thread)) {
             Ok(_) => result.map(Ok),
             Err(error) => Poll::Ready(Err(error)),
         }
@@ -6137,14 +6084,14 @@ impl GuestThread {
     /// Retrieve the `GuestThread` corresponding to the specified guest-visible
     /// handle.
     fn from_instance(
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         state: Pin<&mut ComponentInstance>,
         caller_instance: RuntimeComponentInstanceIndex,
         guest_thread: u32,
     ) -> Result<TableId<Self>> {
         let rep = state.instance_states().0[caller_instance]
             .thread_handle_table()
-            .guest_thread_rep(effects, guest_thread)?;
+            .guest_thread_rep(perms, guest_thread)?;
         Ok(TableId::new(rep))
     }
 
@@ -6375,7 +6322,7 @@ impl Waitable {
     /// Retrieve the `Waitable` corresponding to the specified guest-visible
     /// handle.
     fn from_instance(
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         state: Pin<&mut ComponentInstance>,
         caller_instance: RuntimeComponentInstanceIndex,
         waitable: u32,
@@ -6384,7 +6331,7 @@ impl Waitable {
 
         let (waitable, kind) = state.instance_states().0[caller_instance]
             .handle_table()
-            .waitable_rep(effects, waitable)?;
+            .waitable_rep(perms, waitable)?;
 
         Ok(match kind {
             Waitable::Subtask { is_host: true } => Self::Host(TableId::new(waitable)),
@@ -7525,10 +7472,10 @@ impl<R> PreparedCall<R> {
     pub(crate) fn acquire_task_id(
         &self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<TaskId> {
         store
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .increment_task_ref_count(self.thread.task)?;
 
         Ok(TaskId {
@@ -7557,9 +7504,9 @@ impl TaskId {
     pub(crate) fn host_future_dropped(
         &self,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
     ) -> Result<()> {
-        let task = store.concurrent_state_mut(effects)?.get_mut(self.task)?;
+        let task = store.concurrent_state_mut(perms)?.get_mut(self.task)?;
         if !task.already_lowered_parameters() {
             // TODO: avoid leaking the task and trapping in this case, e.g. by
             // allowing the replacement callback to return a value that tells
@@ -7575,7 +7522,7 @@ impl TaskId {
             // determine a safe way to defer the decrement (and any error it
             // might produce) outside of a `drop` call.
             _ = store
-                .concurrent_state_mut(effects)?
+                .concurrent_state_mut(perms)?
                 .decrement_task_ref_count(self.task);
         }
 
@@ -7590,7 +7537,7 @@ impl TaskId {
 /// loop, use `stage_call`.
 pub(crate) fn prepare_call<T, R>(
     mut store: StoreContextMut<T>,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     handle: Func,
     param_count: usize,
     lower_params: impl FnOnce(StoreContextMut<T>, &mut [MaybeUninit<ValRaw>]) -> Result<()>
@@ -7618,8 +7565,8 @@ pub(crate) fn prepare_call<T, R>(
         .map(SendSyncPtr::new);
     let string_encoding = options.string_encoding;
     let token = StoreToken::new(store.as_context_mut());
-    let caller = store.0.materialize_host_task_id(effects)?;
-    let state = store.0.concurrent_state_mut(effects)?;
+    let caller = store.0.materialize_host_task_id(perms)?;
+    let state = store.0.concurrent_state_mut(perms)?;
 
     let (tx, rx) = oneshot::channel();
 
@@ -7648,7 +7595,7 @@ pub(crate) fn prepare_call<T, R>(
                 let store = token.as_context_mut(store);
                 // SAFETY: Per the contract of `prepare_call`, the callback
                 // will remain valid at least as long is this task exists.
-                unsafe { instance.call_callback(store, effects, callback, event, handle) }
+                unsafe { instance.call_callback(store, perms, callback, event, handle) }
             }) as CallbackFn
         }),
         instance,
@@ -7692,7 +7639,7 @@ impl<R> StagedCall<R> {
     /// `StoreContextMut::run_concurrent` for details.
     pub(crate) fn new<T: 'static>(
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         prepared: PreparedCall<R>,
     ) -> Result<StagedCall<R>> {
         let PreparedCall {
@@ -7703,9 +7650,9 @@ impl<R> StagedCall<R> {
             ..
         } = prepared;
 
-        stage_call0(store.as_context_mut(), effects, handle, thread, param_count)?;
+        stage_call0(store.as_context_mut(), perms, handle, thread, param_count)?;
 
-        let state = store.0.concurrent_state_mut(effects)?;
+        let state = store.0.concurrent_state_mut(perms)?;
         let group = state.get_mut(thread.task)?.group;
         state.decrement_task_ref_count(thread.task)?;
 
@@ -7740,7 +7687,7 @@ where
 /// the associated `ComponentInstance`'s event loop.
 fn stage_call0<T: 'static>(
     store: StoreContextMut<T>,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     handle: Func,
     guest_thread: QualifiedThreadId,
     param_count: usize,
@@ -7766,7 +7713,7 @@ fn stage_call0<T: 'static>(
     unsafe {
         instance.stage_call(
             store,
-            effects,
+            perms,
             guest_thread,
             SendSyncPtr::new(callee),
             param_count,
@@ -7790,7 +7737,7 @@ mod tests {
         state: HostTaskState,
         event: Option<Event>,
     ) -> Result<(Store<()>, Instance, TableId<HostTask>, u32)> {
-        let effects = LibcallEffectsRef::ALL;
+        let perms = VmDataPermissions::ALL;
         let mut config = Config::new();
         config.wasm_component_model_async(true);
         let engine = Engine::new(&config)?;
@@ -7798,7 +7745,7 @@ mod tests {
         let mut store = Store::new(&engine, ());
         let instance = Linker::new(&engine).instantiate(&mut store, &component)?;
         let store_opaque = store.as_store_opaque();
-        let concurrent_state = store_opaque.concurrent_state_mut(effects)?;
+        let concurrent_state = store_opaque.concurrent_state_mut(perms)?;
         // These tests create an isolated host task without a guest caller, so
         // give it its own task group instead of inheriting the caller's group.
         let group = concurrent_state.make_task_group()?;
@@ -7810,12 +7757,12 @@ mod tests {
         })?;
         let handle = store_opaque
             .handle_table_insertion(
-                effects,
+                perms,
                 instance.runtime_instance(RuntimeComponentInstanceIndex::from_u32(0)),
             )
             .subtask_host(task.rep())?;
         let common = &mut store_opaque
-            .concurrent_state_mut(effects)?
+            .concurrent_state_mut(perms)?
             .get_mut(task)?
             .common;
         common.handle = Some(handle);
@@ -7825,7 +7772,7 @@ mod tests {
 
     #[test]
     fn host_subtask_drop_during_cancellation() -> Result<()> {
-        let effects = LibcallEffectsRef::ALL;
+        let perms = VmDataPermissions::ALL;
         for abort_completed in [false, true] {
             let (handle, future) = JoinHandle::run(future::pending::<()>());
             let mut future = pin!(future);
@@ -7834,7 +7781,7 @@ mod tests {
             let store = store.as_store_opaque();
             let caller = RuntimeComponentInstanceIndex::from_u32(0);
             assert_eq!(
-                instance.subtask_cancel(store, effects, caller, true, handle)?,
+                instance.subtask_cancel(store, perms, caller, true, handle)?,
                 BLOCKED
             );
             if abort_completed {
@@ -7849,22 +7796,22 @@ mod tests {
             }
             for async_ in [false, true] {
                 let err = instance
-                    .subtask_cancel(store, effects, caller, async_, handle)
+                    .subtask_cancel(store, perms, caller, async_, handle)
                     .unwrap_err();
                 assert_eq!(err.downcast::<Trap>()?, Trap::SubtaskCancelAfterTerminal);
             }
             let err = instance
-                .subtask_drop(store, effects, caller, handle)
+                .subtask_drop(store, perms, caller, handle)
                 .unwrap_err();
             assert_eq!(err.downcast::<Trap>()?, Trap::SubtaskDropNotResolved);
-            assert!(store.concurrent_state_mut(effects)?.get_mut(task).is_ok());
+            assert!(store.concurrent_state_mut(perms)?.get_mut(task).is_ok());
         }
         Ok(())
     }
 
     #[test]
     fn host_subtask_cancel_after_completion() -> Result<()> {
-        let effects = LibcallEffectsRef::ALL;
+        let perms = VmDataPermissions::ALL;
         for async_ in [false, true] {
             let (mut store, instance, task, handle) = host_subtask(
                 HostTaskState::CalleeDone { cancelled: false },
@@ -7875,22 +7822,22 @@ mod tests {
             let store = store.as_store_opaque();
             let caller = RuntimeComponentInstanceIndex::from_u32(0);
             assert_eq!(
-                instance.subtask_cancel(store, effects, caller, async_, handle)?,
+                instance.subtask_cancel(store, perms, caller, async_, handle)?,
                 Status::Returned as u32,
             );
             let err = instance
-                .subtask_cancel(store, effects, caller, async_, handle)
+                .subtask_cancel(store, perms, caller, async_, handle)
                 .unwrap_err();
             assert_eq!(err.downcast::<Trap>()?, Trap::SubtaskCancelAfterTerminal);
-            instance.subtask_drop(store, effects, caller, handle)?;
-            assert!(store.concurrent_state_mut(effects)?.get_mut(task).is_err());
+            instance.subtask_drop(store, perms, caller, handle)?;
+            assert!(store.concurrent_state_mut(perms)?.get_mut(task).is_err());
         }
         Ok(())
     }
 
     #[test]
     fn host_subtask_drop_requires_terminal_event_delivery() -> Result<()> {
-        let effects = LibcallEffectsRef::ALL;
+        let perms = VmDataPermissions::ALL;
         for (cancelled, status) in [
             (false, Status::Returned),
             (true, Status::Returned),
@@ -7907,17 +7854,17 @@ mod tests {
                 let store = store.as_store_opaque();
                 let result = instance.subtask_drop(
                     store,
-                    effects,
+                    perms,
                     RuntimeComponentInstanceIndex::from_u32(0),
                     handle,
                 );
                 if delivered {
                     result?;
-                    assert!(store.concurrent_state_mut(effects)?.get_mut(task).is_err());
+                    assert!(store.concurrent_state_mut(perms)?.get_mut(task).is_err());
                 } else {
                     let err = result.unwrap_err();
                     assert_eq!(err.downcast::<Trap>()?, Trap::SubtaskDropNotResolved);
-                    assert!(store.concurrent_state_mut(effects)?.get_mut(task).is_ok());
+                    assert!(store.concurrent_state_mut(perms)?.get_mut(task).is_ok());
                 }
             }
         }

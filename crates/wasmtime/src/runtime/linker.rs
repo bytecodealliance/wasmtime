@@ -1,7 +1,7 @@
 use crate::error::OutOfMemory;
 use crate::func::HostFunc;
 use crate::instance::InstancePre;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::StoreOpaque;
 use crate::{
     AsContext, AsContextMut, Caller, Engine, Extern, ExternType, Func, FuncType, ImportType,
@@ -314,7 +314,7 @@ impl<T> Linker<T> {
             if let Err(import_err) = self._get_by_import(&import) {
                 let default_extern = import_err
                     .ty()
-                    .default_value_(&mut store, LibcallEffectsRef::ALL)
+                    .default_value_(&mut store, VmDataPermissions::ALL)
                     .with_context(|| {
                         format_err!(
                             "no default value exists for `{}::{}` with type `{:?}`",
@@ -780,13 +780,13 @@ impl<T> Linker<T> {
     where
         T: 'static,
     {
-        self.module_(store, LibcallEffectsRef::ALL, module_name, module)
+        self.module_(store, VmDataPermissions::ALL, module_name, module)
     }
 
     pub(crate) fn module_(
         &mut self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         module_name: &str,
         module: &Module,
     ) -> Result<&mut Self>
@@ -835,12 +835,12 @@ impl<T> Linker<T> {
                 )
             }
             ModuleKind::Reactor => {
-                let instance = self.instantiate_(&mut store, effects, &module)?;
+                let instance = self.instantiate_(&mut store, perms, &module)?;
 
                 if let Some(export) = instance.get_export(&mut store, "_initialize") {
                     if let Extern::Func(func) = export {
                         func.typed::<(), ()>(&store)
-                            .and_then(|f| f.call_(&mut store, effects, ()))
+                            .and_then(|f| f.call_(&mut store, perms, ()))
                             .context("calling the Reactor initialization function")?;
                     }
                 }
@@ -869,7 +869,7 @@ impl<T> Linker<T> {
     where
         T: Send + 'static,
     {
-        self.module_async_(store, LibcallEffectsRef::ALL, module_name, module)
+        self.module_async_(store, VmDataPermissions::ALL, module_name, module)
             .await
     }
 
@@ -877,7 +877,7 @@ impl<T> Linker<T> {
     pub(crate) async fn module_async_(
         &mut self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         module_name: &str,
         module: &Module,
     ) -> Result<&mut Self>
@@ -920,16 +920,14 @@ impl<T> Linker<T> {
                 },
             ),
             ModuleKind::Reactor => {
-                let instance = self
-                    .instantiate_async_(&mut store, effects, &module)
-                    .await?;
+                let instance = self.instantiate_async_(&mut store, perms, &module).await?;
 
                 if let Some(export) = instance.get_export(&mut store, "_initialize") {
                     if let Extern::Func(func) = export {
                         let func = func
                             .typed::<(), ()>(&store)
                             .context("loading the Reactor initialization function")?;
-                        func.call_async_(&mut store, effects, ())
+                        func.call_async_(&mut store, perms, ())
                             .await
                             .context("calling the Reactor initialization function")?;
                     }
@@ -1133,20 +1131,20 @@ impl<T> Linker<T> {
     where
         T: 'static,
     {
-        self.instantiate_(store, LibcallEffectsRef::ALL, module)
+        self.instantiate_(store, VmDataPermissions::ALL, module)
     }
 
     pub(crate) fn instantiate_(
         &self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         module: &Module,
     ) -> Result<Instance>
     where
         T: 'static,
     {
         self._instantiate_pre(module, Some(store.as_context_mut().0))?
-            .instantiate_(store, effects)
+            .instantiate_(store, perms)
     }
 
     /// Attempts to instantiate the `module` provided. This is the same as
@@ -1166,7 +1164,7 @@ impl<T> Linker<T> {
     where
         T: Send + 'static,
     {
-        self.instantiate_async_(store, LibcallEffectsRef::ALL, module)
+        self.instantiate_async_(store, VmDataPermissions::ALL, module)
             .await
     }
 
@@ -1174,14 +1172,14 @@ impl<T> Linker<T> {
     pub(crate) async fn instantiate_async_(
         &self,
         mut store: impl AsContextMut<Data = T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         module: &Module,
     ) -> Result<Instance>
     where
         T: Send + 'static,
     {
         self._instantiate_pre(module, Some(store.as_context_mut().0))?
-            .instantiate_async_(store, effects)
+            .instantiate_async_(store, perms)
             .await
     }
 

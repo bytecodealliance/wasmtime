@@ -1,7 +1,7 @@
 use super::invoke_wasm_and_catch_traps;
 use crate::bail_bug;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{CallKind, VMFuncRef};
 use crate::store::{AutoAssertNoGc, StoreOpaque};
 use crate::{
@@ -100,19 +100,19 @@ where
     /// details on Wasmtime's out-of-memory handling.
     #[inline]
     pub fn call(&self, store: impl AsContextMut, params: Params) -> Result<Results> {
-        self.call_(store, LibcallEffectsRef::ALL, params)
+        self.call_(store, VmDataPermissions::ALL, params)
     }
 
     pub(crate) fn call_(
         &self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Params,
     ) -> Result<Results> {
         let mut store = store.as_context_mut();
         store.0.validate_sync_call()?;
         let func = self.func.vm_func_ref(store.0);
-        unsafe { Self::call_raw(&mut store, effects, &self.ty, func, params, CallKind::Core) }
+        unsafe { Self::call_raw(&mut store, perms, &self.ty, func, params, CallKind::Core) }
     }
 
     /// Invokes this WebAssembly function with the specified parameters.
@@ -146,7 +146,7 @@ where
         Params: Sync,
         Results: Sync,
     {
-        self.call_async_(store, LibcallEffectsRef::ALL, params)
+        self.call_async_(store, VmDataPermissions::ALL, params)
             .await
     }
 
@@ -154,7 +154,7 @@ where
     pub(crate) async fn call_async_(
         &self,
         mut store: impl AsContextMut<Data: Send>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Params,
     ) -> Result<Results>
     where
@@ -164,9 +164,9 @@ where
         let mut store = store.as_context_mut();
 
         store
-            .on_fiber(effects, |store| {
+            .on_fiber(perms, |store| {
                 let func = self.func.vm_func_ref(store.0);
-                unsafe { Self::call_raw(store, effects, &self.ty, func, params, CallKind::Core) }
+                unsafe { Self::call_raw(store, perms, &self.ty, func, params, CallKind::Core) }
             })
             .await?
     }
@@ -179,7 +179,7 @@ where
     /// store-owned pointer within the `store` provided.
     pub(crate) unsafe fn call_raw<T>(
         store: &mut StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         ty: &FuncType,
         func: ptr::NonNull<VMFuncRef>,
         params: Params,
@@ -225,7 +225,7 @@ where
         // the memory go away, so the size matters here for performance.
         let mut captures = (func, storage);
 
-        let result = invoke_wasm_and_catch_traps(store, effects, call_kind, |caller, vm| {
+        let result = invoke_wasm_and_catch_traps(store, perms, call_kind, |caller, vm| {
             let (func_ref, storage) = &mut captures;
             let storage_len = mem::size_of_val::<Storage<_, _>>(storage) / mem::size_of::<ValRaw>();
             let storage: *mut Storage<_, _> = storage;

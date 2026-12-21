@@ -10,7 +10,7 @@ use crate::runtime::vm::component::{
     ComponentInstance, CurrentScope, HandleCounter, HandleTable, ResourceTables,
 };
 use crate::runtime::vm::libcall_effects;
-use crate::runtime::vm::{CallKind, LibcallEffectsRef, VMFuncRef};
+use crate::runtime::vm::{CallKind, VMFuncRef, VmDataPermissions};
 use crate::store::{StoreId, StoreOpaque};
 use alloc::sync::Arc;
 use core::pin::Pin;
@@ -54,7 +54,7 @@ pub struct LowerContext<'a, T: 'static> {
     allow_realloc: bool,
 
     /// The effects of the libcall, if any, that is lowering.
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
 }
 
 #[doc(hidden)]
@@ -65,16 +65,16 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         options: OptionsIndex,
         instance: Instance,
     ) -> LowerContext<'a, T> {
-        Self::new_(store, LibcallEffectsRef::ALL, options, instance)
+        Self::new_(store, VmDataPermissions::ALL, options, instance)
     }
 
     pub(crate) fn new_(
         store: StoreContextMut<'a, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         instance: Instance,
     ) -> LowerContext<'a, T> {
-        libcall_effects::deny(effects, "lowering into a component instance");
+        libcall_effects::deny(perms, "lowering into a component instance");
         // Debug-assert that if we can't block that blocking is indeed allowed.
         // This'll catch when this is accidentally created outside of a fiber
         // when we need to be on a fiber.
@@ -88,7 +88,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
             types: component.types(),
             instance,
             allow_realloc: true,
-            effects,
+            perms,
         }
     }
 
@@ -103,7 +103,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
     #[cfg(feature = "component-model-async")]
     pub(crate) fn new_without_realloc(
         store: StoreContextMut<'a, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         instance: Instance,
     ) -> LowerContext<'a, T> {
@@ -114,14 +114,14 @@ impl<'a, T: 'static> LowerContext<'a, T> {
             types: component.types(),
             instance,
             allow_realloc: false,
-            effects,
+            perms,
         }
     }
 
     /// The effects of the libcall, if any, that is lowering.
     #[cfg(feature = "component-model-async")]
-    pub(crate) fn effects(&self) -> LibcallEffectsRef {
-        self.effects
+    pub(crate) fn perms(&self) -> VmDataPermissions {
+        self.perms
     }
 
     /// Returns the `Instance` that's being lowered into.
@@ -195,7 +195,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         new_size: usize,
     ) -> Result<usize> {
         assert!(self.allow_realloc);
-        let effects = self.effects;
+        let perms = self.perms;
 
         // All calls to `realloc` options in the canonical ABI zero out the
         // `context.{get,set}` slots for the duration of the call. This sort of
@@ -205,8 +205,8 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         #[cfg(feature = "component-model-async")]
         let orig_context = {
             let cx = self.store.0.vm_store_context_mut();
-            let orig = cx.component_context.get(effects);
-            cx.component_context.set(effects, Default::default());
+            let orig = cx.component_context.get(perms);
+            cx.component_context.set(perms, Default::default());
             orig
         };
 
@@ -239,16 +239,16 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         // so it can't call imports or intrinsics.
         let result = unsafe {
             let prev_may_leave = flags.may_leave();
-            flags.set_may_leave(store, effects, false);
+            flags.set_may_leave(store, perms, false);
             let result = ReallocFunc::call_raw(
                 &mut StoreContextMut(store),
-                effects,
+                perms,
                 &realloc_ty,
                 realloc,
                 params,
                 CallKind::Component,
             );
-            flags.set_may_leave(store, effects, prev_may_leave);
+            flags.set_may_leave(store, perms, prev_may_leave);
             result?
         };
 
@@ -275,7 +275,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
                 .0
                 .vm_store_context_mut()
                 .component_context
-                .set(effects, orig_context);
+                .set(perms, orig_context);
         }
 
         Ok(result)
@@ -380,7 +380,7 @@ impl<'a, T: 'static> LowerContext<'a, T> {
         let (tables, data) = self
             .store
             .0
-            .component_resource_tables_and_host_resource_data(self.effects, Some(self.instance))?;
+            .component_resource_tables_and_host_resource_data(self.perms, Some(self.instance))?;
         Ok(HostResourceTables::from_parts(tables, data))
     }
 
@@ -414,7 +414,7 @@ pub struct LiftContext<'a> {
     host_table: &'a mut HandleTable,
     handle_counter: &'a mut HandleCounter,
     host_resource_data: &'a mut HostResourceData,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
 
     task_state: &'a mut ComponentTaskState,
 
@@ -434,19 +434,19 @@ impl<'a> LiftContext<'a> {
         options: OptionsIndex,
         instance_handle: Instance,
     ) -> Result<LiftContext<'a>> {
-        Self::new_(store, LibcallEffectsRef::ALL, options, instance_handle)
+        Self::new_(store, VmDataPermissions::ALL, options, instance_handle)
     }
 
     #[inline]
     pub(crate) fn new_(
         store: &'a mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         instance_handle: Instance,
     ) -> Result<LiftContext<'a>> {
         let store_id = store.id();
         let hostcall_fuel = store.hostcall_fuel();
-        let current_scope = store.current_scope(effects)?;
+        let current_scope = store.current_scope(perms)?;
 
         // Computing the scope forces any deferred thread, so host lifts never
         // record lazy lends and always see a complete `lend_count`.
@@ -454,7 +454,7 @@ impl<'a> LiftContext<'a> {
             !store
                 .vm_store_context()
                 .current_thread
-                .get(effects)
+                .get(perms)
                 .is_deferred()
         );
 
@@ -482,15 +482,15 @@ impl<'a> LiftContext<'a> {
             host_table,
             handle_counter,
             host_resource_data,
-            effects,
+            perms,
             hostcall_fuel,
         })
     }
 
     /// The effects of the libcall, if any, that is lifting.
     #[cfg(feature = "component-model-async")]
-    pub(crate) fn effects(&self) -> LibcallEffectsRef {
-        self.effects
+    pub(crate) fn perms(&self) -> VmDataPermissions {
+        self.perms
     }
 
     /// Returns the canonical options that are being used during lifting.
@@ -595,7 +595,7 @@ impl<'a> LiftContext<'a> {
     fn resource_tables(&mut self) -> HostResourceTables<'_> {
         HostResourceTables::from_parts(
             ResourceTables {
-                effects: self.effects,
+                perms: self.perms,
                 host_table: self.host_table,
                 handle_counter: self.handle_counter,
                 task_state: self.task_state,

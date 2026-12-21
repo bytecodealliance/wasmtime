@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::imports::Imports;
 use crate::runtime::vm::instance::{Instance, InstanceHandle};
 use crate::runtime::vm::memory::Memory;
@@ -314,7 +314,7 @@ impl dyn InstanceAllocator + '_ {
     /// correctly sized/typed for the instance being created.
     pub(crate) async unsafe fn allocate_module(
         &self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         mut request: InstanceAllocationRequest<'_, '_>,
     ) -> Result<InstanceHandle> {
         let module = request.runtime_info.env_module();
@@ -353,7 +353,7 @@ impl dyn InstanceAllocator + '_ {
         // `request` and this function's own contract requires that the
         // imports are valid.
         let handle =
-            unsafe { Instance::new(effects, request, &mut guard.memories, &mut guard.tables)? };
+            unsafe { Instance::new(perms, request, &mut guard.memories, &mut guard.tables)? };
         guard.run_deallocate = false;
         return Ok(handle);
 

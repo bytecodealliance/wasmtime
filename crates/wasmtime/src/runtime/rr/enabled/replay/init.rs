@@ -3,7 +3,7 @@
 
 use super::super::*;
 use super::Trampolines;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{
     Extern, FuncType, Global, GlobalType, HeapType, Instance, MemoryType, Module, Mutability, Ref,
     RefType, StoreContextMut, Table, TableType,
@@ -61,7 +61,7 @@ impl Init<'_> {
     }
 
     /// Replays a `MEMORY` record.
-    pub fn memory(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
+    pub fn memory(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let n = body.u32()?;
         let memory64 = body.bool()?;
         let page_size_log2 = body.u8()?;
@@ -75,12 +75,12 @@ impl Init<'_> {
             .page_size_log2(page_size_log2)
             .build()?;
         // `Memory::new` registers the memory, as it did when recorded.
-        Memory::new_(&mut self.store, effects, ty)?;
+        Memory::new_(&mut self.store, perms, ty)?;
         Ok(())
     }
 
     /// Replays a `TABLE` record.
-    pub fn table(&mut self, effects: LibcallEffectsRef, body: &mut Reader<'_>) -> Result<()> {
+    pub fn table(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let n = body.u32()?;
         let Kind::FuncRef { nullable } = body.decode()? else {
             bail!("invalid table type in trace");
@@ -101,7 +101,7 @@ impl Init<'_> {
             )?
         };
         // `Table::new` registers the table, as it did when recorded.
-        Table::new_(&mut self.store, effects, ty, init)?;
+        Table::new_(&mut self.store, perms, ty, init)?;
         Ok(())
     }
 
@@ -110,7 +110,7 @@ impl Init<'_> {
     /// runs.
     pub fn instance(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         body: &mut Reader<'_>,
     ) -> Result<(Instance, Option<FuncId>)> {
         let id: RecordedInstance = body.decode()?;
@@ -142,7 +142,7 @@ impl Init<'_> {
         // This registers the instance, as when it was recorded. Its startup is
         // recorded as a call, which is replayed as any other.
         let (instance, needs_startup) =
-            Instance::new_unstarted(&mut self.store, effects, &module, &imports)?;
+            Instance::new_unstarted(&mut self.store, perms, &module, &imports)?;
         Ok((instance, needs_startup.then_some(FuncId::Startup(id))))
     }
 }

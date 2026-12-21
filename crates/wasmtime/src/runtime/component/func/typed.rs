@@ -4,7 +4,7 @@ use crate::component::matching::InstanceType;
 use crate::component::storage::{storage_as_slice, storage_as_slice_mut};
 use crate::hash_map::HashMap;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{AsContextMut, StoreContext, StoreContextMut, ValRaw};
 use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
@@ -154,7 +154,7 @@ where
     pub fn call(&self, mut store: impl AsContextMut, params: Params) -> Result<Return> {
         let mut store = store.as_context_mut();
         store.0.validate_sync_call()?;
-        self.call_impl(store.as_context_mut(), LibcallEffectsRef::ALL, params)
+        self.call_impl(store.as_context_mut(), VmDataPermissions::ALL, params)
     }
 
     /// Exactly like [`Self::call`], except for invoking WebAssembly
@@ -183,13 +183,13 @@ where
         #[cfg(feature = "component-model-async")]
         if store.0.concurrency_support() {
             return self
-                .call_async_concurrent(store, LibcallEffectsRef::ALL, params)
+                .call_async_concurrent(store, VmDataPermissions::ALL, params)
                 .await;
         }
 
         store
-            .on_fiber(LibcallEffectsRef::ALL, |store| {
-                self.call_impl(store, LibcallEffectsRef::ALL, params)
+            .on_fiber(VmDataPermissions::ALL, |store| {
+                self.call_impl(store, VmDataPermissions::ALL, params)
             })
             .await?
     }
@@ -217,7 +217,7 @@ where
     fn call_impl(
         &self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: Params,
     ) -> Result<Return> {
         let mut store = store.as_context_mut();
@@ -262,7 +262,7 @@ where
             if Return::flatten_count() <= MAX_FLAT_RESULTS {
                 self.func.call_raw(
                     store.as_context_mut(),
-                    effects,
+                    perms,
                     |cx, ty, dst: &mut MaybeUninit<Union<Params::Lower, ValRaw>>| {
                         let dst = storage_as_slice_mut(dst);
                         Self::lower_args(cx, ty, dst, &params)
@@ -272,7 +272,7 @@ where
             } else {
                 self.func.call_raw(
                     store.as_context_mut(),
-                    effects,
+                    perms,
                     |cx, ty, dst: &mut MaybeUninit<Union<Params::Lower, ValRaw>>| {
                         let dst = storage_as_slice_mut(dst);
                         Self::lower_args(cx, ty, dst, &params)
@@ -1838,7 +1838,7 @@ impl<T: Lift> WasmList<T> {
     pub fn get(&self, mut store: impl AsContextMut, index: usize) -> Option<Result<T>> {
         let store = store.as_context_mut().0;
         let mut cx =
-            match LiftContext::new_(store, LibcallEffectsRef::ALL, self.options, self.instance) {
+            match LiftContext::new_(store, VmDataPermissions::ALL, self.options, self.instance) {
                 Ok(cx) => cx,
                 Err(e) => return Some(Err(e)),
             };
@@ -1868,7 +1868,7 @@ impl<T: Lift> WasmList<T> {
         store: impl Into<StoreContextMut<'a, U>>,
     ) -> Result<impl ExactSizeIterator<Item = Result<T>> + 'a> {
         let store = store.into().0;
-        let mut cx = LiftContext::new_(store, LibcallEffectsRef::ALL, self.options, self.instance)?;
+        let mut cx = LiftContext::new_(store, VmDataPermissions::ALL, self.options, self.instance)?;
         Ok((0..self.len).map(move |i| self.get_from_store(&mut cx, i).unwrap()))
     }
 }

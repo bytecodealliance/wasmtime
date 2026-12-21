@@ -3,7 +3,7 @@ use crate::component::matching::InstanceType;
 use crate::component::{ComponentType, Lift, Lower, RuntimeInstance, Val};
 use crate::store::StoreOpaque;
 use crate::vm::component::CurrentScope;
-use crate::vm::{LibcallEffectsRef, VMScope};
+use crate::vm::{VMScope, VmDataPermissions};
 use crate::{Result, bail, error::format_err};
 use core::convert::Infallible;
 use core::mem::MaybeUninit;
@@ -160,24 +160,24 @@ unsafe impl Lower for StreamAny {
 impl StoreOpaque {
     pub(crate) fn enter_guest_sync_call(
         &mut self,
-        _effects: LibcallEffectsRef,
+        _perms: VmDataPermissions,
         _callee_async: bool,
         _callee: RuntimeInstance,
     ) -> Result<()> {
         self.enter_call_not_concurrent()
     }
 
-    pub(crate) fn exit_guest_sync_call(&mut self, _effects: LibcallEffectsRef) -> Result<()> {
+    pub(crate) fn exit_guest_sync_call(&mut self, _perms: VmDataPermissions) -> Result<()> {
         Ok(self.exit_call_not_concurrent())
     }
 
-    pub(crate) fn host_task_create(&mut self, _effects: LibcallEffectsRef) -> Result<()> {
+    pub(crate) fn host_task_create(&mut self, _perms: VmDataPermissions) -> Result<()> {
         self.enter_call_not_concurrent()
     }
 
     pub(crate) fn host_task_delete(
         &mut self,
-        _effects: LibcallEffectsRef,
+        _perms: VmDataPermissions,
         (): (),
         (): (),
     ) -> Result<()> {
@@ -186,14 +186,14 @@ impl StoreOpaque {
 
     pub(crate) fn current_materialized_host_task(
         &mut self,
-        _effects: LibcallEffectsRef,
+        _perms: VmDataPermissions,
     ) -> Result<()> {
         Ok(())
     }
 
     pub(crate) fn current_scope(
         &mut self,
-        _effects: LibcallEffectsRef,
+        _perms: VmDataPermissions,
     ) -> Result<Option<CurrentScope>> {
         Ok(self
             .current_scope_id_not_concurrent()?

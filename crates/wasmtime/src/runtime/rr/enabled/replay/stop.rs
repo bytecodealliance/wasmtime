@@ -57,8 +57,8 @@ pub(in super::super) type InterruptFlag = Option<Arc<AtomicBool>>;
 impl StoreOpaque {
     /// Stops the running replay activation, if any. Returns whether there is
     /// one.
-    fn rr_stop(&mut self, effects: LibcallEffectsRef, stop: Stop) -> bool {
-        if !request_stop(self, effects) {
+    fn rr_stop(&mut self, perms: VmDataPermissions, stop: Stop) -> bool {
+        if !request_stop(self, perms) {
             return false;
         }
         self.rr_session().mode.replaying().stop = Some(stop);
@@ -66,18 +66,18 @@ impl StoreOpaque {
     }
 
     /// Stops the running replay activation, if any, at a breakpoint.
-    pub(crate) fn rr_stop_at_breakpoint(&mut self, effects: LibcallEffectsRef) -> bool {
-        self.rr_stop(effects, Stop::Breakpoint)
+    pub(crate) fn rr_stop_at_breakpoint(&mut self, perms: VmDataPermissions) -> bool {
+        self.rr_stop(perms, Stop::Breakpoint)
     }
 
     /// Stops the running replay activation, if any, at a watchpoint.
     #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_watchpoint(
         &mut self,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         hit: crate::WatchpointHit,
     ) -> bool {
-        self.rr_stop(effects, Stop::Watchpoint(hit))
+        self.rr_stop(perms, Stop::Watchpoint(hit))
     }
 
     /// Stops the running replay activation, if any, at the debug event that
@@ -85,7 +85,7 @@ impl StoreOpaque {
     /// that a debug handler would see outside of replay (see
     /// `CallThreadState::unwind`).
     #[cfg(feature = "debug")]
-    pub(crate) fn rr_stop_at_raise(&mut self, effects: LibcallEffectsRef) {
+    pub(crate) fn rr_stop_at_raise(&mut self, perms: VmDataPermissions) {
         // The error is only looked at here; it remains pending, and the
         // activation sets it aside if it stops (see `Activation::resume`).
         let Some(unwind) = crate::runtime::vm::PendingUnwind::take() else {
@@ -94,7 +94,7 @@ impl StoreOpaque {
         let event = unwind.error().map(|err| RaiseEvent::new(self, err));
         unwind.restore();
         if let Some(event) = event {
-            self.rr_stop(effects, Stop::Raise(event));
+            self.rr_stop(perms, Stop::Raise(event));
         }
     }
 
@@ -105,7 +105,7 @@ impl StoreOpaque {
     /// `Replay::run` yields to the async executor, and continues at the next
     /// epoch.
     #[cfg(target_has_atomic = "64")]
-    pub(crate) fn rr_replay_epoch(&mut self, effects: LibcallEffectsRef) -> Option<u64> {
+    pub(crate) fn rr_replay_epoch(&mut self, perms: VmDataPermissions) -> Option<u64> {
         if !self.rr.replaying() {
             return None;
         }
@@ -117,24 +117,24 @@ impl StoreOpaque {
             .as_ref()
             .is_some_and(|flag| flag.swap(false, Ordering::SeqCst));
         self.rr_stop(
-            effects,
+            perms,
             if interrupt {
                 Stop::Interrupt
             } else {
                 Stop::Yield
             },
         );
-        self.set_epoch_deadline(effects, 1);
-        Some(self.get_epoch_deadline(effects))
+        self.set_epoch_deadline(perms, 1);
+        Some(self.get_epoch_deadline(perms))
     }
 
     /// Handles running out of fuel during replay, returning whether replaying.
     /// Replay never runs out of fuel, which the recording did not: it refuels.
-    pub(crate) fn rr_replay_fuel(&mut self, effects: LibcallEffectsRef) -> Result<bool> {
+    pub(crate) fn rr_replay_fuel(&mut self, perms: VmDataPermissions) -> Result<bool> {
         if !self.rr.replaying() {
             return Ok(false);
         }
-        self.set_fuel(effects, u64::MAX)?;
+        self.set_fuel(perms, u64::MAX)?;
         Ok(true)
     }
 }

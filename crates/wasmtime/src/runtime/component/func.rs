@@ -4,7 +4,7 @@ use crate::component::storage::storage_as_slice;
 use crate::component::types::ComponentFunc;
 use crate::component::values::Val;
 use crate::prelude::*;
-use crate::runtime::vm::LibcallEffectsRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::component::{ComponentInstance, InstanceFlags};
 use crate::runtime::vm::{CallKind, Export, SendSyncPtr, VMFuncRef};
 use crate::store::StoreOpaque;
@@ -269,7 +269,7 @@ impl Func {
         store.0.validate_sync_call()?;
         self.call_impl(
             store.as_context_mut(),
-            LibcallEffectsRef::ALL,
+            VmDataPermissions::ALL,
             params,
             results,
         )?;
@@ -294,7 +294,7 @@ impl Func {
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
-        self.call_async_(store, LibcallEffectsRef::ALL, params, results)
+        self.call_async_(store, VmDataPermissions::ALL, params, results)
             .await
     }
 
@@ -302,7 +302,7 @@ impl Func {
     pub(crate) async fn call_async_(
         &self,
         mut store: impl AsContextMut<Data: Send>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
@@ -311,16 +311,14 @@ impl Func {
         #[cfg(feature = "component-model-async")]
         if store.0.concurrency_support() {
             return store
-                .run_concurrent_trap_on_idle(effects, async |store| {
-                    self.call_concurrent_(store, effects, params, results).await
+                .run_concurrent_trap_on_idle(perms, async |store| {
+                    self.call_concurrent_(store, perms, params, results).await
                 })
                 .await?;
         }
 
         store
-            .on_fiber(effects, |store| {
-                self.call_impl(store, effects, params, results)
-            })
+            .on_fiber(perms, |store| self.call_impl(store, perms, params, results))
             .await?
     }
 
@@ -353,7 +351,7 @@ impl Func {
     fn call_impl(
         &self,
         mut store: impl AsContextMut,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         params: &[Val],
         results: &mut [Val],
     ) -> Result<()> {
@@ -387,7 +385,7 @@ impl Func {
         let result = unsafe {
             self.call_raw(
                 store.as_context_mut(),
-                effects,
+                perms,
                 |cx, ty, dst: &mut MaybeUninit<[MaybeUninit<ValRaw>; MAX_FLAT_PARAMS]>| {
                     // SAFETY: it's safe to assume that
                     // `MaybeUninit<array-of-maybe-uninit>` is initialized because
@@ -468,7 +466,7 @@ impl Func {
     unsafe fn call_raw<T, Return, LowerParams, LowerReturn>(
         &self,
         mut store: StoreContextMut<'_, T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         lower: impl FnOnce(
             &mut LowerContext<'_, T>,
             InterfaceType,
@@ -489,7 +487,7 @@ impl Func {
         let instance = self.instance.runtime_instance(raw_options.instance);
         let async_ = raw_options.async_;
 
-        store.0.enter_guest_sync_call(effects, async_, instance)?;
+        store.0.enter_guest_sync_call(perms, async_, instance)?;
 
         #[repr(C)]
         union Union<Params: Copy, Return: Copy> {
@@ -517,7 +515,7 @@ impl Func {
         Func::with_lower_context(
             self.instance,
             store.as_context_mut(),
-            effects,
+            perms,
             options_idx,
             ty,
             |cx, ty| lower(cx, ty, map_maybe_uninit!(space.params)),
@@ -533,7 +531,7 @@ impl Func {
         unsafe {
             crate::Func::call_unchecked_raw(
                 &mut store,
-                effects,
+                perms,
                 export,
                 NonNull::new(core::ptr::slice_from_raw_parts_mut(
                     space.as_mut_ptr().cast(),
@@ -548,7 +546,7 @@ impl Func {
         // as they're required to have been dropped by this point.
         store
             .0
-            .component_resource_tables(effects, Some(self.instance))?
+            .component_resource_tables(perms, Some(self.instance))?
             .validate_scope_exit()?;
 
         // SAFETY: We're relying on the correctness of the structure of
@@ -560,14 +558,10 @@ impl Func {
         // return values).
         let ret: &LowerReturn = unsafe { map_maybe_uninit!(space.ret).assume_init_ref() };
 
-        let val = Func::with_lift_context(
-            self.instance,
-            store.0,
-            effects,
-            options_idx,
-            ty,
-            |cx, ty| lift(cx, ty, ret),
-        )?;
+        let val =
+            Func::with_lift_context(self.instance, store.0, perms, options_idx, ty, |cx, ty| {
+                lift(cx, ty, ret)
+            })?;
 
         // SAFETY: it's a contract of this function that `LowerReturn` is an
         // appropriate representation of the result of this function.
@@ -582,9 +576,9 @@ impl Func {
         // own canonical options above, and `store` is the store this call is
         // running in.
         unsafe {
-            call_post_return(&mut store, effects, post_return, post_return_arg, flags)?;
+            call_post_return(&mut store, perms, post_return, post_return_arg, flags)?;
         }
-        store.0.exit_guest_sync_call(effects)?;
+        store.0.exit_guest_sync_call(perms)?;
 
         Ok(val)
     }
@@ -706,12 +700,12 @@ impl Func {
     pub(crate) fn with_lower_context<T>(
         instance: Instance,
         mut store: StoreContextMut<T>,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         ty: TypeFuncIndex,
         lower: impl FnOnce(&mut LowerContext<T>, InterfaceType) -> Result<()>,
     ) -> Result<()> {
-        let mut cx = LowerContext::new_(store.as_context_mut(), effects, options, instance);
+        let mut cx = LowerContext::new_(store.as_context_mut(), perms, options, instance);
         let param_ty = InterfaceType::Tuple(cx.types[ty].params);
         lower(&mut cx, param_ty)
     }
@@ -724,12 +718,12 @@ impl Func {
     pub(crate) fn with_lift_context<R>(
         instance: Instance,
         store: &mut StoreOpaque,
-        effects: LibcallEffectsRef,
+        perms: VmDataPermissions,
         options: OptionsIndex,
         ty: TypeFuncIndex,
         lift: impl FnOnce(&mut LiftContext, InterfaceType) -> Result<R>,
     ) -> Result<R> {
-        let mut cx = LiftContext::new_(store, effects, options, instance)?;
+        let mut cx = LiftContext::new_(store, perms, options, instance)?;
         let ty = InterfaceType::Tuple(cx.types[ty].results);
         lift(&mut cx, ty)
     }
@@ -737,7 +731,7 @@ impl Func {
 
 pub(crate) unsafe fn call_post_return(
     mut store: impl AsContextMut,
-    effects: LibcallEffectsRef,
+    perms: VmDataPermissions,
     func: Option<NonNull<VMFuncRef>>,
     arg: ValRaw,
     mut flags: InstanceFlags,
@@ -745,14 +739,14 @@ pub(crate) unsafe fn call_post_return(
     unsafe {
         // Post return functions are forbidden from calling imports or
         // intrinsics.
-        flags.set_may_leave(store.as_context_mut().0, effects, false);
+        flags.set_may_leave(store.as_context_mut().0, perms, false);
 
         // If the function actually had a `post-return` configured in its
         // canonical options that's executed here.
         if let Some(func) = func {
             crate::Func::call_unchecked_raw(
                 &mut store.as_context_mut(),
-                effects,
+                perms,
                 func,
                 core::slice::from_ref(&arg).into(),
                 CallKind::Component,
@@ -762,7 +756,7 @@ pub(crate) unsafe fn call_post_return(
         // And finally if everything completed successfully then the "may
         // leave" flags is set to `true` again here which enables further
         // use of the component.
-        flags.set_may_leave(store.as_context_mut().0, effects, true);
+        flags.set_may_leave(store.as_context_mut().0, perms, true);
     }
 
     Ok(())
