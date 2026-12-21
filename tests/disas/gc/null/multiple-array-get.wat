@@ -34,35 +34,24 @@
 ;; @0024                               v11 = load.i32 user2 readonly region4 v10
 ;; @0024                               v12 = icmp ult v3, v11
 ;; @0024                               trapz v12, user17
-;; @0024                               v14 = uextend.i64 v11
-;;                                     v62 = iconst.i64 3
-;;                                     v63 = ishl v14, v62  ; v62 = 3
-;; @0024                               v16 = iconst.i64 32
-;; @0024                               v17 = ushr v63, v16  ; v16 = 32
-;; @0024                               trapnz v17, user2
-;;                                     v70 = iconst.i32 3
-;;                                     v71 = ishl v11, v70  ; v70 = 3
-;; @0024                               v19 = iconst.i32 16
-;; @0024                               v20 = uadd_overflow_trap v71, v19, user2  ; v19 = 16
-;; @0024                               v24 = uadd_overflow_trap v2, v20, user2
-;; @0024                               v27 = uextend.i64 v24
-;; @0024                               v30 = iadd v7, v27
-;;                                     v76 = ishl v3, v70  ; v70 = 3
-;; @0024                               v23 = iadd v76, v19  ; v19 = 16
-;; @0024                               v25 = isub v20, v23
-;; @0024                               v26 = uextend.i64 v25
-;; @0024                               v31 = isub v30, v26
-;; @0024                               v32 = load.i64 user2 little region5 v31
-;; @002b                               v40 = icmp ult v4, v11
-;; @002b                               trapz v40, user17
-;;                                     v78 = ishl v4, v70  ; v70 = 3
-;; @002b                               v51 = iadd v78, v19  ; v19 = 16
-;; @002b                               v53 = isub v20, v51
-;; @002b                               v54 = uextend.i64 v53
-;; @002b                               v59 = isub v30, v54
-;; @002b                               v60 = load.i64 user2 little region5 v59
+;;                                     v41 = iconst.i32 3
+;;                                     v42 = ishl v3, v41  ; v41 = 3
+;; @0024                               v15 = iconst.i32 16
+;; @0024                               v16 = iadd v42, v15  ; v15 = 16
+;; @0024                               v17 = iadd v2, v16
+;; @0024                               v18 = uextend.i64 v17
+;; @0024                               v21 = iadd v7, v18
+;; @0024                               v22 = load.i64 user2 little region5 v21
+;; @002b                               v30 = icmp ult v4, v11
+;; @002b                               trapz v30, user17
+;;                                     v44 = ishl v4, v41  ; v41 = 3
+;; @002b                               v34 = iadd v44, v15  ; v15 = 16
+;; @002b                               v35 = iadd v2, v34
+;; @002b                               v36 = uextend.i64 v35
+;; @002b                               v39 = iadd v7, v36
+;; @002b                               v40 = load.i64 user2 little region5 v39
 ;; @002e                               jump block1
 ;;
 ;;                                 block1:
-;; @002e                               return v32, v60
+;; @002e                               return v22, v40
 ;; }

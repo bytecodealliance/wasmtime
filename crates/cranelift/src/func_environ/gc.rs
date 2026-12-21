@@ -1172,6 +1172,63 @@ fn emit_array_size_info(
     })
 }
 
+/// Get the address of an element in an array without the object-size checks
+/// that `array_elem_addr` otherwise emits, when the GC heap's reservation and
+/// guard region cover every 32-bit index plus the element's size.
+///
+/// The caller must already have checked `index < array.length`. With an intact
+/// heap, that keeps the access inside the array. With a corrupt length, the
+/// access can reach other GC heap memory or fault in the guard region, but it
+/// cannot leave the GC heap's reservation.
+///
+/// Returns `None` for other GC heap configurations.
+fn guarded_array_elem_addr(
+    func_env: &mut FuncEnvironment<'_>,
+    builder: &mut FunctionBuilder<'_>,
+    array_type_index: ModuleInternedTypeIndex,
+    array_ref: ir::Value,
+    index: ir::Value,
+) -> WasmResult<Option<ir::Value>> {
+    let array_layout = func_env.array_layout(array_type_index)?;
+    let elem_size = array_layout.elem_size;
+    let base_size = array_layout.base_size;
+    let access_size = u8::try_from(elem_size).unwrap();
+
+    let gc_heap = func_env.get_gc_heap(&mut builder.func);
+    let gc_heap = func_env.heaps[gc_heap].clone();
+    if !crate::bounds_checks::can_elide_u32_bounds_check(func_env, &gc_heap, u64::from(access_size))
+    {
+        return Ok(None);
+    }
+
+    // A constant index becomes a static offset from the array, as with a
+    // struct field.
+    let static_offset = FuncEnvironment::value_as_const_int(builder, index)
+        .and_then(|i| i.checked_mul(u64::from(elem_size)))
+        .and_then(|o| o.checked_add(u64::from(base_size)))
+        .and_then(|o| u32::try_from(o).ok());
+    let (elem_ref, offset) = match static_offset {
+        Some(offset) => (array_ref, offset),
+        None => {
+            // This addition must wrap at 32 bits: that is what keeps the
+            // access within the reservation and guard region.
+            let offset_in_elems = builder.ins().imul_imm_u(index, i64::from(elem_size));
+            let offset_in_array = builder
+                .ins()
+                .iadd_imm_u(offset_in_elems, i64::from(base_size));
+            (builder.ins().iadd(array_ref, offset_in_array), 0)
+        }
+    };
+    Ok(Some(func_env.prepare_gc_ref_access(
+        builder,
+        elem_ref,
+        BoundsCheck::StaticOffset {
+            offset,
+            access_size,
+        },
+    )))
+}
+
 /// Get the bounds-checked address of an element in an array.
 ///
 /// The emitted code will trap if `index >= array.length`.
@@ -1201,6 +1258,12 @@ fn array_elem_addr(
 
     let in_bounds = builder.ins().icmp(IntCC::UnsignedLessThan, index, len);
     func_env.trapz(builder, in_bounds, TRAP_ARRAY_OUT_OF_BOUNDS);
+
+    if let Some(addr) =
+        guarded_array_elem_addr(func_env, builder, array_type_index, array_ref, index)?
+    {
+        return Ok(addr);
+    }
 
     // Compute the size (in bytes) of the whole array object.
     let ArraySizeInfo {

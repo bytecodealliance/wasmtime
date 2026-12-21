@@ -30,29 +30,27 @@
 ;; @0025                               v14 = iconst.i32 -1476395008
 ;; @0025                               v15 = load.i64 notrap aligned readonly can_move region2 v0+40
 ;; @0025                               v16 = load.i32 notrap aligned readonly can_move region3 v15
-;;                                     v119 = iconst.i32 56
+;;                                     v80 = iconst.i32 56
 ;; @0025                               v17 = iconst.i32 8
-;; @0025                               v18 = call fn0(v0, v14, v16, v119, v17)  ; v14 = -1476395008, v119 = 56, v17 = 8
+;; @0025                               v18 = call fn0(v0, v14, v16, v80, v17)  ; v14 = -1476395008, v80 = 56, v17 = 8
 ;; @0025                               v5 = iconst.i32 3
 ;; @0025                               v19 = load.i64 notrap aligned readonly can_move region0 v0+8
 ;; @0025                               v20 = load.i64 notrap aligned readonly can_move region4 v19+24
 ;; @0025                               v21 = uextend.i64 v18
 ;; @0025                               v22 = iadd v20, v21
-;;                                     v110 = iconst.i64 24
-;; @0025                               v24 = iadd v22, v110  ; v110 = 24
+;;                                     v71 = iconst.i64 24
+;; @0025                               v24 = iadd v22, v71  ; v71 = 24
 ;; @0025                               store user2 region5 v5, v24  ; v5 = 3
 ;; @0025                               trapz v18, user16
-;; @0025                               v45 = uadd_overflow_trap v18, v119, user2  ; v119 = 56
-;; @0025                               v48 = uextend.i64 v45
-;; @0025                               v51 = iadd v20, v48
-;; @0025                               v52 = isub v51, v110  ; v110 = 24
-;; @0025                               store user2 little region7 v2, v52
-;;                                     v178 = iconst.i64 16
-;; @0025                               v80 = isub v51, v178  ; v178 = 16
-;; @0025                               store user2 little region7 v3, v80
-;; @0025                               v8 = iconst.i64 8
-;; @0025                               v108 = isub v51, v8  ; v8 = 8
-;; @0025                               store user2 little region7 v4, v108
+;; @0025                               v10 = iconst.i64 32
+;; @0025                               v39 = iadd v22, v10  ; v10 = 32
+;; @0025                               store user2 little region7 v2, v39
+;; @0025                               v53 = iconst.i64 40
+;; @0025                               v54 = iadd v22, v53  ; v53 = 40
+;; @0025                               store user2 little region7 v3, v54
+;; @0025                               v68 = iconst.i64 48
+;; @0025                               v69 = iadd v22, v68  ; v68 = 48
+;; @0025                               store user2 little region7 v4, v69
 ;; @0029                               jump block1
 ;;
 ;;                                 block1:

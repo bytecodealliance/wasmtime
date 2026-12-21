@@ -5302,9 +5302,9 @@ impl FuncEnvironment<'_> {
     /// If `value` is an `iconst`, return its immediate as a `u64`.
     ///
     /// This deliberately peeks at a single `iconst` and nothing else. Callers
-    /// pass the length exactly as it appears in wasm, before the width casts and
-    /// `* element_size` multiply that the byte-length computation wraps it in, so
-    /// there is no need to (incorrectly) fold those type-changing ops here.
+    /// pass a length or index exactly as it appears in wasm, before any width
+    /// casts or `* element_size` multiply, so there is no need to (incorrectly)
+    /// fold those type-changing ops here.
     fn value_as_const_int(builder: &FunctionBuilder<'_>, value: ir::Value) -> Option<u64> {
         let inst = builder.func.dfg.value_def(value).inst()?;
         match builder.func.dfg.insts[inst] {

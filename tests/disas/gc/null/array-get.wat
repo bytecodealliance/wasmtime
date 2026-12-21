@@ -33,27 +33,16 @@
 ;; @0022                               v10 = load.i32 user2 readonly region4 v9
 ;; @0022                               v11 = icmp ult v3, v10
 ;; @0022                               trapz v11, user17
-;; @0022                               v13 = uextend.i64 v10
-;;                                     v33 = iconst.i64 3
-;;                                     v34 = ishl v13, v33  ; v33 = 3
-;; @0022                               v15 = iconst.i64 32
-;; @0022                               v16 = ushr v34, v15  ; v15 = 32
-;; @0022                               trapnz v16, user2
-;;                                     v41 = iconst.i32 3
-;;                                     v42 = ishl v10, v41  ; v41 = 3
-;; @0022                               v18 = iconst.i32 16
-;; @0022                               v19 = uadd_overflow_trap v42, v18, user2  ; v18 = 16
-;; @0022                               v23 = uadd_overflow_trap v2, v19, user2
-;; @0022                               v26 = uextend.i64 v23
-;; @0022                               v29 = iadd v6, v26
-;;                                     v47 = ishl v3, v41  ; v41 = 3
-;; @0022                               v22 = iadd v47, v18  ; v18 = 16
-;; @0022                               v24 = isub v19, v22
-;; @0022                               v25 = uextend.i64 v24
-;; @0022                               v30 = isub v29, v25
-;; @0022                               v31 = load.i64 user2 little region5 v30
+;;                                     v22 = iconst.i32 3
+;;                                     v23 = ishl v3, v22  ; v22 = 3
+;; @0022                               v14 = iconst.i32 16
+;; @0022                               v15 = iadd v23, v14  ; v14 = 16
+;; @0022                               v16 = iadd v2, v15
+;; @0022                               v17 = uextend.i64 v16
+;; @0022                               v20 = iadd v6, v17
+;; @0022                               v21 = load.i64 user2 little region5 v20
 ;; @0025                               jump block1
 ;;
 ;;                                 block1:
-;; @0025                               return v31
+;; @0025                               return v21
 ;; }

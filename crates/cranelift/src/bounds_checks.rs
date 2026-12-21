@@ -160,6 +160,27 @@ pub fn bounds_check_and_compute_addr(
     }
 }
 
+/// Returns whether an access of `offset_and_size` bytes past any 32-bit `index`
+/// into `heap` needs no explicit bounds check, because
+///
+///     u32::MAX + offset_and_size <= reservation + guard_size
+///
+/// so the access always lands in the heap's reservation or its guard region.
+pub fn can_elide_u32_bounds_check(
+    env: &FuncEnvironment<'_>,
+    heap: &HeapData,
+    offset_and_size: u64,
+) -> bool {
+    let host_page_size_log2 = env.target_config().page_size_align_log2;
+    let memory_tunables = heap.memory_tunables(env.tunables());
+    env.clif_memory_traps_enabled()
+        && heap
+            .memory
+            .can_elide_bounds_check(&memory_tunables, host_page_size_log2)
+        && u64::from(u32::MAX)
+            <= memory_tunables.reservation() + memory_tunables.guard_size() - offset_and_size
+}
+
 fn bounds_check_field_access(
     builder: &mut FunctionBuilder,
     env: &mut FuncEnvironment<'_>,
@@ -181,10 +202,6 @@ fn bounds_check_field_access(
     let can_use_virtual_memory = heap
         .memory
         .can_use_virtual_memory(memory_tunables.tunables(), host_page_size_log2)
-        && clif_memory_traps_enabled;
-    let can_elide_bounds_check = heap
-        .memory
-        .can_elide_bounds_check(&memory_tunables, host_page_size_log2)
         && clif_memory_traps_enabled;
     let memory_guard_size = memory_tunables.guard_size();
     let memory_reservation = memory_tunables.reservation();
@@ -293,9 +310,7 @@ fn bounds_check_field_access(
     // `u32::MAX`. This means that `index` is always either in bounds or
     // within the guard page region, neither of which require emitting an
     // explicit bounds check.
-    if can_elide_bounds_check
-        && u64::from(u32::MAX) <= memory_reservation + memory_guard_size - offset_and_size
-    {
+    if can_elide_u32_bounds_check(env, heap, offset_and_size) {
         assert!(heap.index_type() == ir::types::I32);
         assert!(
             can_use_virtual_memory,
