@@ -5,7 +5,8 @@ use crate::error::{Error, Span};
 use crate::lexer::Pos;
 use crate::sema::{self, RuleId, TermEnv, TermId, TypeEnv};
 use crate::stablemapset::StableSet;
-use std::collections::{HashMap, hash_map::Entry};
+use std::cmp::Ordering;
+use std::collections::HashMap;
 
 /// A field index in a tuple or an enum variant.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -223,7 +224,9 @@ pub struct Rule {
     /// All of these bindings must match the given constraints for this rule to apply. Note that
     /// within a single rule, if a binding site must match two different constraints, then the rule
     /// can never match.
-    constraints: HashMap<BindingId, Constraint>,
+    // Stored sorted by `BindingId` in parallel arrays.
+    constraint_keys: Vec<BindingId>,
+    constraint_vals: Vec<Constraint>,
     /// Sets of bindings which must be equal for this rule to match.
     pub equals: DisjointSets<BindingId>,
     /// These bindings are from multi-terms which need to be evaluated in this rule.
@@ -401,7 +404,7 @@ impl Rule {
         // that if the intersection of two sets is equal to the smaller set, then it's a subset. So
         // the outer loop needs to go over the rule with fewer constraints in order to correctly
         // identify if it's a subset of the other rule. Also, that way around is faster.
-        let (small, big) = if self.constraints.len() <= other.constraints.len() {
+        let (small, big) = if self.constraint_keys.len() <= other.constraint_keys.len() {
             (self, other)
         } else {
             (other, self)
@@ -415,24 +418,24 @@ impl Rule {
         // is a subset of the other. Note that this does not disagree with the doc comment for
         // `Overlap::Yes { subset }` which says to use `total_constraints` to disambiguate, since if
         // we return `subset: true` here, `equals` is empty for both rules, so `total_constraints()`
-        // equals `constraints.len()`.
+        // equals `constraint_keys.len()`.
         let mut subset = small.equals.is_empty() && big.equals.is_empty();
 
-        for (binding, a) in small.constraints.iter() {
-            if let Some(b) = big.constraints.get(binding) {
-                if a != b {
-                    // If any binding site is constrained differently by both rules then there is
-                    // no input where both rules can match.
-                    return Overlap::No;
+        let (sk, sv) = (&small.constraint_keys, &small.constraint_vals);
+        let (bk, bv) = (&big.constraint_keys, &big.constraint_vals);
+        let (mut i, mut j) = (0, 0);
+        while i < sk.len() && j < bk.len() {
+            match sk[i].cmp(&bk[j]) {
+                Ordering::Equal if sv[i] != bv[j] => return Overlap::No,
+                Ordering::Equal => (i, j) = (i + 1, j + 1),
+                Ordering::Less => {
+                    subset = false;
+                    i += 1;
                 }
-                // Otherwise both are constrained in the same way at this binding site. That doesn't
-                // rule out any possibilities for what inputs the rules accept.
-            } else {
-                // The `big` rule's inputs are a subset of the `small` rule's inputs if every
-                // constraint in `small` is exactly matched in `big`. But we found a counterexample.
-                subset = false;
+                Ordering::Greater => j += 1,
             }
         }
+        subset &= i == sk.len();
         Overlap::Yes { subset }
     }
 
@@ -441,13 +444,19 @@ impl Rule {
     pub fn total_constraints(&self) -> usize {
         // Because of `normalize_equivalence_classes`, these two sets don't overlap, so the size of
         // the union is the sum of their sizes.
-        self.constraints.len() + self.equals.len()
+        self.constraint_keys.len() + self.equals.len()
+    }
+
+    /// Returns whether the given binding site has a constraint in this rule.
+    pub fn has_constraint(&self, source: BindingId) -> bool {
+        self.constraint_keys.binary_search(&source).is_ok()
     }
 
     /// Returns the constraint that the given binding site must satisfy for this rule to match, if
     /// there is one.
     pub fn get_constraint(&self, source: BindingId) -> Option<Constraint> {
-        self.constraints.get(&source).copied()
+        let idx = self.constraint_keys.binary_search(&source).ok()?;
+        Some(self.constraint_vals[idx])
     }
 
     fn set_constraint(
@@ -455,18 +464,19 @@ impl Rule {
         source: BindingId,
         constraint: Constraint,
     ) -> Result<(), UnreachableError> {
-        match self.constraints.entry(source) {
-            Entry::Occupied(entry) => {
-                if entry.get() != &constraint {
+        match self.constraint_keys.binary_search(&source) {
+            Ok(idx) => {
+                if self.constraint_vals[idx] != constraint {
                     return Err(UnreachableError {
                         pos: self.pos,
-                        constraint_a: *entry.get(),
+                        constraint_a: self.constraint_vals[idx],
                         constraint_b: constraint,
                     });
                 }
             }
-            Entry::Vacant(entry) => {
-                entry.insert(constraint);
+            Err(idx) => {
+                self.constraint_keys.insert(idx, source);
+                self.constraint_vals.insert(idx, constraint);
             }
         }
         Ok(())
@@ -502,9 +512,11 @@ impl RuleSetBuilder {
             });
         }
         self.normalize_equivalence_classes();
-        let rule = std::mem::take(&mut self.current_rule);
+        let mut rule = std::mem::take(&mut self.current_rule);
 
         if self.unreachable.is_empty() {
+            rule.constraint_keys.shrink_to_fit();
+            rule.constraint_vals.shrink_to_fit();
             self.rules.rules.push(rule);
         } else {
             // If this rule can never match, drop it so it doesn't affect overlap checking.
@@ -544,12 +556,17 @@ impl RuleSetBuilder {
     /// separate pass. Also, batching up this work should be slightly faster if there are multiple
     /// binding sites set equal to each other.
     fn normalize_equivalence_classes(&mut self) {
+        if self.current_rule.equals.is_empty() {
+            return;
+        }
         // First, find all the constraints that need to be copied to other binding sites in their
         // respective equivalence classes. Note: do not remove these constraints here! Yes, we'll
         // put them back later, but we rely on still having them around so that
         // `set_constraint` can detect conflicting constraints.
         let mut deferred_constraints = Vec::new();
-        for (&binding, &constraint) in self.current_rule.constraints.iter() {
+        let keys = &self.current_rule.constraint_keys;
+        let vals = &self.current_rule.constraint_vals;
+        for (&binding, &constraint) in keys.iter().zip(vals) {
             if let Some(root) = self.current_rule.equals.find_mut(binding) {
                 deferred_constraints.push((root, constraint));
             }
@@ -835,5 +852,29 @@ impl sema::RuleVisitor for RuleSetBuilder {
 
     fn pattern_as_expr(&mut self, pattern: BindingId) -> BindingId {
         pattern
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sorted_constraints_and_overlap() {
+        let c1 = Constraint::Some;
+        let c2 = Constraint::ConstPrim { val: sema::Sym(0) };
+        let (mut a, mut b) = (Rule::default(), Rule::default());
+        a.set_constraint(BindingId(5), c1).unwrap();
+        a.set_constraint(BindingId(2), c2).unwrap();
+        assert!(a.set_constraint(BindingId(2), c2).is_ok());
+        assert!(a.set_constraint(BindingId(2), c1).is_err());
+        assert!(a.has_constraint(BindingId(2)) && !a.has_constraint(BindingId(3)));
+        assert_eq!(a.get_constraint(BindingId(5)), Some(c1));
+        b.set_constraint(BindingId(2), c2).unwrap();
+        assert_eq!(a.may_overlap(&b), Overlap::Yes { subset: true });
+        b.equals.merge(BindingId(0), BindingId(1));
+        assert_eq!(a.may_overlap(&b), Overlap::Yes { subset: false });
+        b.set_constraint(BindingId(5), c2).unwrap();
+        assert_eq!(a.may_overlap(&b), Overlap::No);
     }
 }

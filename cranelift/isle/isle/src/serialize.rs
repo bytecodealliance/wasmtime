@@ -46,7 +46,54 @@ pub fn serialize(rules: &RuleSet) -> Block {
     // probably worse than the O(n log n) of a comparison sort, but it's still
     // doing sorting of some kind.
     let mut order = Vec::from_iter(0..rules.rules.len());
-    Decomposition::new(rules).sort(&mut order)
+    let deps = BindingDependents::new(&rules.bindings);
+    Decomposition::new(rules, &deps).sort(&mut order)
+}
+
+fn is_auto_available(b: &Binding) -> bool {
+    !matches!(
+        b,
+        Binding::Iterator { .. }
+            | Binding::MatchVariant { .. }
+            | Binding::ExtractStruct { .. }
+            | Binding::MatchSome { .. }
+    )
+}
+
+/// Flat CSR index from each binding to auto-available bindings depending on it.
+struct BindingDependents {
+    offsets: Vec<u32>,
+    targets: Vec<BindingId>,
+}
+
+impl BindingDependents {
+    fn new(bindings: &[Binding]) -> Self {
+        let mut offsets = vec![0u32; bindings.len() + 1];
+        for b in bindings.iter().filter(|b| is_auto_available(b)) {
+            for &src in b.sources() {
+                offsets[src.index() + 1] += 1;
+            }
+        }
+        for i in 0..bindings.len() {
+            offsets[i + 1] += offsets[i];
+        }
+        let mut targets = vec![BindingId::default(); offsets[bindings.len()] as usize];
+        let mut cursor = offsets[..bindings.len()].to_vec();
+        for (i, b) in bindings.iter().enumerate() {
+            if is_auto_available(b) {
+                for &s in b.sources() {
+                    targets[cursor[s.index()] as usize] = BindingId::try_from(i).unwrap();
+                    cursor[s.index()] += 1;
+                }
+            }
+        }
+        Self { offsets, targets }
+    }
+
+    fn of(&self, src: BindingId) -> &[BindingId] {
+        let i = src.index();
+        &self.targets[self.offsets[i] as usize..self.offsets[i + 1] as usize]
+    }
 }
 
 /// A sequence of steps to evaluate in order. Any step may return early, so
@@ -218,7 +265,7 @@ impl HasControlFlow {
         let matching = partition_in_place(order, |&idx| {
             let rule = &rules_slice[idx];
             match self {
-                HasControlFlow::Match(binding_id) => rule.get_constraint(binding_id).is_some(),
+                HasControlFlow::Match(binding_id) => rule.has_constraint(binding_id),
                 HasControlFlow::Equal(x, y) => rule.equals.in_same_set(x, y),
                 HasControlFlow::Loop(binding_id) => rule.iterators.contains(&binding_id),
             }
@@ -378,6 +425,7 @@ struct ScopedState {
 struct Decomposition<'a> {
     /// The complete RuleSet, shared across the whole tree.
     rules: &'a RuleSet,
+    deps: &'a BindingDependents,
     /// Decomposition state that is scoped to the current subtree.
     scope: ScopedState,
     /// Accumulator for bindings that should be emitted before the next
@@ -389,11 +437,12 @@ struct Decomposition<'a> {
 
 impl<'a> Decomposition<'a> {
     /// Create a builder for the root [Block].
-    fn new(rules: &'a RuleSet) -> Decomposition<'a> {
+    fn new(rules: &'a RuleSet, deps: &'a BindingDependents) -> Decomposition<'a> {
         let mut scope = ScopedState::default();
         scope.ready.resize(rules.bindings.len(), Default::default());
         let mut result = Decomposition {
             rules,
+            deps,
             scope,
             bind_order: Default::default(),
             block: Default::default(),
@@ -406,6 +455,7 @@ impl<'a> Decomposition<'a> {
     fn new_block(&mut self) -> Decomposition<'_> {
         Decomposition {
             rules: self.rules,
+            deps: self.deps,
             scope: self.scope.clone(),
             bind_order: Default::default(),
             block: Default::default(),
@@ -425,13 +475,7 @@ impl<'a> Decomposition<'a> {
 
             // We only add these bindings when matching a corresponding
             // type of control flow, in `make_control_flow`.
-            if matches!(
-                binding,
-                Binding::Iterator { .. }
-                    | Binding::MatchVariant { .. }
-                    | Binding::ExtractStruct { .. }
-                    | Binding::MatchSome { .. }
-            ) {
+            if !is_auto_available(binding) {
                 continue;
             }
 
@@ -449,6 +493,24 @@ impl<'a> Decomposition<'a> {
                     .all(|&source| ready[source.index()] >= BindingState::Available)
                 {
                     self.set_ready(binding_id, BindingState::Available);
+                }
+            }
+        }
+    }
+
+    /// Propagate `Available` readiness incrementally through `self.deps`.
+    fn propagate_bindings(&mut self, mut worklist: Vec<BindingId>) {
+        while let Some(source) = worklist.pop() {
+            for &dep in self.deps.of(source) {
+                let r = &self.scope.ready;
+                let srcs = self.rules.bindings[dep.index()].sources();
+                if r[dep.index()] < BindingState::Available
+                    && srcs
+                        .iter()
+                        .all(|&s| r[s.index()] >= BindingState::Available)
+                {
+                    self.set_ready(dep, BindingState::Available);
+                    worklist.push(dep);
                 }
             }
         }
@@ -550,7 +612,6 @@ impl<'a> Decomposition<'a> {
         match best {
             HasControlFlow::Match(source) => {
                 self.use_expr(source);
-                self.add_bindings();
                 let mut arms = Vec::new();
 
                 let get_constraint =
@@ -580,22 +641,21 @@ impl<'a> Decomposition<'a> {
                             .map(|b| child.rules.find_binding(&b)),
                     );
 
-                    let mut changed = false;
+                    let mut newly_ready = Vec::new();
                     for &binding in bindings.iter() {
                         if let Some(binding) = binding {
                             // Matching a pattern makes its bindings
                             // available, and also emits code to bind
                             // them.
-                            child.set_ready(binding, BindingState::Emitted);
-                            changed = true;
+                            if child.set_ready(binding, BindingState::Emitted) {
+                                newly_ready.push(binding);
+                            }
                         }
                     }
 
                     // As an optimization, only propagate availability
                     // if we changed any binding's readiness.
-                    if changed {
-                        child.add_bindings();
-                    }
+                    child.propagate_bindings(newly_ready);
 
                     // Recursively construct a Block for this group of rules.
                     let body = child.sort(g);
@@ -616,7 +676,6 @@ impl<'a> Decomposition<'a> {
                 // cases.
                 self.use_expr(a);
                 self.use_expr(b);
-                self.add_bindings();
 
                 let mut child = self.new_block();
                 // Never mark binding sites used in equality constraints as
@@ -647,12 +706,12 @@ impl<'a> Decomposition<'a> {
                 debug_assert_eq!(base_state, BindingState::Available);
                 self.use_expr(source);
                 self.scope.ready[source.index()] = base_state;
-                self.add_bindings();
 
                 let mut child = self.new_block();
                 child.set_ready(source, BindingState::Matched);
-                child.set_ready(result, BindingState::Emitted);
-                child.add_bindings();
+                if child.set_ready(result, BindingState::Emitted) {
+                    child.propagate_bindings(vec![result]);
+                }
                 let body = child.sort(order);
                 ControlFlow::Loop { result, body }
             }
@@ -662,13 +721,14 @@ impl<'a> Decomposition<'a> {
     /// Advance the given binding to a new state. The new state usually should
     /// be greater than the existing state; but at the least it must never
     /// go backward.
-    fn set_ready(&mut self, source: BindingId, state: BindingState) {
+    fn set_ready(&mut self, source: BindingId, state: BindingState) -> bool {
         let old = &mut self.scope.ready[source.index()];
         debug_assert!(*old <= state);
 
         // Add candidates for this binding, but only when it first becomes
         // available.
-        if let BindingState::Unavailable = old {
+        let became_available = matches!(*old, BindingState::Unavailable);
+        if became_available {
             // A binding site can't have all of these kinds of constraint,
             // and many have none. But `best_control_flow` has to check all
             // candidates anyway, so let it figure out which (if any) of these
@@ -684,6 +744,7 @@ impl<'a> Decomposition<'a> {
         }
 
         *old = state;
+        became_available
     }
 
     /// For the specified set of rules, heuristically choose which control-flow
