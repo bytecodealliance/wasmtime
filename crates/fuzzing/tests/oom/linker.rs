@@ -1,7 +1,8 @@
 #![cfg(arc_try_new)]
 
 use wasmtime::{
-    Config, Engine, Func, FuncType, Instance, Linker, Module, Result, Store, error::Context as _,
+    Config, Engine, Func, FuncType, Instance, Linker, Module, Result, Store, ValType,
+    error::Context as _,
 };
 use wasmtime_fuzzing::oom::OomTest;
 
@@ -24,6 +25,19 @@ fn linker_func_wrap() -> Result<()> {
         let engine = Engine::new(&config)?;
         let mut linker = Linker::<()>::new(&engine);
         linker.func_wrap("module", "func", |x: i32| x * 2)?;
+        Ok(())
+    })
+}
+
+#[test]
+fn linker_func_wrap_with_type() -> Result<()> {
+    OomTest::new().test(|| {
+        let mut config = Config::new();
+        config.enable_compiler(false);
+        let engine = Engine::new(&config)?;
+        let mut linker = Linker::<()>::new(&engine);
+        let ty = FuncType::try_new(&engine, [ValType::I32], [ValType::I32])?;
+        linker.func_wrap_with_type("module", "func", ty, |x: i32| x * 2)?;
         Ok(())
     })
 }

@@ -1,8 +1,8 @@
 #![cfg(arc_try_new)]
 
 use wasmtime::{
-    Config, Engine, Func, FuncType, Instance, Linker, Module, OutOfMemory, Result, Store,
-    ThrownException, Trap, Val, ValType,
+    Caller, Config, Engine, Func, FuncType, HeapType, Instance, Linker, Module, OutOfMemory,
+    RefType, Result, Store, ThrownException, Trap, Val, ValType,
 };
 use wasmtime_fuzzing::oom::OomTest;
 
@@ -16,6 +16,56 @@ fn func_new() -> Result<()> {
     OomTest::new().test(|| {
         let mut store = Store::try_new(&engine, ())?;
         let _func = Func::try_wrap(&mut store, |x: i32| x * 2)?;
+        Ok(())
+    })
+}
+
+#[test]
+fn func_wrap_with_type() -> Result<()> {
+    let mut config = Config::new();
+    config.enable_compiler(false);
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+
+    OomTest::new().test(|| {
+        let mut store = Store::try_new(&engine, ())?;
+        let ty = FuncType::try_new(&engine, [ValType::I32], [ValType::I32])?;
+        let _func = Func::wrap_with_type(&mut store, ty, |x: i32| x * 2)?;
+        Ok(())
+    })
+}
+
+#[test]
+fn func_wrap_with_type_concrete_result() -> Result<()> {
+    let mut config = Config::new();
+    config.enable_compiler(false);
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+
+    OomTest::new().test(|| {
+        let mut store = Store::try_new(&engine, ())?;
+        let inner = FuncType::try_new(&engine, [], [])?;
+        let result = ValType::Ref(RefType::new(true, HeapType::ConcreteFunc(inner)));
+        let ty = FuncType::try_new(&engine, [], [result])?;
+        let _func = Func::wrap_with_type(&mut store, ty, || -> Option<Func> { None })?;
+        Ok(())
+    })
+}
+
+#[test]
+fn func_wrap_async_with_type() -> Result<()> {
+    let mut config = Config::new();
+    config.enable_compiler(false);
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+
+    OomTest::new().test(|| {
+        let mut store = Store::try_new(&engine, ())?;
+        let ty = FuncType::try_new(&engine, [ValType::I32], [ValType::I32])?;
+        let _func =
+            Func::wrap_async_with_type(&mut store, ty, |_: Caller<'_, ()>, (x,): (i32,)| {
+                Box::new(async move { x * 2 })
+            })?;
         Ok(())
     })
 }
