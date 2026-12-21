@@ -288,6 +288,12 @@ wasmtime_component_linker_instance_add_func_async(
 WASM_API_EXTERN wasmtime_error_t *
 wasmtime_component_linker_add_wasip2_async(wasmtime_component_linker_t *linker);
 
+/**
+ * \brief Add all WASIp3 interfaces into the \p linker.
+ */
+WASM_API_EXTERN wasmtime_error_t *
+wasmtime_component_linker_add_wasip3(wasmtime_component_linker_t *linker);
+
 #endif // WASMTIME_FEATURE_WASI
 
 #ifdef WASMTIME_FEATURE_WASI_HTTP

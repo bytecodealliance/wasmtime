@@ -10,6 +10,7 @@
 #include "wasm.h"
 #include <stdint.h>
 #include <wasmtime/conf.h>
+#include <wasmtime/future.h>
 
 #ifdef WASMTIME_FEATURE_WASI
 
@@ -236,6 +237,20 @@ WASI_API_EXTERN bool wasi_config_preopen_dir(wasi_config_t *config,
                                              const char *host_path,
                                              const char *guest_path,
                                              bool fs_mutable);
+
+/**
+ * \brief Executes WebAssembly in the function, blocking until it completes.
+ *
+ * Unlike `wasmtime_call_future_poll`, which polls the future using a no-op
+ * waker, this runs the future in `wasmtime-wasi`'s Tokio runtime, blocking
+ * until it completes. After this function returns, it should *not* be called
+ * again for a given future.
+ *
+ * For more see the information at
+ * https://docs.wasmtime.dev/api/wasmtime/struct.Config.html#asynchronous-wasm
+ *
+ */
+WASI_API_EXTERN void wasi_run_in_tokio(wasmtime_call_future_t *future);
 
 #undef own
 

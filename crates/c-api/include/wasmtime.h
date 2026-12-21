@@ -208,6 +208,7 @@
 #include <wasmtime/extern.h>
 #include <wasmtime/externref.h>
 #include <wasmtime/func.h>
+#include <wasmtime/future.h>
 #include <wasmtime/global.h>
 #include <wasmtime/instance.h>
 #include <wasmtime/linker.h>

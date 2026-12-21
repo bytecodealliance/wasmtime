@@ -1,6 +1,8 @@
 //! The WASI embedding API definitions for Wasmtime.
 
 use crate::wasm_byte_vec_t;
+#[cfg(feature = "async")]
+use crate::wasmtime_call_future_t;
 use bytes::Bytes;
 use std::ffi::{CStr, c_char, c_void};
 use std::fs::File;
@@ -342,4 +344,10 @@ pub unsafe extern "C" fn wasi_config_preopen_dir(
         .builder
         .preopened_dir(host_path, guest_path, fs_perms)
         .is_ok()
+}
+
+#[cfg(feature = "async")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasi_run_in_tokio(future: &mut wasmtime_call_future_t) {
+    wasmtime_wasi::runtime::in_tokio(future.underlying.as_mut())
 }

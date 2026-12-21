@@ -57,6 +57,7 @@ create_rust_wasm(fib-debug wasm32-unknown-unknown)
 create_rust_wasm(tokio wasm32-wasip2)
 create_rust_wasm(wasi wasm32-wasip1)
 create_rust_wasm(wasi wasm32-wasip2)
+create_rust_wasm(wasi wasm32-wasip3)
 create_rust_wasm(component wasm32-unknown-unknown)
 create_rust_wasm(resource-component wasm32-wasip2)
 
@@ -91,6 +92,7 @@ create_target(wasip1 wasip1/main.c)
 create_target(wasip1-cpp wasip1/main.cc)
 create_target(wasip2 wasip2/main.c)
 create_target(wasip2-cpp wasip2/main.cc)
+create_target(wasip3 wasip3/main.c)
 
 # Rust examples/tests
 if (BUILD_RUST_EXAMPLES)
