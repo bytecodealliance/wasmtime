@@ -1,5 +1,5 @@
 use super::table::{TableDebug, TableId};
-use super::{Event, GlobalErrorContextRefCount, Waitable, WaitableCommon};
+use super::{Event, GlobalErrorContextRefCount, Status, Waitable, WaitableCommon};
 use crate::component::concurrent::{ConcurrentState, CurrentThread, WorkItem, tls};
 use crate::component::func::{self, LiftContext, LowerContext};
 use crate::component::matching::InstanceType;
@@ -5123,6 +5123,12 @@ impl Waitable {
         instance: Instance,
         event: Event,
     ) -> Result<()> {
+        if let Event::Subtask {
+            status: Status::Returned | Status::ReturnCancelled,
+        } = event
+        {
+            return self.release_lends(store, instance);
+        }
         if let Event::FutureRead {
             code: ReturnCode::Dropped(_),
             ..

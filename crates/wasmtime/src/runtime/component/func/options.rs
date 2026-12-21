@@ -358,6 +358,12 @@ impl<'a, T: 'static> LowerContext<'a, T> {
     pub fn validate_scope_exit(&mut self) -> Result<()> {
         self.resource_tables()?.validate_scope_exit()
     }
+
+    /// See [`HostResourceTables::validate_scope_borrows`].
+    #[cfg(feature = "component-model-async")]
+    pub(crate) fn validate_scope_borrows(&mut self) -> Result<()> {
+        self.resource_tables()?.validate_scope_borrows()
+    }
 }
 
 /// Contextual information used when lifting a type from a component into the

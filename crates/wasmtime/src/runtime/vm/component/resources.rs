@@ -403,6 +403,49 @@ impl ResourceTables<'_> {
             .resource_borrow(resource, scope)
     }
 
+    /// Validates that the current scope has dropped all active borrow handles,
+    /// without releasing the caller's lends.
+    ///
+    /// Used for subtasks whose caller-side lends must stay active until the
+    /// subtask's terminal event is delivered.
+    #[cfg_attr(
+        not(feature = "component-model-async"),
+        expect(
+            dead_code,
+            reason = "deferred lend release is only used with `component-model-async`"
+        )
+    )]
+    pub fn validate_scope_borrows(&mut self) -> Result<()> {
+        if self.current_scope()?.borrow_count > 0 {
+            bail!("borrow handles still remain at the end of the call")
+        }
+        Ok(())
+    }
+
+    /// Releases all caller-side lends recorded on `scope`.
+    #[cfg_attr(
+        not(feature = "component-model-async"),
+        expect(
+            dead_code,
+            reason = "deferred lend release is only used with `component-model-async`"
+        )
+    )]
+    pub fn release_lends(&mut self, scope: VMScope) -> Result<()> {
+        let lenders = mem::take(&mut self.task_state.call_context(scope)?.lenders);
+        self.undo_lends(lenders);
+        Ok(())
+    }
+
+    fn undo_lends(&mut self, lenders: TryVec<TypedResourceIndex>) {
+        for lender in lenders {
+            // Note the panics here which should never get triggered in theory
+            // due to the dynamic tracking of borrows and such employed for
+            // resources.
+            let (table, counter) = self.table_for_index(&lender);
+            table.resource_undo_lend(counter, lender).unwrap();
+        }
+    }
+
     /// Validates that the current scope can be exited.
     ///
     /// This will ensure that this context's active borrows have all been
@@ -414,13 +457,8 @@ impl ResourceTables<'_> {
         if cx.borrow_count > 0 {
             bail!("borrow handles still remain at the end of the call")
         }
-        for lender in mem::take(&mut cx.lenders) {
-            // Note the panics here which should never get triggered in theory
-            // due to the dynamic tracking of borrows and such employed for
-            // resources.
-            let (table, counter) = self.table_for_index(&lender);
-            table.resource_undo_lend(counter, lender).unwrap();
-        }
+        let lenders = mem::take(&mut cx.lenders);
+        self.undo_lends(lenders);
         Ok(())
     }
 }

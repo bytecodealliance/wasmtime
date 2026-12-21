@@ -585,6 +585,23 @@ impl StoreOpaque {
         tables.promote_lazy_lends(scope, &lazy_lenders[start..end])
     }
 
+    /// Releases all caller-side lends recorded on `scope`; see
+    /// `ResourceTables::release_lends`.
+    #[cfg_attr(
+        not(feature = "component-model-async"),
+        expect(
+            dead_code,
+            reason = "deferred lend release is only used with `component-model-async`"
+        )
+    )]
+    pub(crate) fn release_lends(&mut self, instance: Instance, scope: vm::VMScope) -> Result<()> {
+        let store_id = self.id();
+        let (mut tables, _, _) =
+            self.component_data_mut()
+                .resource_tables(store_id, Some(instance), None);
+        tables.release_lends(scope)
+    }
+
     pub(crate) fn enter_call_not_concurrent(&mut self) -> Result<()> {
         let state = match &mut self.component_data_mut().task_state {
             ComponentTaskState::NotConcurrent(state) => state,

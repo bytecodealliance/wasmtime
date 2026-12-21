@@ -3984,6 +3984,7 @@ impl Instance {
         }
 
         if status == Status::Returned {
+            guest_waitable.release_lends(store.0, self)?;
             store
                 .0
                 .concurrent_state_mut()?
@@ -4251,8 +4252,10 @@ impl Instance {
     /// Complete the specified guest task (i.e. indicate that it has either
     /// returned a (possibly empty) result or cancelled itself).
     ///
-    /// This will return any resource borrows and notify any current or future
-    /// waiters that the task has completed.
+    /// This validates that the callee dropped all borrowed handles and
+    /// notifies any current or future waiters that the task has completed.
+    /// Caller-side lends remain active until the terminal event is delivered
+    /// (or, for host callers, right before sending the result).
     fn task_complete(
         self,
         store: &mut StoreOpaque,
@@ -4262,7 +4265,7 @@ impl Instance {
     ) -> Result<()> {
         store
             .component_resource_tables(Some(self))?
-            .validate_scope_exit()?;
+            .validate_scope_borrows()?;
 
         let state = store.concurrent_state_mut()?;
         let task = state.get_mut(guest_task)?;
@@ -4272,13 +4275,18 @@ impl Instance {
         // that this task has resolved.
         task.event = None;
 
-        if let Caller::Host { tx, .. } = &mut task.caller {
-            if let Some(tx) = tx.take() {
-                _ = tx.send(result);
+        match &mut task.caller {
+            Caller::Host { tx, .. } => {
+                let tx = tx.take();
+                Waitable::Guest(guest_task).release_lends(store, self)?;
+                if let Some(tx) = tx {
+                    _ = tx.send(result);
+                }
             }
-        } else {
-            task.result = Some(result);
-            Waitable::Guest(guest_task).set_event(state, Some(Event::Subtask { status }))?;
+            Caller::Guest { .. } => {
+                task.result = Some(result);
+                Waitable::Guest(guest_task).set_event(state, Some(Event::Subtask { status }))?;
+            }
         }
 
         Ok(())
@@ -5100,6 +5108,7 @@ impl Instance {
             status: status @ (Status::Returned | Status::ReturnCancelled),
         }) = event
         {
+            waitable.release_lends(store, self)?;
             Ok(status as u32)
         } else {
             bail!(Trap::SubtaskCancelAfterTerminal);
@@ -6163,6 +6172,16 @@ impl Waitable {
             state.wake_waiter(set)?;
         }
         Ok(())
+    }
+
+    /// Release any caller-side resource lends held by this subtask.
+    pub(super) fn release_lends(&self, store: &mut StoreOpaque, instance: Instance) -> Result<()> {
+        let scope = match self {
+            Self::Host(task) => VMScope::host_id(task.rep()),
+            Self::Guest(task) => VMScope::id(task.rep()),
+            Self::Transmit(_) => return Ok(()),
+        };
+        store.release_lends(instance, scope)
     }
 
     /// Remove this waitable from the store's rep table (or decrement the ref

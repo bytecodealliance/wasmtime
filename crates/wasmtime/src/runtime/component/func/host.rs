@@ -533,12 +533,14 @@ where
                 } else {
                     LowerContext::new_without_realloc(store, options, instance)
                 };
-                lower.validate_scope_exit()?;
                 if immediate {
+                    lower.validate_scope_exit()?;
                     lower
                         .store
                         .0
                         .host_task_delete(entered_host_task, materialized_host_task)?;
+                } else {
+                    lower.validate_scope_borrows()?;
                 }
                 // FIXME(WebAssembly/component-model#678) the currently
                 // running thread for this exit lower is wrong. This happens

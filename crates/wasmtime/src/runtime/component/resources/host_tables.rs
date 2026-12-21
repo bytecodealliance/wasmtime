@@ -342,4 +342,11 @@ impl<'a> HostResourceTables<'a> {
     pub fn validate_scope_exit(&mut self) -> Result<()> {
         self.tables.validate_scope_exit()
     }
+
+    /// Validates that the current scope has dropped all active borrows without
+    /// releasing caller-side lends.
+    #[cfg(feature = "component-model-async")]
+    pub(crate) fn validate_scope_borrows(&mut self) -> Result<()> {
+        self.tables.validate_scope_borrows()
+    }
 }
