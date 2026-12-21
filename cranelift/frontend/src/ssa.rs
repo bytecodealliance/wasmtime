@@ -12,7 +12,7 @@ use alloc::{vec, vec::Vec};
 use core::mem;
 use cranelift_codegen::FxHashMap;
 use cranelift_codegen::cursor::{Cursor, FuncCursor};
-use cranelift_codegen::entity::{EntityList, EntitySet, ListPool, SecondaryMap};
+use cranelift_codegen::entity::{EntityList, EntityRef, EntitySet, ListPool, SecondaryMap};
 use cranelift_codegen::ir::immediates::{Ieee16, Ieee32, Ieee64, Ieee128};
 use cranelift_codegen::ir::types::{F16, F32, F64, F128, I64, I128};
 use cranelift_codegen::ir::{Block, Function, Inst, InstBuilder, Type, Value};
@@ -35,7 +35,7 @@ use cranelift_codegen::packed_option::PackedOption;
 pub struct SSABuilder {
     /// Records for every variable and for every relevant block, the last definition of
     /// the variable in the block.
-    variables: SecondaryMap<Variable, FxHashMap<Block, Value>>,
+    variables: Variables,
 
     /// Variables whose bindings must be tracked for stack maps.
     stack_map_vars: EntitySet<Variable>,
@@ -81,6 +81,131 @@ impl SideEffects {
             instructions_added_to_blocks,
         } = self;
         instructions_added_to_blocks.is_empty()
+    }
+}
+
+/// Every variable's last definition in each block.
+///
+/// Variables are usually defined in a large fraction of blocks, so each one's
+/// definitions are normally a dense vector indexed by block. Across the whole
+/// function, though, dense vectors may only use a bounded number of slots per
+/// definition, and a variable whose vector would exceed that switches to a hash
+/// map. This keeps memory linear in the number of definitions, rather than
+/// proportional to `variables * blocks`.
+#[derive(Default)]
+struct Variables {
+    defs: SecondaryMap<Variable, VarDefs>,
+    /// Total capacity of all `VarDefs::Dense` vectors.
+    dense_slots: usize,
+    /// Total number of definitions of all variables.
+    num_defs: usize,
+}
+
+#[derive(Clone)]
+enum VarDefs {
+    Dense(Vec<PackedOption<Value>>),
+    Sparse(FxHashMap<Block, Value>),
+}
+
+impl Default for VarDefs {
+    fn default() -> Self {
+        VarDefs::Dense(Vec::new())
+    }
+}
+
+impl Variables {
+    /// Dense vectors may always use this many slots in total.
+    const MIN_DENSE_SLOTS: usize = 1024;
+
+    /// Beyond `MIN_DENSE_SLOTS`, dense vectors may use at most this many slots
+    /// per definition in total.
+    const MAX_DENSE_SLOTS_PER_DEF: usize = 4;
+
+    fn clear(&mut self) {
+        self.defs.clear();
+        self.dense_slots = 0;
+        self.num_defs = 0;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
+
+    fn is_defined(&self, var: Variable) -> bool {
+        match &self.defs[var] {
+            VarDefs::Dense(defs) => defs.iter().any(|v| v.is_some()),
+            VarDefs::Sparse(defs) => !defs.is_empty(),
+        }
+    }
+
+    #[inline]
+    fn get(&self, var: Variable, block: Block) -> Option<Value> {
+        match &self.defs[var] {
+            VarDefs::Dense(defs) => defs.get(block.index()).and_then(|v| v.expand()),
+            VarDefs::Sparse(defs) => Self::sparse_get(defs, block),
+        }
+    }
+
+    // Out of line to keep `get`'s dense fast path small.
+    #[inline(never)]
+    fn sparse_get(defs: &FxHashMap<Block, Value>, block: Block) -> Option<Value> {
+        defs.get(&block).copied()
+    }
+
+    #[inline]
+    fn insert(&mut self, var: Variable, block: Block, val: Value) -> Option<Value> {
+        if let VarDefs::Dense(defs) = &mut self.defs[var] {
+            if let Some(slot) = defs.get_mut(block.index()) {
+                let prev = mem::replace(slot, val.into()).expand();
+                self.num_defs += usize::from(prev.is_none());
+                return prev;
+            }
+        }
+        self.insert_slow(var, block, val)
+    }
+
+    /// Slow path for `insert`: grow a dense vector, or use a hash map.
+    #[cold]
+    fn insert_slow(&mut self, var: Variable, block: Block, val: Value) -> Option<Value> {
+        let index = block.index();
+        let budget = Self::MIN_DENSE_SLOTS + Self::MAX_DENSE_SLOTS_PER_DEF * (self.num_defs + 1);
+        let prev = match &mut self.defs[var] {
+            VarDefs::Dense(defs) => {
+                debug_assert!(index >= defs.len());
+                let new_slots_needed = index + 1 - defs.len();
+                if self.dense_slots + new_slots_needed <= budget {
+                    let old_capacity = defs.capacity();
+                    defs.resize(index + 1, None.into());
+                    self.dense_slots += defs.capacity() - old_capacity;
+                    defs[index] = val.into();
+                    None
+                } else {
+                    self.make_sparse(var).insert(block, val)
+                }
+            }
+            VarDefs::Sparse(defs) => defs.insert(block, val),
+        };
+        self.num_defs += usize::from(prev.is_none());
+        prev
+    }
+
+    #[cold]
+    fn make_sparse(&mut self, var: Variable) -> &mut FxHashMap<Block, Value> {
+        let var_defs = &mut self.defs[var];
+        let VarDefs::Dense(dense) = var_defs else {
+            unreachable!()
+        };
+        self.dense_slots -= dense.capacity();
+        let sparse = dense
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| Some((Block::new(i), v.expand()?)))
+            .collect();
+        *var_defs = VarDefs::Sparse(sparse);
+        let VarDefs::Sparse(sparse) = var_defs else {
+            unreachable!()
+        };
+        sparse
     }
 }
 
@@ -215,14 +340,14 @@ impl SSABuilder {
     /// The SSA value is passed as an argument because it should be created with
     /// `ir::DataFlowGraph::append_result`.
     pub fn def_var(&mut self, var: Variable, val: Value, block: Block) {
-        self.variables[var].insert(block, val);
+        self.variables.insert(var, block, val);
         self.record_stack_map_binding(var, val);
     }
 
     /// Mark `var` as needing its bindings tracked for stack maps.
     pub fn mark_var_needs_stack_map(&mut self, var: Variable) {
         debug_assert!(
-            self.variables[var].is_empty(),
+            !self.variables.is_defined(var),
             "declare_var_needs_stack_map({var:?}) must be called before any \
              definition of the variable; otherwise earlier definitions are \
              silently omitted from stack maps"
@@ -280,7 +405,7 @@ impl SSABuilder {
     fn use_var_nonlocal(&mut self, func: &mut Function, var: Variable, ty: Type, mut block: Block) {
         // First, try Local Value Numbering (Algorithm 1 in the paper).
         // If the variable already has a known Value in this block, use that.
-        if let Some(val) = self.variables[var].get(&block).copied() {
+        if let Some(val) = self.variables.get(var, block) {
             self.results.push(val);
             return;
         }
@@ -309,9 +434,8 @@ impl SSABuilder {
         //
         // So in either case there is no definition in these blocks yet and we can blindly set one.
         debug_assert!(!self.stack_map_vars.contains(var) || self.stack_map_values.contains(val));
-        let var_defs = &mut self.variables[var];
         while block != from {
-            let prev = var_defs.insert(block, val);
+            let prev = self.variables.insert(var, block, val);
             debug_assert!(prev.is_none());
             block = self.ssa_blocks[block].single_predecessor.unwrap();
         }
@@ -349,13 +473,12 @@ impl SSABuilder {
     ) -> (Value, Block) {
         // Try to find an existing definition along single-predecessor edges first.
         self.visited.clear();
-        let var_defs = &mut self.variables[var];
         while let Some(pred) = self.ssa_blocks[block].single_predecessor.expand() {
             if !self.visited.insert(block) {
                 break;
             }
             block = pred;
-            if let Some(val) = var_defs.get(&block).copied() {
+            if let Some(val) = self.variables.get(var, block) {
                 self.results.push(val);
                 return (val, block);
             }
@@ -364,7 +487,7 @@ impl SSABuilder {
         // We've promised to return the most recent block where `var` was defined, but we didn't
         // find a usable definition. So create one.
         let val = func.dfg.append_block_param(block, ty);
-        var_defs.insert(block, val);
+        self.variables.insert(var, block, val);
         self.record_stack_map_binding(var, val);
 
         // Now every predecessor needs to pass its definition of this variable to the newly added
@@ -1380,5 +1503,60 @@ mod tests {
 
         // The sealing algorithm would enter a infinite loop here
         ssa.seal_all_blocks(&mut func);
+    }
+
+    #[test]
+    fn variables_dense_and_sparse() {
+        use super::{VarDefs, Variables};
+        use ir::{Block, Value};
+
+        let b = Block::new;
+        let v = Value::new;
+        let x = Variable::new(0);
+        let y = Variable::new(1);
+        let mut vars = Variables::default();
+        assert!(vars.is_empty());
+
+        assert_eq!(vars.insert(x, b(0), v(0)), None);
+        assert_eq!(vars.insert(x, b(3), v(3)), None);
+        assert_eq!(vars.insert(x, b(3), v(4)), Some(v(3)));
+        assert!(matches!(vars.defs[x], VarDefs::Dense(_)));
+        assert!(vars.is_defined(x));
+        assert!(!vars.is_defined(y));
+
+        // A definition far past all others must not allocate a slot for every
+        // block in between.
+        assert_eq!(vars.insert(x, b(100_000), v(5)), None);
+        assert!(matches!(vars.defs[x], VarDefs::Sparse(_)));
+        assert_eq!(vars.dense_slots, 0);
+
+        assert_eq!(vars.get(x, b(0)), Some(v(0)));
+        assert_eq!(vars.get(x, b(1)), None);
+        assert_eq!(vars.get(x, b(3)), Some(v(4)));
+        assert_eq!(vars.get(x, b(100_000)), Some(v(5)));
+        assert_eq!(vars.get(y, b(3)), None);
+        assert_eq!(vars.insert(x, b(3), v(6)), Some(v(4)));
+        assert_eq!(vars.get(x, b(3)), Some(v(6)));
+    }
+
+    #[test]
+    fn variables_memory_is_linear_in_defs() {
+        use super::Variables;
+        use ir::{Block, Value};
+
+        // Many variables, each defined only in a late block, must not each
+        // get a dense vector spanning every earlier block.
+        let mut vars = Variables::default();
+        for i in 0..10_000 {
+            let var = Variable::new(i);
+            let block = Block::new(10_000 + i);
+            vars.insert(var, block, Value::new(i));
+            assert_eq!(vars.get(var, block), Some(Value::new(i)));
+            assert!(
+                vars.dense_slots
+                    <= Variables::MIN_DENSE_SLOTS
+                        + Variables::MAX_DENSE_SLOTS_PER_DEF * vars.num_defs
+            );
+        }
     }
 }
