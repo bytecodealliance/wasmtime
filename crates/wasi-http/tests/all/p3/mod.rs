@@ -191,6 +191,20 @@ impl WasiHttpHooks for TestHooks {
                     }) as Box<dyn Future<Output = _> + Send>,
                 ))
             })
+        } else if let Some("p3-test-drop-body-err") = request.uri().authority().map(|v| v.as_str())
+        {
+            // Drop the request body unread and report an I/O error later,
+            // simulating an early response or reset while sending a body.
+            drop(request);
+            Box::new(async {
+                Ok((
+                    http::Response::new(Default::default()),
+                    Box::new(async {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        Err(Error::HttpProtocolError)
+                    }) as Box<dyn Future<Output = _> + Send>,
+                ))
+            })
         } else if let Some("p3-test-extensions") = request.uri().authority().map(|v| v.as_str()) {
             // Like `p3-test`, but the response carries an extension, for
             // checking that extensions survive a trip through the guest.
@@ -419,6 +433,16 @@ async fn p3_http_outbound_request_between_bytes_timeout() -> wasmtime::Result<()
     let server = Server::http1_stalled_body(1, std::time::Duration::from_secs(5))?;
     run_cli(
         P3_HTTP_OUTBOUND_REQUEST_BETWEEN_BYTES_TIMEOUT_COMPONENT,
+        &server,
+    )
+    .await
+}
+
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p3_http_outbound_request_transmit_stalled_body() -> wasmtime::Result<()> {
+    let server = Server::http1_stalled_body(1, std::time::Duration::from_secs(10))?;
+    run_cli(
+        P3_HTTP_OUTBOUND_REQUEST_TRANSMIT_STALLED_BODY_COMPONENT,
         &server,
     )
     .await
