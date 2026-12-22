@@ -7,6 +7,8 @@ on:
     types: [opened, reopened]
   issue_comment:
     types: [created]
+  issues:
+    types: [opened, closed, reopened]
 
 permissions:
   contents: write
@@ -15,10 +17,14 @@ permissions:
 
 jobs:
   enforce:
-    # Skip comments that can't be /vouch commands without spending a runner.
+    # Skip comments that can't be /vouch commands, and issues that aren't
+    # introductions, without spending a runner. The title prefix must match
+    # introduction-prefix below.
     if: >-
       github.repository == 'bytecodealliance/wasmtime' && (
         github.event_name == 'pull_request_target' ||
+        (github.event_name == 'issues' &&
+          startsWith(github.event.issue.title, 'Introduction:')) ||
         contains(github.event.comment.body, '/vouch')
       )
     runs-on: ubuntu-latest
@@ -30,12 +36,13 @@ jobs:
           private-key: ${{ secrets.APPROVED_CONTRIBUTORS_APP_KEY }}
           owner: bytecodealliance
           repositories: contributor-permissions
-      - uses: bytecodealliance/approved-contributors@v0.6
+      - uses: bytecodealliance/approved-contributors@v0.7.1
         with:
           permissions-repo: bytecodealliance/contributor-permissions
           allowlist-path: wasmtime-wasmtools-witbindgen-allowlist.txt
           blocklist-path: wasmtime-wasmtools-witbindgen-blocklist.txt
           permissions-token: ${{ steps.app-token.outputs.token }}
+          introduction-prefix: "Introduction:"
           message: |
             Thanks @{author} for your contribution to this repository, but
             this automated bot is closing this PR.
