@@ -57,6 +57,10 @@ async fn p1_fd_flags_set() {
     run(P1_FD_FLAGS_SET, |_| {}).await.unwrap()
 }
 #[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p1_bench_instantiation_wasi() {
+    run(P1_BENCH_INSTANTIATION_WASI, |_| {}).await.unwrap()
+}
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
 async fn p1_fd_readdir() {
     run(P1_FD_READDIR, |_| {}).await.unwrap()
 }

@@ -154,6 +154,10 @@ fn p2adapted_random() {
     run(P2ADAPTED_RANDOM_COMPONENT, |_| {}).unwrap()
 }
 #[test_log::test]
+fn p2adapted_bench_instantiation_wasi() {
+    run(P2ADAPTED_BENCH_INSTANTIATION_WASI_COMPONENT, |_| {}).unwrap()
+}
+#[test_log::test]
 fn p2_random() {
     run(P2_RANDOM_COMPONENT, |_| {}).unwrap()
 }
