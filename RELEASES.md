@@ -1,6 +1,6 @@
 ## 52.0.1
 
-Unreleased.
+Released 2026-12-22
 
 ### Fixed
 
