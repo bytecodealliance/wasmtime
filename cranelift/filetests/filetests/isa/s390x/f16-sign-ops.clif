@@ -9,14 +9,12 @@ block0(v0: f16):
 
 ; VCode:
 ; block0:
-;   vleih %v2, 32767, 0
-;   vn %v0, %v0, %v2
+;   lpebr %f0, %f0
 ;   br %r14
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vleih %v2, 0x7fff, 0
-;   vn %v0, %v0, %v2
+;   lpebr %f0, %f0
 ;   br %r14
 
 function %fabs_f16x8(f16x8) -> f16x8 {
@@ -45,14 +43,12 @@ block0(v0: f16):
 
 ; VCode:
 ; block0:
-;   vleih %v2, -32768, 0
-;   vx %v0, %v0, %v2
+;   lcebr %f0, %f0
 ;   br %r14
 ;
 ; Disassembled:
 ; block0: ; offset 0x0
-;   vleih %v2, -0x8000, 0
-;   vx %v0, %v0, %v2
+;   lcebr %f0, %f0
 ;   br %r14
 
 function %fneg_f16x8(f16x8) -> f16x8 {

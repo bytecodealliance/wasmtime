@@ -4919,6 +4919,11 @@
 ;; Helpers for generating `fneg` instructions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl fpuop1_neg (Type) FPUOp1)
+;; Scalar `f16` sits in element 0 (bits 0..15) of the big-endian vector register,
+;; sharing bit 0 as the sign bit with `f32`. `Neg32` (`lcebr`/`wflcsb`) is a pure
+;; bitwise flip of bit 0 and leaves all other bits untouched without raising
+;; exceptions or quieting NaNs.
+(rule (fpuop1_neg $F16) (FPUOp1.Neg32))
 (rule (fpuop1_neg $F32) (FPUOp1.Neg32))
 (rule (fpuop1_neg $F64) (FPUOp1.Neg64))
 (rule (fpuop1_neg $F128) (FPUOp1.Neg128))
@@ -4926,7 +4931,6 @@
 (rule (fpuop1_neg $F64X2) (FPUOp1.Neg64x2))
 
 (decl fneg_reg (Type Reg) Reg)
-(rule 1 (fneg_reg $F16 x) (vec_xor $F64X2 x (imm $F16 0x8000)))
 (rule 1 (fneg_reg $F16X8 x) (vec_xor $F16X8 x (vec_imm_bit_mask $F16X8 0 0)))
 (rule (fneg_reg ty x) (fpu_rr ty (fpuop1_neg ty) x))
 
@@ -4934,6 +4938,9 @@
 ;; Helpers for generating `fabs` instructions ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (decl fpuop1_abs (Type) FPUOp1)
+;; Same big-endian bit-0 alignment as `fpuop1_neg`: `Abs32` (`lpebr`/`wflpsb`)
+;; clears only bit 0 and leaves bits 1..15 untouched.
+(rule (fpuop1_abs $F16) (FPUOp1.Abs32))
 (rule (fpuop1_abs $F32) (FPUOp1.Abs32))
 (rule (fpuop1_abs $F64) (FPUOp1.Abs64))
 (rule (fpuop1_abs $F128) (FPUOp1.Abs128))
@@ -4941,7 +4948,6 @@
 (rule (fpuop1_abs $F64X2) (FPUOp1.Abs64x2))
 
 (decl fabs_reg (Type Reg) Reg)
-(rule 1 (fabs_reg $F16 x) (vec_and $F64X2 x (imm $F16 0x7fff)))
 (rule 1 (fabs_reg $F16X8 x) (vec_and $F16X8 x (vec_imm_bit_mask $F16X8 1 15)))
 (rule (fabs_reg ty x) (fpu_rr ty (fpuop1_abs ty) x))
 
