@@ -1801,6 +1801,8 @@ impl Inst {
                 }
                 .emit(sink, emit_info, state);
                 if ty.bits() < 32 {
+                    // Save the full word from the single lr.w before extracting dst.
+                    Inst::gen_move(t0, dst.to_reg(), I64).emit(sink, emit_info, state);
                     AtomicOP::extract(dst, offset, dst.to_reg(), ty)
                         .iter()
                         .for_each(|i| i.emit(sink, emit_info, state));
@@ -1825,16 +1827,7 @@ impl Inst {
                 }
                 .emit(sink, emit_info, state);
                 let store_value = if ty.bits() < 32 {
-                    // reload value to t0.
-                    Inst::Atomic {
-                        op: AtomicOP::load_op(ty),
-                        rd: t0,
-                        addr,
-                        src: zero_reg(),
-                        amo: AMO::SeqCst,
-                    }
-                    .emit(sink, emit_info, state);
-                    // set reset part.
+                    // Merge into the word loaded by the original lr.w so sc.w preserves its reservation.
                     AtomicOP::merge(t0, writable_spilltmp_reg(), offset, v, ty)
                         .iter()
                         .for_each(|i| i.emit(sink, emit_info, state));
