@@ -389,22 +389,32 @@ impl Masm for MacroAssembler {
 
     fn prepare_for_exception_handler(&mut self, target_offset: SPOffset) -> Result<Reg> {
         let shadow_sp = regs::shadow_sp();
+        let offset = target_offset.as_u32();
+        let total_offset = u64::from(SHADOW_STACK_POINTER_SLOT_SIZE) + u64::from(offset);
 
-        self.asm
-            .mov_rr(regs::fp(), writable!(shadow_sp), OperandSize::S64);
-
-        let initial_offset =
-            Imm12::maybe_from_u64(u64::from(SHADOW_STACK_POINTER_SLOT_SIZE)).unwrap();
-        self.asm.sub_ir(
-            initial_offset,
-            shadow_sp,
-            writable!(shadow_sp),
-            OperandSize::S64,
-        );
+        // Compute the handler's full stack offset in `shadow_sp` before
+        // updating the real SP, so the live frame is never exposed below SP.
+        match Imm12::maybe_from_u64(total_offset) {
+            Some(imm) => self
+                .asm
+                .sub_ir(imm, regs::fp(), writable!(shadow_sp), OperandSize::S64),
+            None => {
+                self.with_scratch::<IntScratch, _>(|masm, scratch| {
+                    masm.asm
+                        .mov_ir(scratch.writable(), I::I64(total_offset), OperandSize::S64);
+                    masm.asm.sub_rrr(
+                        scratch.inner(),
+                        regs::fp(),
+                        writable!(shadow_sp),
+                        OperandSize::S64,
+                    );
+                });
+            }
+        }
 
         self.move_shadow_sp_to_sp();
         self.sp_offset = 0;
-        self.reserve_stack(target_offset.as_u32())?;
+        self.increment_sp(offset);
 
         Ok(regs::xreg(0))
     }
