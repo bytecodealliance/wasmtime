@@ -83,7 +83,10 @@ fn compute_clobber_size(
 
 /// The compact unwinding encoding can only represent pushes and pops of adjacent register pairs,
 /// so unused callee-saved registers may also need to be pushed.
-fn add_macho_compact_unwind_paired_regs(regs: &mut Vec<Writable<RealReg>>) {
+fn add_macho_compact_unwind_paired_regs(
+    regs: &mut Vec<Writable<RealReg>>,
+    enable_pinned_reg: bool,
+) {
     let int_regs: FxHashSet<_> = regs
         .iter()
         .filter_map(|r| {
@@ -95,6 +98,9 @@ fn add_macho_compact_unwind_paired_regs(regs: &mut Vec<Writable<RealReg>>) {
         })
         .collect();
     for (a, b) in [(19, 20), (21, 22), (23, 24), (25, 26), (27, 28)] {
+        if enable_pinned_reg && (a == PINNED_REG || b == PINNED_REG) {
+            continue;
+        }
         if int_regs.contains(&a) && !int_regs.contains(&b) {
             regs.push(Writable::from_reg(xreg(b).to_real_reg().unwrap()))
         } else if int_regs.contains(&b) && !int_regs.contains(&a) {
@@ -1246,12 +1252,21 @@ impl ABIMachineSpec for AArch64MachineDeps {
         }
     }
 
-    fn get_machine_env(flags: &settings::Flags, _call_conv: isa::CallConv) -> &MachineEnv {
+    fn get_machine_env(flags: &settings::Flags, call_conv: isa::CallConv) -> &MachineEnv {
         if flags.enable_pinned_reg() {
-            static MACHINE_ENV: MachineEnv = create_reg_env(true);
-            &MACHINE_ENV
+            if call_conv == isa::CallConv::AppleAarch64 && flags.enable_compact_unwind_abi() {
+                // Mach-O compact unwind can only encode saving/restoring (x21, x22)
+                // as a pair. Since x21 is the pinned register and must not be
+                // saved/restored, exclude its pair partner x22 as well so we never
+                // emit an unpaired save or clobber x21 in epilogues.
+                static MACHINE_ENV: MachineEnv = create_reg_env(true, true);
+                &MACHINE_ENV
+            } else {
+                static MACHINE_ENV: MachineEnv = create_reg_env(true, false);
+                &MACHINE_ENV
+            }
         } else {
-            static MACHINE_ENV: MachineEnv = create_reg_env(false);
+            static MACHINE_ENV: MachineEnv = create_reg_env(false, false);
             &MACHINE_ENV
         }
     }
@@ -1315,7 +1330,7 @@ impl ABIMachineSpec for AArch64MachineDeps {
             .collect();
 
         if call_conv == isa::CallConv::AppleAarch64 && flags.enable_compact_unwind_abi() {
-            add_macho_compact_unwind_paired_regs(&mut regs);
+            add_macho_compact_unwind_paired_regs(&mut regs, flags.enable_pinned_reg());
             // For Mach-O compact unwind, these pushes/pops must be emitted in
             // the fixed expected order. The encoding specifies only which
             // callee-saved register pairs are preserved; the order is mandatory.
@@ -1716,7 +1731,10 @@ const WINCH_CLOBBERS: PRegSet = winch_clobbers();
 const ALL_CLOBBERS: PRegSet = all_clobbers();
 const NO_CLOBBERS: PRegSet = PRegSet::empty();
 
-const fn create_reg_env(enable_pinned_reg: bool) -> MachineEnv {
+const fn create_reg_env(
+    enable_pinned_reg: bool,
+    exclude_compact_unwind_pinned_pair: bool,
+) -> MachineEnv {
     const fn preg(r: Reg) -> PReg {
         r.to_real_reg().unwrap().preg()
     }
@@ -1780,7 +1798,7 @@ const fn create_reg_env(enable_pinned_reg: bool) -> MachineEnv {
                 .with(preg(xreg(19)))
                 .with(preg(xreg(20)))
                 // x21 is pinned reg if enabled; we add to this list below if not.
-                .with(preg(xreg(22)))
+                // x22 is its Mach-O compact unwind pair partner; added below unless excluded.
                 .with(preg(xreg(23)))
                 .with(preg(xreg(24)))
                 .with(preg(xreg(25)))
@@ -1806,6 +1824,10 @@ const fn create_reg_env(enable_pinned_reg: bool) -> MachineEnv {
     if !enable_pinned_reg {
         debug_assert!(PINNED_REG == 21);
         env.non_preferred_regs_by_class[0].add(preg(xreg(PINNED_REG)));
+    }
+    if !exclude_compact_unwind_pinned_pair {
+        debug_assert!(PINNED_REG == 21);
+        env.non_preferred_regs_by_class[0].add(preg(xreg(PINNED_REG + 1)));
     }
 
     env
