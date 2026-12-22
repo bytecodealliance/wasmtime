@@ -1,0 +1,230 @@
+test compile precise-output
+set enable_multi_ret_implicit_sret
+target riscv64 has_v
+
+function %fabs_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   fmv.x.w a0,fa0
+;   lui a1,8
+;   addi a1,a1,-1
+;   and a0,a0,a1
+;   lui a1,-16
+;   or a2,a0,a1
+;   fmv.w.x fa0,a2
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmv.x.w a0, fa0
+;   lui a1, 8
+;   addi a1, a1, -1
+;   and a0, a0, a1
+;   lui a1, 0xffff0
+;   or a2, a0, a1
+;   fmv.w.x fa0, a2
+;   ret
+
+function %fabs_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+;   addi sp,sp,-16
+;   sd ra,8(sp)
+;   sd fp,0(sp)
+;   mv fp,sp
+; block0:
+;   vle8.v v8,-16(incoming_arg) #avl=16, #vtype=(e8, m1, ta, ma)
+;   lui a1,8
+;   addi a1,a1,-1
+;   vand.vx v8,v8,a1 #avl=8, #vtype=(e16, m1, ta, ma)
+;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
+;   ld ra,8(sp)
+;   ld fp,0(sp)
+;   addi sp,sp,16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   addi sp, sp, -0x10
+;   sd ra, 8(sp)
+;   sd s0, 0(sp)
+;   mv s0, sp
+; block1: ; offset 0x10
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   addi t6, sp, 0x10
+;   .byte 0x07, 0x84, 0x0f, 0x02
+;   lui a1, 8
+;   addi a1, a1, -1
+;   .byte 0x57, 0x70, 0x84, 0xcc
+;   .byte 0x57, 0xc4, 0x85, 0x26
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   .byte 0x27, 0x04, 0x05, 0x02
+;   ld ra, 8(sp)
+;   ld s0, 0(sp)
+;   addi sp, sp, 0x10
+;   ret
+
+function %fneg_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   fmv.x.w a0,fa0
+;   lui a1,8
+;   xor a0,a0,a1
+;   lui a1,-16
+;   or a0,a0,a1
+;   fmv.w.x fa0,a0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmv.x.w a0, fa0
+;   lui a1, 8
+;   xor a0, a0, a1
+;   lui a1, 0xffff0
+;   or a0, a0, a1
+;   fmv.w.x fa0, a0
+;   ret
+
+function %fneg_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+;   addi sp,sp,-16
+;   sd ra,8(sp)
+;   sd fp,0(sp)
+;   mv fp,sp
+; block0:
+;   vle8.v v8,-16(incoming_arg) #avl=16, #vtype=(e8, m1, ta, ma)
+;   lui a1,8
+;   vxor.vx v8,v8,a1 #avl=8, #vtype=(e16, m1, ta, ma)
+;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
+;   ld ra,8(sp)
+;   ld fp,0(sp)
+;   addi sp,sp,16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   addi sp, sp, -0x10
+;   sd ra, 8(sp)
+;   sd s0, 0(sp)
+;   mv s0, sp
+; block1: ; offset 0x10
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   addi t6, sp, 0x10
+;   .byte 0x07, 0x84, 0x0f, 0x02
+;   lui a1, 8
+;   .byte 0x57, 0x70, 0x84, 0xcc
+;   .byte 0x57, 0xc4, 0x85, 0x2e
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   .byte 0x27, 0x04, 0x05, 0x02
+;   ld ra, 8(sp)
+;   ld s0, 0(sp)
+;   addi sp, sp, 0x10
+;   ret
+
+function %fcopysign_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fmv.x.w a1,fa0
+;   fmv.x.w a0,fa1
+;   lui a2,8
+;   addi a2,a2,-1
+;   and a1,a1,a2
+;   lui a3,8
+;   and a5,a0,a3
+;   or a0,a1,a5
+;   lui a1,-16
+;   or a0,a0,a1
+;   fmv.w.x fa0,a0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmv.x.w a1, fa0
+;   fmv.x.w a0, fa1
+;   lui a2, 8
+;   addi a2, a2, -1
+;   and a1, a1, a2
+;   lui a3, 8
+;   and a5, a0, a3
+;   or a0, a1, a5
+;   lui a1, 0xffff0
+;   or a0, a0, a1
+;   fmv.w.x fa0, a0
+;   ret
+
+function %fcopysign_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+;   addi sp,sp,-16
+;   sd ra,8(sp)
+;   sd fp,0(sp)
+;   mv fp,sp
+; block0:
+;   vle8.v v9,-32(incoming_arg) #avl=16, #vtype=(e8, m1, ta, ma)
+;   vle8.v v8,-16(incoming_arg) #avl=16, #vtype=(e8, m1, ta, ma)
+;   lui a1,8
+;   addi a1,a1,-1
+;   vand.vx v10,v9,a1 #avl=8, #vtype=(e16, m1, ta, ma)
+;   lui a2,8
+;   vand.vx v14,v8,a2 #avl=8, #vtype=(e16, m1, ta, ma)
+;   vor.vv v8,v10,v14 #avl=8, #vtype=(e16, m1, ta, ma)
+;   vse8.v v8,0(a0) #avl=16, #vtype=(e8, m1, ta, ma)
+;   ld ra,8(sp)
+;   ld fp,0(sp)
+;   addi sp,sp,16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   addi sp, sp, -0x10
+;   sd ra, 8(sp)
+;   sd s0, 0(sp)
+;   mv s0, sp
+; block1: ; offset 0x10
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   addi t6, sp, 0x10
+;   .byte 0x87, 0x84, 0x0f, 0x02
+;   addi t6, sp, 0x20
+;   .byte 0x07, 0x84, 0x0f, 0x02
+;   lui a1, 8
+;   addi a1, a1, -1
+;   .byte 0x57, 0x70, 0x84, 0xcc
+;   .byte 0x57, 0xc5, 0x95, 0x26
+;   lui a2, 8
+;   .byte 0x57, 0x47, 0x86, 0x26
+;   .byte 0x57, 0x04, 0xa7, 0x2a
+;   .byte 0x57, 0x70, 0x08, 0xcc
+;   .byte 0x27, 0x04, 0x05, 0x02
+;   ld ra, 8(sp)
+;   ld s0, 0(sp)
+;   addi sp, sp, 0x10
+;   ret
+

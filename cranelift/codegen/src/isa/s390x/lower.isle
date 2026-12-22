@@ -1925,6 +1925,8 @@
 ;;;; Rules for `fcopysign` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Copysign of two registers.
+(rule (lower (fcopysign $F16 x y))
+      (vec_select $F16 x y (imm $F16 0x7fff)))
 (rule (lower (fcopysign $F32 x y))
       (vec_select $F32 x y (imm $F32 2147483647)))
 (rule (lower (fcopysign $F64 x y))
@@ -1932,6 +1934,8 @@
 (rule (lower (fcopysign $F128 x y))
       (vec_select $F128 x y (vec_imm $F128 (imm8x16 127 255 255 255 255 255 255 255
                                                     255 255 255 255 255 255 255 255))))
+(rule (lower (fcopysign $F16X8 x y))
+      (vec_select $F16X8 x y (vec_imm_bit_mask $F16X8 1 15)))
 (rule (lower (fcopysign $F32X4 x y))
       (vec_select $F32X4 x y (vec_imm_bit_mask $F32X4 1 31)))
 (rule (lower (fcopysign $F64X2 x y))

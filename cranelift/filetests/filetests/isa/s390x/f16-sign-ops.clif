@@ -1,0 +1,111 @@
+test compile precise-output
+target s390x
+
+function %fabs_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vleih %v2, 32767, 0
+;   vn %v0, %v0, %v2
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vleih %v2, 0x7fff, 0
+;   vn %v0, %v0, %v2
+;   br %r14
+
+function %fabs_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vgmh %v2, 1, 15
+;   vn %v24, %v24, %v2
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vgmh %v2, 1, 0xf
+;   vn %v24, %v24, %v2
+;   br %r14
+
+function %fneg_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vleih %v2, -32768, 0
+;   vx %v0, %v0, %v2
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vleih %v2, -0x8000, 0
+;   vx %v0, %v0, %v2
+;   br %r14
+
+function %fneg_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   vgmh %v2, 0, 0
+;   vx %v24, %v24, %v2
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vgmh %v2, 0, 0
+;   vx %v24, %v24, %v2
+;   br %r14
+
+function %fcopysign_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vleih %v3, 32767, 0
+;   vsel %v0, %v0, %v2, %v3
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vleih %v3, 0x7fff, 0
+;   vsel %v0, %v0, %v2, %v3
+;   br %r14
+
+function %fcopysign_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vgmh %v3, 1, 15
+;   vsel %v24, %v24, %v25, %v3
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vgmh %v3, 1, 0xf
+;   vsel %v24, %v24, %v25, %v3
+;   br %r14
+

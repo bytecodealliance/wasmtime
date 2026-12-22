@@ -4926,6 +4926,8 @@
 (rule (fpuop1_neg $F64X2) (FPUOp1.Neg64x2))
 
 (decl fneg_reg (Type Reg) Reg)
+(rule 1 (fneg_reg $F16 x) (vec_xor $F64X2 x (imm $F16 0x8000)))
+(rule 1 (fneg_reg $F16X8 x) (vec_xor $F16X8 x (vec_imm_bit_mask $F16X8 0 0)))
 (rule (fneg_reg ty x) (fpu_rr ty (fpuop1_neg ty) x))
 
 
@@ -4939,6 +4941,8 @@
 (rule (fpuop1_abs $F64X2) (FPUOp1.Abs64x2))
 
 (decl fabs_reg (Type Reg) Reg)
+(rule 1 (fabs_reg $F16 x) (vec_and $F64X2 x (imm $F16 0x7fff)))
+(rule 1 (fabs_reg $F16X8 x) (vec_and $F16X8 x (vec_imm_bit_mask $F16X8 1 15)))
 (rule (fabs_reg ty x) (fpu_rr ty (fpuop1_abs ty) x))
 
 

@@ -1,0 +1,99 @@
+test interpret
+test run
+target x86_64
+target x86_64 has_avx
+target aarch64
+target aarch64 has_fp16
+target s390x
+set enable_multi_ret_implicit_sret
+target riscv64 has_v
+target riscv64 has_v has_zfh has_zvfh
+
+function %fabs_f16(i16) -> i16 {
+block0(v0: i16):
+    v1 = bitcast.f16 v0
+    v2 = fabs v1
+    v3 = bitcast.i16 v2
+    return v3
+}
+; run: %fabs_f16(0x0000) == 0x0000
+; run: %fabs_f16(0x8000) == 0x0000
+; run: %fabs_f16(0x3c00) == 0x3c00
+; run: %fabs_f16(0xbc00) == 0x3c00
+; run: %fabs_f16(0xfc00) == 0x7c00
+; run: %fabs_f16(0x8001) == 0x0001
+; run: %fabs_f16(0xfe01) == 0x7e01
+; run: %fabs_f16(0xfc01) == 0x7c01
+
+function %fneg_f16(i16) -> i16 {
+block0(v0: i16):
+    v1 = bitcast.f16 v0
+    v2 = fneg v1
+    v3 = bitcast.i16 v2
+    return v3
+}
+; run: %fneg_f16(0x0000) == 0x8000
+; run: %fneg_f16(0x8000) == 0x0000
+; run: %fneg_f16(0x3c00) == 0xbc00
+; run: %fneg_f16(0xbc00) == 0x3c00
+; run: %fneg_f16(0x7c00) == 0xfc00
+; run: %fneg_f16(0x0001) == 0x8001
+; run: %fneg_f16(0x7e01) == 0xfe01
+; run: %fneg_f16(0x7c01) == 0xfc01
+
+function %fneg_fabs_f16(i16) -> i16 {
+block0(v0: i16):
+    v1 = bitcast.f16 v0
+    v2 = fabs v1
+    v3 = fneg v2
+    v4 = bitcast.i16 v3
+    return v4
+}
+; run: %fneg_fabs_f16(0x0000) == 0x8000
+; run: %fneg_fabs_f16(0x8000) == 0x8000
+; run: %fneg_fabs_f16(0x3c00) == 0xbc00
+; run: %fneg_fabs_f16(0xbc00) == 0xbc00
+; run: %fneg_fabs_f16(0x7c01) == 0xfc01
+
+function %fcopysign_f16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = bitcast.f16 v0
+    v3 = bitcast.f16 v1
+    v4 = fcopysign v2, v3
+    v5 = bitcast.i16 v4
+    return v5
+}
+; run: %fcopysign_f16(0x3c00, 0x3c00) == 0x3c00
+; run: %fcopysign_f16(0x3c00, 0xbc00) == 0xbc00
+; run: %fcopysign_f16(0xbc00, 0x3c00) == 0x3c00
+; run: %fcopysign_f16(0x0000, 0x8000) == 0x8000
+; run: %fcopysign_f16(0x7c01, 0xfe01) == 0xfc01
+; run: %fcopysign_f16(0xfc01, 0x0001) == 0x7c01
+
+function %fabs_f16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = bitcast.f16x8 v0
+    v2 = fabs v1
+    v3 = bitcast.i16x8 v2
+    return v3
+}
+; run: %fabs_f16x8([0x0000 0x8000 0x3c00 0xbc00 0x7c00 0xfc00 0xfe01 0xfc01]) == [0x0000 0x0000 0x3c00 0x3c00 0x7c00 0x7c00 0x7e01 0x7c01]
+
+function %fneg_f16x8(i16x8) -> i16x8 {
+block0(v0: i16x8):
+    v1 = bitcast.f16x8 v0
+    v2 = fneg v1
+    v3 = bitcast.i16x8 v2
+    return v3
+}
+; run: %fneg_f16x8([0x0000 0x8000 0x3c00 0xbc00 0x7c00 0xfc00 0x7e01 0xfc01]) == [0x8000 0x0000 0xbc00 0x3c00 0xfc00 0x7c00 0xfe01 0x7c01]
+
+function %fcopysign_f16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = bitcast.f16x8 v0
+    v3 = bitcast.f16x8 v1
+    v4 = fcopysign v2, v3
+    v5 = bitcast.i16x8 v4
+    return v5
+}
+; run: %fcopysign_f16x8([0x3c00 0x3c00 0xbc00 0x0000 0x8000 0x7c01 0xfc01 0x8001], [0x3c00 0xbc00 0x3c00 0x8000 0x0000 0xfe01 0x0001 0x0000]) == [0x3c00 0xbc00 0x3c00 0x8000 0x0000 0xfc01 0x7c01 0x0001]

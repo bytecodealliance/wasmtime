@@ -1,0 +1,238 @@
+test compile precise-output
+target x86_64
+
+function %fabs_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov edx, 0x7fff
+;   uninit  xmm6
+;   pxor xmm6, xmm6
+;   pinsrw xmm6, edx, 0x0
+;   andps xmm0, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x7fff, %edx
+;   pxor %xmm6, %xmm6
+;   pinsrw $0, %edx, %xmm6
+;   andps %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fabs_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm4
+;   pcmpeqd xmm4, xmm4
+;   psrlw xmm4, 0x1
+;   pand xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm4, %xmm4
+;   psrlw $1, %xmm4
+;   pand %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fneg_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov edx, 0x8000
+;   uninit  xmm6
+;   pxor xmm6, xmm6
+;   pinsrw xmm6, edx, 0x0
+;   xorps xmm0, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x8000, %edx
+;   pxor %xmm6, %xmm6
+;   pinsrw $0, %edx, %xmm6
+;   xorps %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fneg_fabs_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fabs v0
+    v2 = fneg v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov edx, 0x8000
+;   uninit  xmm6
+;   pxor xmm6, xmm6
+;   pinsrw xmm6, edx, 0x0
+;   orps xmm0, xmm6
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x8000, %edx
+;   pxor %xmm6, %xmm6
+;   pinsrw $0, %edx, %xmm6
+;   orps %xmm6, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fneg_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm4
+;   pcmpeqd xmm4, xmm4
+;   psllw xmm4, 0xf
+;   pxor xmm0, xmm4
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm4, %xmm4
+;   psllw $0xf, %xmm4
+;   pxor %xmm4, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcopysign_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   mov esi, 0x8000
+;   uninit  xmm2
+;   pxor xmm2, xmm2
+;   pinsrw xmm2, esi, 0x0
+;   movdqa xmm3, xmm2
+;   andnps xmm3, xmm0
+;   andps xmm2, xmm1
+;   movdqa xmm0, xmm3
+;   orps xmm0, xmm2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl $0x8000, %esi
+;   pxor %xmm2, %xmm2
+;   pinsrw $0, %esi, %xmm2
+;   movdqa %xmm2, %xmm3
+;   andnps %xmm0, %xmm3
+;   andps %xmm1, %xmm2
+;   movdqa %xmm3, %xmm0
+;   orps %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcopysign_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm7
+;   pcmpeqd xmm7, xmm7
+;   psllw xmm7, 0xf
+;   movdqa xmm2, xmm0
+;   movdqa xmm0, xmm7
+;   pandn xmm0, xmm2
+;   pand xmm7, xmm1
+;   por xmm0, xmm7
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm7, %xmm7
+;   psllw $0xf, %xmm7
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm7, %xmm0
+;   pandn %xmm2, %xmm0
+;   pand %xmm1, %xmm7
+;   por %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+

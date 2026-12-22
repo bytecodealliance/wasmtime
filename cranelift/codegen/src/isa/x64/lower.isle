@@ -1603,11 +1603,19 @@
 
 ;;;; Rules for `fabs` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(rule (lower (fabs $F16 x))
+      (x64_andps x (xmm_new (imm $F16 0x7fff))))
+
 (rule (lower (fabs $F32 x))
       (x64_andps x (xmm_new (imm $F32 0x7fffffff))))
 
 (rule (lower (fabs $F64 x))
       (x64_andpd x (xmm_new (imm $F64 0x7fffffffffffffff))))
+
+;; Special case for `f16x8.abs`.
+(rule (lower (fabs $F16X8 x))
+      (x64_pand x
+             (x64_psrlw (vector_all_ones) (xmi_imm 1))))
 
 ;; Special case for `f32x4.abs`.
 (rule (lower (fabs $F32X4 x))
@@ -1622,17 +1630,27 @@
 ;;;; Rules for `fneg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Negating an absolute value sets the sign bit and preserves all other bits.
+(rule 1 (lower (fneg $F16 (fabs $F16 x)))
+      (x64_orps x (xmm_new (imm $F16 0x8000))))
+
 (rule 1 (lower (fneg $F32 (fabs $F32 x)))
       (x64_orps x (xmm_new (imm $F32 0x80000000))))
 
 (rule 1 (lower (fneg $F64 (fabs $F64 x)))
       (x64_orpd x (xmm_new (imm $F64 0x8000000000000000))))
 
+(rule (lower (fneg $F16 x))
+      (x64_xorps x (xmm_new (imm $F16 0x8000))))
+
 (rule (lower (fneg $F32 x))
       (x64_xorps x (xmm_new (imm $F32 0x80000000))))
 
 (rule (lower (fneg $F64 x))
       (x64_xorpd x (xmm_new (imm $F64 0x8000000000000000))))
+
+(rule (lower (fneg $F16X8 x))
+      (x64_pxor x
+             (x64_psllw (vector_all_ones) (xmi_imm 15))))
 
 (rule (lower (fneg $F32X4 x))
       (x64_xorps x
@@ -4948,6 +4966,20 @@
       x)
 
 ;; Rules for `fcopysign` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(rule (lower (fcopysign $F16 a @ (value_type $F16) b))
+      (let ((sign_bit Xmm (imm $F16 0x8000))
+            (a Xmm a) ;; force into reg so we don't sink a 128-bit load.
+            (b Xmm b))
+        (x64_orps
+          (x64_andnps sign_bit a)
+          (x64_andps sign_bit b))))
+
+(rule (lower (fcopysign $F16X8 a @ (value_type $F16X8) b))
+      (let ((sign_bit Xmm (x64_psllw (vector_all_ones) (xmi_imm 15))))
+        (x64_por
+          (x64_pandn sign_bit a)
+          (x64_pand sign_bit b))))
 
 (rule (lower (fcopysign $F32 a @ (value_type $F32) b))
       (let ((sign_bit Xmm (imm $F32 0x80000000))
