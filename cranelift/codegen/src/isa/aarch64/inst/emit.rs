@@ -2386,7 +2386,7 @@ impl MachInstEmit for Inst {
             }
             &Inst::VecMisc { op, rd, rn, size } => {
                 let (q, enc_size) = size.enc_size();
-                let (u, bits_12_16, size) = match op {
+                let (u, bits_12_16, size_bits) = match op {
                     VecMisc2::Not => (0b1, 0b00101, 0b00),
                     VecMisc2::Neg => (0b1, 0b01011, enc_size),
                     VecMisc2::Abs => (0b0, 0b01011, enc_size),
@@ -2497,7 +2497,9 @@ impl MachInstEmit for Inst {
                     VecMisc2::Cmlt0 => (0b0, 0b01010, enc_size),
                     VecMisc2::Fcmeq0 => {
                         debug_assert!(
-                            size == VectorSize::Size32x2
+                            size == VectorSize::Size16x4
+                                || size == VectorSize::Size16x8
+                                || size == VectorSize::Size32x2
                                 || size == VectorSize::Size32x4
                                 || size == VectorSize::Size64x2
                         );
@@ -2505,7 +2507,9 @@ impl MachInstEmit for Inst {
                     }
                     VecMisc2::Fcmge0 => {
                         debug_assert!(
-                            size == VectorSize::Size32x2
+                            size == VectorSize::Size16x4
+                                || size == VectorSize::Size16x8
+                                || size == VectorSize::Size32x2
                                 || size == VectorSize::Size32x4
                                 || size == VectorSize::Size64x2
                         );
@@ -2513,7 +2517,9 @@ impl MachInstEmit for Inst {
                     }
                     VecMisc2::Fcmgt0 => {
                         debug_assert!(
-                            size == VectorSize::Size32x2
+                            size == VectorSize::Size16x4
+                                || size == VectorSize::Size16x8
+                                || size == VectorSize::Size32x2
                                 || size == VectorSize::Size32x4
                                 || size == VectorSize::Size64x2
                         );
@@ -2521,7 +2527,9 @@ impl MachInstEmit for Inst {
                     }
                     VecMisc2::Fcmle0 => {
                         debug_assert!(
-                            size == VectorSize::Size32x2
+                            size == VectorSize::Size16x4
+                                || size == VectorSize::Size16x8
+                                || size == VectorSize::Size32x2
                                 || size == VectorSize::Size32x4
                                 || size == VectorSize::Size64x2
                         );
@@ -2529,14 +2537,29 @@ impl MachInstEmit for Inst {
                     }
                     VecMisc2::Fcmlt0 => {
                         debug_assert!(
-                            size == VectorSize::Size32x2
+                            size == VectorSize::Size16x4
+                                || size == VectorSize::Size16x8
+                                || size == VectorSize::Size32x2
                                 || size == VectorSize::Size32x4
                                 || size == VectorSize::Size64x2
                         );
                         (0b0, 0b01110, enc_size)
                     }
                 };
-                sink.put4(enc_vec_rr_misc((q << 1) | u, size, bits_12_16, rd, rn));
+                let is_fp16_cmp0 = matches!(
+                    op,
+                    VecMisc2::Fcmeq0
+                        | VecMisc2::Fcmge0
+                        | VecMisc2::Fcmgt0
+                        | VecMisc2::Fcmle0
+                        | VecMisc2::Fcmlt0
+                ) && size.lane_size() == ScalarSize::Size16;
+                let (enc_sz, extra_bits) = if is_fp16_cmp0 {
+                    (0b11, 0b11 << 19)
+                } else {
+                    (size_bits, 0)
+                };
+                sink.put4(enc_vec_rr_misc((q << 1) | u, enc_sz, bits_12_16, rd, rn) | extra_bits);
             }
             &Inst::VecLanes { op, rd, rn, size } => {
                 let (q, size) = match size {
@@ -3228,10 +3251,20 @@ impl MachInstEmit for Inst {
                     VecALUOp::Trn1 => (0b01001110_00_0 | enc_size << 1, 0b001010),
                     VecALUOp::Trn2 => (0b01001110_00_0 | enc_size << 1, 0b011010),
                 };
-                let top11 = if is_float {
-                    top11 | size.enc_float_size() << 1
+                let (top11, bit15_10) = if is_float && size.lane_size() == ScalarSize::Size16 {
+                    debug_assert!(matches!(
+                        alu_op,
+                        VecALUOp::Fcmeq
+                            | VecALUOp::Fcmgt
+                            | VecALUOp::Fcmge
+                            | VecALUOp::Fmax
+                            | VecALUOp::Fmin
+                    ));
+                    ((top11 & !0b011) | 0b010, bit15_10 & 0b001111)
+                } else if is_float {
+                    (top11 | size.enc_float_size() << 1, bit15_10)
                 } else {
-                    top11
+                    (top11, bit15_10)
                 };
                 sink.put4(enc_vec_rrr(top11 | q << 9, rm, bit15_10, rn, rd));
             }

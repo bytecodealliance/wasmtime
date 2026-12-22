@@ -79,6 +79,9 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
         if std::is_x86_feature_detected!("fma") {
             isa_builder.enable("has_fma").unwrap();
         }
+        if std::is_x86_feature_detected!("f16c") {
+            isa_builder.enable("has_f16c").unwrap();
+        }
         if std::is_x86_feature_detected!("avxvnni") {
             isa_builder.enable("has_avx_vnni").unwrap();
         }

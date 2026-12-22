@@ -2390,8 +2390,35 @@
 ;;  - less than assigns    Z = 0, P = 0, C = 1
 ;;  - equal assigns        Z = 1, P = 0, C = 0
 
+(rule 1 (lower (fcmp _ cc a @ (value_type $F16) b))
+      (if-let false (use_f16c))
+      (x64_and $I32 (x64_pextrw (x64_fcmp_f16x8 cc a b) 0) (RegMemImm.Imm 1)))
+
 (rule -1 (lower (fcmp _ cc a @ (value_type (ty_scalar_float ty)) b))
       (lower_cond_bool (emit_fcmp cc a b)))
+
+(rule 2 (lower (fcmp _ cc a @ (value_type $F16X8) b))
+      (if-let true (use_f16c))
+      (let ((a_reg Xmm a)
+            (b_reg Xmm b)
+            (lo Xmm (x64_fcmp_f32x4_xmm cc (x64_vcvtph2ps_a a_reg) (x64_vcvtph2ps_a b_reg)))
+            (hi Xmm (x64_fcmp_f32x4_xmm cc (x64_vcvtph2ps_a (x64_psrldq a_reg 8)) (x64_vcvtph2ps_a (x64_psrldq b_reg 8)))))
+        (x64_packssdw lo hi)))
+
+(rule 1 (lower (fcmp _ cc a @ (value_type $F16X8) b))
+      (x64_fcmp_f16x8 cc a b))
+
+(decl x64_fcmp_f32x4_xmm (FloatCC Xmm Xmm) Xmm)
+(rule 2 (x64_fcmp_f32x4_xmm cc a b)
+      (if-let imm (fcmp_imm cc))
+      (x64_cmpps a b imm))
+(rule 1 (x64_fcmp_f32x4_xmm cc a b)
+      (if-let imm (fcmp_imm (floatcc_swap_args cc)))
+      (x64_cmpps b a imm))
+(rule 0 (x64_fcmp_f32x4_xmm (FloatCC.OrderedNotEqual) a b)
+      (x64_pand (x64_cmpps a b (FcmpImm.NotEqual)) (x64_cmpps a b (FcmpImm.Ordered))))
+(rule 0 (x64_fcmp_f32x4_xmm (FloatCC.UnorderedOrEqual) a b)
+      (x64_por (x64_cmpps a b (FcmpImm.Equal)) (x64_cmpps a b (FcmpImm.Unordered))))
 
 ;; For vector lowerings, we use `CMPP*` instructions with a 3-bit operand that
 ;; determines the comparison to make. Note that comparisons that succeed will
@@ -2399,6 +2426,75 @@
 (rule (lower (fcmp _ cc a @ (value_type (ty_vec128 ty)) b))
       (if-let mask (fcmp_mask cc a b))
       (x64_cmp_mask ty mask))
+
+;; Computes a per-lane 16-bit all-ones mask where either lane of `a` or `b` is
+;; an IEEE-754 binary16 NaN (|x| > 0x7c00).
+(decl x64_f16x8_unordered (Xmm Xmm Xmm) Xmm)
+(rule (x64_f16x8_unordered a b mask_7fff)
+      (let ((exp_7c00 Xmm (x64_movdqu_load (emit_xmm_mem_128_le_const 0x7c00_7c00_7c00_7c00_7c00_7c00_7c00_7c00)))
+            (nan_a Xmm (x64_pcmpgt $I16X8 (x64_pand a mask_7fff) exp_7c00))
+            (nan_b Xmm (x64_pcmpgt $I16X8 (x64_pand b mask_7fff) exp_7c00)))
+        (x64_por nan_a nan_b)))
+
+;; Maps non-NaN IEEE-754 binary16 lanes to signed 16-bit integers with the same
+;; total order and with both `+0.0` and `-0.0` mapped to `0`:
+;; `key = (abs ^ sign_mask) - sign_mask` where `sign_mask = a >>s 15`.
+;; Since `|-Inf| == 0x7c00 < 0x8000`, negation never overflows `i16`.
+(decl x64_f16x8_cmp_key (Xmm Xmm) Xmm)
+(rule (x64_f16x8_cmp_key a mask_7fff)
+      (let ((abs_a Xmm (x64_pand a mask_7fff))
+            (sign_a Xmm (x64_psraw a (xmi_imm 15))))
+        (x64_psubw (x64_pxor abs_a sign_a) sign_a)))
+
+;; Self-inverse bijection mapping non-NaN binary16 lanes to signed 16-bit
+;; integers where `-0.0` (`-1`) compares strictly less than `+0.0` (`0`):
+;; `key = a ^ ((a >>s 15) & 0x7fff)`.
+(decl x64_f16x8_minmax_key (Xmm Xmm) Xmm)
+(rule (x64_f16x8_minmax_key a mask_7fff)
+      (x64_pxor a (x64_pand (x64_psraw a (xmi_imm 15)) mask_7fff)))
+
+;; Compares `f16` (in lane 0) or `f16x8` operands using baseline SSE2 integer
+;; ops, returning a per-lane 16-bit mask of all-ones or all-zeros.
+(decl x64_fcmp_f16x8 (FloatCC Xmm Xmm) Xmm)
+(rule 1 (x64_fcmp_f16x8 (FloatCC.Unordered) a b)
+      (let ((mask_7fff Xmm (x64_psrlw (vector_all_ones) (xmi_imm 1))))
+        (x64_f16x8_unordered a b mask_7fff)))
+(rule 1 (x64_fcmp_f16x8 (FloatCC.Ordered) a b)
+      (let ((mask_7fff Xmm (x64_psrlw (vector_all_ones) (xmi_imm 1)))
+            (uno Xmm (x64_f16x8_unordered a b mask_7fff)))
+        (x64_pxor uno (vector_all_ones))))
+(rule 0 (x64_fcmp_f16x8 cc a b)
+      (let ((mask_7fff Xmm (x64_psrlw (vector_all_ones) (xmi_imm 1)))
+            (uno Xmm (x64_f16x8_unordered a b mask_7fff))
+            (ka Xmm (x64_f16x8_cmp_key a mask_7fff))
+            (kb Xmm (x64_f16x8_cmp_key b mask_7fff)))
+        (x64_fcmp_f16x8_keys cc uno ka kb)))
+
+(decl x64_fcmp_f16x8_keys (FloatCC Xmm Xmm Xmm) Xmm)
+(rule (x64_fcmp_f16x8_keys (FloatCC.Equal) uno ka kb)
+      (x64_pandn uno (x64_pcmpeqw ka kb)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.NotEqual) uno ka kb)
+      (x64_por uno (x64_pxor (x64_pcmpeqw ka kb) (vector_all_ones))))
+(rule (x64_fcmp_f16x8_keys (FloatCC.LessThan) uno ka kb)
+      (x64_pandn uno (x64_pcmpgt $I16X8 kb ka)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.LessThanOrEqual) uno ka kb)
+      (x64_pandn uno (x64_pxor (x64_pcmpgt $I16X8 ka kb) (vector_all_ones))))
+(rule (x64_fcmp_f16x8_keys (FloatCC.GreaterThan) uno ka kb)
+      (x64_pandn uno (x64_pcmpgt $I16X8 ka kb)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.GreaterThanOrEqual) uno ka kb)
+      (x64_pandn uno (x64_pxor (x64_pcmpgt $I16X8 kb ka) (vector_all_ones))))
+(rule (x64_fcmp_f16x8_keys (FloatCC.OrderedNotEqual) uno ka kb)
+      (x64_pandn uno (x64_pxor (x64_pcmpeqw ka kb) (vector_all_ones))))
+(rule (x64_fcmp_f16x8_keys (FloatCC.UnorderedOrEqual) uno ka kb)
+      (x64_por uno (x64_pcmpeqw ka kb)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.UnorderedOrLessThan) uno ka kb)
+      (x64_por uno (x64_pcmpgt $I16X8 kb ka)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.UnorderedOrLessThanOrEqual) uno ka kb)
+      (x64_por uno (x64_pxor (x64_pcmpgt $I16X8 ka kb) (vector_all_ones))))
+(rule (x64_fcmp_f16x8_keys (FloatCC.UnorderedOrGreaterThan) uno ka kb)
+      (x64_por uno (x64_pcmpgt $I16X8 ka kb)))
+(rule (x64_fcmp_f16x8_keys (FloatCC.UnorderedOrGreaterThanOrEqual) uno ka kb)
+      (x64_por uno (x64_pxor (x64_pcmpgt $I16X8 kb ka) (vector_all_ones))))
 
 ;; Return value of `fcmp_mask` where `a` and `b` are the order in which a
 ;; comparison should be performed with `imm`.
@@ -3039,10 +3135,37 @@
 
 ;; Rules for `fmin` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(decl x64_pminmax_i16x8 (bool Xmm Xmm) Xmm)
+(rule (x64_pminmax_i16x8 true a b) (x64_pmins $I16X8 a b))
+(rule (x64_pminmax_i16x8 false a b) (x64_pmaxs $I16X8 a b))
+
+(decl x64_f16x8_blend (Xmm XmmMem128 Xmm) Xmm)
+(rule 0 (x64_f16x8_blend if_false if_true mask)
+      (x64_por (x64_pandn mask if_false) (x64_pand mask if_true)))
+(rule 1 (x64_f16x8_blend if_false if_true mask)
+      (if-let true (has_sse41))
+      (x64_pblendvb if_false if_true mask))
+
+(decl x64_fminmax_f16x8 (bool Xmm Xmm) Xmm)
+(rule (x64_fminmax_f16x8 is_min a b)
+      (let ((mask_7fff Xmm (x64_psrlw (vector_all_ones) (xmi_imm 1)))
+            (uno Xmm (x64_f16x8_unordered a b mask_7fff))
+            (ka Xmm (x64_f16x8_minmax_key a mask_7fff))
+            (kb Xmm (x64_f16x8_minmax_key b mask_7fff))
+            (km Xmm (x64_pminmax_i16x8 is_min ka kb))
+            (res Xmm (x64_f16x8_minmax_key km mask_7fff))
+            (nan_7e00 XmmMem128 (emit_xmm_mem_128_le_const 0x7e00_7e00_7e00_7e00_7e00_7e00_7e00_7e00)))
+        (x64_f16x8_blend res nan_7e00 uno)))
+
+(rule (lower (fmin $F16 x y))
+      (x64_fminmax_f16x8 true x y))
 (rule (lower (fmin $F32 x y))
       (xmm_min_max_seq $F32 true x y))
 (rule (lower (fmin $F64 x y))
       (xmm_min_max_seq $F64 true x y))
+
+(rule (lower (fmin $F16X8 x y))
+      (x64_fminmax_f16x8 true x y))
 
 ;; Vector-typed version. We don't use single pseudoinstructions as
 ;; above, because we don't need to generate a mini-CFG. Instead, we
@@ -3115,10 +3238,15 @@
 
 ;; Rules for `fmax` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(rule (lower (fmax $F16 x y))
+      (x64_fminmax_f16x8 false x y))
 (rule (lower (fmax $F32 x y))
       (xmm_min_max_seq $F32 false x y))
 (rule (lower (fmax $F64 x y))
       (xmm_min_max_seq $F64 false x y))
+
+(rule (lower (fmax $F16X8 x y))
+      (x64_fminmax_f16x8 false x y))
 
 ;; The vector version of fmax here is a dual to the fmin sequence
 ;; above, almost, with a few differences.
