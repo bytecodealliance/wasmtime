@@ -7,6 +7,8 @@ on:
     types: [opened, reopened]
   issue_comment:
     types: [created]
+  issues:
+    types: [opened, closed]
 
 permissions:
   contents: write
@@ -18,7 +20,7 @@ jobs:
     # Skip comments that can't be /vouch commands without spending a runner.
     if: >-
       github.repository == 'bytecodealliance/wasmtime' && (
-        github.event_name == 'pull_request_target' ||
+        github.event_name != 'issue_comment' ||
         contains(github.event.comment.body, '/vouch')
       )
     runs-on: ubuntu-latest
@@ -30,12 +32,23 @@ jobs:
           private-key: ${{ secrets.APPROVED_CONTRIBUTORS_APP_KEY }}
           owner: bytecodealliance
           repositories: contributor-permissions
-      - uses: bytecodealliance/approved-contributors@v0.6
+      - uses: bytecodealliance/approved-contributors@v0.7
         with:
           permissions-repo: bytecodealliance/contributor-permissions
           allowlist-path: wasmtime-wasmtools-witbindgen-allowlist.txt
           blocklist-path: wasmtime-wasmtools-witbindgen-blocklist.txt
           permissions-token: ${{ steps.app-token.outputs.token }}
+          introduction-prefix: "Introduction:"
+          allowed-message: |
+            Thanks for introducing yourself, @{author}! A maintainer has
+            approved you as a contributor, so you may now open pull requests,
+            and re-open any closed by this bot.
+          rejected-message: |
+            Thanks for your interest in contributing, @{author}. The
+            maintainers have decided not to approve you as a contributor at
+            this time, so this bot is closing this issue. For more information
+            see the Wasmtime [Contributing
+            docs](https://docs.wasmtime.dev/contributing.html).
           message: |
             Thanks @{author} for your contribution to this repository, but
             this automated bot is closing this PR.
