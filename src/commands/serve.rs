@@ -986,6 +986,11 @@ fn write_serve_coredump(state: &HostWorkerState, store: &mut Store<Host>, error:
     let Some(path) = &state.coredump else {
         return;
     };
+    // A WASI exit (e.g. `proc_exit`) unwinds out of wasm as an error, but it is
+    // not a trap and should not produce a coredump.
+    if error.is::<wasmtime_wasi::I32Exit>() {
+        return;
+    }
     let Some(core_dump) = error.downcast_ref::<wasmtime::WasmCoreDump>() else {
         return;
     };

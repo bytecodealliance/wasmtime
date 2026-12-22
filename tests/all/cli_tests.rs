@@ -121,6 +121,25 @@ fn run_coredump_during_instantiation() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn run_coredump_not_written_on_wasi_exit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let coredump_file = dir.path().join("core");
+    let coredump_arg = format!("-Dcoredump={}", coredump_file.display());
+    let output = wasmtime(&[
+        "run",
+        &coredump_arg,
+        "tests/all/cli_tests/exit2_wasi_snapshot1.wat",
+    ])?
+    .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        !coredump_file.exists(),
+        "coredump file should not be written when the guest exits normally"
+    );
+    Ok(())
+}
+
 // Running simple wat
 #[test]
 fn run_wasmtime_simple_wat() -> Result<()> {
