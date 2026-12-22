@@ -78,7 +78,7 @@
 ;;       movq    0x10(%r11), %r11
 ;;       addq    $0x40, %r11
 ;;       cmpq    %rsp, %r11
-;;       ja      0x223
+;;       ja      0x252
 ;;   dc: movq    %rdi, %r14
 ;;       subq    $0x30, %rsp
 ;;       movq    %rdi, 0x28(%rsp)
@@ -96,7 +96,7 @@
 ;;       movq    %r14, %rdx
 ;;       movq    0x38(%rdx), %rbx
 ;;       cmpq    %rbx, %rcx
-;;       jae     0x225
+;;       jae     0x254
 ;;  138: movq    %rcx, %r11
 ;;       imulq   $8, %r11, %r11
 ;;       movq    0x30(%rdx), %rdx
@@ -113,31 +113,41 @@
 ;;       movq    %r14, %rdi
 ;;       movl    $0, %esi
 ;;       movl    0xc(%rsp), %edx
-;;       callq   0x5a6
+;;       callq   0x5d5
 ;;       addq    $0x10, %rsp
 ;;       movq    0x28(%rsp), %r14
 ;;       jmp     0x198
 ;;  192: andq    $0xfffffffffffffffe, %rax
 ;;       movq    %rax, 0xc(%rsp)
-;;       movl    0x14(%rsp), %eax
-;;       movq    0xc(%rsp), %rcx
-;;       movl    0x1c(%rsp), %edx
+;;       movl    0x1c(%rsp), %r11d
+;;       subq    $4, %rsp
+;;       movl    %r11d, (%rsp)
+;;       movq    0x10(%rsp), %r11
+;;       pushq   %r11
+;;       movl    0x20(%rsp), %r11d
+;;       subq    $4, %rsp
+;;       movl    %r11d, (%rsp)
+;;       movl    (%rsp), %eax
+;;       addq    $4, %rsp
+;;       popq    %rcx
+;;       movl    (%rsp), %edx
+;;       addq    $4, %rsp
 ;;       movq    %r14, %r11
 ;;       movq    0x48(%r11), %rbx
 ;;       movl    %edx, %esi
 ;;       addl    %eax, %esi
-;;       jb      0x227
-;;  1bb: cmpl    %ebx, %esi
-;;       ja      0x229
-;;  1c3: cmpq    $0, %rax
-;;       je      0x21a
-;;  1cd: movq    %rdx, %rbx
+;;       jb      0x256
+;;  1ea: cmpl    %ebx, %esi
+;;       ja      0x258
+;;  1f2: cmpq    $0, %rax
+;;       je      0x249
+;;  1fc: movq    %rdx, %rbx
 ;;       movq    %rcx, %rsi
 ;;       movq    %r14, %rdi
 ;;       movq    0x48(%rdi), %r8
 ;;       cmpq    %r8, %rbx
-;;       jae     0x22b
-;;  1e3: movq    %rbx, %r11
+;;       jae     0x25a
+;;  212: movq    %rbx, %r11
 ;;       imulq   $8, %r11, %r11
 ;;       movq    0x40(%rdi), %rdi
 ;;       movq    %rdi, %r9
@@ -148,12 +158,12 @@
 ;;       movq    %rsi, (%rdi)
 ;;       addq    $1, %rdx
 ;;       subq    $1, %rax
-;;       jmp     0x1c3
-;;  21a: addq    $0x30, %rsp
+;;       jmp     0x1f2
+;;  249: addq    $0x30, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  223: ud2
-;;  225: ud2
-;;  227: ud2
-;;  229: ud2
-;;  22b: ud2
+;;  252: ud2
+;;  254: ud2
+;;  256: ud2
+;;  258: ud2
+;;  25a: ud2

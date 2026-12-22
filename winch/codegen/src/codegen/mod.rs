@@ -939,6 +939,9 @@ where
             .stack
             .push(TypedReg::new(result.ty, tmp_result).into());
 
+        // Save any live values before entering the inline loop for table.fill.
+        self.context.spill(self.masm)?;
+
         // Test if the result of growth is -1. If it is, then we're done.
         // Otherwise fall through to `table.fill`.
         let done = self.masm.get_label()?;
@@ -977,6 +980,9 @@ where
 
     /// Emit the `table.fill` operation.
     pub fn emit_table_fill(&mut self, table_index: TableIndex) -> Result<()> {
+        // Save any live values before entering the inline loop for table.fill.
+        self.context.spill(self.masm)?;
+
         // Put all of this opcode's arguments into registers.
         let len = self.context.pop_to_reg(self.masm, None)?;
         let init = self.context.pop_to_reg(self.masm, None)?;
@@ -1105,6 +1111,9 @@ where
     pub fn emit_table_copy(&mut self, dst_table: TableIndex, src_table: TableIndex) -> Result<()> {
         let dst_data = self.env.resolve_table_data(dst_table);
         let src_data = self.env.resolve_table_data(src_table);
+
+        // Save any live values before entering the inline loop for table.copy.
+        self.context.spill(self.masm)?;
 
         // The value stack contains `[dst, src, len]` (top is `len`).
         let len = self.context.pop_to_reg(self.masm, None)?;
@@ -2088,6 +2097,9 @@ where
         elem_index: ElemIndex,
         table_index: TableIndex,
     ) -> Result<()> {
+        // Save any live values before entering the inline loop for table.init.
+        self.context.spill(self.masm)?;
+
         let builtin_base = self.env.builtins.passive_elem_segment_base::<M::ABI>()?;
         let builtin_len = self.env.builtins.passive_elem_segment_len::<M::ABI>()?;
 
