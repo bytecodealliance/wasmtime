@@ -16,6 +16,11 @@ fn test_fd_advise(dir: &Descriptor) {
     let stat = file.stat().expect("failed to stat");
     assert_eq!(stat.size, 0, "file size should be 0");
 
+    // Advice is only a hint, so it's fine for it to be about a range which is
+    // past the end of the file.
+    file.advise(0, 0, Advice::WillNeed)
+        .expect("failed advise on an empty file");
+
     // set_size it bigger
     file.set_size(100).expect("setting size");
 
@@ -24,6 +29,12 @@ fn test_fd_advise(dir: &Descriptor) {
 
     // Advise the kernel
     file.advise(10, 50, Advice::Normal).expect("failed advise");
+    file.advise(10, 50, Advice::WillNeed)
+        .expect("failed advise within the file");
+    file.advise(100, 0, Advice::WillNeed)
+        .expect("failed advise at the end of the file");
+    file.advise(200, 50, Advice::WillNeed)
+        .expect("failed advise past the end of the file");
 
     // Advise shouldn't change size
     let stat = file.stat().expect("failed to stat 3");

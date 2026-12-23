@@ -224,7 +224,13 @@ pub(crate) fn advise(file: &fs::File, offset: u64, len: u64, advice: Advice) -> 
         target_vendor = "apple" => {
             match advice {
                 Advice::WillNeed => {
-                    rustix::fs::fcntl_rdadvise(file, offset, len)?;
+                    match rustix::fs::fcntl_rdadvise(file, offset, len) {
+                        // This fails with `EFBIG` if `offset` is at or past the
+                        // end of the file. There's nothing to read ahead in that
+                        // case, and `posix_fadvise` on other platforms succeeds.
+                        Ok(()) | Err(rustix::io::Errno::FBIG) => {}
+                        Err(err) => return Err(err.into()),
+                    }
                 }
                 Advice::Normal |
                 Advice::Sequential |
