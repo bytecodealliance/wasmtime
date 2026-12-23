@@ -1,0 +1,117 @@
+; Callee-saved registers must survive a call into each function below. Each calls
+; the one before it and fills the ends of its stack slot, which is below the saved
+; registers.
+
+test interpret
+test run
+set preserve_frame_pointers=true
+target aarch64
+target x86_64
+target s390x
+target riscv64
+target pulley64
+
+function %leaf(i64) -> i64 {
+block0(v0: i64):
+    return v0
+}
+
+function %odd_saves(i64) -> i64 {
+    ss0 = explicit_slot 32
+    fn0 = colocated %leaf(i64) -> i64
+block0(v0: i64):
+    v1 = iadd v0, v0
+    v2 = iadd v1, v0
+    v3 = iadd v2, v0
+    v4 = stack_addr.i64 ss0
+    store.i64 v0, v4
+    store.i64 v0, v4+24
+    v5 = call fn0(v0)
+    v6 = iadd v5, v1
+    v7 = iadd v6, v2
+    v8 = iadd v7, v3
+    v9 = stack_addr.i64 ss0
+    v10 = load.i64 v9
+    v11 = iadd v8, v10
+    v12 = load.i64 v9+24
+    v13 = iadd v11, v12
+    return v13
+}
+; run: %odd_saves(1) == 12
+
+; The saves and the stack slot take 512 bytes on aarch64, the most that can be
+; allocated together.
+function %all_saves_512_bytes(i64) -> i64 {
+    ss0 = explicit_slot 432
+    fn0 = colocated %odd_saves(i64) -> i64
+block0(v0: i64):
+    v1 = iadd v0, v0
+    v2 = iadd v1, v0
+    v3 = iadd v2, v0
+    v4 = iadd v3, v0
+    v5 = iadd v4, v0
+    v6 = iadd v5, v0
+    v7 = iadd v6, v0
+    v8 = iadd v7, v0
+    v9 = iadd v8, v0
+    v10 = iadd v9, v0
+    v11 = stack_addr.i64 ss0
+    store.i64 v0, v11
+    store.i64 v0, v11+424
+    v12 = call fn0(v0)
+    v13 = iadd v12, v1
+    v14 = iadd v13, v2
+    v15 = iadd v14, v3
+    v16 = iadd v15, v4
+    v17 = iadd v16, v5
+    v18 = iadd v17, v6
+    v19 = iadd v18, v7
+    v20 = iadd v19, v8
+    v21 = iadd v20, v9
+    v22 = iadd v21, v10
+    v23 = stack_addr.i64 ss0
+    v24 = load.i64 v23
+    v25 = iadd v22, v24
+    v26 = load.i64 v23+424
+    v27 = iadd v25, v26
+    return v27
+}
+; run: %all_saves_512_bytes(1) == 79
+
+; As above, but just too large.
+function %all_saves_528_bytes(i64) -> i64 {
+    ss0 = explicit_slot 448
+    fn0 = colocated %all_saves_512_bytes(i64) -> i64
+block0(v0: i64):
+    v1 = iadd v0, v0
+    v2 = iadd v1, v0
+    v3 = iadd v2, v0
+    v4 = iadd v3, v0
+    v5 = iadd v4, v0
+    v6 = iadd v5, v0
+    v7 = iadd v6, v0
+    v8 = iadd v7, v0
+    v9 = iadd v8, v0
+    v10 = iadd v9, v0
+    v11 = stack_addr.i64 ss0
+    store.i64 v0, v11
+    store.i64 v0, v11+440
+    v12 = call fn0(v0)
+    v13 = iadd v12, v1
+    v14 = iadd v13, v2
+    v15 = iadd v14, v3
+    v16 = iadd v15, v4
+    v17 = iadd v16, v5
+    v18 = iadd v17, v6
+    v19 = iadd v18, v7
+    v20 = iadd v19, v8
+    v21 = iadd v20, v9
+    v22 = iadd v21, v10
+    v23 = stack_addr.i64 ss0
+    v24 = load.i64 v23
+    v25 = iadd v22, v24
+    v26 = load.i64 v23+440
+    v27 = iadd v25, v26
+    return v27
+}
+; run: %all_saves_528_bytes(1) == 146

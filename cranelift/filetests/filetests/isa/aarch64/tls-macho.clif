@@ -13,21 +13,23 @@ block0(v0: i32):
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   str x19, [sp, #-16]!
-;   stp d14, d15, [sp, #-16]!
-;   stp d12, d13, [sp, #-16]!
-;   stp d10, d11, [sp, #-16]!
-;   stp d8, d9, [sp, #-16]!
+;   sub sp, sp, #80
+;   str x19, [sp, #64]
+;   stp d14, d15, [sp, #48]
+;   stp d12, d13, [sp, #32]
+;   stp d10, d11, [sp, #16]
+;   stp d8, d9, [sp]
 ; block0:
 ;   mov x19, x0
 ;   macho_tls_get_addr x0, userextname0
 ;   mov x1, x0
 ;   mov x0, x19
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldr x19, [sp], #16
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #16]
+;   ldp d12, d13, [sp, #32]
+;   ldp d14, d15, [sp, #48]
+;   ldr x19, [sp, #64]
+;   add sp, sp, #80
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -35,12 +37,13 @@ block0(v0: i32):
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   str x19, [sp, #-0x10]!
-;   stp d14, d15, [sp, #-0x10]!
-;   stp d12, d13, [sp, #-0x10]!
-;   stp d10, d11, [sp, #-0x10]!
-;   stp d8, d9, [sp, #-0x10]!
-; block1: ; offset 0x1c
+;   sub sp, sp, #0x50
+;   stur x19, [sp, #0x40]
+;   stp d14, d15, [sp, #0x30]
+;   stp d12, d13, [sp, #0x20]
+;   stp d10, d11, [sp, #0x10]
+;   stp d8, d9, [sp]
+; block1: ; offset 0x20
 ;   mov x19, x0
 ;   adrp x0, #0 ; reloc_external MachOAarch64TlsAdrPage21 u1:0 0
 ;   ldr x0, [x0] ; reloc_external MachOAarch64TlsAdrPageOff12 u1:0 0
@@ -48,11 +51,12 @@ block0(v0: i32):
 ;   blr x1
 ;   mov x1, x0
 ;   mov x0, x19
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldr x19, [sp], #0x10
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #0x10]
+;   ldp d12, d13, [sp, #0x20]
+;   ldp d14, d15, [sp, #0x30]
+;   ldur x19, [sp, #0x40]
+;   add sp, sp, #0x50
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 
