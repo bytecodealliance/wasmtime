@@ -999,14 +999,19 @@ pub unsafe extern "C" fn fd_fdstat_set_flags(fd: Fd, flags: Fdflags) -> Errno {
     cfg_filesystem_available! {
         State::with(|state| {
             let mut ds = state.descriptors_mut();
-            let file = match ds.get_mut(fd)? {
+            let (output, file) = match ds.get_mut(fd)? {
                 Descriptor::Streams(Streams {
+                    output,
                     type_: StreamType::File(file),
                     ..
-                }) if !file.is_dir() => file,
+                }) if !file.is_dir() => (output, file),
                 _ => Err(wasip1::ERRNO_BADF)?,
             };
-            file.append = flags & FDFLAGS_APPEND == FDFLAGS_APPEND;
+            let append = flags & FDFLAGS_APPEND == FDFLAGS_APPEND;
+            if file.append != append {
+                file.append = append;
+                drop(output.take());
+            }
             file.blocking_mode = if flags & FDFLAGS_NONBLOCK == FDFLAGS_NONBLOCK {
                 BlockingMode::NonBlocking
             } else {
