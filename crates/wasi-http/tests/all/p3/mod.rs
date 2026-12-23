@@ -7,19 +7,27 @@ use futures::channel::oneshot;
 use http::HeaderValue;
 use http_body::Body;
 use http_body_util::{BodyExt as _, Collected, Empty};
+use std::future;
 use std::io::Write;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Instant;
 use test_programs_artifacts::*;
 use tokio::{fs, try_join};
 use wasm_compose::composer::ComponentComposer;
 use wasm_compose::config::{Config, Dependency, Instantiation, InstantiationArg};
-use wasmtime::component::{Component, Linker, ResourceTable};
-use wasmtime::{Result, Store, ToWasmtimeResult as _, error::Context as _, format_err};
+use wasmtime::component::{Component, Linker, ResourceTable, TaskGroupId};
+use wasmtime::{
+    Result, Store, StoreContextMut, ToWasmtimeResult as _, error::Context as _, format_err,
+};
 use wasmtime_wasi::p3::bindings::Command;
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use wasmtime_wasi_http::handler::{
+    HandlerState, Instance, Proxy, ProxyHandler, ShouldAccept, WorkerExpiration, WorkerState,
+    WorkerStatus,
+};
 use wasmtime_wasi_http::p3::Request;
 use wasmtime_wasi_http::p3::bindings::Service;
 use wasmtime_wasi_http::p3::bindings::http::types::ErrorCode;
@@ -1492,6 +1500,124 @@ async fn p3_http_named_imports() -> Result<()> {
         },
     )
     .await
+}
+
+#[ignore = "Enable when Rust's `wasm32-wasip3` cooperative threading support has been stabilized."]
+#[test_log::test(tokio::test(flavor = "multi_thread"))]
+async fn p3_http_instance_reuse() -> Result<()> {
+    struct MyWorkerExpiration;
+
+    impl WorkerExpiration for MyWorkerExpiration {
+        fn poll(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            state: WorkerStatus,
+            start: Instant,
+        ) -> Poll<()> {
+            _ = (cx, state, start);
+            Poll::Pending
+        }
+    }
+
+    struct MyWorkerState;
+
+    impl WorkerState for MyWorkerState {
+        type StoreData = Ctx;
+        type RequestData = ();
+
+        fn should_accept_request(
+            &self,
+            concurrent_count: usize,
+            total_count: usize,
+        ) -> ShouldAccept {
+            _ = (concurrent_count, total_count);
+            ShouldAccept::Yes
+        }
+
+        fn on_request_start(
+            &self,
+            store: StoreContextMut<'_, Self::StoreData>,
+            data: Self::RequestData,
+            task_group: TaskGroupId,
+        ) -> Pin<Box<dyn Future<Output = ()> + 'static + Send + Sync>> {
+            _ = (store, data, task_group);
+            Box::pin(future::pending())
+        }
+
+        fn drop(&self, store: Store<Self::StoreData>, result: Result<(), wasmtime::Error>) {
+            _ = store;
+            eprintln!("worker drop result: {result:?}");
+        }
+    }
+
+    struct MyHandlerState;
+
+    impl HandlerState for MyHandlerState {
+        type StoreData = Ctx;
+        type WorkerExpiration = MyWorkerExpiration;
+        type WorkerState = MyWorkerState;
+
+        async fn instantiate(
+            &self,
+        ) -> Result<Instance<Self::StoreData, Self::WorkerExpiration, Self::WorkerState>> {
+            let engine = test_programs_artifacts::engine(|config| {
+                config.wasm_backtrace_details(wasmtime::WasmBacktraceDetails::Enable);
+            });
+
+            let component = Component::from_file(&engine, P3_HTTP_INSTANCE_REUSE_COMPONENT)?;
+
+            let mut store = Store::new(&engine, Ctx::with_hooks(TestHooks::new(None)));
+
+            let mut linker = Linker::new(&engine);
+            wasmtime_wasi::p2::add_to_linker_async(&mut linker)
+                .context("failed to link `wasi:cli@0.2.x`")?;
+            wasmtime_wasi::p3::add_to_linker(&mut linker)
+                .context("failed to link `wasi:cli@0.3.x`")?;
+            wasmtime_wasi_http::p3::add_to_linker(&mut linker)
+                .context("failed to link `wasi:http@0.3.x`")?;
+
+            let proxy =
+                Proxy::P3(Service::instantiate_async(&mut store, &component, &linker).await?);
+
+            Ok(Instance {
+                store,
+                proxy,
+                view: Ctx::http,
+                expiration: MyWorkerExpiration,
+                state: MyWorkerState,
+            })
+        }
+    }
+
+    let handler = ProxyHandler::new(MyHandlerState);
+    let mut content = Vec::new();
+    for _ in 0..3 {
+        let response = handler
+            .handle(
+                (),
+                http::Request::builder()
+                    .uri("http://localhost/")
+                    .header("host", "localhost")
+                    .body(Empty::new().map_err(|_| unreachable!()).boxed_unsync())
+                    .unwrap(),
+            )
+            .await?;
+        assert!(response.status().is_success());
+        content.extend(response.into_body().collect().await?.to_bytes());
+    }
+
+    assert_eq!(
+        "request 1
+thread 1
+request 2
+thread 2
+request 3
+thread 3
+",
+        &String::from_utf8_lossy(&content)
+    );
+
+    Ok(())
 }
 
 /// A guest forwarding a host body it has partly read, or with its own
