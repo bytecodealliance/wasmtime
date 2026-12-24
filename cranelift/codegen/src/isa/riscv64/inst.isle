@@ -1087,6 +1087,9 @@
 (decl ty_supported_vec_repr (Type) Type)
 (extern extractor ty_supported_vec_repr ty_supported_vec_repr)
 
+(decl ty_supported_vec_mulhi (Type) Type)
+(extern extractor ty_supported_vec_mulhi ty_supported_vec_mulhi)
+
 ;; Helper that matches types which are stored in a pair of integer registers (I128 and F128)
 (decl ty_reg_pair (Type) Type)
 (extern extractor ty_reg_pair ty_reg_pair)

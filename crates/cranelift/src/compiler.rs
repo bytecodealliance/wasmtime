@@ -1288,7 +1288,9 @@ impl wasmtime_environ::Compiler for Compiler {
     }
 
     fn supports_wasm_simd(&self) -> bool {
-        self.isa.supports_vector_load_store(ir::types::I8X16)
+        // Not all vector extensions support every `v128` lane type, such as
+        // riscv64's Zve32x.
+        self.isa.supports_vector_load_store(ir::types::F64X2)
     }
 
     fn component_compiler(&self) -> &dyn wasmtime_environ::component::ComponentCompiler {
