@@ -1,7 +1,6 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use std::cell::LazyCell;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::thread;
@@ -182,38 +181,20 @@ fn bench_deserialize_module(c: &mut Criterion, path: &Path) {
     group.finish();
 }
 
-fn build_wasi_example() {
-    println!("Building WASI example module...");
-    if !Command::new("cargo")
-        .args(&[
-            "build",
-            "--release",
-            "-p",
-            "example-wasi-wasm",
-            "--target",
-            "wasm32-wasip1",
-        ])
-        .spawn()
-        .expect("failed to run cargo to build WASI example")
-        .wait()
-        .expect("failed to wait for cargo to build")
-        .success()
-    {
-        panic!("failed to build WASI example for target `wasm32-wasip1`");
-    }
-
-    std::fs::copy(
-        "target/wasm32-wasip1/release/wasi.wasm",
-        "benches/instantiation/wasi.wasm",
-    )
-    .expect("failed to copy WASI example module");
-}
-
 fn bench_instantiation(c: &mut Criterion) {
-    build_wasi_example();
+    let wat_files = std::fs::read_dir("benches/instantiation")
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        // The benchmark used to build wasm files by executing cargo directly
+        // and they may still be in the folder on older checkouts. But now
+        // anything that needs to be built should be done as part of
+        // test-programs-artifacts.
+        .filter(|p| p.extension().is_none_or(|ext| ext != "wasm"));
+    let built = [PathBuf::from(
+        test_programs_artifacts::P1_BENCH_INSTANTIATION_WASI,
+    )];
 
-    for file in std::fs::read_dir("benches/instantiation").unwrap() {
-        let path = file.unwrap().path();
+    for path in wat_files.chain(built) {
         bench_sequential(c, &path);
         bench_parallel(c, &path);
         bench_deserialize_module(c, &path);
