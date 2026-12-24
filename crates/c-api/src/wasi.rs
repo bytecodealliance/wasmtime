@@ -65,6 +65,16 @@ pub unsafe extern "C" fn wasi_config_allow_ip_name_lookup(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasi_config_allow_tcp(config: &mut wasi_config_t, enable: bool) {
+    config.builder.allow_tcp(enable);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wasi_config_allow_udp(config: &mut wasi_config_t, enable: bool) {
+    config.builder.allow_udp(enable);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn wasi_config_set_argv(
     config: &mut wasi_config_t,
     argc: usize,
