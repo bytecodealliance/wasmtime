@@ -21,7 +21,7 @@ struct Growth {
     delta: u64,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecordedGrowable {
     Memory(MemoryId),
     Table(TableId),

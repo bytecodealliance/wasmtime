@@ -223,6 +223,10 @@ macro_rules! foreach_builtin_function {
             // trampolines of `memory_watch_store` and `memory_watch_range`
             // call this after those builtins.
             rr_replay_memory_write(vmctx: vmctx, memory: u32, addr: u64, len: u64) -> bool;
+            // During replay only, notes a write of `len` bytes at `index` in
+            // the GC heap, before it, if any of the bytes are in pages that
+            // have not been written since the last checkpoint.
+            rr_replay_gc_heap_write(vmctx: vmctx, index: u64, len: u64) -> bool;
             // Records a call to `func` (a `VMFuncRef`) with the arguments in
             // `values`, where `kind` is a `RrCallKind`. Returns the call's
             // 32-bit ID for `rr_leave`, zero-extended, which is `u32::MAX` if
@@ -236,6 +240,10 @@ macro_rules! foreach_builtin_function {
             // to stop at the debug event that raising the pending error is,
             // before it is raised.
             rr_raise_event(vmctx: vmctx);
+            // During replay with guest debugging, stops the running
+            // activation at a debug event, where `VMStoreContext`'s
+            // `debug_event_count` reached zero.
+            rr_debug_event(vmctx: vmctx);
         }
     };
 }

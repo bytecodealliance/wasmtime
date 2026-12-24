@@ -1493,6 +1493,24 @@ fn rr_replay_memory_write(
     Ok(())
 }
 
+/// Notes during replay, for checkpoints, a write of `len` bytes at `index` in
+/// the GC heap, if any of the bytes are clean (see `WATCH_CLEAN`), before it.
+fn rr_replay_gc_heap_write(
+    store: &mut dyn VMStore,
+    _instance: InstanceId,
+    index: u64,
+    len: u64,
+) -> Result<()> {
+    #[cfg(all(feature = "gc", feature = "rr"))]
+    if let Some(gc) = store.optional_gc_store_mut() {
+        let start = usize::try_from(index).unwrap_or(usize::MAX);
+        let end = start.saturating_add(usize::try_from(len).unwrap_or(usize::MAX));
+        gc.gc_heap.get_mut().rr_note_write(start..end)?;
+    }
+    let _ = (store, index, len);
+    Ok(())
+}
+
 /// Records a call across the guest boundary, for the trampolines of
 /// record/replay engines while their store records.
 fn rr_enter(
@@ -1538,12 +1556,21 @@ fn rr_raise_event(store: &mut dyn VMStore, _instance: InstanceId) {
     let _ = store;
 }
 
+/// Stops a replay activation at a debug event, where
+/// `VMStoreContext::debug_event_count` reached zero, for the code of
+/// replaying engines with guest debugging.
+fn rr_debug_event(store: &mut dyn VMStore, _instance: InstanceId) {
+    #[cfg(feature = "debug")]
+    store.rr_stop_at_debug_event();
+    let _ = store;
+}
+
 fn breakpoint(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
-    if store.rr_stop_at_breakpoint() {
-        return Ok(());
-    }
     #[cfg(feature = "debug")]
     {
+        if store.rr_stop_at_breakpoint() {
+            return Ok(());
+        }
         store.block_on_debug_handler(crate::DebugEvent::Breakpoint)?;
     }
     // Avoid unused-argument warning in no-debugger builds.
