@@ -107,7 +107,12 @@ impl Default for Config {
             backwards_branch_ratio: (1, 1000),
             allowed_int_divz_ratio: (1, 1_000_000),
             allowed_fcvt_traps_ratio: (1, 1_000_000),
-            compile_flag_ratio: [("regalloc_checker", (1usize, 1000))].into_iter().collect(),
+            compile_flag_ratio: [
+                ("regalloc_checker", (1usize, 1000)),
+                ("safepoint_checker", (1usize, 1000)),
+            ]
+            .into_iter()
+            .collect(),
             // Generate up to 4KiB of padding between basic blocks. Although we only
             // explicitly generate up to 16 blocks, after SSA construction we can
             // end up with way more blocks than that (Seeing 400 blocks is not uncommon).

@@ -30,6 +30,20 @@ pub(crate) fn define() -> SettingGroup {
         false,
     );
 
+    settings.add_bool(
+        "safepoint_checker",
+        "Enable the symbolic checker for safepoint spilling.",
+        r#"
+            This performs a verification that the spills and reloads inserted
+            around safepoints for `needs_stack_map` values preserve equivalent
+            dataflow with respect to the original (pre-spilling) program, and
+            that no `needs_stack_map` value is used after a safepoint without
+            having been reloaded from a stack slot that was included in that
+            safepoint's stack map. This analysis is somewhat expensive.
+        "#,
+        false,
+    );
+
     settings.add_enum(
         "regalloc_algorithm",
         "Algorithm to use in register allocator.",

@@ -65,6 +65,7 @@ define_passes! {
     unreachable_code: "Remove unreachable blocks",
     remove_constant_phis: "Remove constant phi-nodes",
     safepoint_spilling: "Spill and reload values around safepoints",
+    safepoint_checker: "Safepoint spilling symbolic verification",
 
     vcode_lower: "VCode lowering",
     vcode_emit: "VCode emission",
