@@ -1172,6 +1172,11 @@ impl RunCommand {
             Some(path) => path,
             None => return err,
         };
+        // A WASI exit (e.g. `proc_exit`) unwinds out of wasm as an error, but
+        // it is not a trap and should not produce a coredump.
+        if err.is::<wasmtime_wasi::I32Exit>() {
+            return err;
+        }
         let Some(core_dump) = err.downcast_ref::<wasmtime::WasmCoreDump>() else {
             return err;
         };
