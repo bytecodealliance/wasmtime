@@ -32,14 +32,13 @@ pub(crate) fn continuation_runtime_headroom(
     parameter_count: u32,
     return_value_count: u32,
 ) -> Result<usize> {
-    let fixed_headroom = if cfg!(has_virtual_memory) {
-        host_page_size()
-    } else {
-        // Targets without virtual memory use the dummy continuation
-        // stack implementation, so this value is never used to
-        // initialize a stack.
-        0usize
-    };
+    #[cfg(has_virtual_memory)]
+    let fixed_headroom = host_page_size();
+    // Targets without virtual memory use the dummy continuation
+    // stack implementation, so this value is never used to
+    // initialize a stack.
+    #[cfg(not(has_virtual_memory))]
+    let fixed_headroom = 0usize;
 
     let slot_size = core::mem::size_of::<ValRaw>();
     let trampoline_values_size = usize::try_from(parameter_count.max(return_value_count))?
