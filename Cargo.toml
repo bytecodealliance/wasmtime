@@ -186,6 +186,7 @@ opt-level = 0
 resolver = '2'
 members = [
   "cranelift",
+  "cranelift/assembler-arm32",
   "cranelift/assembler-x64/fuzz",
   "cranelift/isle/fuzz",
   "cranelift/isle/islec",
@@ -408,7 +409,7 @@ clap = { version = "4.6.8", default-features = false, features = ["std", "derive
 clap_complete = "4.6.8"
 hashbrown = { version = "0.17", default-features = false }
 foldhash = { version = "0.2.0", default-features = false }
-capstone = { version = "0.14.0", default-features = false, features = ['full', 'arch_x86', 'arch_riscv', 'arch_arm64', 'arch_sysz'] }
+capstone = { version = "0.14.0", default-features = false, features = ['full', 'arch_x86', 'arch_riscv', 'arch_arm', 'arch_arm64', 'arch_sysz'] }
 smallvec = { version = "1.15.1", features = ["union"] }
 tracing = { version = "0.1.41", default-features = false }
 bitflags = "2.9.4"
