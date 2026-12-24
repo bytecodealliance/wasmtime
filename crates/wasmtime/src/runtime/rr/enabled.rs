@@ -24,6 +24,7 @@ use objects::{FuncId, MemoryId, Objects, RecordedCall};
 use output::OutputReceiver;
 pub use output::{OutputSink, record_output};
 pub use replay::{Checkpoint, Replay, ReplayStop};
+pub(crate) use replay::{History, Image};
 
 /// The call ID with which `rr_enter` reports a call that is not recorded.
 const NOT_RECORDED: u32 = u32::MAX;
@@ -200,6 +201,10 @@ struct Replaying {
     interrupt: replay::InterruptFlag,
     /// The memory written since each checkpoint.
     histories: replay::Histories,
+    /// The number of instances that have been created at the current point of
+    /// the replay. After it was rewound, the store may hold more, which
+    /// debugging hides (see `StoreOpaque::rr_hides_instance`).
+    created_instances: usize,
 }
 
 impl Replaying {
@@ -408,6 +413,26 @@ impl StoreOpaque {
 
     fn rr_objects(&self) -> &Objects {
         &self.rr.session.as_deref().unwrap().objects
+    }
+
+    /// Whether `instance` has not been created at the current point of a
+    /// replay that was rewound to before its creation, so that debugging should
+    /// not show it.
+    #[cfg(feature = "debug")]
+    pub(crate) fn rr_hides_instance(&self, instance: crate::Instance) -> bool {
+        let Some(session) = self.rr.session.as_deref() else {
+            return false;
+        };
+        let Mode::Replaying(replaying) = &session.mode else {
+            return false;
+        };
+        let created = replaying.created_instances;
+        session
+            .objects
+            .instances
+            .values()
+            .skip(created)
+            .any(|i| *i == instance)
     }
 
     /// Fails replay if a replayed operation failed. This is for operations

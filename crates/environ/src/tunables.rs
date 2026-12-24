@@ -405,9 +405,15 @@ impl<'a> MemoryTunables<'a> {
         Self { tunables, kind }
     }
 
-    /// Whether compiled code checks this memory's shadow for watchpoints.
+    /// Whether this memory has a shadow, which compiled code checks before
+    /// writes: for watchpoints, in a linear memory, or during replay for
+    /// record/replay checkpoints' tracking of writes, in a GC heap too.
     pub fn watchpoints(&self) -> bool {
-        self.tunables.memory_watchpoints && self.kind == MemoryKind::LinearMemory
+        self.tunables.memory_watchpoints
+            && match self.kind {
+                MemoryKind::LinearMemory => true,
+                MemoryKind::GcHeap => self.tunables.rr == Some(RrConfig::Replaying),
+            }
     }
 
     /// The virtual memory reservation for this kind of memory.
