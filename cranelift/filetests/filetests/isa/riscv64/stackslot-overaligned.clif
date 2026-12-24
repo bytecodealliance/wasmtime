@@ -1,0 +1,48 @@
+test compile precise-output
+target riscv64
+
+function %read_local(i64) -> i64 {
+    ss0 = explicit_slot 16, align = 64
+block0(v0: i64):
+    v1 = stack_addr.i64 ss0+1
+    store v0, v1+2
+    v2 = load.i64 v1+2
+    return v2
+}
+
+; VCode:
+;   addi sp,sp,-16
+;   sd ra,8(sp)
+;   sd fp,0(sp)
+;   mv fp,sp
+;   addi sp,sp,-64
+; block0:
+;   load_addr a1,48(slot)
+;   andi a1,a1,-64
+;   addi a1,a1,1
+;   sd a0,2(a1)
+;   ld a0,2(a1)
+;   addi sp,sp,64
+;   ld ra,8(sp)
+;   ld fp,0(sp)
+;   addi sp,sp,16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   addi sp, sp, -0x10
+;   sd ra, 8(sp)
+;   sd s0, 0(sp)
+;   mv s0, sp
+;   addi sp, sp, -0x40
+; block1: ; offset 0x14
+;   addi a1, sp, 0x30
+;   andi a1, a1, -0x40
+;   addi a1, a1, 1
+;   sd a0, 2(a1) ; trap: heap_oob
+;   ld a0, 2(a1) ; trap: heap_oob
+;   addi sp, sp, 0x40
+;   ld ra, 8(sp)
+;   ld s0, 0(sp)
+;   addi sp, sp, 0x10
+;   ret

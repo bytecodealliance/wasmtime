@@ -1,0 +1,15 @@
+; Stack maps can describe only a fixed offset from the stack pointer.
+test compile expect-fail
+target x86_64
+target aarch64
+target riscv64
+target s390x
+
+function %f() system_v {
+    ss0 = explicit_slot 16, align = 32
+    sig0 = () system_v
+    fn0 = colocated u0:0 sig0
+block0:
+    call fn0(), stack_map=[i64 @ ss0+0]
+    return
+}

@@ -194,7 +194,13 @@ where
 
         let want_disasm =
             want_disasm || (cfg!(feature = "trace-log") && log::log_enabled!(log::Level::Debug));
-        let emit_result = vcode.emit(&regalloc_ctx.output, want_disasm, &self.flags, ctrl_plane)?;
+        let emit_result = vcode.emit(
+            &func.sized_stack_slots,
+            &regalloc_ctx.output,
+            want_disasm,
+            &self.flags,
+            ctrl_plane,
+        )?;
         let value_labels_ranges = emit_result.value_labels_ranges;
         let buffer = emit_result.buffer;
 

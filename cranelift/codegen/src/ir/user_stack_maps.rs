@@ -102,6 +102,10 @@ pub(crate) type UserStackMapEntryVec = SmallVec<[UserStackMapEntry; 4]>;
 /// A stack map entry is associated with a particular instruction, and that
 /// instruction must be a safepoint. The GC-managed value must be stored in the
 /// described location across this entry's instruction.
+///
+/// The slot must have a fixed offset from the stack pointer. Code generation
+/// rejects a map entry for a slot that requires run-time alignment, even if
+/// the reference stored in it only needs pointer alignment.
 #[derive(Clone, Debug, PartialEq, Hash)]
 #[cfg_attr(
     feature = "enable-serde",
