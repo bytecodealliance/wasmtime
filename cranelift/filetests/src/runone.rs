@@ -64,6 +64,10 @@ pub fn run(
         .map(new_subtest)
         .collect::<anyhow::Result<Vec<_>>>()?;
 
+    if tests.iter().any(|st| st.name() == "compile") && tests.iter().any(|st| st.name() == "run") {
+        anyhow::bail!("cannot combine `test compile` and `test run` in the same file");
+    }
+
     // Flags to use for those tests that don't need an ISA.
     // This is the cumulative effect of all the `set` commands in the file.
     let flags = match testfile.isa_spec {
