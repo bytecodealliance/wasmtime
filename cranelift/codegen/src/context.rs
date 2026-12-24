@@ -202,6 +202,15 @@ impl Context {
 
         if opt_level != OptLevel::None {
             self.egraph_pass(isa, ctrl_plane)?;
+            if isa.name() == "aarch64" && opt_level == OptLevel::Speed {
+                crate::loop_address::run(
+                    &mut self.func,
+                    &self.cfg,
+                    &self.domtree,
+                    &self.loop_analysis,
+                );
+                self.verify_if(isa)?;
+            }
         }
 
         Ok(())
@@ -406,6 +415,10 @@ impl Context {
             self.func.display()
         );
         let fisa = fisa.into();
+        if fold_equal_edges(&mut self.func, &self.cfg) {
+            self.compute_cfg();
+            self.compute_domtree();
+        }
         self.compute_loop_analysis();
         let mut alias_analysis = AliasAnalysis::new(&self.func, &self.domtree);
         let mut pass = EgraphPass::new(
@@ -430,4 +443,94 @@ impl Context {
 
         Ok(())
     }
+}
+
+/// An equality edge may pass either operand to a join. If the other edge
+/// passes the other operand, always use the value from the unequal edge.
+/// Run before elaboration so the egraph can discard a dead comparison.
+fn fold_equal_edges(func: &mut Function, cfg: &ControlFlowGraph) -> bool {
+    use crate::cursor::{Cursor, FuncCursor};
+    use crate::ir::{BlockArg, InstBuilder, InstructionData, condcodes::IntCC};
+    let mut changed = false;
+    let mut pos = FuncCursor::new(func);
+    while let Some(block) = pos.next_block() {
+        let Some(branch) = pos.func.layout.last_inst(block) else {
+            continue;
+        };
+        let dfg = &pos.func.dfg;
+        let InstructionData::Brif { arg, blocks, .. } = dfg.insts[branch] else {
+            continue;
+        };
+        let Some(mut cmp) = dfg.value_def(arg).inst() else {
+            continue;
+        };
+        // Wasm widens an integer comparison to i32 before branching.
+        // Zero extension preserves the zero/nonzero test.
+        if dfg.insts[cmp].opcode() == crate::ir::Opcode::Uextend {
+            let Some(inner) = dfg.value_def(dfg.inst_args(cmp)[0]).inst() else {
+                continue;
+            };
+            cmp = inner;
+        }
+        let InstructionData::IntCompare {
+            cond, args: [x, y], ..
+        } = dfg.insts[cmp]
+        else {
+            continue;
+        };
+        if !matches!(cond, IntCC::Equal | IntCC::NotEqual) {
+            continue;
+        }
+        let pool = &dfg.value_lists;
+        // Only bypass a private block containing a single jump. The join
+        // itself can have arbitrary other predecessors.
+        let [direct, via] = if blocks[0].args(pool).len() == 1 {
+            [0, 1]
+        } else {
+            [1, 0]
+        };
+        let join = blocks[direct].block(pool);
+        let arm = blocks[via].block(pool);
+        if arm == join
+            || arm == block
+            || blocks[via].args(pool).next().is_some()
+            || !cfg.pred_iter(arm).map(|p| p.inst).eq([branch])
+        {
+            continue;
+        }
+        let mut insts = pos.func.layout.block_insts(arm);
+        let Some(jump) = insts.next() else { continue };
+        if insts.next().is_some() {
+            continue;
+        }
+        let InstructionData::Jump { destination, .. } = dfg.insts[jump] else {
+            continue;
+        };
+        if destination.block(pool) != join {
+            continue;
+        }
+        let Some(BlockArg::Value(a)) = blocks[direct].args(pool).next() else {
+            continue;
+        };
+        if destination.args(pool).len() != 1 {
+            continue;
+        }
+        let Some(BlockArg::Value(b)) = destination.args(pool).next() else {
+            continue;
+        };
+        if !((a == x && b == y) || (a == y && b == x)) {
+            continue;
+        }
+        let value = if (cond == IntCC::Equal) == (direct == 0) {
+            b
+        } else {
+            a
+        };
+        pos.goto_inst(branch);
+        pos.ins().jump(join, &[value.into()]);
+        pos.remove_inst_and_step_back();
+        pos.func.layout.remove_block_and_insts(arm);
+        changed = true;
+    }
+    changed
 }

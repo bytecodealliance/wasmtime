@@ -1,0 +1,174 @@
+test optimize
+set opt_level=speed
+target aarch64
+
+; Cache the invariant part and compute both offsets before the guard.
+function %guarded_index(i64, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32):
+    jump block1(v1, v2)
+block1(v7: i32, v8: i32):
+    v9 = iadd v7, v3
+    v10 = iadd v9, v8
+    v11 = uextend.i64 v10
+    v12 = iadd v0, v11
+    v13 = uload8.i32 v12
+    brif v13, block3(v8), block2
+block2:
+    v14 = iadd v9, v6
+    jump block3(v14)
+block3(v15: i32):
+    v16 = band v7, v4
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    brif v22, block1(v22, v15), block4
+block4:
+    return v15
+}
+; check: block1(v7: i32, v8: i32,
+; check: band v7, v4
+; check: uload8
+; check: ishl
+; check: brif
+; check: block2:
+; check: iadd.i32 v7, v3
+; check: block3(v15: i32,
+; check: uload16
+
+; A changing mask is unavailable at the header.
+function %changing_mask(i64, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32):
+    jump block1(v1, v2)
+block1(v7: i32, v8: i32):
+    v9 = iadd v7, v3
+    v10 = iadd v9, v8
+    v11 = uextend.i64 v10
+    v12 = iadd v0, v11
+    v13 = uload8.i32 v12
+    brif v13, block3(v8), block2
+block2:
+    v14 = iadd v9, v6
+    jump block3(v14)
+block3(v15: i32):
+    v16 = band v7, v15
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    brif v22, block1(v22, v15), block4
+block4:
+    return v15
+}
+; check: block1(v7: i32, v8: i32):
+; check: block3(v15: i32):
+; check: band.i32 v7, v15
+
+; Values used by exit stores stay live across the loop.
+function %high_pressure(i64, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32, v30: i32, v31: i32, v32: i32, v33: i32, v34: i32, v35: i32, v36: i32, v37: i32, v38: i32, v39: i32, v40: i32, v41: i32, v42: i32, v43: i32, v44: i32, v45: i32, v46: i32, v47: i32, v48: i32, v49: i32, v50: i32, v51: i32, v52: i32, v53: i32):
+    jump block1(v1, v2)
+block1(v7: i32, v8: i32):
+    v9 = iadd v7, v3
+    v10 = iadd v9, v8
+    v11 = uextend.i64 v10
+    v12 = iadd v0, v11
+    v13 = uload8.i32 v12
+    brif v13, block3(v8), block2
+block2:
+    v14 = iadd v9, v6
+    jump block3(v14)
+block3(v15: i32):
+    v16 = band v7, v4
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    brif v22, block1(v22, v15), block4
+block4:
+    store v30, v0+120
+    store v31, v0+124
+    store v32, v0+128
+    store v33, v0+132
+    store v34, v0+136
+    store v35, v0+140
+    store v36, v0+144
+    store v37, v0+148
+    store v38, v0+152
+    store v39, v0+156
+    store v40, v0+160
+    store v41, v0+164
+    store v42, v0+168
+    store v43, v0+172
+    store v44, v0+176
+    store v45, v0+180
+    store v46, v0+184
+    store v47, v0+188
+    store v48, v0+192
+    store v49, v0+196
+    store v50, v0+200
+    store v51, v0+204
+    store v52, v0+208
+    store v53, v0+212
+    return v15
+}
+; check: block1(v7: i32, v8: i32):
+; check: block3(v15: i32):
+; check: band.i32 v7, v4
+
+; Ten live-through values make retaining both offsets cost another save pair.
+function %save_pair(i64, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32, v30: i32, v31: i32, v32: i32, v33: i32, v34: i32, v35: i32, v36: i32, v37: i32, v38: i32, v39: i32):
+    jump block1(v1, v2)
+block1(v7: i32, v8: i32):
+    v9 = iadd v7, v3
+    v10 = iadd v9, v8
+    v11 = uextend.i64 v10
+    v12 = iadd v0, v11
+    v13 = uload8.i32 v12
+    brif v13, block3(v8), block2
+block2:
+    brif v6, block3(v8), block5
+block5:
+    v14 = iadd v9, v6
+    jump block3(v14)
+block3(v15: i32):
+    v16 = band v7, v4
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    brif v22, block1(v22, v15), block4
+block4:
+    store v30, v0+120
+    store v31, v0+124
+    store v32, v0+128
+    store v33, v0+132
+    store v34, v0+136
+    store v35, v0+140
+    store v36, v0+144
+    store v37, v0+148
+    store v38, v0+152
+    store v39, v0+156
+    return v15
+}
+; check: block1(v7: i32, v8: i32,
+; check: band v7, v4
+; check: uload8
+; check: ishl
+; check: block2:
+; not: band
+; check: brif.i32 v6, block3(v8,
+; check: block5:
+; check: band.i32 v7, v4
+; check: ishl
+; check: block3(v15: i32,
+; check: uload16

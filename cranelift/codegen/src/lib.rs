@@ -89,6 +89,7 @@ mod ctxhash;
 mod egraph;
 mod inst_predicates;
 mod isle_prelude;
+mod loop_address;
 mod nan_canonicalization;
 mod opts;
 mod ranges;

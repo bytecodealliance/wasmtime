@@ -351,6 +351,12 @@
 (rule (simplify (isub ty (iadd ty y x) (iadd ty x z))) (isub ty y z))
 (rule (simplify (isub ty (iadd ty y x) (iadd ty z x))) (isub ty y z))
 
+;; (x - (y + C1)) + (y + C2) --> x + (C2 - C1)
+(rule (simplify (iadd (fits_in_64 ty)
+                      (isub ty x (iadd ty y (iconst ty c1)))
+                      (iadd ty y (iconst ty c2))))
+      (subsume (iadd ty x (iconst ty (imm64_sub ty c2 c1)))))
+
 ;; (x - y) + (y - x) --> 0
 (rule (simplify (iadd ty (isub ty x y) (isub ty y x))) (subsume (all_zero ty)))
 

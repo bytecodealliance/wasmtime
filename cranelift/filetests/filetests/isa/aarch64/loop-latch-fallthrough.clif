@@ -1,0 +1,233 @@
+test compile precise-output
+set opt_level=speed
+target aarch64
+
+function %chain(i64, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32):
+    jump block1(v1, v2, v3)
+block1(v7: i32, v8: i32, v9: i32):
+    v10 = icmp ule v7, v8
+    brif v10, block5(v8), block9
+block9:
+    v27 = icmp eq v7, v4
+    brif v27, block5(v8), block10
+block10:
+    v28 = icmp eq v7, v6
+    brif v28, block5(v8), block2
+block2:
+    v11 = iconst.i32 258
+    v12 = iadd v7, v11
+    v13 = icmp uge v12, v6
+    brif v13, block3, block4
+block3:
+    jump block8(v12)
+block4:
+    v14 = iadd v8, v12
+    jump block5(v14)
+block5(v15: i32):
+    v16 = band v7, v4
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    v23 = icmp uge v6, v22
+    brif v23, block8(v15), block6
+block6:
+    v24 = isub v9, v17
+    brif v24, block1(v22, v15, v24), block7
+block7:
+    jump block8(v15)
+block8(v25: i32):
+    v26 = umin v25, v6
+    return v26
+}
+
+; VCode:
+; block0:
+;   b label1
+; block1:
+;   subs wzr, w1, w2
+;   b.ls label2 ; b label3
+; block2:
+;   b label9
+; block9:
+;   and w1, w1, w4
+;   add w1, w5, w1, LSL 1
+;   ldrh w1, [x0, w1, UXTW]
+;   subs wzr, w6, w1
+;   b.hs label13 ; b label10
+; block10:
+;   sub w3, w3, #1
+;   cbnz w3, label11 ; b label14
+; block11:
+;   b label1
+; block13:
+;   b label15
+; block14:
+;   b label15
+; block15:
+;   subs wzr, w2, w6
+;   csel x0, x2, x6, lo
+;   ret
+; block12:
+;   add w2, w1, #258
+;   b label15
+; block3:
+;   subs wzr, w1, w4
+;   b.eq label4 ; b label5
+; block4:
+;   b label9
+; block5:
+;   subs wzr, w1, w6
+;   b.eq label6 ; b label7
+; block6:
+;   b label9
+; block7:
+;   add w7, w1, #258
+;   subs wzr, w7, w6
+;   b.hs label12 ; b label8
+; block8:
+;   add w7, w1, #258
+;   add w2, w2, w7
+;   b label9
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp w1, w2
+;   b.hi #0x38
+; block1: ; offset 0x8
+;   and w1, w1, w4
+;   add w1, w5, w1, lsl #1
+;   ldrh w1, [x0, w1, uxtw] ; trap: heap_oob
+;   cmp w6, w1
+;   b.hs #0x24
+; block2: ; offset 0x1c
+;   sub w3, w3, #1
+;   cbnz w3, #0
+; block3: ; offset 0x24
+;   cmp w2, w6
+;   csel x0, x2, x6, lo
+;   ret
+; block4: ; offset 0x30
+;   add w2, w1, #0x102
+;   b #0x24
+; block5: ; offset 0x38
+;   cmp w1, w4
+;   b.eq #8
+; block6: ; offset 0x40
+;   cmp w1, w6
+;   b.eq #8
+; block7: ; offset 0x48
+;   add w7, w1, #0x102
+;   cmp w7, w6
+;   b.hs #0x30
+; block8: ; offset 0x54
+;   add w7, w1, #0x102
+;   add w2, w2, w7
+;   b #8
+
+function %single_guard(i64, i32, i32, i32, i32, i32, i32) -> i32 {
+block0(v0: i64, v1: i32, v2: i32, v3: i32, v4: i32, v5: i32, v6: i32):
+    jump block1(v1, v2, v3)
+block1(v7: i32, v8: i32, v9: i32):
+    v10 = icmp ule v7, v8
+    brif v10, block5(v8), block2
+block2:
+    v11 = iconst.i32 258
+    v12 = iadd v7, v11
+    v13 = icmp uge v12, v6
+    brif v13, block3, block4
+block3:
+    jump block8(v12)
+block4:
+    v14 = iadd v8, v12
+    jump block5(v14)
+block5(v15: i32):
+    v16 = band v7, v4
+    v17 = iconst.i32 1
+    v18 = ishl v16, v17
+    v19 = iadd v5, v18
+    v20 = uextend.i64 v19
+    v21 = iadd v0, v20
+    v22 = uload16.i32 v21
+    v23 = icmp uge v6, v22
+    brif v23, block8(v15), block6
+block6:
+    v24 = isub v9, v17
+    brif v24, block1(v22, v15, v24), block7
+block7:
+    jump block8(v15)
+block8(v25: i32):
+    v26 = umin v25, v6
+    return v26
+}
+
+; VCode:
+; block0:
+;   b label1
+; block1:
+;   subs wzr, w1, w2
+;   b.ls label2 ; b label3
+; block2:
+;   b label5
+; block3:
+;   add w7, w1, #258
+;   subs wzr, w7, w6
+;   b.hs label8 ; b label4
+; block4:
+;   add w7, w1, #258
+;   add w2, w2, w7
+;   b label5
+; block5:
+;   and w1, w1, w4
+;   add w1, w5, w1, LSL 1
+;   ldrh w1, [x0, w1, UXTW]
+;   subs wzr, w6, w1
+;   b.hs label9 ; b label6
+; block6:
+;   sub w3, w3, #1
+;   cbnz w3, label7 ; b label10
+; block7:
+;   b label1
+; block8:
+;   add w2, w1, #258
+;   b label11
+; block9:
+;   b label11
+; block10:
+;   b label11
+; block11:
+;   subs wzr, w2, w6
+;   csel x0, x2, x6, lo
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   cmp w1, w2
+;   b.ls #0x1c
+; block1: ; offset 0x8
+;   add w7, w1, #0x102
+;   cmp w7, w6
+;   b.hs #0x3c
+; block2: ; offset 0x14
+;   add w7, w1, #0x102
+;   add w2, w2, w7
+; block3: ; offset 0x1c
+;   and w1, w1, w4
+;   add w1, w5, w1, lsl #1
+;   ldrh w1, [x0, w1, uxtw] ; trap: heap_oob
+;   cmp w6, w1
+;   b.hs #0x40
+; block4: ; offset 0x30
+;   sub w3, w3, #1
+;   cbz w3, #0x40
+; block5: ; offset 0x38
+;   b #0
+; block6: ; offset 0x3c
+;   add w2, w1, #0x102
+; block7: ; offset 0x40
+;   cmp w2, w6
+;   csel x0, x2, x6, lo
+;   ret
