@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::{self, GcStore, TableElementType, VMFuncRef, VMGcRef, VMStore};
 use crate::store::{AutoAssertNoGc, StoreInstanceId, StoreOpaque, StoreResourceLimiter};
 use crate::trampoline::generate_table_export;
@@ -99,12 +100,21 @@ impl Table {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn new(mut store: impl AsContextMut, ty: TableType, init: Ref) -> Result<Table> {
+    pub fn new(store: impl AsContextMut, ty: TableType, init: Ref) -> Result<Table> {
+        Self::new_(store, VmDataPermissions::ALL, ty, init)
+    }
+
+    pub(crate) fn new_(
+        mut store: impl AsContextMut,
+        perms: VmDataPermissions,
+        ty: TableType,
+        init: Ref,
+    ) -> Result<Table> {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque()?;
-        vm::assert_ready(Table::_new(store, limiter.as_mut(), ty, init))
+            .validate_sync_resource_limiter_and_store_opaque(perms)?;
+        vm::assert_ready(Table::_new(store, perms, limiter.as_mut(), ty, init))
     }
 
     /// Async variant of [`Table::new`].
@@ -126,12 +136,16 @@ impl Table {
         ty: TableType,
         init: Ref,
     ) -> Result<Table> {
-        let (mut limiter, store) = store.as_context_mut().0.resource_limiter_and_store_opaque();
-        Table::_new(store, limiter.as_mut(), ty, init).await
+        let (mut limiter, store) = store
+            .as_context_mut()
+            .0
+            .resource_limiter_and_store_opaque(VmDataPermissions::ALL);
+        Table::_new(store, VmDataPermissions::ALL, limiter.as_mut(), ty, init).await
     }
 
     async fn _new(
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         ty: TableType,
         init: Ref,
@@ -140,7 +154,7 @@ impl Table {
         init.ensure_matches_ty(store, ty.element())
             .context("type mismatch: value does not match table element type")?;
         store.bump_table_count()?;
-        let table = generate_table_export(store, limiter, &ty).await?;
+        let table = generate_table_export(store, perms, limiter, &ty).await?;
 
         // Tables are always allocated as all zeroes, so skip the fill below if
         // the value being inserted is all zeros.
@@ -370,15 +384,23 @@ impl Table {
     /// Panics if `store` does not own this table.
     pub fn grow(&self, mut store: impl AsContextMut, delta: u64, init: Ref) -> Result<u64> {
         let store = store.as_context_mut();
-        store.0.validate_sync_resource_limiter_and_store_opaque()?;
-        vm::assert_ready(self._grow(store, delta, init))
+        store
+            .0
+            .validate_sync_resource_limiter_and_store_opaque(VmDataPermissions::ALL)?;
+        vm::assert_ready(self._grow(store, VmDataPermissions::ALL, delta, init))
     }
 
-    async fn _grow<T>(&self, store: StoreContextMut<'_, T>, delta: u64, init: Ref) -> Result<u64> {
+    async fn _grow<T>(
+        &self,
+        store: StoreContextMut<'_, T>,
+        perms: VmDataPermissions,
+        delta: u64,
+        init: Ref,
+    ) -> Result<u64> {
         let store = store.0;
         // The trace has no record for this store mutation.
         store.rr.reject("host table growth")?;
-        let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+        let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
 
         // First, type-check to make sure that `init` does indeed match this
         // table's element type.
@@ -398,6 +420,7 @@ impl Table {
             // done below in `_fill`.
             Some(new_size) => unsafe {
                 self.instance.get_mut(store).defined_table_grow_unchecked(
+                    perms,
                     self.index,
                     limiter.as_mut(),
                     new_size,
@@ -438,7 +461,8 @@ impl Table {
         delta: u64,
         init: Ref,
     ) -> Result<u64> {
-        self._grow(store.as_context_mut(), delta, init).await
+        self._grow(store.as_context_mut(), VmDataPermissions::ALL, delta, init)
+            .await
     }
 
     /// Copy `len` elements from `src_table[src_index..]` into

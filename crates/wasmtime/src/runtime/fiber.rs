@@ -1,4 +1,5 @@
 use crate::prelude::*;
+use crate::runtime::vm::{VmDataPermissions, libcall_effects};
 use crate::store::{AsStoreOpaque, Asyncness, Executor, StoreId, StoreOpaque};
 use crate::vm::mpk::{self, ProtectionMask};
 use crate::vm::{AlwaysMut, AsyncWasmCallState};
@@ -171,6 +172,9 @@ pub(crate) struct BlockingContext<'a, 'b> {
     /// Cancellation is a case where it isn't passed back and a re-poll is a
     /// case where it's passed back.
     future_cx: Option<&'a mut Context<'b>>,
+
+    /// The effects of the libcall, if any, that is blocking.
+    perms: VmDataPermissions,
 }
 
 impl<'a, 'b> BlockingContext<'a, 'b> {
@@ -200,7 +204,11 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
     /// callers get access to cannot be persisted outside of that closure call
     /// and everything is scoped to just the closure `f` provided with nothing
     /// escaping.
-    fn with<S, R>(store: &mut S, f: impl FnOnce(&mut S, &mut BlockingContext<'_, '_>) -> R) -> R
+    fn with<S, R>(
+        store: &mut S,
+        perms: VmDataPermissions,
+        f: impl FnOnce(&mut S, &mut BlockingContext<'_, '_>) -> R,
+    ) -> R
     where
         S: AsStoreOpaque,
     {
@@ -227,7 +235,11 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
 
         let mut reset = ResetBlockingContext {
             store,
-            cx: BlockingContext { future_cx, suspend },
+            cx: BlockingContext {
+                future_cx,
+                suspend,
+                perms,
+            },
         };
         return f(&mut reset.store, &mut reset.cx);
 
@@ -322,6 +334,9 @@ impl<'a, 'b> BlockingContext<'a, 'b> {
     /// resumed to be completed, and `Err(e)` indicates that the fiber has been
     /// cancelled and needs to exit/complete ASAP.
     pub(crate) fn suspend(&mut self, yield_: StoreFiberYield) -> Result<()> {
+        // Suspending lets arbitrary code run before the current libcall
+        // finishes, which no declared effects can describe.
+        libcall_effects::deny(self.perms, "suspending a fiber");
         // Over a suspension point we're guaranteed that the `Context` provided
         // here is no longer valid, so discard it. If we're supposed to be able
         // to poll afterwards this will be given back as part of the resume
@@ -351,9 +366,10 @@ impl<T> StoreContextMut<'_, T> {
     #[cfg(feature = "component-model")]
     pub(crate) fn block_on<R>(
         self,
+        perms: VmDataPermissions,
         f: impl FnOnce(StoreContextMut<'_, T>) -> Pin<Box<dyn Future<Output = R> + Send + '_>>,
     ) -> Result<R> {
-        self.with_blocking(|store, cx| cx.block_on(f(store).as_mut()))
+        self.with_blocking(perms, |store, cx| cx.block_on(f(store).as_mut()))
     }
 
     /// Creates a `BlockingContext` suitable for blocking on futures or
@@ -364,9 +380,10 @@ impl<T> StoreContextMut<'_, T> {
     /// Panics if this is invoked outside the context of a fiber.
     pub(crate) fn with_blocking<R>(
         self,
+        perms: VmDataPermissions,
         f: impl FnOnce(StoreContextMut<'_, T>, &mut BlockingContext<'_, '_>) -> R,
     ) -> R {
-        BlockingContext::with(self.0, |store, cx| f(StoreContextMut(store), cx))
+        BlockingContext::with(self.0, perms, |store, cx| f(StoreContextMut(store), cx))
     }
 }
 
@@ -379,9 +396,10 @@ impl StoreOpaque {
     /// Panics if this is invoked outside the context of a fiber.
     pub(crate) fn with_blocking<R>(
         &mut self,
+        perms: VmDataPermissions,
         f: impl FnOnce(&mut Self, &mut BlockingContext<'_, '_>) -> R,
     ) -> R {
-        BlockingContext::with(self, |store, cx| f(store, cx))
+        BlockingContext::with(self, perms, |store, cx| f(store, cx))
     }
 
     /// Used when any configuration option that affects a store, as a side
@@ -463,10 +481,10 @@ impl<'a> StoreFiber<'a> {
     /// error so that it unwinds and completes.
     ///
     /// Returns whether the fiber was in progress and had to be cancelled.
-    pub(crate) fn dispose(&mut self, store: &mut StoreOpaque) -> bool {
+    pub(crate) fn dispose(&mut self, store: &mut StoreOpaque, perms: VmDataPermissions) -> bool {
         if let Some(fiber) = self.fiber() {
             if !fiber.done() {
-                let result = resume_fiber(store, self, Err(format_err!("future dropped")));
+                let result = resume_fiber(store, perms, self, Err(format_err!("future dropped")));
                 debug_assert!(result.is_ok());
                 return true;
             }
@@ -627,6 +645,7 @@ impl FiberResumeState {
     unsafe fn replace(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         fiber: &mut StoreFiber<'_>,
     ) -> PriorFiberResumeState {
         let tls = unsafe { self.tls.push() };
@@ -639,16 +658,17 @@ impl FiberResumeState {
             .unwrap_or(ptr::null_mut()..ptr::null_mut());
         let mut executor = self.executor;
         store.swap_executor(&mut executor);
-        let count = store.vm_store_context_mut().activation_count.get_mut();
-        let activation_count = *count;
-        *count += self.activation_count;
+        let cx = store.vm_store_context_mut();
+        let activation_count = cx.activation_count.get(perms);
+        cx.activation_count
+            .set(perms, activation_count + self.activation_count);
         PriorFiberResumeState {
             tls,
             mpk,
             executor,
             activation_count,
-            stack_limit: store.replace_stack_limit(self.stack_limit),
-            async_guard_range: store.replace_async_guard_range(async_guard_range),
+            stack_limit: store.replace_stack_limit(perms, self.stack_limit),
+            async_guard_range: store.replace_async_guard_range(perms, async_guard_range),
 
             // The current suspend/future_cx are always null upon resumption, so
             // insert null. Save the old values through to get preserved across
@@ -667,17 +687,20 @@ impl FiberResumeState {
 impl StoreOpaque {
     /// Helper function to swap the `stack_limit` field in the `VMStoreContext`
     /// within this store.
-    fn replace_stack_limit(&mut self, stack_limit: usize) -> usize {
-        mem::replace(
-            &mut self.vm_store_context_mut().stack_limit.get_mut(),
-            stack_limit,
-        )
+    fn replace_stack_limit(&mut self, perms: VmDataPermissions, stack_limit: usize) -> usize {
+        let cx = self.vm_store_context_mut();
+        cx.stack_limit.replace(perms, stack_limit)
     }
 
     /// Helper function to swap the `async_guard_range` field in the `VMStoreContext`
     /// within this store.
-    fn replace_async_guard_range(&mut self, range: Range<*mut u8>) -> Range<*mut u8> {
-        mem::replace(&mut self.vm_store_context_mut().async_guard_range, range)
+    fn replace_async_guard_range(
+        &mut self,
+        perms: VmDataPermissions,
+        range: Range<*mut u8>,
+    ) -> Range<*mut u8> {
+        let cx = self.vm_store_context_mut();
+        mem::replace(cx.async_guard_range.get_mut(perms), range)
     }
 
     fn replace_current_suspend(
@@ -708,12 +731,12 @@ struct PriorFiberResumeState {
 }
 
 impl PriorFiberResumeState {
-    unsafe fn replace(self, store: &mut StoreOpaque) -> FiberResumeState {
+    unsafe fn replace(self, store: &mut StoreOpaque, perms: VmDataPermissions) -> FiberResumeState {
         let tls = unsafe { self.tls.restore() };
         let mpk = swap_mpk_states(self.mpk);
         // No need to save `_my_guard` since we can re-infer it from the fiber
         // that this state is attached to.
-        let _my_guard = store.replace_async_guard_range(self.async_guard_range);
+        let _my_guard = store.replace_async_guard_range(perms, self.async_guard_range);
 
         // Restore the previous values of current_{suspend,future_cx} but we
         // should be guaranteed that the prior values are null, so double-check
@@ -728,15 +751,15 @@ impl PriorFiberResumeState {
 
         // Any of this store's activations that are still around were pushed by
         // the fiber since it was resumed and were just popped into `tls`.
-        let count = store.vm_store_context_mut().activation_count.get_mut();
-        let activation_count = *count - self.activation_count;
-        *count = self.activation_count;
+        let cx = store.vm_store_context_mut();
+        let activation_count = cx.activation_count.get(perms) - self.activation_count;
+        cx.activation_count.set(perms, self.activation_count);
 
         FiberResumeState {
             tls,
             mpk,
             executor,
-            stack_limit: store.replace_stack_limit(self.stack_limit),
+            stack_limit: store.replace_stack_limit(perms, self.stack_limit),
             activation_count,
         }
     }
@@ -759,21 +782,29 @@ fn swap_mpk_states(mask: Option<ProtectionMask>) -> Option<ProtectionMask> {
 /// `StoreFiber::fiber` for details.
 fn resume_fiber<'a>(
     store: &mut StoreOpaque,
+    perms: VmDataPermissions,
     fiber: &mut StoreFiber<'a>,
     result: WasmtimeResume,
 ) -> Result<WasmtimeComplete, StoreFiberYield> {
+    libcall_effects::deny(perms, "resuming a fiber");
     assert_eq!(store.id(), fiber.id);
 
     struct Restore<'a, 'b> {
         store: &'b mut StoreOpaque,
+        perms: VmDataPermissions,
         fiber: &'b mut StoreFiber<'a>,
         state: Option<PriorFiberResumeState>,
     }
 
     impl Drop for Restore<'_, '_> {
         fn drop(&mut self) {
-            self.fiber.state =
-                Some(unsafe { self.state.take().unwrap().replace(self.store).into() });
+            self.fiber.state = Some(unsafe {
+                self.state
+                    .take()
+                    .unwrap()
+                    .replace(self.store, self.perms)
+                    .into()
+            });
 
             // Return a fiber's stack back to the store once it has completed.
             if self.fiber.fiber().unwrap().done() {
@@ -788,9 +819,10 @@ fn resume_fiber<'a>(
             .take()
             .unwrap()
             .into_inner()
-            .replace(store, fiber);
+            .replace(store, perms, fiber);
         let restore = Restore {
             store,
+            perms,
             fiber,
             state: Some(prev),
         };
@@ -929,6 +961,7 @@ where
 /// completion.
 pub(crate) async fn on_fiber<S, R>(
     store: &mut S,
+    perms: VmDataPermissions,
     func: impl FnOnce(&mut S) -> R + Send + Sync,
 ) -> Result<R>
 where
@@ -956,6 +989,7 @@ where
     {
         let fiber = FiberFuture {
             store: store.as_store_opaque(),
+            perms,
             fiber: Some(fiber),
             #[cfg(feature = "component-model-async")]
             on_release: OnRelease::ReturnPending,
@@ -977,10 +1011,12 @@ where
 #[cfg(feature = "component-model-async")]
 pub(crate) async fn resolve_or_release<'a>(
     store: &mut StoreOpaque,
+    perms: VmDataPermissions,
     fiber: StoreFiber<'a>,
 ) -> Result<Option<StoreFiber<'a>>> {
     FiberFuture {
         store,
+        perms,
         fiber: Some(fiber),
         on_release: OnRelease::ReturnReady,
     }
@@ -1002,6 +1038,8 @@ enum OnRelease {
 /// it exclusive access to its store until it resolves.
 struct FiberFuture<'a, 'b> {
     store: &'a mut StoreOpaque,
+    /// The effects of the libcall, if any, that is running the fiber.
+    perms: VmDataPermissions,
     fiber: Option<StoreFiber<'b>>,
     #[cfg(feature = "component-model-async")]
     on_release: OnRelease,
@@ -1028,7 +1066,7 @@ impl<'b> Future for FiberFuture<'_, 'b> {
         let cx: &mut Context<'static> = unsafe { change_context_lifetime(cx) };
         let cx = NonNull::from(cx);
 
-        match resume_fiber(me.store, me.fiber.as_mut().unwrap(), Ok(cx)) {
+        match resume_fiber(me.store, me.perms, me.fiber.as_mut().unwrap(), Ok(cx)) {
             Ok(Ok(())) => Poll::Ready(Ok(None)),
             Ok(Err(e)) => Poll::Ready(Err(e)),
             Err(StoreFiberYield::KeepStore) => Poll::Pending,
@@ -1044,7 +1082,7 @@ impl<'b> Future for FiberFuture<'_, 'b> {
 impl Drop for FiberFuture<'_, '_> {
     fn drop(&mut self) {
         if let Some(fiber) = &mut self.fiber {
-            let cancelled = fiber.dispose(self.store);
+            let cancelled = fiber.dispose(self.store, self.perms);
 
             // If the fiber was cancelled partway through then whatever it was
             // doing has been abandoned, and whatever it was doing may only be

@@ -4,6 +4,7 @@ use crate::component::matching::InstanceType;
 use crate::component::resources::{HostResourceIndex, HostResourceTables};
 use crate::component::{ComponentType, Lift, Lower, ResourceAny, ResourceType};
 use crate::prelude::*;
+use crate::runtime::vm::VmDataPermissions;
 use core::fmt;
 use core::marker;
 use core::mem::MaybeUninit;
@@ -284,7 +285,11 @@ where
         })
     }
 
-    pub fn try_into_resource_any(self, mut store: impl AsContextMut) -> Result<ResourceAny> {
+    pub fn try_into_resource_any(
+        self,
+        mut store: impl AsContextMut,
+        perms: VmDataPermissions,
+    ) -> Result<ResourceAny> {
         let HostResource {
             rep,
             state,
@@ -298,9 +303,8 @@ where
             ResourceState::Borrow => {
                 return Ok(ResourceAny::new_borrow(rep, T::resource_type(ty)));
             }
-            ResourceState::NotInTable => {
-                HostResourceTables::new_host(store.0)?.host_resource_lower_own(rep, None, None)?
-            }
+            ResourceState::NotInTable => HostResourceTables::new_host(store.0, perms)?
+                .host_resource_lower_own(rep, None, None)?,
             ResourceState::Taken => bail!("host resource already consumed"),
             ResourceState::Index(idx) => idx,
         };

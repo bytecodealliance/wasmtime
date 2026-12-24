@@ -60,10 +60,12 @@ use crate::rr::{self, Growable};
 use crate::runtime::store::{Asyncness, InstanceId, StoreOpaque};
 #[cfg(feature = "gc")]
 use crate::runtime::vm::VMGcRef;
+use crate::runtime::vm::WithoutCallHooks;
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
 use crate::runtime::vm::provenance::VmPtr;
 use crate::runtime::vm::{
-    self, HostResultHasUnwindSentinel, VMStore, f32x4, f64x2, i8x16, with_call_hooks,
+    self, HostResultHasUnwindSentinel, VMStore, VmDataPermissions, f32x4, f64x2, i8x16,
+    with_call_hooks,
 };
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
 use crate::vm::vmcontext::VMRawContObj;
@@ -124,8 +126,9 @@ pub mod raw {
                 ) $(-> libcall!(@ty $result))? {
                     $(#[cfg($attr)])?
                     unsafe {
-                        Instance::enter_host_from_wasm(vmctx, |store, instance| {
-                            super::$name(store, instance, $($pname),*)
+                        let perms = wasmtime_environ::BuiltinFunctionIndex::$name().effects().into();
+                        Instance::enter_host_from_wasm(perms, vmctx, |store, instance| {
+                            super::$name(store, perms, instance, $($pname),*)
                         })
                     }
                     $(
@@ -185,8 +188,9 @@ pub mod raw {
 /// when we can bound the return future of async functions with `Send` this
 /// macro should be replaced with an equivalent function.
 macro_rules! block_on {
-    ($store:expr, $f:expr) => {{
+    ($store:expr, $perms:expr, $f:expr) => {{
         let store: &mut StoreOpaque = $store;
+        let perms: VmDataPermissions = $perms;
         let closure = assert_async_fn_closure($f);
 
         if store.can_block() {
@@ -194,10 +198,13 @@ macro_rules! block_on {
             // forward to `block_on` and everything should be fine and dandy.
             #[cfg(feature = "async")]
             {
-                store.with_blocking(|store, cx| cx.block_on(closure(store, Asyncness::Yes)))
+                store.with_blocking(perms, |store, cx| {
+                    cx.block_on(closure(store, Asyncness::Yes))
+                })
             }
             #[cfg(not(feature = "async"))]
             {
+                let _ = perms;
                 unreachable!()
             }
         } else {
@@ -248,13 +255,14 @@ where
 
 fn memory_grow(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: InstanceId,
     delta: u64,
     memory_index: u32,
 ) -> Result<Option<AllocationSize>> {
     let memory_index = DefinedMemoryIndex::from_u32(memory_index);
     let object = Growable::Memory(instance, memory_index);
-    let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+    let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
     let limiter = limiter.as_mut();
     let growth = match store.rr_growth_begin(object, delta)? {
         // Replay fails the growth without attempting it, as it failed when
@@ -265,13 +273,13 @@ fn memory_grow(
         }
         growth => growth,
     };
-    let result = block_on!(store, async |store, _| {
+    let result = block_on!(store, perms, async |store, _| {
         let instance = store.instance_mut(instance);
         let module = instance.env_module();
         let page_size_log2 = module.memories[module.memory_index(memory_index)].page_size_log2;
 
         let result = instance
-            .memory_grow(limiter, memory_index, delta)
+            .memory_grow(perms, limiter, memory_index, delta)
             .await?
             .map(|size_in_bytes| AllocationSize(size_in_bytes >> page_size_log2));
 
@@ -341,23 +349,10 @@ unsafe impl HostResultHasUnwindSentinel for Option<AllocationSize> {
     }
 }
 
-/// Return value of libcalls which behaves the same as `T` except that built-in
-/// call hooks are disabled and they're manually managed in the libcall.
-struct WithoutCallHooks<T>(T);
-
-unsafe impl<T: HostResultHasUnwindSentinel> HostResultHasUnwindSentinel for WithoutCallHooks<T> {
-    type Abi = T::Abi;
-    const SENTINEL: Self::Abi = T::SENTINEL;
-    const CALL_HOOKS: bool = false;
-
-    fn into_abi(self) -> Self::Abi {
-        self.0.into_abi()
-    }
-}
-
 /// Implementation of `table.grow`.
 unsafe fn table_grow(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: InstanceId,
     defined_table_index: u32,
     delta: u64,
@@ -391,10 +386,10 @@ unsafe fn table_grow(
         // libcall is prepared to be suspended here (see the `block_on!` macro
         // and usage in this file too).
         let new_size = unsafe {
-            with_call_hooks(store, |store| {
-                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+            with_call_hooks(store, perms, |store| {
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
                 let limiter = limiter.as_mut();
-                block_on!(store, async |store, _| {
+                block_on!(store, perms, async |store, _| {
                     store
                         .instance_mut(instance)
                         .defined_table_grow_check(defined_table_index, limiter, delta)
@@ -406,11 +401,12 @@ unsafe fn table_grow(
         // Next actually resize the table.
         Ok(match new_size {
             Some(new_size) => {
-                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
                 // SAFETY: compiled code fills in the new elements after this
                 // libcall returns.
                 unsafe {
                     store.instance_mut(instance).defined_table_grow_unchecked(
+                        perms,
                         defined_table_index,
                         limiter.as_mut(),
                         new_size,
@@ -433,6 +429,7 @@ unsafe fn table_grow(
 
 fn passive_elem_segment_len(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     elem_index: u32,
 ) -> usize {
@@ -445,6 +442,7 @@ fn passive_elem_segment_len(
 
 fn passive_elem_segment_base(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     elem_index: u32,
 ) -> *mut u8 {
@@ -459,6 +457,7 @@ fn passive_elem_segment_base(
 // Implementation of `elem.drop`.
 fn passive_elem_segment_drop(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     elem_index: u32,
 ) -> Result<()> {
@@ -472,6 +471,7 @@ fn passive_elem_segment_drop(
 #[inline]
 unsafe fn memory_copy(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     dst: *mut u8,
     src: *mut u8,
@@ -486,6 +486,7 @@ unsafe fn memory_copy(
 #[inline]
 unsafe fn memory_fill(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     dst: *mut u8,
     val: u32,
@@ -506,6 +507,7 @@ unsafe fn memory_fill(
 // Returns a table entry after lazily initializing it.
 fn table_get_lazy_init_func_ref(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     table_index: u32,
     index: u64,
@@ -527,7 +529,12 @@ fn table_get_lazy_init_func_ref(
 /// Drop a GC reference.
 #[cfg(feature = "gc-drc")]
 #[inline]
-fn drop_gc_ref(store: &mut dyn VMStore, _instance: InstanceId, gc_ref: u32) {
+fn drop_gc_ref(
+    store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    gc_ref: u32,
+) {
     log::trace!("libcalls::drop_gc_ref({gc_ref:#x})");
     let gc_ref = VMGcRef::from_raw_u32(gc_ref).expect("non-null VMGcRef");
     store.unwrap_gc_store_mut().drop_gc_ref(gc_ref);
@@ -536,10 +543,14 @@ fn drop_gc_ref(store: &mut dyn VMStore, _instance: InstanceId, gc_ref: u32) {
 /// Force a DRC GC cycle.
 #[cfg(feature = "gc-drc")]
 #[inline]
-fn force_gc(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
+fn force_gc(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    _instance: InstanceId,
+) -> Result<()> {
     let store = &mut **store;
-    block_on!(store, async |store, asyncness| {
-        store.gc(None, None, None, asyncness).await?;
+    block_on!(store, perms, async |store, asyncness| {
+        store.gc(perms, None, None, None, asyncness).await?;
         Ok::<(), Error>(())
     })??;
     Ok(())
@@ -548,7 +559,12 @@ fn force_gc(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
 /// Grow the GC heap.
 #[cfg(feature = "gc-null")]
 #[inline]
-fn grow_gc_heap(store: &mut dyn VMStore, _instance: InstanceId, bytes_needed: u64) -> Result<()> {
+fn grow_gc_heap(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    _instance: InstanceId,
+    bytes_needed: u64,
+) -> Result<()> {
     let orig_len = u64::try_from(
         store
             .require_gc_store()?
@@ -559,12 +575,12 @@ fn grow_gc_heap(store: &mut dyn VMStore, _instance: InstanceId, bytes_needed: u6
     )
     .unwrap();
 
-    let (mut limiter, store) = store.resource_limiter_and_store_opaque();
-    block_on!(store, async |store, asyncness| {
+    let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
+    block_on!(store, perms, async |store, asyncness| {
         // We error below if there's still not enough space; swallow
         // any growth failures here.
         let _ = store
-            .grow_gc_heap(limiter.as_mut(), bytes_needed, asyncness)
+            .grow_gc_heap(perms, limiter.as_mut(), bytes_needed, asyncness)
             .await;
     })?;
 
@@ -596,6 +612,7 @@ fn grow_gc_heap(store: &mut dyn VMStore, _instance: InstanceId, bytes_needed: u6
 #[inline]
 fn gc_alloc_raw(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     _instance: InstanceId,
     kind_and_reserved: u32,
     shared_type_index: u32,
@@ -650,10 +667,12 @@ fn gc_alloc_raw(
         // and usage in this file too).
         assert_send(&alloc);
         unsafe {
-            with_call_hooks(store, |store| {
-                let (mut limiter, store) = store.resource_limiter_and_store_opaque();
-                block_on!(store, async |store, asyncness| {
-                    alloc.make_room(store, limiter.as_mut(), asyncness).await
+            with_call_hooks(store, perms, |store| {
+                let (mut limiter, store) = store.resource_limiter_and_store_opaque(perms);
+                block_on!(store, perms, async |store, asyncness| {
+                    alloc
+                        .make_room(store, perms, limiter.as_mut(), asyncness)
+                        .await
                 })?
             })?;
         }
@@ -674,6 +693,7 @@ fn gc_alloc_raw(
 #[inline]
 unsafe fn intern_func_ref_for_gc_heap(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     func_ref: *mut u8,
 ) -> Result<WithoutCallHooks<u32>> {
@@ -703,6 +723,7 @@ unsafe fn intern_func_ref_for_gc_heap(
 #[inline]
 fn get_interned_func_ref(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     func_ref_id: u32,
     module_interned_type_index: u32,
@@ -745,6 +766,7 @@ fn get_interned_func_ref(
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
 unsafe fn intern_contref_for_gc_heap(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     contref: *mut u8,
     revision: *mut u8,
@@ -764,6 +786,7 @@ unsafe fn intern_contref_for_gc_heap(
 #[cfg(all(feature = "gc", feature = "stack-switching"))]
 unsafe fn get_interned_contref(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     contref_id: u32,
     out_result: *mut u8,
@@ -790,6 +813,7 @@ unsafe fn get_interned_contref(
 #[inline]
 fn is_subtype(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     actual_engine_type: u32,
     expected_engine_type: u32,
@@ -808,6 +832,7 @@ fn is_subtype(
 #[cfg(feature = "threads")]
 fn memory_atomic_notify(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     memory_index: u32,
     addr_index: u64,
@@ -824,6 +849,7 @@ fn memory_atomic_notify(
 #[cfg(feature = "threads")]
 fn memory_atomic_wait32(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     memory_index: u32,
     addr_index: u64,
@@ -842,6 +868,7 @@ fn memory_atomic_wait32(
 #[cfg(feature = "threads")]
 fn memory_atomic_wait64(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     memory_index: u32,
     addr_index: u64,
@@ -857,13 +884,17 @@ fn memory_atomic_wait64(
 }
 
 // Hook for when an instance runs out of fuel.
-fn out_of_gas(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
-    if store.rr_replay_fuel()? {
+fn out_of_gas(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    _instance: InstanceId,
+) -> Result<()> {
+    if store.rr_replay_fuel(perms)? {
         return Ok(());
     }
 
-    let result = block_on!(store, async |store, _| {
-        if !store.refuel() {
+    let result = block_on!(store, perms, async |store, _| {
+        if !store.refuel(perms) {
             return Err(Trap::OutOfFuel.into());
         }
         #[cfg(feature = "async")]
@@ -884,21 +915,25 @@ fn out_of_gas(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
 
 // Hook for when an instance observes that the epoch has changed.
 #[cfg(target_has_atomic = "64")]
-fn new_epoch(store: &mut dyn VMStore, _instance: InstanceId) -> Result<NextEpoch> {
+fn new_epoch(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    _instance: InstanceId,
+) -> Result<NextEpoch> {
     use crate::UpdateDeadline;
 
     // Replay handles epoch deadlines itself; see `rr_replay_epoch`.
-    if let Some(deadline) = store.rr_replay_epoch() {
+    if let Some(deadline) = store.rr_replay_epoch(perms) {
         return Ok(NextEpoch(deadline));
     }
 
     #[cfg(feature = "debug")]
     {
-        store.block_on_debug_handler(crate::DebugEvent::EpochYield)?;
+        store.block_on_debug_handler(perms, crate::DebugEvent::EpochYield)?;
     }
 
     let update_deadline = store.new_epoch_updated_deadline()?;
-    let result = block_on!(store, async move |store, asyncness| {
+    let result = block_on!(store, perms, async move |store, asyncness| {
         #[cfg(not(feature = "async"))]
         let _ = asyncness;
 
@@ -935,8 +970,8 @@ fn new_epoch(store: &mut dyn VMStore, _instance: InstanceId) -> Result<NextEpoch
 
         // Set a new deadline and return the new epoch deadline so
         // the Wasm code doesn't have to reload it.
-        store.set_epoch_deadline(delta);
-        Ok(NextEpoch(store.get_epoch_deadline()))
+        store.set_epoch_deadline(perms, delta);
+        Ok(NextEpoch(store.get_epoch_deadline(perms)))
     })
     .and_then(|r| r);
     // An epoch interruption trap, or cancellation while yielding, stops the
@@ -962,7 +997,13 @@ unsafe impl HostResultHasUnwindSentinel for NextEpoch {
 
 // Hook for validating malloc using wmemcheck_state.
 #[cfg(feature = "wmemcheck")]
-fn check_malloc(store: &mut dyn VMStore, instance: InstanceId, addr: u32, len: u32) -> Result<()> {
+fn check_malloc(
+    store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    instance: InstanceId,
+    addr: u32,
+    len: u32,
+) -> Result<()> {
     let instance = store.instance_mut(instance);
     if let Some(wmemcheck_state) = instance.wmemcheck_state_mut() {
         let result = wmemcheck_state.malloc(addr as usize, len as usize);
@@ -985,7 +1026,12 @@ fn check_malloc(store: &mut dyn VMStore, instance: InstanceId, addr: u32, len: u
 
 // Hook for validating free using wmemcheck_state.
 #[cfg(feature = "wmemcheck")]
-fn check_free(store: &mut dyn VMStore, instance: InstanceId, addr: u32) -> Result<()> {
+fn check_free(
+    store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    instance: InstanceId,
+    addr: u32,
+) -> Result<()> {
     let instance = store.instance_mut(instance);
     if let Some(wmemcheck_state) = instance.wmemcheck_state_mut() {
         let result = wmemcheck_state.free(addr as usize);
@@ -1007,6 +1053,7 @@ fn check_free(store: &mut dyn VMStore, instance: InstanceId, addr: u32) -> Resul
 #[cfg(feature = "wmemcheck")]
 fn check_load(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     num_bytes: u32,
     addr: u32,
@@ -1035,6 +1082,7 @@ fn check_load(
 #[cfg(feature = "wmemcheck")]
 fn check_store(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     num_bytes: u32,
     addr: u32,
@@ -1061,7 +1109,7 @@ fn check_store(
 
 // Hook for turning wmemcheck load/store validation off when entering a malloc function.
 #[cfg(feature = "wmemcheck")]
-fn malloc_start(store: &mut dyn VMStore, instance: InstanceId) {
+fn malloc_start(store: &mut dyn VMStore, _perms: VmDataPermissions, instance: InstanceId) {
     let instance = store.instance_mut(instance);
     if let Some(wmemcheck_state) = instance.wmemcheck_state_mut() {
         wmemcheck_state.memcheck_off();
@@ -1070,7 +1118,7 @@ fn malloc_start(store: &mut dyn VMStore, instance: InstanceId) {
 
 // Hook for turning wmemcheck load/store validation off when entering a free function.
 #[cfg(feature = "wmemcheck")]
-fn free_start(store: &mut dyn VMStore, instance: InstanceId) {
+fn free_start(store: &mut dyn VMStore, _perms: VmDataPermissions, instance: InstanceId) {
     let instance = store.instance_mut(instance);
     if let Some(wmemcheck_state) = instance.wmemcheck_state_mut() {
         wmemcheck_state.memcheck_off();
@@ -1079,7 +1127,12 @@ fn free_start(store: &mut dyn VMStore, instance: InstanceId) {
 
 // Hook for tracking wasm stack updates using wmemcheck_state.
 #[cfg(feature = "wmemcheck")]
-fn update_stack_pointer(_store: &mut dyn VMStore, _instance: InstanceId, _value: u32) {
+fn update_stack_pointer(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    _value: u32,
+) {
     // TODO: stack-tracing has yet to be finalized. All memory below
     // the address of the top of the stack is marked as valid for
     // loads and stores.
@@ -1090,7 +1143,12 @@ fn update_stack_pointer(_store: &mut dyn VMStore, _instance: InstanceId, _value:
 
 // Hook updating wmemcheck_state memory state vector every time memory.grow is called.
 #[cfg(feature = "wmemcheck")]
-fn update_mem_size(store: &mut dyn VMStore, instance: InstanceId, num_pages: u32) {
+fn update_mem_size(
+    store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    instance: InstanceId,
+    num_pages: u32,
+) {
     let instance = store.instance_mut(instance);
     if let Some(wmemcheck_state) = instance.wmemcheck_state_mut() {
         const KIB: usize = 1024;
@@ -1099,42 +1157,88 @@ fn update_mem_size(store: &mut dyn VMStore, instance: InstanceId, num_pages: u32
     }
 }
 
-fn floor_f32(_store: &mut dyn VMStore, _instance: InstanceId, val: f32) -> f32 {
+fn floor_f32(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f32,
+) -> f32 {
     val.wasm_floor()
 }
 
-fn floor_f64(_store: &mut dyn VMStore, _instance: InstanceId, val: f64) -> f64 {
+fn floor_f64(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f64,
+) -> f64 {
     val.wasm_floor()
 }
 
-fn ceil_f32(_store: &mut dyn VMStore, _instance: InstanceId, val: f32) -> f32 {
+fn ceil_f32(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f32,
+) -> f32 {
     val.wasm_ceil()
 }
 
-fn ceil_f64(_store: &mut dyn VMStore, _instance: InstanceId, val: f64) -> f64 {
+fn ceil_f64(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f64,
+) -> f64 {
     val.wasm_ceil()
 }
 
-fn trunc_f32(_store: &mut dyn VMStore, _instance: InstanceId, val: f32) -> f32 {
+fn trunc_f32(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f32,
+) -> f32 {
     val.wasm_trunc()
 }
 
-fn trunc_f64(_store: &mut dyn VMStore, _instance: InstanceId, val: f64) -> f64 {
+fn trunc_f64(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f64,
+) -> f64 {
     val.wasm_trunc()
 }
 
-fn nearest_f32(_store: &mut dyn VMStore, _instance: InstanceId, val: f32) -> f32 {
+fn nearest_f32(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f32,
+) -> f32 {
     val.wasm_nearest()
 }
 
-fn nearest_f64(_store: &mut dyn VMStore, _instance: InstanceId, val: f64) -> f64 {
+fn nearest_f64(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    val: f64,
+) -> f64 {
     val.wasm_nearest()
 }
 
 // This intrinsic is only used on x86_64 platforms as an implementation of
 // the `i8x16.swizzle` instruction when `pshufb` in SSSE3 is not available.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse"))]
-fn i8x16_swizzle(_store: &mut dyn VMStore, _instance: InstanceId, a: i8x16, b: i8x16) -> i8x16 {
+fn i8x16_swizzle(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    a: i8x16,
+    b: i8x16,
+) -> i8x16 {
     union U {
         reg: i8x16,
         mem: [u8; 16],
@@ -1166,7 +1270,13 @@ fn i8x16_swizzle(_store: &mut dyn VMStore, _instance: InstanceId, a: i8x16, b: i
 }
 
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse")))]
-fn i8x16_swizzle(_store: &mut dyn VMStore, _instance: InstanceId, _a: i8x16, _b: i8x16) -> i8x16 {
+fn i8x16_swizzle(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    _a: i8x16,
+    _b: i8x16,
+) -> i8x16 {
     unreachable!()
 }
 
@@ -1175,6 +1285,7 @@ fn i8x16_swizzle(_store: &mut dyn VMStore, _instance: InstanceId, _a: i8x16, _b:
 #[cfg(all(target_arch = "x86_64", target_feature = "sse"))]
 fn i8x16_shuffle(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     a: i8x16,
     b: i8x16,
@@ -1216,6 +1327,7 @@ fn i8x16_shuffle(
 #[cfg(not(all(target_arch = "x86_64", target_feature = "sse")))]
 fn i8x16_shuffle(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     _a: i8x16,
     _b: i8x16,
@@ -1241,6 +1353,7 @@ fn canonical_f64(val: f64) -> f64 {
 // requires.
 fn fma_f32x4(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     x: f32x4,
     y: f32x4,
@@ -1265,6 +1378,7 @@ fn fma_f32x4(
 
 fn fma_f64x2(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     x: f64x2,
     y: f64x2,
@@ -1292,7 +1406,12 @@ fn fma_f64x2(
 /// The `Infallible` "ok" type here means that this never returns success, it
 /// only ever returns an error, and this hooks into the machinery to handle
 /// `Result` values to record such trap information.
-fn trap(_store: &mut dyn VMStore, _instance: InstanceId, code: u8) -> Result<Infallible> {
+fn trap(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    code: u8,
+) -> Result<Infallible> {
     match CompiledTrap::from_u8(code).unwrap() {
         CompiledTrap::Normal(trap) => Err(trap.into()),
         CompiledTrap::InternalAssert => bail_bug!("internal assert hit in wasm"),
@@ -1300,17 +1419,21 @@ fn trap(_store: &mut dyn VMStore, _instance: InstanceId, code: u8) -> Result<Inf
     }
 }
 
-fn raise(store: &mut dyn VMStore, _instance: InstanceId) {
+fn raise(store: &mut dyn VMStore, perms: VmDataPermissions, _instance: InstanceId) {
     // SAFETY: this is only called from compiled wasm so we know that wasm has
     // already been entered. It's a dynamic safety precondition that the trap
     // information has already been arranged to be present.
-    unsafe { crate::runtime::vm::traphandlers::raise_preexisting_trap(store) }
+    unsafe { crate::runtime::vm::traphandlers::raise_preexisting_trap(store, perms) }
 }
 
 /// Records a stack-overflow trap, which the trampoline then raises.
 ///
 /// See the `stack_overflow` builtin's documentation for how this is reached.
-fn stack_overflow(_store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
+fn stack_overflow(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+) -> Result<()> {
     Err(Trap::StackOverflow.into())
 }
 
@@ -1319,6 +1442,7 @@ fn stack_overflow(_store: &mut dyn VMStore, _instance: InstanceId) -> Result<()>
 #[cfg(feature = "stack-switching")]
 fn cont_new(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     func: *mut u8,
     param_count: u32,
@@ -1339,6 +1463,7 @@ fn cont_new(
 #[cfg(feature = "stack-switching")]
 unsafe fn asan_start_switch_fiber(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     fake_stack_save: *mut u8,
     source_csi: *mut u8,
@@ -1356,6 +1481,7 @@ unsafe fn asan_start_switch_fiber(
 #[cfg(feature = "stack-switching")]
 unsafe fn asan_finish_switch_fiber(
     _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     fake_stack: *mut u8,
     current_csi: *mut u8,
@@ -1364,12 +1490,21 @@ unsafe fn asan_finish_switch_fiber(
 }
 
 #[cfg(feature = "gc")]
-fn get_instance_id(_store: &mut dyn VMStore, instance: InstanceId) -> u32 {
+fn get_instance_id(
+    _store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    instance: InstanceId,
+) -> u32 {
     instance.as_u32()
 }
 
 #[cfg(feature = "gc")]
-fn throw_ref(store: &mut dyn VMStore, _instance: InstanceId, exnref: u32) -> Result<()> {
+fn throw_ref(
+    store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
+    _instance: InstanceId,
+    exnref: u32,
+) -> Result<()> {
     let exnref = VMGcRef::from_raw_u32(exnref).ok_or_else(|| Trap::NullReference)?;
     Err(store.set_pending_exception(&exnref))
 }
@@ -1378,6 +1513,7 @@ fn throw_ref(store: &mut dyn VMStore, _instance: InstanceId, exnref: u32) -> Res
 /// of a linear memory, before it happens.
 fn memory_watch_store(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: InstanceId,
     memory: u32,
     addr: u64,
@@ -1389,6 +1525,7 @@ fn memory_watch_store(
     let mask = u128::MAX >> (128 - 8 * len.min(16));
     watched_write(
         store,
+        perms,
         instance,
         memory,
         addr,
@@ -1401,16 +1538,18 @@ fn memory_watch_store(
 /// happens, if any of the bytes are watched.
 fn memory_watch_range(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: InstanceId,
     memory: u32,
     addr: u64,
     len: u64,
 ) -> Result<()> {
-    watched_write(store, instance, memory, addr, len, None)
+    watched_write(store, perms, instance, memory, addr, len, None)
 }
 
 fn watched_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: InstanceId,
     memory: u32,
     addr: u64,
@@ -1447,12 +1586,12 @@ fn watched_write(
             len,
             value,
         };
-        if store.rr_stop_at_watchpoint(hit) {
+        if store.rr_stop_at_watchpoint(perms, hit) {
             return Ok(());
         }
-        store.block_on_debug_handler(crate::DebugEvent::Watchpoint(hit))?;
+        store.block_on_debug_handler(perms, crate::DebugEvent::Watchpoint(hit))?;
     }
-    let _ = (bits, value);
+    let _ = (bits, value, perms);
     Ok(())
 }
 
@@ -1460,6 +1599,7 @@ fn watched_write(
 /// linear memory, if any of the bytes are clean (see `WATCH_CLEAN`).
 fn rr_replay_memory_write(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     memory: u32,
     addr: u64,
@@ -1497,6 +1637,7 @@ fn rr_replay_memory_write(
 /// record/replay engines while their store records.
 fn rr_enter(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: InstanceId,
     func: *mut u8,
     values: *mut u8,
@@ -1514,6 +1655,7 @@ fn rr_enter(
 /// Records the return of a call from `rr_enter`.
 fn rr_leave(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     _instance: InstanceId,
     call: u32,
     values: *mut u8,
@@ -1532,21 +1674,25 @@ fn rr_leave(
 /// Asks a replay activation to stop at the debug event that raising the
 /// pending error is, for the trampolines of replaying engines with guest
 /// debugging.
-fn rr_raise_event(store: &mut dyn VMStore, _instance: InstanceId) {
+fn rr_raise_event(store: &mut dyn VMStore, perms: VmDataPermissions, _instance: InstanceId) {
     #[cfg(feature = "debug")]
-    store.rr_stop_at_raise();
-    let _ = store;
+    store.rr_stop_at_raise(perms);
+    let _ = (store, perms);
 }
 
-fn breakpoint(store: &mut dyn VMStore, _instance: InstanceId) -> Result<()> {
-    if store.rr_stop_at_breakpoint() {
+fn breakpoint(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    _instance: InstanceId,
+) -> Result<()> {
+    if store.rr_stop_at_breakpoint(perms) {
         return Ok(());
     }
     #[cfg(feature = "debug")]
     {
-        store.block_on_debug_handler(crate::DebugEvent::Breakpoint)?;
+        store.block_on_debug_handler(perms, crate::DebugEvent::Breakpoint)?;
     }
     // Avoid unused-argument warning in no-debugger builds.
-    let _ = store;
+    let _ = (store, perms);
     Ok(())
 }

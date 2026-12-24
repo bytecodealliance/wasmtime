@@ -104,7 +104,7 @@ impl SharedMemory {
         let mut memory = self.0.memory.write().unwrap();
         // Without a limiter being passed in this shouldn't have an await point,
         // so it should be safe to assert that it's ready.
-        let result = vm::assert_ready(memory.grow(delta_pages, None))?;
+        let result = vm::assert_ready(memory.grow(None, delta_pages, None))?;
         if let Some((_old_size_in_bytes, new_size_in_bytes)) = result {
             // Store the new size to the `VMMemoryDefinition` for JIT-generated
             // code (and runtime functions) to access. No other code can be

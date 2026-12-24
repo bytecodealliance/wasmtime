@@ -5,6 +5,9 @@ mod vm_host_func_context;
 
 pub use self::vm_host_func_context::VMArrayCallHostFuncContext;
 use crate::prelude::*;
+use crate::runtime::vm::libcall_effects::{
+    Checked, CheckedAggregate, CheckedFieldName, VmDataPermissions,
+};
 use crate::runtime::vm::{InterpreterRef, VMGcRef, VmPtr, VmSafe, f32x4, f64x2, i8x16};
 use crate::store::StoreOpaque;
 use crate::vm::stack_switching::{VMContinuationStack, VMStackState};
@@ -365,6 +368,7 @@ macro_rules! define_vm_types {
         $(#[derive($($d:ident),*)])?
         #[repr(C, $tag:ident)]
         #[snake_name = $snake:ident]
+        $(#[checked])?
         $svis:vis enum $Name:ident {
             $(
                 $(#[doc = $vdoc:literal])*
@@ -415,6 +419,124 @@ macro_rules! define_vm_types {
                     $Name $snake $tag
                     [ $( { $vsnake $Variant [ $( $fname : $fty , )* ] } )* ]
                 );
+            }
+            $($rest)*
+        );
+    };
+
+    // A `#[checked]` struct: wrap each field so that its accesses are checked
+    // against the current libcall's declared effects, and define the marker
+    // types naming its fields. See `libcall_effects`.
+    (@munch { $($defs:tt)* } { $($tests:tt)* }
+        $(#[doc = $sdoc:literal])*
+        $(#[cfg($($scfg:tt)*)])?
+        $(#[derive($($d:ident),*)])?
+        #[repr($($repr:tt)*)]
+        #[snake_name = $snake:ident]
+        #[checked]
+        $svis:vis struct $Name:ident { $($body:tt)* }
+        $($rest:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields
+            [ { $($defs)* } { $($tests)* } $($rest)* ]
+            [
+                $(#[doc = $sdoc])*
+                $(#[cfg($($scfg)*)])?
+                $(#[derive($($d),*)])?
+                #[repr($($repr)*)]
+            ]
+            [ $(#[cfg($($scfg)*)])? ]
+            $svis $Name $snake
+            [] [] []
+            $($body)*
+        );
+    };
+
+    // Peel the fields off a `#[checked]` struct one at a time, accumulating the
+    // wrapped field definitions, the names of the fields that get a
+    // `CheckedFieldName` marker, and the names of all fields for the layout
+    // test.
+    (@checked_fields $k:tt $attrs:tt $cfg:tt $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+        $(#[doc = $fdoc:literal])*
+        #[aggregate]
+        $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields $k $attrs $cfg $svis $Name $snake
+            [
+                $($fields)*
+                $(#[doc = $fdoc])*
+                $fvis $fname: CheckedAggregate<$fty>,
+            ]
+            [ $($markers)* ]
+            [ $($names)* $fname ]
+            $($body)*
+        );
+    };
+    (@checked_fields $k:tt $attrs:tt $cfg:tt $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+        $(#[doc = $fdoc:literal])*
+        $(#[indexed])?
+        $(#[readonly])?
+        $(#[can_move])?
+        $fvis:vis $fname:ident : $fty:ty ,
+        $($body:tt)*
+    ) => {
+        define_vm_types!(
+            @checked_fields $k $attrs $cfg $svis $Name $snake
+            [
+                $($fields)*
+                $(#[doc = $fdoc])*
+                $fvis $fname: Checked<$fty, $snake::$fname>,
+            ]
+            [ $($markers)* $fname ]
+            [ $($names)* $fname ]
+            $($body)*
+        );
+    };
+    (@checked_fields
+        [ { $($defs:tt)* } { $($tests:tt)* } $($rest:tt)* ]
+        [ $($attrs:tt)* ]
+        [ $($cfg:tt)* ]
+        $svis:vis $Name:ident $snake:ident
+        [ $($fields:tt)* ] [ $($markers:ident)* ] [ $($names:ident)* ]
+    ) => {
+        define_vm_types!(
+            @munch
+            {
+                $($defs)*
+
+                $($attrs)*
+                $svis struct $Name {
+                    $($fields)*
+                }
+
+                #[doc = concat!("Names for the fields of `", stringify!($Name), "`.")]
+                $($cfg)*
+                pub mod $snake {
+                    $(
+                        #[doc = concat!(
+                            "Names `", stringify!($Name), "::", stringify!($markers), "`."
+                        )]
+                        #[allow(non_camel_case_types, reason = "named after the field")]
+                        pub struct $markers;
+
+                        impl super::CheckedFieldName for $markers {
+                            const FIELD: wasmtime_environ::VmField =
+                                wasmtime_environ::VmField::$Name(
+                                    wasmtime_environ::vm_field::$Name::$markers,
+                                );
+                        }
+                    )*
+                }
+            }
+            {
+                $($tests)*
+
+                define_vm_types!(@test [ $($cfg)* ] $Name $snake [ $($names)* ]);
             }
             $($rest)*
         );
@@ -995,14 +1117,10 @@ impl VMStoreContext {
     /// This function requires that the `last_wasm_exit_trampoline_fp`
     /// field either points to an active trampoline frame or is a null
     /// pointer.
-    pub(crate) unsafe fn last_wasm_exit_fp(&self) -> usize {
-        // SAFETY: the unsafe cell is safe to load (no other threads
-        // will be writing our store when we have control), and the
-        // helper function's safety condition is the same as ours.
-        unsafe {
-            let trampoline_fp = *self.last_wasm_exit_trampoline_fp.get();
-            Self::wasm_exit_fp_from_trampoline_fp(trampoline_fp)
-        }
+    pub(crate) unsafe fn last_wasm_exit_fp(&self, perms: VmDataPermissions) -> usize {
+        let trampoline_fp = self.last_wasm_exit_trampoline_fp.get(perms);
+        // SAFETY: the helper function's safety condition is the same as ours.
+        unsafe { Self::wasm_exit_fp_from_trampoline_fp(trampoline_fp) }
     }
 
     /// From any saved trampoline FP, get the FP of the last Wasm
@@ -1031,11 +1149,6 @@ impl VMStoreContext {
             0
         }
     }
-
-    #[cfg(feature = "component-model-async")]
-    pub(crate) fn component_context_mut(&mut self) -> &mut [u32; NUM_COMPONENT_CONTEXT_SLOTS] {
-        self.component_context.get_mut()
-    }
 }
 
 // The `VMStoreContext` type is a pod-type with no destructor, and we don't
@@ -1048,31 +1161,35 @@ unsafe impl Sync for VMStoreContext {}
 // SAFETY: the above structure is repr(C) and only contains `VmSafe` fields.
 unsafe impl VmSafe for VMStoreContext {}
 
-impl Default for VMStoreContext {
-    fn default() -> VMStoreContext {
+impl VMStoreContext {
+    /// Create a store's `VMStoreContext`.
+    pub fn new(perms: VmDataPermissions) -> VMStoreContext {
         VMStoreContext {
-            fuel_consumed: UnsafeCell::new(0),
-            epoch_deadline: UnsafeCell::new(0),
-            stack_limit: UnsafeCell::new(usize::MAX),
-            gc_heap: UnsafeCell::new(VMMemoryDefinition {
-                base: NonNull::dangling().into(),
-                current_length: AtomicUsize::new(0),
-            }),
-            last_wasm_exit_trampoline_fp: UnsafeCell::new(0),
-            last_wasm_exit_pc: UnsafeCell::new(0),
-            last_wasm_entry_fp: UnsafeCell::new(0),
-            last_wasm_entry_sp: UnsafeCell::new(0),
-            last_wasm_entry_trap_handler: UnsafeCell::new(0),
-            stack_chain: UnsafeCell::new(None),
-            async_guard_range: ptr::null_mut()..ptr::null_mut(),
-            store_data: VmPtr::dangling(),
-            component_context: UnsafeCell::new([0; NUM_COMPONENT_CONTEXT_SLOTS]),
-            current_thread: UnsafeCell::new(VMLazyThread::none()),
-            lazy_lenders: VmPtr::dangling(),
-            lazy_lenders_len: UnsafeCell::new(0),
-            replay_control: None,
-            activation_count: UnsafeCell::new(0),
-            recording: 0,
+            fuel_consumed: Checked::new(perms, 0),
+            epoch_deadline: Checked::new(perms, 0),
+            stack_limit: Checked::new(perms, usize::MAX),
+            gc_heap: CheckedAggregate::new(
+                perms,
+                UnsafeCell::new(VMMemoryDefinition {
+                    base: NonNull::dangling().into(),
+                    current_length: AtomicUsize::new(0),
+                }),
+            ),
+            last_wasm_exit_trampoline_fp: Checked::new(perms, 0),
+            last_wasm_exit_pc: Checked::new(perms, 0),
+            last_wasm_entry_fp: Checked::new(perms, 0),
+            last_wasm_entry_sp: Checked::new(perms, 0),
+            last_wasm_entry_trap_handler: Checked::new(perms, 0),
+            stack_chain: Checked::new(perms, None),
+            async_guard_range: CheckedAggregate::new(perms, ptr::null_mut()..ptr::null_mut()),
+            store_data: Checked::new(perms, VmPtr::dangling()),
+            component_context: Checked::new(perms, [0; NUM_COMPONENT_CONTEXT_SLOTS]),
+            current_thread: Checked::new(perms, VMLazyThread::none()),
+            lazy_lenders: Checked::new(perms, VmPtr::dangling()),
+            lazy_lenders_len: Checked::new(perms, 0),
+            replay_control: Checked::new(perms, None),
+            activation_count: Checked::new(perms, 0),
+            recording: Checked::new(perms, 0),
         }
     }
 }

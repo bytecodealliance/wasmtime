@@ -1,10 +1,10 @@
 use crate::prelude::*;
 use crate::runtime::component::{HostResourceData, Instance};
 use crate::runtime::vm;
-use crate::runtime::vm::VMResourceIndex;
 use crate::runtime::vm::component::{
     CallContext, ComponentInstance, HandleCounter, HandleTable, OwnedComponentInstance,
 };
+use crate::runtime::vm::{VMResourceIndex, VmDataPermissions};
 use crate::store::{StoreData, StoreId, StoreOpaque};
 use crate::vm::VMScope;
 use crate::vm::component::ScopeKind;
@@ -107,7 +107,7 @@ impl ComponentStoreData {
             instances: Default::default(),
             has_components: false,
             num_component_instances: 0,
-            component_host_table: Default::default(),
+            component_host_table: HandleTable::new_unpublished(),
             handle_counter: HandleCounter::new(DEFAULT_MAX_COMPONENT_HANDLES),
             host_resource_data: Default::default(),
             task_state: if engine.tunables().concurrency_support {
@@ -138,6 +138,7 @@ impl ComponentStoreData {
     /// them.
     fn resource_tables(
         &mut self,
+        perms: VmDataPermissions,
         store_id: StoreId,
         instance: Option<Instance>,
         current_scope: Option<vm::component::CurrentScope>,
@@ -153,6 +154,7 @@ impl ComponentStoreData {
         });
         (
             vm::component::ResourceTables {
+                perms,
                 host_table: &mut self.component_host_table,
                 handle_counter: &mut self.handle_counter,
                 task_state: &mut self.task_state,
@@ -172,19 +174,20 @@ impl ComponentStoreData {
     /// use, since JIT code reads the buffer through the published pointer.
     pub(crate) unsafe fn publish_lazy_lenders(
         &mut self,
+        perms: VmDataPermissions,
         vm_store_context: &mut vm::VMStoreContext,
     ) {
         let lazy_lenders = core::ptr::NonNull::from(&mut *self.lazy_lenders);
         // SAFETY: the buffer is boxed, so it stays put as long as `self` does,
         // which the caller guarantees.
-        unsafe { vm_store_context.set_lazy_lenders(lazy_lenders) }
+        unsafe { vm_store_context.set_lazy_lenders(perms, lazy_lenders) }
     }
 
     /// Hook used just before a `Store` is dropped to dispose of anything
     /// necessary.
     ///
     /// Used at this time to deallocate fibers related to concurrency support.
-    pub fn run_manual_drop_routines<T>(store: StoreContextMut<T>) {
+    pub fn run_manual_drop_routines<T>(store: StoreContextMut<T>, perms: VmDataPermissions) {
         // We need to drop the fibers of each component instance before
         // attempting to drop the instances themselves since the fibers may need
         // to be resumed and allowed to exit cleanly before we yank the state
@@ -195,11 +198,11 @@ impl ComponentStoreData {
         // be called from with in the context of a `tls::set` closure.
         #[cfg(feature = "component-model-async")]
         if store.0.component_data().task_state.is_concurrent() {
-            ComponentStoreData::drop_fibers_and_futures(store.0);
+            ComponentStoreData::drop_fibers_and_futures(store.0, perms);
             store.0.clean_up_task_groups();
         }
         #[cfg(not(feature = "component-model-async"))]
-        let _ = store;
+        let _ = (store, perms);
     }
 
     pub fn next_component_instance_id(&self) -> ComponentInstanceId {
@@ -207,7 +210,7 @@ impl ComponentStoreData {
     }
 
     #[cfg(feature = "component-model-async")]
-    pub(crate) fn drop_fibers_and_futures(store: &mut dyn VMStore) {
+    pub(crate) fn drop_fibers_and_futures(store: &mut dyn VMStore, perms: VmDataPermissions) {
         // The store is being torn down, so don't allow anything run below,
         // such as `Drop` impls using an `Accessor`, to enter guest code.
         store.set_trapped();
@@ -219,21 +222,21 @@ impl ComponentStoreData {
             .take_fibers_and_futures(&mut fibers, &mut futures);
 
         for mut fiber in fibers {
-            fiber.dispose(store);
+            fiber.dispose(store, perms);
         }
 
         crate::component::concurrent::tls::set(store, move || drop(futures));
     }
 
     #[cfg(feature = "component-model-async")]
-    pub(crate) fn assert_instance_states_empty(&mut self) {
+    pub(crate) fn assert_instance_states_empty(&mut self, perms: VmDataPermissions) {
         for (_, instance) in self.instances.iter_mut() {
             let Some(instance) = instance.as_mut() else {
                 continue;
             };
 
             assert!(instance.get_mut().instance_states().0.iter_mut().all(
-                |(_, state): (_, &mut InstanceState)| state.handle_table().is_empty()
+                |(_, state): (_, &mut InstanceState)| state.handle_table().is_empty(perms)
                     && state.concurrent_state().pending_is_empty()
             ));
         }
@@ -448,21 +451,26 @@ impl StoreOpaque {
     #[cfg(feature = "component-model-async")]
     pub(crate) fn concurrent_state_mut_already_forced_current_thread(
         &mut self,
+        perms: VmDataPermissions,
     ) -> &mut ConcurrentState {
         debug_assert!(self.concurrency_support());
         debug_assert!(
             !self
-                .vm_store_context_mut()
-                .current_thread_mut()
+                .vm_store_context()
+                .current_thread
+                .get(perms)
                 .is_deferred()
         );
         self.concurrent_state_mut_without_forcing_current_thread()
     }
 
     #[cfg(feature = "component-model-async")]
-    pub(crate) fn concurrent_state_mut(&mut self) -> Result<&mut ConcurrentState> {
+    pub(crate) fn concurrent_state_mut(
+        &mut self,
+        perms: VmDataPermissions,
+    ) -> Result<&mut ConcurrentState> {
         debug_assert!(self.concurrency_support());
-        self.current_thread()?;
+        self.current_thread(perms)?;
         Ok(self.component_data_mut().task_state.concurrent_state_mut())
     }
 
@@ -501,25 +509,27 @@ impl StoreOpaque {
 
     pub(crate) fn component_resource_tables(
         &mut self,
+        perms: VmDataPermissions,
         instance: Option<Instance>,
     ) -> Result<vm::component::ResourceTables<'_>> {
         Ok(self
-            .component_resource_tables_and_host_resource_data(instance)?
+            .component_resource_tables_and_host_resource_data(perms, instance)?
             .0)
     }
 
     pub(crate) fn component_resource_tables_and_host_resource_data(
         &mut self,
+        perms: VmDataPermissions,
         instance: Option<Instance>,
     ) -> Result<(
         vm::component::ResourceTables<'_>,
         &mut crate::component::HostResourceData,
     )> {
-        let current_scope = self.current_scope()?;
+        let current_scope = self.current_scope(perms)?;
         let store_id = self.id();
         let (tables, host_resource_data, _) =
             self.component_data_mut()
-                .resource_tables(store_id, instance, current_scope);
+                .resource_tables(perms, store_id, instance, current_scope);
         Ok((tables, host_resource_data))
     }
 
@@ -530,14 +540,16 @@ impl StoreOpaque {
     /// See `ResourceTables::resource_lift_borrow_lazy`.
     pub(crate) fn resource_lift_borrow_maybe_lazy(
         &mut self,
+        perms: VmDataPermissions,
         instance: Instance,
         index: vm::component::TypedResourceIndex,
     ) -> Result<u32> {
         // NB: this check must happen before anything calls `current_scope()`,
         // which is itself the call that forces the thread.
         if self
-            .vm_store_context_mut()
-            .current_thread_mut()
+            .vm_store_context()
+            .current_thread
+            .get(perms)
             .is_deferred()
         {
             let store_id = self.id();
@@ -545,7 +557,7 @@ impl StoreOpaque {
             let (mut tables, _, lazy_lenders) =
                 store_data
                     .components
-                    .resource_tables(store_id, Some(instance), None);
+                    .resource_tables(perms, store_id, Some(instance), None);
             match tables.resource_lift_borrow_lazy(index, lazy_lenders, vm_store_context)? {
                 Some(rep) => return Ok(rep),
                 None => {
@@ -556,7 +568,7 @@ impl StoreOpaque {
 
         // The path for forcing the `VMDeferredThread`, or using an
         // already-forced one.
-        self.component_resource_tables(Some(instance))?
+        self.component_resource_tables(perms, Some(instance))?
             .resource_lift_borrow(index)
     }
 
@@ -572,16 +584,17 @@ impl StoreOpaque {
     )]
     pub(crate) fn promote_lazy_lends(
         &mut self,
+        perms: VmDataPermissions,
         instance: Instance,
         scope: vm::VMScope,
         start: usize,
         end: usize,
     ) -> Result<()> {
-        debug_assert!(start <= end && end <= *self.vm_store_context_mut().lazy_lenders_len_mut());
+        debug_assert!(start <= end && end <= self.vm_store_context().lazy_lenders_len.get(perms));
         let store_id = self.id();
         let (mut tables, _, lazy_lenders) =
             self.component_data_mut()
-                .resource_tables(store_id, Some(instance), None);
+                .resource_tables(perms, store_id, Some(instance), None);
         tables.promote_lazy_lends(scope, &lazy_lenders[start..end])
     }
 

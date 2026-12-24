@@ -728,7 +728,7 @@ pub fn translate_operator(
             let ty = environ.module.functions[function_index]
                 .signature
                 .unwrap_module_type_index();
-            let sig_ref = environ.get_or_create_interned_sig_ref(builder.func, ty);
+            let sig_ref = environ.call_sig_ref(builder.func, function_index, ty);
             let num_args = environ.num_params_for_func(function_index);
 
             // Bitcast any vector arguments to their default type, I8X16, before calling.

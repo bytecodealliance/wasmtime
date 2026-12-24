@@ -10,6 +10,7 @@ use crate::instance::OwnedImports;
 use crate::linker::DefinitionType;
 use crate::prelude::*;
 use crate::runtime::vm::VMTypedResource;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::component::{ComponentInstance, TypedResourceIndex};
 use crate::runtime::vm::{self, CallKind, VMFuncRef, VMStore};
 use crate::store::{AsStoreOpaque, Asyncness, StoreOpaque};
@@ -378,12 +379,12 @@ impl Instance {
     pub(crate) fn resource_new32(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         ty: TypeResourceTableIndex,
         rep: u32,
     ) -> Result<u32> {
-        store
-            .component_resource_tables(Some(self))?
-            .resource_new(VMTypedResource::component(ty, rep))
+        let mut tables = store.component_resource_tables(perms, Some(self))?;
+        tables.resource_new(VMTypedResource::component(tables.perms, ty, rep))
     }
 
     /// Implementation of the `resource.rep` intrinsic for `i32`
@@ -391,11 +392,12 @@ impl Instance {
     pub(crate) fn resource_rep32(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         ty: TypeResourceTableIndex,
         index: u32,
     ) -> Result<u32> {
         store
-            .component_resource_tables(Some(self))?
+            .component_resource_tables(perms, Some(self))?
             .resource_rep(TypedResourceIndex::Component { ty, index })
     }
 
@@ -405,11 +407,12 @@ impl Instance {
     pub(crate) fn resource_drop(
         self,
         store: &mut dyn VMStore,
+        perms: VmDataPermissions,
         ty: TypeResourceTableIndex,
         index: u32,
     ) -> Result<()> {
         let Some(rep) = store
-            .component_resource_tables(Some(self))?
+            .component_resource_tables(perms, Some(self))?
             .resource_drop(TypedResourceIndex::Component { ty, index })?
         else {
             return Ok(());
@@ -439,24 +442,26 @@ impl Instance {
 
         // SAFETY: the destructors of an instance belong to its store, and
         // have been type-checked to take one `i32` and return nothing.
-        unsafe { store.call_resource_destructor(dtor, rep, owner) }
+        unsafe { store.call_resource_destructor(perms, dtor, rep, owner) }
     }
 
     pub(crate) fn resource_transfer_own(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         index: u32,
         src: TypeResourceTableIndex,
         dst: TypeResourceTableIndex,
     ) -> Result<u32> {
-        let mut tables = store.component_resource_tables(Some(self))?;
+        let mut tables = store.component_resource_tables(perms, Some(self))?;
         let rep = tables.resource_lift_own(TypedResourceIndex::Component { ty: src, index })?;
-        tables.resource_lower_own(VMTypedResource::component(dst, rep))
+        tables.resource_lower_own(VMTypedResource::component(tables.perms, dst, rep))
     }
 
     pub(crate) fn resource_transfer_borrow(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         index: u32,
         src: TypeResourceTableIndex,
         dst: TypeResourceTableIndex,
@@ -468,9 +473,9 @@ impl Instance {
         // No lazy-lend path here: the `resource_lower_borrow` below needs a
         // materialized scope for its `borrow_count`, so the thread has to be
         // forced anyway.
-        let mut tables = store.component_resource_tables(Some(self))?;
+        let mut tables = store.component_resource_tables(perms, Some(self))?;
         let rep = tables.resource_lift_borrow(TypedResourceIndex::Component { ty: src, index })?;
-        tables.resource_lower_borrow(VMTypedResource::component(dst, rep))
+        tables.resource_lower_borrow(VMTypedResource::component(tables.perms, dst, rep))
     }
 
     /// Variant of `resource_transfer_borrow` for when the destination instance
@@ -478,11 +483,15 @@ impl Instance {
     pub(crate) fn resource_transfer_borrow_to_owner(
         self,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         index: u32,
         src: TypeResourceTableIndex,
     ) -> Result<u32> {
-        store
-            .resource_lift_borrow_maybe_lazy(self, TypedResourceIndex::Component { ty: src, index })
+        store.resource_lift_borrow_maybe_lazy(
+            perms,
+            self,
+            TypedResourceIndex::Component { ty: src, index },
+        )
     }
 
     pub(crate) fn lookup_vmdef(&self, store: &mut StoreOpaque, def: &CoreDef) -> vm::Export {
@@ -725,6 +734,7 @@ impl<'a> Instantiator<'a> {
     fn new(
         component: &'a Component,
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         imports: &'a Arc<PrimaryMap<RuntimeImportIndex, RuntimeImport>>,
     ) -> Result<Instantiator<'a>> {
         let env_component = component.env_component();
@@ -739,6 +749,7 @@ impl<'a> Instantiator<'a> {
             try_new::<Arc<_>>(imported_resources)?,
             imports,
             store.traitobj(),
+            perms,
         )?;
         let id = store.store_data_mut().push_component_instance(instance)?;
 
@@ -753,6 +764,7 @@ impl<'a> Instantiator<'a> {
     async fn run<T>(
         &mut self,
         store: &mut StoreContextMut<'_, T>,
+        perms: VmDataPermissions,
         asyncness: Asyncness,
     ) -> Result<()> {
         let env_component = self.component.env_component();
@@ -770,7 +782,7 @@ impl<'a> Instantiator<'a> {
             let i = self.instance_resource_types_mut(store.0).push(ty)?;
             assert_eq!(i, idx);
             self.instance_mut(store.0)
-                .set_resource_destructor(idx, Some(func_ref));
+                .set_resource_destructor(perms, idx, Some(func_ref));
         }
 
         // Next configure all `VMFuncRef`s for trampolines that this component
@@ -785,6 +797,7 @@ impl<'a> Instantiator<'a> {
             };
 
             self.instance_mut(store.0).set_trampoline(
+                perms,
                 idx,
                 ptrs.wasm_call,
                 ptrs.array_call,
@@ -810,6 +823,7 @@ impl<'a> Instantiator<'a> {
                 .shared_type(module_ty)
                 .expect("should have a shared type");
             self.instance_mut(store.0).set_intrinsic(
+                perms,
                 intrinsic,
                 ptrs.wasm_call,
                 ptrs.array_call,
@@ -863,10 +877,11 @@ impl<'a> Instantiator<'a> {
                     // required per `asyncness`.
 
                     let (mut instance, needs_startup) = {
-                        let (mut limiter, store) = store.0.resource_limiter_and_store_opaque();
+                        let (mut limiter, store) = store.0.resource_limiter_and_store_opaque(perms);
                         unsafe {
                             crate::Instance::new_raw(
                                 store,
+                                perms,
                                 limiter.as_mut(),
                                 module,
                                 imports.as_ref(),
@@ -877,7 +892,7 @@ impl<'a> Instantiator<'a> {
 
                     if needs_startup {
                         if asyncness == Asyncness::No {
-                            start_raw(store, instance, callee)?;
+                            start_raw(store, perms, instance, callee)?;
                         } else {
                             #[cfg(feature = "async")]
                             {
@@ -889,10 +904,13 @@ impl<'a> Instantiator<'a> {
                                         // event loop in case it calls async
                                         // functions or intrinsics, creates and
                                         // resumes threads, etc.
-                                        instance = store.start_instance(instance, callee).await?;
+                                        instance =
+                                            store.start_instance(perms, instance, callee).await?;
                                     } else {
                                         store
-                                            .on_fiber(|store| start_raw(store, instance, callee))
+                                            .on_fiber(perms, |store| {
+                                                start_raw(store, perms, instance, callee)
+                                            })
                                             .await??;
                                     }
                                 }
@@ -900,7 +918,9 @@ impl<'a> Instantiator<'a> {
                                 {
                                     _ = &mut instance;
                                     store
-                                        .on_fiber(|store| start_raw(store, instance, callee))
+                                        .on_fiber(perms, |store| {
+                                            start_raw(store, perms, instance, callee)
+                                        })
                                         .await??;
                                 }
                             }
@@ -921,32 +941,37 @@ impl<'a> Instantiator<'a> {
                         _ => unreachable!(),
                     };
                     self.instance_mut(store.0)
-                        .set_lowering(*index, func.lowering());
+                        .set_lowering(perms, *index, func.lowering());
                 }
 
-                GlobalInitializer::ExtractTable(table) => self.extract_table(store.0, table),
+                GlobalInitializer::ExtractTable(table) => self.extract_table(store.0, perms, table),
 
-                GlobalInitializer::ExtractMemory(mem) => self.extract_memory(store.0, mem),
+                GlobalInitializer::ExtractMemory(mem) => self.extract_memory(store.0, perms, mem),
 
                 GlobalInitializer::ExtractRealloc(realloc) => {
-                    self.extract_realloc(store.0, realloc)
+                    self.extract_realloc(store.0, perms, realloc)
                 }
 
                 GlobalInitializer::ExtractCallback(callback) => {
-                    self.extract_callback(store.0, callback)
+                    self.extract_callback(store.0, perms, callback)
                 }
 
                 GlobalInitializer::ExtractPostReturn(post_return) => {
-                    self.extract_post_return(store.0, post_return)
+                    self.extract_post_return(store.0, perms, post_return)
                 }
 
-                GlobalInitializer::Resource(r) => self.resource(store.0, r)?,
+                GlobalInitializer::Resource(r) => self.resource(store.0, perms, r)?,
             }
         }
         Ok(())
     }
 
-    fn resource(&mut self, store: &mut StoreOpaque, resource: &Resource) -> Result<()> {
+    fn resource(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        resource: &Resource,
+    ) -> Result<()> {
         let dtor = resource
             .dtor
             .as_ref()
@@ -962,60 +987,86 @@ impl<'a> Instantiator<'a> {
         let instance = self.instance(store);
         let ty = ResourceType::guest(store.id(), instance, resource.index);
         self.instance_mut(store)
-            .set_resource_destructor(index, dtor);
+            .set_resource_destructor(perms, index, dtor);
         let i = self.instance_resource_types_mut(store).push(ty)?;
         debug_assert_eq!(i, index);
         Ok(())
     }
 
-    fn extract_memory(&mut self, store: &mut StoreOpaque, memory: &ExtractMemory) {
+    fn extract_memory(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        memory: &ExtractMemory,
+    ) {
         let (import, handle) = match lookup_vmexport(store, self.id, &memory.export) {
             crate::runtime::vm::Export::Memory(memory) => (memory.vmimport(store), Some(memory)),
             crate::runtime::vm::Export::SharedMemory(_, import) => (import, None),
             _ => unreachable!(),
         };
         self.instance_mut(store).set_runtime_memory(
+            perms,
             memory.index,
             import.from.as_non_null(),
             handle,
         );
     }
 
-    fn extract_realloc(&mut self, store: &mut StoreOpaque, realloc: &ExtractRealloc) {
+    fn extract_realloc(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        realloc: &ExtractRealloc,
+    ) {
         let func_ref = match lookup_vmdef(store, self.id, &realloc.def) {
             crate::runtime::vm::Export::Function(f) => f.vm_func_ref(store),
             _ => unreachable!(),
         };
         self.instance_mut(store)
-            .set_runtime_realloc(realloc.index, func_ref);
+            .set_runtime_realloc(perms, realloc.index, func_ref);
     }
 
-    fn extract_callback(&mut self, store: &mut StoreOpaque, callback: &ExtractCallback) {
+    fn extract_callback(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        callback: &ExtractCallback,
+    ) {
         let func_ref = match lookup_vmdef(store, self.id, &callback.def) {
             crate::runtime::vm::Export::Function(f) => f.vm_func_ref(store),
             _ => unreachable!(),
         };
         self.instance_mut(store)
-            .set_runtime_callback(callback.index, func_ref);
+            .set_runtime_callback(perms, callback.index, func_ref);
     }
 
-    fn extract_post_return(&mut self, store: &mut StoreOpaque, post_return: &ExtractPostReturn) {
+    fn extract_post_return(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        post_return: &ExtractPostReturn,
+    ) {
         let func_ref = match lookup_vmdef(store, self.id, &post_return.def) {
             crate::runtime::vm::Export::Function(f) => f.vm_func_ref(store),
             _ => unreachable!(),
         };
         self.instance_mut(store)
-            .set_runtime_post_return(post_return.index, func_ref);
+            .set_runtime_post_return(perms, post_return.index, func_ref);
     }
 
-    fn extract_table(&mut self, store: &mut StoreOpaque, table: &ExtractTable) {
+    fn extract_table(
+        &mut self,
+        store: &mut StoreOpaque,
+        perms: VmDataPermissions,
+        table: &ExtractTable,
+    ) {
         let export = match lookup_vmexport(store, self.id, &table.export) {
             crate::runtime::vm::Export::Table(t) => t,
             _ => unreachable!(),
         };
         let import = export.vmimport(store);
         self.instance_mut(store)
-            .set_runtime_table(table.index, import);
+            .set_runtime_table(perms, table.index, import);
     }
 
     fn build_imports<'b>(
@@ -1120,15 +1171,16 @@ impl<'a> Instantiator<'a> {
 /// call into that component instance.
 pub(crate) fn start_raw<T>(
     store: &mut StoreContextMut<'_, T>,
+    perms: VmDataPermissions,
     instance: crate::Instance,
     callee: Option<RuntimeInstance>,
 ) -> Result<()> {
     if let Some(callee) = callee {
-        store.0.enter_guest_sync_call(false, callee)?;
+        store.0.enter_guest_sync_call(perms, false, callee)?;
     }
-    instance.start_raw(store, CallKind::Component)?;
+    instance.start_raw(store, perms, CallKind::Component)?;
     if callee.is_some() {
-        store.0.exit_guest_sync_call()?;
+        store.0.exit_guest_sync_call(perms)?;
     }
     Ok(())
 }
@@ -1222,7 +1274,15 @@ impl<T: 'static> InstancePre<T> {
     /// details on Wasmtime's out-of-memory handling.
     //
     // TODO: needs more docs
-    pub fn instantiate(&self, mut store: impl AsContextMut<Data = T>) -> Result<Instance> {
+    pub fn instantiate(&self, store: impl AsContextMut<Data = T>) -> Result<Instance> {
+        self.instantiate_(store, VmDataPermissions::ALL)
+    }
+
+    pub(crate) fn instantiate_(
+        &self,
+        mut store: impl AsContextMut<Data = T>,
+        perms: VmDataPermissions,
+    ) -> Result<Instance> {
         let store = store.as_context_mut();
 
         // If this instance requires an async host, set that flag in the store,
@@ -1231,7 +1291,7 @@ impl<T: 'static> InstancePre<T> {
         store.0.set_async_required(self.asyncness);
         store.0.validate_sync_call()?;
 
-        vm::assert_ready(self._instantiate(store, Asyncness::No))
+        vm::assert_ready(self._instantiate(store, perms, Asyncness::No))
     }
     /// Performs the instantiation process into the store specified.
     ///
@@ -1246,12 +1306,22 @@ impl<T: 'static> InstancePre<T> {
     // TODO: needs more docs
     #[cfg(feature = "async")]
     pub async fn instantiate_async(&self, store: impl AsContextMut<Data = T>) -> Result<Instance> {
-        self._instantiate(store, Asyncness::Yes).await
+        self.instantiate_async_(store, VmDataPermissions::ALL).await
+    }
+
+    #[cfg(feature = "async")]
+    pub(crate) async fn instantiate_async_(
+        &self,
+        store: impl AsContextMut<Data = T>,
+        perms: VmDataPermissions,
+    ) -> Result<Instance> {
+        self._instantiate(store, perms, Asyncness::Yes).await
     }
 
     async fn _instantiate(
         &self,
         mut store: impl AsContextMut<Data = T>,
+        perms: VmDataPermissions,
         asyncness: Asyncness,
     ) -> Result<Instance> {
         let store = store.as_context_mut();
@@ -1269,8 +1339,10 @@ impl<T: 'static> InstancePre<T> {
         };
 
         let mut instantiator =
-            Instantiator::new(&self.component, decrement.store.0, &self.imports)?;
-        instantiator.run(&mut decrement.store, asyncness).await?;
+            Instantiator::new(&self.component, decrement.store.0, perms, &self.imports)?;
+        instantiator
+            .run(&mut decrement.store, perms, asyncness)
+            .await?;
 
         let instance = Instance::from_wasmtime(decrement.store.0, instantiator.id);
         decrement.store.0.push_component_instance(instance);

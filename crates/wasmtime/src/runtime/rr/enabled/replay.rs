@@ -5,6 +5,7 @@
 //! beneath a host function. Activations may complete in any order.
 
 use super::*;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{AsContext, Extern, Instance, Module, StoreContext, Val};
 use alloc::collections::BTreeMap;
 use core::sync::atomic::AtomicBool;
@@ -161,7 +162,7 @@ impl Replay {
     pub fn new(engine: &Engine, trace: impl Into<Arc<Trace>>) -> Result<Self> {
         ensure!(engine.is_replaying(), "replay requires RrConfig::Replaying");
         let trampolines = Trampolines::new(engine)?;
-        let mut store = Store::try_new(engine, ())?;
+        let mut store = Store::try_new_(VmDataPermissions::ALL, engine, ())?;
         store.as_context_mut().0.rr.session = Some(try_new::<Box<_>>(Session {
             objects: Objects::default(),
             mode: Mode::Replaying(Replaying {
@@ -179,7 +180,10 @@ impl Replay {
         // `Store::epoch_deadline_async_yield_and_update(1)`.
         #[cfg(target_has_atomic = "64")]
         if engine.tunables().epoch_interruption {
-            store.as_context_mut().0.set_epoch_deadline(1);
+            store
+                .as_context_mut()
+                .0
+                .set_epoch_deadline(VmDataPermissions::ALL, 1);
         }
         Ok(Replay {
             store,
@@ -315,7 +319,7 @@ impl Replay {
                     return Poll::Ready(Ok(ReplayStop::Finished));
                 }
                 let offset = self.replaying().offset;
-                if let Err(e) = self.step() {
+                if let Err(e) = self.step(VmDataPermissions::ALL) {
                     let e = e.context(AtRecord(offset));
                     return Poll::Ready(Err(e));
                 }
@@ -423,7 +427,7 @@ impl Replay {
     }
 
     /// Replays one record.
-    fn step(&mut self) -> Result<()> {
+    fn step(&mut self, perms: VmDataPermissions) -> Result<()> {
         ensure!(!self.failed, "replay cannot continue after it failed");
         self.failed = true;
         if let Some(paused) = self.paused.take() {
@@ -432,7 +436,7 @@ impl Replay {
                 .iter()
                 .position(|a| a.call == paused)
                 .ok_or_else(|| format_err!("unknown activation"))?;
-            self.resume(index, None)?;
+            self.resume(perms, index, None)?;
             self.failed = false;
             return Ok(());
         }
@@ -442,7 +446,7 @@ impl Replay {
         let mut reader = Reader::at(&trace.bytes, self.replaying().offset);
         let (tag, mut body) = reader.record()?;
         self.replaying().offset = reader.position();
-        self.replay_record(tag, &mut body)?;
+        self.replay_record(perms, tag, &mut body)?;
         if tag == Tag::End {
             reader.end()?;
         }
@@ -458,7 +462,12 @@ impl Replay {
         }
     }
 
-    fn replay_record(&mut self, tag: Tag, body: &mut Reader<'_>) -> Result<()> {
+    fn replay_record(
+        &mut self,
+        perms: VmDataPermissions,
+        tag: Tag,
+        body: &mut Reader<'_>,
+    ) -> Result<()> {
         ensure!(
             self.pending_startup.is_none()
                 || matches!(tag, Tag::EnterWasm | Tag::MemoryWrite | Tag::GlobalWrite),
@@ -470,25 +479,25 @@ impl Replay {
             self.require_idle()?;
         }
         match tag {
-            Tag::EnterWasm => self.enter_wasm(body),
+            Tag::EnterWasm => self.enter_wasm(perms, body),
             Tag::EnterHost => self.enter_host(body),
-            Tag::LeaveHost => self.leave_host(body),
-            Tag::LeaveWasm => self.leave_wasm(body),
+            Tag::LeaveHost => self.leave_host(perms, body),
+            Tag::LeaveWasm => self.leave_wasm(perms, body),
             Tag::Host => self.init().host(body),
             Tag::Module => self.module(body),
             Tag::Global => self.init().global(body),
-            Tag::Memory => self.init().memory(body),
-            Tag::Table => self.init().table(body),
+            Tag::Memory => self.init().memory(perms, body),
+            Tag::Table => self.init().table(perms, body),
             Tag::Instance => {
                 // Allocating the instance may collect garbage.
                 self.publish_parked(None)?;
-                let (instance, startup) = self.init().instance(body)?;
+                let (instance, startup) = self.init().instance(perms, body)?;
                 self.instances.push(instance)?;
                 self.pending_startup = startup;
                 Ok(())
             }
             Tag::MemoryWrite => self.memory_write(body),
-            Tag::MemoryResize => self.memory_resize(body),
+            Tag::MemoryResize => self.memory_resize(perms, body),
             Tag::GlobalWrite => self.global_write(body),
             Tag::Output => self.output(body),
             // The guest code that grows reads these records itself (see
@@ -548,7 +557,7 @@ impl Replay {
     }
 
     /// Starts a recorded call into Wasm.
-    fn enter_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn enter_wasm(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let func: FuncId = body.decode()?;
         let call: RecordedCall = body.decode()?;
         ensure!(
@@ -575,7 +584,7 @@ impl Replay {
         let activation = Activation::new(store, &self.trampolines, func, call, &args)?;
         self.activations.push(activation)?;
         self.drop_pending_exception();
-        self.resume(self.activations.len() - 1, None)
+        self.resume(perms, self.activations.len() - 1, None)
     }
 
     /// Checks a guest's call to a host function.
@@ -617,7 +626,7 @@ impl Replay {
     }
 
     /// Returns from a host call with the recorded results.
-    fn leave_host(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn leave_host(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let call: RecordedCall = body.decode()?;
         let index = self
             .activations
@@ -638,11 +647,11 @@ impl Replay {
             Err(e) => Some(e),
         };
         self.drop_pending_exception();
-        self.resume(index, pending)
+        self.resume(perms, index, pending)
     }
 
     /// Checks how a call into Wasm returned.
-    fn leave_wasm(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn leave_wasm(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let Some(Observed::Complete { activation, result }) = self.observed.take() else {
             bail!("the guest diverged from the trace: it should have returned");
         };
@@ -671,7 +680,7 @@ impl Replay {
         );
         // Keep these in the order in which they started.
         let activation = self.activations.drain(index..=index).next().unwrap();
-        activation.dispose(self.store.as_context_mut().0);
+        activation.dispose(self.store.as_context_mut().0, perms);
         Ok(())
     }
 
@@ -720,7 +729,7 @@ impl Replay {
     }
 
     /// Replays a memory's growth by the host.
-    fn memory_resize(&mut self, body: &mut Reader<'_>) -> Result<()> {
+    fn memory_resize(&mut self, perms: VmDataPermissions, body: &mut Reader<'_>) -> Result<()> {
         let memory = self.memory(body.decode()?)?;
         let new_size = body.u64()?;
         body.end()?;
@@ -730,7 +739,7 @@ impl Replay {
             .checked_sub(old_size)
             .filter(|delta| delta % page_size == 0)
             .ok_or_else(|| format_err!("invalid memory size in trace"))?;
-        memory.grow(&mut self.store, delta / page_size)?;
+        memory.grow_(&mut self.store, perms, delta / page_size)?;
         Ok(())
     }
 
@@ -760,11 +769,16 @@ impl Replay {
 
     /// Runs the activation at `index`, which is new, parked at a host call, or
     /// stopped, until its next yield; see [`Activation::resume`].
-    fn resume(&mut self, index: usize, pending: Option<Error>) -> Result<()> {
+    fn resume(
+        &mut self,
+        perms: VmDataPermissions,
+        index: usize,
+        pending: Option<Error>,
+    ) -> Result<()> {
         self.publish_parked(Some(index))?;
         let store = self.store.as_context_mut().0;
         let activation = &mut self.activations[index];
-        let yielded = activation.resume(store, pending)?;
+        let yielded = activation.resume(store, perms, pending)?;
         // Failures from code that ran on the activation and could not return
         // them.
         if let Some(e) = store.rr_session().failure.take() {
@@ -845,7 +859,7 @@ impl AsContext for Replay {
 impl Drop for Replay {
     fn drop(&mut self) {
         while let Some(activation) = self.activations.pop() {
-            activation.dispose(self.store.as_context_mut().0);
+            activation.dispose(self.store.as_context_mut().0, VmDataPermissions::ALL);
         }
     }
 }

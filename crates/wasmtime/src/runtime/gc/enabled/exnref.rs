@@ -1,6 +1,7 @@
 //! Implementation of `exnref` in Wasmtime.
 
 use crate::runtime::vm::VMGcRef;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::{Asyncness, StoreId, StoreResourceLimiter};
 #[cfg(feature = "async")]
 use crate::vm::VMStore;
@@ -236,9 +237,10 @@ impl ExnRef {
         let (mut limiter, store) = store
             .as_context_mut()
             .0
-            .validate_sync_resource_limiter_and_store_opaque()?;
+            .validate_sync_resource_limiter_and_store_opaque(VmDataPermissions::ALL)?;
         vm::assert_ready(Self::_new_async(
             store,
+            VmDataPermissions::ALL,
             limiter.as_mut(),
             allocator,
             tag,
@@ -282,9 +284,13 @@ impl ExnRef {
         tag: &Tag,
         fields: &[Val],
     ) -> Result<Rooted<ExnRef>> {
-        let (mut limiter, store) = store.as_context_mut().0.resource_limiter_and_store_opaque();
+        let (mut limiter, store) = store
+            .as_context_mut()
+            .0
+            .resource_limiter_and_store_opaque(VmDataPermissions::ALL);
         Self::_new_async(
             store,
+            VmDataPermissions::ALL,
             limiter.as_mut(),
             allocator,
             tag,
@@ -296,6 +302,7 @@ impl ExnRef {
 
     pub(crate) async fn _new_async(
         store: &mut StoreOpaque,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         allocator: &ExnRefPre,
         tag: &Tag,
@@ -306,7 +313,7 @@ impl ExnRef {
         store.rr.reject("host allocation of GC objects")?;
         Self::type_check_tag_and_fields(store, allocator, tag, fields)?;
         store
-            .retry_after_gc_async(limiter, (), asyncness, |store, ()| {
+            .retry_after_gc_async(perms, limiter, (), asyncness, |store, ()| {
                 Self::new_unchecked(store, allocator, tag, fields)
             })
             .await

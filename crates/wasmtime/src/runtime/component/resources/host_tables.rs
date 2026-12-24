@@ -24,6 +24,7 @@ use super::host::FIRST_RESERVED_GENERATION;
 use crate::prelude::*;
 use crate::runtime::component::RuntimeInstance;
 use crate::runtime::vm::VMTypedResource;
+use crate::runtime::vm::VmDataPermissions;
 use crate::runtime::vm::component::{ResourceTables, TypedResourceIndex};
 use crate::runtime::vm::{SendSyncPtr, VMFuncRef};
 use crate::store::StoreOpaque;
@@ -98,8 +99,11 @@ impl HostResourceIndex {
 }
 
 impl<'a> HostResourceTables<'a> {
-    pub fn new_host(store: &'a mut StoreOpaque) -> Result<HostResourceTables<'a>> {
-        let (tables, data) = store.component_resource_tables_and_host_resource_data(None)?;
+    pub fn new_host(
+        store: &'a mut StoreOpaque,
+        perms: VmDataPermissions,
+    ) -> Result<HostResourceTables<'a>> {
+        let (tables, data) = store.component_resource_tables_and_host_resource_data(perms, None)?;
         Ok(HostResourceTables::from_parts(tables, data))
     }
 
@@ -153,15 +157,19 @@ impl<'a> HostResourceTables<'a> {
         dtor: Option<NonNull<VMFuncRef>>,
         instance: Option<RuntimeInstance>,
     ) -> Result<HostResourceIndex> {
-        let idx = self.tables.resource_lower_own(VMTypedResource::host(rep))?;
+        let perms = self.tables.perms;
+        let idx = self
+            .tables
+            .resource_lower_own(VMTypedResource::host(perms, rep))?;
         self.new_host_index(idx, dtor, instance)
     }
 
     /// See [`HostResourceTables::host_resource_lower_own`].
     pub fn host_resource_lower_borrow(&mut self, rep: u32) -> Result<HostResourceIndex> {
+        let perms = self.tables.perms;
         let idx = self
             .tables
-            .resource_lower_borrow(VMTypedResource::host(rep))?;
+            .resource_lower_borrow(VMTypedResource::host(perms, rep))?;
         self.new_host_index(idx, None, None)
     }
 
@@ -288,8 +296,9 @@ impl<'a> HostResourceTables<'a> {
         rep: u32,
         ty: TypeResourceTableIndex,
     ) -> Result<u32> {
+        let perms = self.tables.perms;
         self.tables
-            .resource_lower_own(VMTypedResource::component(ty, rep))
+            .resource_lower_own(VMTypedResource::component(perms, ty, rep))
     }
 
     /// Lowers a `borrow` resource into the guest, converting the `rep`
@@ -306,8 +315,9 @@ impl<'a> HostResourceTables<'a> {
         rep: u32,
         ty: TypeResourceTableIndex,
     ) -> Result<u32> {
+        let perms = self.tables.perms;
         self.tables
-            .resource_lower_borrow(VMTypedResource::component(ty, rep))
+            .resource_lower_borrow(VMTypedResource::component(perms, ty, rep))
     }
 
     /// Lifts an `own` resource from the `idx` specified from the table `ty`.

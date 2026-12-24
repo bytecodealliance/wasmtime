@@ -35,6 +35,10 @@
 /// * A `#[snake_name = <ident>]` attribute giving the type's name in
 ///   `snake_case`, used to generate accessor method names.
 ///
+/// * An optional `#[checked]` attribute, marking a type whose fields libcalls
+///   may name in their declared effects (see `VmField`). In debug builds, the
+///   runtime checks accesses of these fields against those declarations.
+///
 /// Each field may be preceded by doc-comment attributes and, optionally, these
 /// marker attributes, in this order:
 ///
@@ -338,6 +342,7 @@ macro_rules! for_each_vm_type {
             // since it only knows the target's pointer width.
             #[repr(C, align(8))]
             #[snake_name = vm_store_context]
+            #[checked]
             pub struct VMStoreContext {
                 // NB: 64-bit integer fields are located first with pointer-sized fields
                 // trailing afterwards. That makes the offsets in this structure easier to
@@ -618,9 +623,10 @@ macro_rules! for_each_vm_type {
             ///
             /// This is the raw version of `TypedResourceIndex` that is exposed to Wasm
             /// code; use `VMResourceIndex::{new,get}` to convert.
-            #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+            #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_resource_index]
+            #[checked]
             pub struct VMResourceIndex {
                 /// The raw `TypeResourceTableIndex`, or `u32::MAX` for a host resource.
                 pub(crate) ty: u32,
@@ -631,9 +637,10 @@ macro_rules! for_each_vm_type {
 
             /// A resource's type and "rep", as stored in a `VMHandleTableSlot`.
             #[cfg(feature = "component-model")]
-            #[derive(Debug, Copy, Clone, PartialEq, Eq)]
+            #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_typed_resource]
+            #[checked]
             pub struct VMTypedResource {
                 /// The raw `TypeResourceTableIndex`, or `u32::MAX` for a host resource.
                 pub(crate) ty: u32,
@@ -690,6 +697,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug)]
             #[repr(C, u32)]
             #[snake_name = vm_handle_table_slot]
+            #[checked]
             pub enum VMHandleTableSlot {
                 /// An unallocated slot, holding the index of the next free slot.
                 #[snake_name = free]
@@ -812,6 +820,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug, Copy, Clone)]
             #[repr(C)]
             #[snake_name = vm_handle_table]
+            #[checked]
             pub struct VMHandleTable {
                 /// Pointer to the slots.
                 pub base: VmPtr<VMHandleTableSlot>,
@@ -834,6 +843,7 @@ macro_rules! for_each_vm_type {
             #[derive(Debug)]
             #[repr(C)]
             #[snake_name = vm_deferred_thread]
+            #[checked]
             pub struct VMDeferredThread {
                 /// The previous value of `VMStoreContext::current_thread`.
                 pub parent: VMLazyThread,

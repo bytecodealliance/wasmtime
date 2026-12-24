@@ -3,6 +3,7 @@ use crate::prelude::*;
 use crate::runtime::externals::Global as RuntimeGlobal;
 use crate::runtime::externals::Table as RuntimeTable;
 use crate::runtime::externals::Tag as RuntimeTag;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{AsContextMut, Extern, Func, Val};
 use crate::{Engine, type_registry::RegisteredType};
 use core::fmt::{self, Display, Write};
@@ -1534,12 +1535,20 @@ impl ExternType {
     }
     /// Construct a default value, if possible, for the underlying type.
     pub fn default_value(&self, store: impl AsContextMut) -> Result<Extern> {
+        self.default_value_(store, VmDataPermissions::ALL)
+    }
+
+    pub(crate) fn default_value_(
+        &self,
+        store: impl AsContextMut,
+        perms: VmDataPermissions,
+    ) -> Result<Extern> {
         match self {
             ExternType::Func(func_ty) => func_ty.default_value(store).map(Extern::Func),
             ExternType::Global(global_ty) => global_ty.default_value(store).map(Extern::Global),
-            ExternType::Table(table_ty) => table_ty.default_value(store).map(Extern::Table),
-            ExternType::Memory(mem_ty) => mem_ty.default_value(store),
-            ExternType::Tag(tag_ty) => tag_ty.default_value(store).map(Extern::Tag),
+            ExternType::Table(table_ty) => table_ty.default_value_(store, perms).map(Extern::Table),
+            ExternType::Memory(mem_ty) => mem_ty.default_value_(store, perms),
+            ExternType::Tag(tag_ty) => tag_ty.default_value_(store, perms).map(Extern::Tag),
         }
     }
 }
@@ -3115,7 +3124,15 @@ impl TagType {
     /// have no content other than their type, so this "default" value
     /// is identical to ordinary host tag allocation.
     pub fn default_value(&self, store: impl AsContextMut) -> Result<RuntimeTag> {
-        RuntimeTag::new(store, self)
+        self.default_value_(store, VmDataPermissions::ALL)
+    }
+
+    pub(crate) fn default_value_(
+        &self,
+        store: impl AsContextMut,
+        perms: VmDataPermissions,
+    ) -> Result<RuntimeTag> {
+        RuntimeTag::new_(store, perms, self)
     }
 }
 
@@ -3242,13 +3259,21 @@ impl TableType {
     /// Creates a host `Table` in the store with its initial size and element
     /// type’s default (e.g. `null_ref` for nullable refs).
     pub fn default_value(&self, store: impl AsContextMut) -> Result<RuntimeTable> {
+        self.default_value_(store, VmDataPermissions::ALL)
+    }
+
+    pub(crate) fn default_value_(
+        &self,
+        store: impl AsContextMut,
+        perms: VmDataPermissions,
+    ) -> Result<RuntimeTable> {
         let val: ValType = self.element().clone().into();
         let init_val = val
             .default_value()
             .context("table element type does not have a default value")?
             .ref_()
             .unwrap();
-        RuntimeTable::new(store, self.clone(), init_val)
+        RuntimeTable::new_(store, perms, self.clone(), init_val)
     }
 }
 
@@ -3585,6 +3610,14 @@ impl MemoryType {
     /// shared memory type or not. The memory's type will have the same type as
     /// `self` and the initial contents of the memory, if any, will be all zero.
     pub fn default_value(&self, store: impl AsContextMut) -> Result<Extern> {
+        self.default_value_(store, VmDataPermissions::ALL)
+    }
+
+    pub(crate) fn default_value_(
+        &self,
+        store: impl AsContextMut,
+        perms: VmDataPermissions,
+    ) -> Result<Extern> {
         Ok(if self.is_shared() {
             #[cfg(feature = "threads")]
             {
@@ -3596,7 +3629,7 @@ impl MemoryType {
                 bail!("creation of shared memories disabled at compile time")
             }
         } else {
-            Extern::Memory(crate::Memory::new(store, self.clone())?)
+            Extern::Memory(crate::Memory::new_(store, perms, self.clone())?)
         })
     }
 }

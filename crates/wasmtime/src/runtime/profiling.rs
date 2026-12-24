@@ -1,6 +1,7 @@
 #[cfg(feature = "component-model")]
 use crate::component::Component;
 use crate::runtime::vm::Backtrace;
+use crate::runtime::vm::VmDataPermissions;
 use crate::{AsContext, CallHook, Module};
 use crate::{Engine, prelude::*};
 use core::cmp::Ordering;
@@ -353,10 +354,19 @@ impl GuestProfiler {
     /// guest since the previous sample. It is allowed to pass `Duration::ZERO`
     /// here if recording CPU usage information is not needed.
     pub fn sample(&mut self, store: impl AsContext, delta: Duration) {
+        self.sample_(store, VmDataPermissions::ALL, delta)
+    }
+
+    pub(crate) fn sample_(
+        &mut self,
+        store: impl AsContext,
+        perms: VmDataPermissions,
+        delta: Duration,
+    ) {
         let now = Timestamp::from_nanos_since_reference(
             self.start.elapsed().as_nanos().try_into().unwrap(),
         );
-        let backtrace = Backtrace::new(store.as_context().0);
+        let backtrace = Backtrace::new(store.as_context().0, perms);
         let frames = lookup_frames(&self.modules.modules, &self.libs, &backtrace);
         let stack = self
             .profile
@@ -370,13 +380,22 @@ impl GuestProfiler {
     /// using [`Store::call_hook()`](crate::Store::call_hook), and the `kind`
     /// parameter should be the value of the same type passed into that hook.
     pub fn call_hook(&mut self, store: impl AsContext, kind: CallHook) {
+        self.call_hook_(store, VmDataPermissions::ALL, kind)
+    }
+
+    pub(crate) fn call_hook_(
+        &mut self,
+        store: impl AsContext,
+        perms: VmDataPermissions,
+        kind: CallHook,
+    ) {
         let now = Timestamp::from_nanos_since_reference(
             self.start.elapsed().as_nanos().try_into().unwrap(),
         );
         match kind {
             CallHook::CallingWasm | CallHook::ReturningFromWasm => {}
             CallHook::CallingHost => {
-                let backtrace = Backtrace::new(store.as_context().0);
+                let backtrace = Backtrace::new(store.as_context().0, perms);
                 let frames = lookup_frames(&self.modules.modules, &self.libs, &backtrace);
                 let marker = self.profile.add_marker(
                     self.thread,

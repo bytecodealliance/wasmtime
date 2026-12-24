@@ -24,7 +24,9 @@ use super::{ComponentInstance, HandleCounter, HandleTable, HandleTableInsertion,
 use crate::bail_bug;
 use crate::component::store::ComponentTaskState;
 use crate::prelude::*;
-use crate::runtime::vm::{VMResourceIndex, VMScope, VMStoreContext, VMTypedResource};
+use crate::runtime::vm::{
+    VMResourceIndex, VMScope, VMStoreContext, VMTypedResource, VmDataPermissions,
+};
 use core::error::Error;
 use core::fmt;
 use core::mem;
@@ -47,6 +49,9 @@ use wasmtime_environ::component::TypeResourceTableIndex;
 /// on and to centralize handling of the state related to resources due to how
 /// critical it is for correctness.
 pub struct ResourceTables<'a> {
+    /// The effects slot of the store that owns these tables.
+    pub perms: VmDataPermissions,
+
     /// Runtime state for all resources defined in a component.
     ///
     /// This is required whenever a `TypeResourceTableIndex`, for example, is
@@ -151,14 +156,15 @@ impl CallContext {
 
 impl ResourceTables<'_> {
     fn insertion_for_resource(&mut self, resource: &VMTypedResource) -> HandleTableInsertion<'_> {
+        let perms = self.perms;
         let counter = &mut *self.handle_counter;
-        match resource.component_ty() {
+        match resource.component_ty(self.perms) {
             // SAFETY: the host table is never published to compiled code.
-            None => unsafe { self.host_table.insert_unpublished(counter) },
+            None => unsafe { self.host_table.insert_unpublished(perms, counter) },
             Some(ty) => {
                 let instance = self.guest.as_mut().unwrap();
                 let i = instance.component().types()[ty].unwrap_concrete_instance();
-                instance.as_mut().handle_table_insertion(i, counter)
+                instance.as_mut().handle_table_insertion(perms, i, counter)
             }
         }
     }
@@ -189,7 +195,8 @@ impl ResourceTables<'_> {
     ///
     /// This one's one of the simpler ones: "just get the rep please"
     pub fn resource_rep(&mut self, index: TypedResourceIndex) -> Result<u32> {
-        self.table_for_index(&index).0.resource_rep(index)
+        let perms = self.perms;
+        self.table_for_index(&index).0.resource_rep(perms, index)
     }
 
     /// Implementation of the `resource.drop` canonical intrinsic minus the
@@ -206,7 +213,12 @@ impl ResourceTables<'_> {
     /// to run. If `None` is returned then that means a `borrow` handle was
     /// removed and no destructor is necessary.
     pub fn resource_drop(&mut self, index: TypedResourceIndex) -> Result<Option<u32>> {
-        match self.table_for_index(&index).0.remove_resource(index)? {
+        let perms = self.perms;
+        match self
+            .table_for_index(&index)
+            .0
+            .remove_resource(perms, index)?
+        {
             RemovedResource::Own { rep } => Ok(Some(rep)),
             RemovedResource::Borrow { scope } => {
                 self.task_state.call_context(scope)?.borrow_count -= 1;
@@ -238,7 +250,12 @@ impl ResourceTables<'_> {
     ///
     /// This is an implementation of the canonical ABI `lift_own` function.
     pub fn resource_lift_own(&mut self, index: TypedResourceIndex) -> Result<u32> {
-        match self.table_for_index(&index).0.remove_resource(index)? {
+        let perms = self.perms;
+        match self
+            .table_for_index(&index)
+            .0
+            .remove_resource(perms, index)?
+        {
             RemovedResource::Own { rep } => Ok(rep),
             RemovedResource::Borrow { .. } => bail!("cannot lift own resource from a borrow"),
         }
@@ -295,6 +312,7 @@ impl ResourceTables<'_> {
     ///
     /// This is an implementation of the canonical ABI `lift_borrow` function.
     pub fn resource_lift_borrow(&mut self, index: TypedResourceIndex) -> Result<u32> {
+        let perms = self.perms;
         // FIXME: the logic here applies to all resources, both own and borrow,
         // although tracking `borrow` here isn't always necessary for sync
         // tasks. Ideally the `lenders.push` would be skipped for sync tasks but
@@ -305,7 +323,7 @@ impl ResourceTables<'_> {
         // fail after the lend.
         self.current_scope()?.lenders.reserve(1)?;
         let (table, counter) = self.table_for_index(&index);
-        let rep = table.resource_lend(counter, index)?;
+        let rep = table.resource_lend(perms, counter, index)?;
         self.current_scope()?.lenders.push(index)?;
         Ok(rep)
     }
@@ -331,18 +349,21 @@ impl ResourceTables<'_> {
     ) -> Result<Option<u32>> {
         // A forced thread already has a `CallContext`, and anything recorded
         // here would never be promoted into it.
-        debug_assert!(vm_store_context.current_thread_mut().is_deferred());
+        let perms = self.perms;
+        debug_assert!(vm_store_context.current_thread.get(perms).is_deferred());
 
-        let lazy_lenders_len = vm_store_context.lazy_lenders_len_mut();
-        let Some(slot) = lazy_lenders.get_mut(*lazy_lenders_len) else {
+        let lazy_lenders_len = vm_store_context.lazy_lenders_len.get(perms);
+        let Some(slot) = lazy_lenders.get_mut(lazy_lenders_len) else {
             return Ok(None);
         };
         let rep = self
             .table_for_index(&index)
             .0
-            .resource_lend_deferred(index)?;
-        *slot = VMResourceIndex::new(index);
-        *lazy_lenders_len += 1;
+            .resource_lend_deferred(perms, index)?;
+        *slot = VMResourceIndex::new(perms, index);
+        vm_store_context
+            .lazy_lenders_len
+            .set(perms, lazy_lenders_len + 1);
         Ok(Some(rep))
     }
 
@@ -364,6 +385,7 @@ impl ResourceTables<'_> {
         scope: VMScope,
         lazy_lenders: &[VMResourceIndex],
     ) -> Result<()> {
+        let perms = self.perms;
         // Fail up front on anything that could otherwise fail partway through
         // and leave some of these lends promoted but not the rest.
         self.task_state
@@ -375,9 +397,9 @@ impl ResourceTables<'_> {
         }
 
         for lender in lazy_lenders {
-            let index = lender.get();
+            let index = lender.get(self.perms);
             let (table, counter) = self.table_for_index(&index);
-            table.resource_lend(counter, index)?;
+            table.resource_lend(perms, counter, index)?;
             self.task_state.call_context(scope)?.lenders.push(index)?;
         }
         Ok(())
@@ -410,6 +432,7 @@ impl ResourceTables<'_> {
     /// resources that were originally passed in.
     #[inline]
     pub fn validate_scope_exit(&mut self) -> Result<()> {
+        let perms = self.perms;
         let cx = self.current_scope()?;
         if cx.borrow_count > 0 {
             bail!("borrow handles still remain at the end of the call")
@@ -419,7 +442,7 @@ impl ResourceTables<'_> {
             // due to the dynamic tracking of borrows and such employed for
             // resources.
             let (table, counter) = self.table_for_index(&lender);
-            table.resource_undo_lend(counter, lender).unwrap();
+            table.resource_undo_lend(perms, counter, lender).unwrap();
         }
         Ok(())
     }

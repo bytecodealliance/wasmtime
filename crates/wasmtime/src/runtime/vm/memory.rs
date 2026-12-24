@@ -76,6 +76,7 @@ use crate::runtime::vm::MemoryImage;
 use crate::runtime::vm::vmcontext::VMMemoryDefinition;
 #[cfg(feature = "pooling-allocator")]
 use crate::runtime::vm::{MemoryImageSlot, MmapOffset};
+use crate::runtime::vm::{VmDataPermissions, libcall_effects};
 use crate::{Engine, LinearMemory, MemoryCreator, MemoryRequest};
 use alloc::sync::Arc;
 use core::{ops::Range, ptr::NonNull};
@@ -370,11 +371,12 @@ impl Memory {
     /// which lives inside it.
     pub async unsafe fn grow(
         &mut self,
+        perms: VmDataPermissions,
         delta_pages: u64,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<usize>, Error> {
         let result = match self {
-            Memory::Local(mem) => mem.grow(delta_pages, limiter).await?,
+            Memory::Local(mem) => mem.grow(Some(perms), delta_pages, limiter).await?,
             Memory::Shared(mem) => mem.grow(delta_pages)?,
         };
         match result {
@@ -554,12 +556,18 @@ impl LocalMemory {
     /// This performs the necessary checks on the growth before delegating to
     /// the underlying `grow_to` implementation.
     ///
-    /// The `store` is used only for error reporting.
+    /// `store` is the store that owns this memory, or `None` for a shared
+    /// memory, which no store owns and so whose growth is never checked
+    /// against a libcall's declared effects.
     pub async fn grow(
         &mut self,
+        perms: Option<VmDataPermissions>,
         delta_pages: u64,
         mut limiter: Option<&mut StoreResourceLimiter<'_>>,
     ) -> Result<Option<(usize, usize)>, Error> {
+        if let Some(perms) = perms {
+            libcall_effects::deny(perms, "growing a memory");
+        }
         let old_byte_size = self.alloc.byte_size();
 
         let page_size = usize::try_from(self.ty().page_size()).unwrap();
@@ -678,7 +686,7 @@ impl LocalMemory {
                 Ok(Some((old_byte_size, new_byte_size)))
             }
             Err(e) => {
-                // FIXME: shared memories may not have an associated store to
+                // FIXME: shared memories may not have an associated effects to
                 // report the growth failure to but the error should not be
                 // dropped
                 // (https://github.com/bytecodealliance/wasmtime/issues/4240).

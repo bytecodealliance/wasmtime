@@ -4,6 +4,7 @@ use crate::fiber::{self};
 use crate::prelude::*;
 #[cfg(feature = "gc")]
 use crate::runtime::vm::VMStore;
+use crate::runtime::vm::VmDataPermissions;
 use crate::store::{AsContextMut, Asyncness, ResourceLimiterInner, StoreInner, StoreOpaque};
 use crate::{Store, StoreContextMut};
 
@@ -45,6 +46,14 @@ impl<T> Store<T> {
     /// be used instead.
     pub fn limiter_async(
         &mut self,
+        limiter: impl (FnMut(&mut T) -> &mut dyn crate::ResourceLimiterAsync) + Send + Sync + 'static,
+    ) {
+        self.limiter_async_(VmDataPermissions::ALL, limiter)
+    }
+
+    pub(crate) fn limiter_async_(
+        &mut self,
+        perms: VmDataPermissions,
         mut limiter: impl (FnMut(&mut T) -> &mut dyn crate::ResourceLimiterAsync)
         + Send
         + Sync
@@ -53,7 +62,7 @@ impl<T> Store<T> {
         // Apply the limits on instances, tables, and memory given by the limiter:
         let inner = &mut self.inner;
         let (instance_limit, table_limit, memory_limit) = {
-            let l = limiter(inner.data_mut());
+            let l = limiter(inner.data_mut(perms));
             (l.instances(), l.tables(), l.memories())
         };
         let innermost = &mut inner.inner;
@@ -113,7 +122,9 @@ impl<T> Store<T> {
     where
         T: Send,
     {
-        StoreContextMut(&mut self.inner).gc_async(why).await
+        StoreContextMut(&mut self.inner)
+            .gc_async_(VmDataPermissions::ALL, why)
+            .await
     }
 
     /// Manually grow the GC heap by at least `bytes` bytes.
@@ -122,7 +133,7 @@ impl<T> Store<T> {
     #[cfg(feature = "gc")]
     pub async fn gc_heap_grow_async(&mut self, bytes: u64) -> Result<()> {
         StoreContextMut(&mut self.inner)
-            .gc_heap_grow_async(bytes)
+            .gc_heap_grow_async_(VmDataPermissions::ALL, bytes)
             .await
     }
 
@@ -199,9 +210,22 @@ impl<'a, T> StoreContextMut<'a, T> {
     where
         T: Send + 'static,
     {
-        let (mut limiter, store) = self.0.resource_limiter_and_store_opaque();
+        self.gc_async_(VmDataPermissions::ALL, why).await
+    }
+
+    #[cfg(feature = "gc")]
+    pub(crate) async fn gc_async_(
+        &mut self,
+        perms: VmDataPermissions,
+        why: Option<&crate::GcHeapOutOfMemory<()>>,
+    ) -> Result<()>
+    where
+        T: Send + 'static,
+    {
+        let (mut limiter, store) = self.0.resource_limiter_and_store_opaque(perms);
         store
             .gc(
+                perms,
                 limiter.as_mut(),
                 None,
                 why.map(|e| e.bytes_needed()),
@@ -216,9 +240,19 @@ impl<'a, T> StoreContextMut<'a, T> {
     /// For more information, see the documentation of [`Store::gc_heap_grow`].
     #[cfg(feature = "gc")]
     pub async fn gc_heap_grow_async(&mut self, bytes: u64) -> Result<()> {
-        let (mut limiter, store) = self.0.resource_limiter_and_store_opaque();
+        self.gc_heap_grow_async_(VmDataPermissions::ALL, bytes)
+            .await
+    }
+
+    #[cfg(feature = "gc")]
+    pub(crate) async fn gc_heap_grow_async_(
+        &mut self,
+        perms: VmDataPermissions,
+        bytes: u64,
+    ) -> Result<()> {
+        let (mut limiter, store) = self.0.resource_limiter_and_store_opaque(perms);
         store
-            .grow_gc_heap(limiter.as_mut(), bytes, crate::store::Asyncness::Yes)
+            .grow_gc_heap(perms, limiter.as_mut(), bytes, crate::store::Asyncness::Yes)
             .await
     }
 
@@ -279,8 +313,9 @@ impl<T> StoreContextMut<'_, T> {
     /// Executes a synchronous computation `func` asynchronously on a new fiber.
     pub(crate) async fn on_fiber<R: Send + Sync>(
         &mut self,
+        perms: VmDataPermissions,
         func: impl FnOnce(&mut StoreContextMut<'_, T>) -> R + Send + Sync,
     ) -> Result<R> {
-        fiber::on_fiber(self.0, |me| func(&mut StoreContextMut(me))).await
+        fiber::on_fiber(self.0, perms, |me| func(&mut StoreContextMut(me))).await
     }
 }

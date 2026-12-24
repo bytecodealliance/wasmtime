@@ -8,7 +8,9 @@ use crate::prelude::*;
 #[cfg(feature = "component-model-async")]
 use crate::runtime::component::concurrent::{ResourcePair, ResumeThread, SuspensionTarget};
 use crate::runtime::vm::component::{ComponentInstance, VMComponentContext};
-use crate::runtime::vm::{HostResultHasUnwindSentinel, VMStore, VmSafe};
+use crate::runtime::vm::{
+    HostResultHasUnwindSentinel, VMStore, VmDataPermissions, VmSafe, WithoutCallHooks,
+};
 use core::cell::Cell;
 use core::ptr::NonNull;
 use core::slice;
@@ -84,11 +86,13 @@ wasmtime_environ::foreach_builtin_component_function!(define_builtins);
 mod trampolines {
     use super::{ComponentInstance, VMComponentContext};
     use core::ptr::NonNull;
+    use wasmtime_environ::component::ComponentBuiltinFunctionIndex;
 
     macro_rules! shims {
         (
             $(
                 $( #[cfg($attr:meta)] )?
+                $( #[effects $effects:tt] )?
                 $name:ident( vmctx: vmctx $(, $pname:ident: $param:ident )* ) $( -> $result:ident )?;
             )*
         ) => (
@@ -102,9 +106,10 @@ mod trampolines {
                     {
                         $(shims!(@validate_param $pname $param);)*
 
+                        let perms = ComponentBuiltinFunctionIndex::$name().effects().into();
                         let ret = unsafe {
-                            ComponentInstance::enter_host_from_wasm(vmctx, |store, instance| {
-                                shims!(@invoke $name(store, instance,) $($pname)*)
+                            ComponentInstance::enter_host_from_wasm(perms, vmctx, |store, instance| {
+                                shims!(@invoke $name(store, perms, instance,) $($pname)*)
                             })
                         };
                         shims!(@convert_ret ret $($pname: $param)*)
@@ -221,6 +226,7 @@ unsafe fn buffers<'a, S, D>(
 /// found.
 fn utf8_to_utf8(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -244,6 +250,7 @@ fn utf8_to_utf8(
 /// found.
 fn utf16_to_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -282,6 +289,7 @@ fn run_utf16_to_utf16(src: &[u16], mut dst: &mut [u16]) -> Result<bool> {
 /// memory copy.
 fn latin1_to_latin1(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -303,6 +311,7 @@ fn latin1_to_latin1(
 /// length provided is the same length of the source and destination buffers.
 fn latin1_to_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -336,6 +345,7 @@ unsafe impl HostResultHasUnwindSentinel for CopySizeReturn {
 /// returned value from this function is how many u16 units were written.
 fn utf8_to_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -383,6 +393,7 @@ unsafe impl HostResultHasUnwindSentinel for SizePair {
 /// the entire contents.
 fn utf16_to_utf8(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -447,6 +458,7 @@ fn utf16_to_utf8(
 /// This may perform a partial encoding if the destination is not large enough.
 fn latin1_to_utf8(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -483,6 +495,7 @@ fn latin1_to_utf8(
 /// string and the latin1 length is returned.
 fn utf16_to_compact_probably_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -521,6 +534,7 @@ fn utf16_to_compact_probably_utf16(
 /// original utf8 string has usvs not representable in latin1.
 fn utf8_to_latin1(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -545,6 +559,7 @@ fn utf8_to_latin1(
 /// This is the same as `utf8_to_latin1` in terms of parameters/results.
 fn utf16_to_latin1(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -589,6 +604,7 @@ fn utf16_to_latin1(
 /// is then transcoded into the remaining space within `dst`.
 fn utf8_to_compact_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -611,6 +627,7 @@ fn utf8_to_compact_utf16(
 /// Same as `utf8_to_compact_utf16` but for utf16 source strings.
 fn utf16_to_compact_utf16(
     store: &mut dyn VMStore,
+    _perms: VmDataPermissions,
     instance: Instance,
     from: u32,
     src: usize,
@@ -658,39 +675,43 @@ fn inflate_latin1_bytes(dst: &mut [u16], latin1_bytes_so_far: usize) -> &mut [u1
 
 fn resource_new32(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     resource: u32,
     rep: u32,
 ) -> Result<u32> {
     let resource = TypeResourceTableIndex::from_u32(resource);
-    instance.resource_new32(store, resource, rep)
+    instance.resource_new32(store, perms, resource, rep)
 }
 
 fn resource_rep32(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     resource: u32,
     idx: u32,
 ) -> Result<u32> {
     let resource = TypeResourceTableIndex::from_u32(resource);
-    instance.resource_rep32(store, resource, idx)
+    instance.resource_rep32(store, perms, resource, idx)
 }
 
 fn resource_drop(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     resource: u32,
     idx: u32,
 ) -> Result<()> {
     let resource = TypeResourceTableIndex::from_u32(resource);
-    instance.resource_drop(store, resource, idx)
+    instance.resource_drop(store, perms, resource, idx)
 }
 
 fn resource_transfer_own(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_idx: u32,
     src_table: u32,
@@ -698,11 +719,12 @@ fn resource_transfer_own(
 ) -> Result<u32> {
     let src_table = TypeResourceTableIndex::from_u32(src_table);
     let dst_table = TypeResourceTableIndex::from_u32(dst_table);
-    instance.resource_transfer_own(store, src_idx, src_table, dst_table)
+    instance.resource_transfer_own(store, perms, src_idx, src_table, dst_table)
 }
 
 fn resource_transfer_borrow(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_idx: u32,
     src_table: u32,
@@ -710,50 +732,62 @@ fn resource_transfer_borrow(
 ) -> Result<u32> {
     let src_table = TypeResourceTableIndex::from_u32(src_table);
     let dst_table = TypeResourceTableIndex::from_u32(dst_table);
-    instance.resource_transfer_borrow(store, src_idx, src_table, dst_table)
+    instance.resource_transfer_borrow(store, perms, src_idx, src_table, dst_table)
 }
 
 fn resource_transfer_borrow_to_owner(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_table: u32,
     src_idx: u32,
-) -> Result<u32> {
+) -> Result<WithoutCallHooks<u32>> {
     let src_table = TypeResourceTableIndex::from_u32(src_table);
-    instance.resource_transfer_borrow_to_owner(store, src_idx, src_table)
+    instance
+        .resource_transfer_borrow_to_owner(store, perms, src_idx, src_table)
+        .map(WithoutCallHooks)
 }
 
 fn enter_sync_call(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     callee_async: u32,
     callee_instance: u32,
 ) -> Result<()> {
     store.enter_guest_sync_call(
+        perms,
         callee_async != 0,
         instance.runtime_instance(RuntimeComponentInstanceIndex::from_u32(callee_instance)),
     )
 }
 
-fn hostcall_fuel(store: &mut dyn VMStore, _: Instance) -> u64 {
+fn hostcall_fuel(store: &mut dyn VMStore, _perms: VmDataPermissions, _: Instance) -> u64 {
     u64::try_from(store.hostcall_fuel()).unwrap_or(u64::MAX)
 }
 
-fn exit_sync_call(store: &mut dyn VMStore, instance: Instance) -> Result<()> {
+fn exit_sync_call(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    instance: Instance,
+) -> Result<WithoutCallHooks<()>> {
     store
-        .component_resource_tables(Some(instance))?
+        .component_resource_tables(perms, Some(instance))?
         .validate_scope_exit()?;
-    store.exit_guest_sync_call()
+    store.exit_guest_sync_call(perms)?;
+    Ok(WithoutCallHooks(()))
 }
 
 #[cfg(feature = "component-model-async")]
 fn backpressure_modify(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     increment: u8,
 ) -> Result<()> {
     store.backpressure_modify(
+        perms,
         instance.runtime_instance(RuntimeComponentInstanceIndex::from_u32(caller_instance)),
         |old| {
             if increment != 0 {
@@ -768,6 +802,7 @@ fn backpressure_modify(
 #[cfg(feature = "component-model-async")]
 unsafe fn task_return(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
@@ -777,6 +812,7 @@ unsafe fn task_return(
 ) -> Result<()> {
     instance.task_return(
         store,
+        perms,
         TypeTupleIndex::from_u32(ty),
         OptionsIndex::from_u32(options),
         unsafe { core::slice::from_raw_parts(storage.cast(), storage_len) },
@@ -784,18 +820,25 @@ unsafe fn task_return(
 }
 
 #[cfg(feature = "component-model-async")]
-fn task_cancel(store: &mut dyn VMStore, instance: Instance, _caller_instance: u32) -> Result<()> {
-    instance.task_cancel(store)
+fn task_cancel(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    instance: Instance,
+    _caller_instance: u32,
+) -> Result<()> {
+    instance.task_cancel(store, perms)
 }
 
 #[cfg(feature = "component-model-async")]
 fn waitable_set_new(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
 ) -> Result<u32> {
     instance.waitable_set_new(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
     )
 }
@@ -803,36 +846,40 @@ fn waitable_set_new(
 #[cfg(feature = "component-model-async")]
 fn waitable_set_wait(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller: u32,
     options: u32,
     set: u32,
     payload: u32,
 ) -> Result<u32> {
-    instance.waitable_set_wait(store, OptionsIndex::from_u32(options), set, payload)
+    instance.waitable_set_wait(store, perms, OptionsIndex::from_u32(options), set, payload)
 }
 
 #[cfg(feature = "component-model-async")]
 fn waitable_set_poll(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller: u32,
     options: u32,
     set: u32,
     payload: u32,
 ) -> Result<u32> {
-    instance.waitable_set_poll(store, OptionsIndex::from_u32(options), set, payload)
+    instance.waitable_set_poll(store, perms, OptionsIndex::from_u32(options), set, payload)
 }
 
 #[cfg(feature = "component-model-async")]
 fn waitable_set_drop(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     set: u32,
 ) -> Result<()> {
     instance.waitable_set_drop(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         set,
     )
@@ -841,6 +888,7 @@ fn waitable_set_drop(
 #[cfg(feature = "component-model-async")]
 fn waitable_join(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     waitable: u32,
@@ -848,6 +896,7 @@ fn waitable_join(
 ) -> Result<()> {
     instance.waitable_join(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         waitable,
         set,
@@ -857,12 +906,14 @@ fn waitable_join(
 #[cfg(feature = "component-model-async")]
 fn subtask_drop(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     task_id: u32,
 ) -> Result<()> {
     instance.subtask_drop(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         task_id,
     )
@@ -871,6 +922,7 @@ fn subtask_drop(
 #[cfg(feature = "component-model-async")]
 fn subtask_cancel(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     async_: u8,
@@ -878,6 +930,7 @@ fn subtask_cancel(
 ) -> Result<u32> {
     instance.subtask_cancel(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         async_ != 0,
         task_id,
@@ -887,6 +940,7 @@ fn subtask_cancel(
 #[cfg(feature = "component-model-async")]
 unsafe fn prepare_call(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     memory: *mut u8,
     start: *mut u8,
@@ -902,6 +956,7 @@ unsafe fn prepare_call(
 ) -> Result<()> {
     unsafe {
         store.component_async_store().prepare_call(
+            perms,
             instance,
             memory.cast::<crate::vm::VMMemoryDefinition>(),
             NonNull::new(start).unwrap().cast::<crate::vm::VMFuncRef>(),
@@ -923,6 +978,7 @@ unsafe fn prepare_call(
 #[cfg(feature = "component-model-async")]
 unsafe fn start_call(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     callback: *mut u8,
     post_return: *mut u8,
@@ -935,6 +991,7 @@ unsafe fn start_call(
 ) -> Result<()> {
     unsafe {
         store.component_async_store().start_call(
+            perms,
             instance,
             callback.cast::<crate::vm::VMFuncRef>(),
             post_return.cast::<crate::vm::VMFuncRef>(),
@@ -951,6 +1008,7 @@ unsafe fn start_call(
 #[cfg(feature = "component-model-async")]
 fn future_transfer(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_idx: u32,
     src_table: u32,
@@ -958,6 +1016,7 @@ fn future_transfer(
 ) -> Result<u32> {
     instance.future_transfer(
         store,
+        perms,
         src_idx,
         TypeFutureTableIndex::from_u32(src_table),
         TypeFutureTableIndex::from_u32(dst_table),
@@ -967,6 +1026,7 @@ fn future_transfer(
 #[cfg(feature = "component-model-async")]
 fn stream_transfer(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_idx: u32,
     src_table: u32,
@@ -974,6 +1034,7 @@ fn stream_transfer(
 ) -> Result<u32> {
     instance.stream_transfer(
         store,
+        perms,
         src_idx,
         TypeStreamTableIndex::from_u32(src_table),
         TypeStreamTableIndex::from_u32(dst_table),
@@ -983,6 +1044,7 @@ fn stream_transfer(
 #[cfg(feature = "component-model-async")]
 fn error_context_transfer(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     src_idx: u32,
     src_table: u32,
@@ -990,7 +1052,7 @@ fn error_context_transfer(
 ) -> Result<u32> {
     let src_table = TypeComponentLocalErrorContextTableIndex::from_u32(src_table);
     let dst_table = TypeComponentLocalErrorContextTableIndex::from_u32(dst_table);
-    instance.error_context_transfer(store, src_idx, src_table, dst_table)
+    instance.error_context_transfer(store, perms, src_idx, src_table, dst_table)
 }
 
 #[cfg(feature = "component-model-async")]
@@ -1007,16 +1069,18 @@ unsafe impl HostResultHasUnwindSentinel for ResourcePair {
 #[cfg(feature = "component-model-async")]
 fn future_new(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
 ) -> Result<ResourcePair> {
-    instance.future_new(store, TypeFutureTableIndex::from_u32(ty))
+    instance.future_new(store, perms, TypeFutureTableIndex::from_u32(ty))
 }
 
 #[cfg(feature = "component-model-async")]
 fn future_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1025,6 +1089,7 @@ fn future_write(
     address: u32,
 ) -> Result<u32> {
     store.component_async_store().future_write(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeFutureTableIndex::from_u32(ty),
@@ -1037,6 +1102,7 @@ fn future_write(
 #[cfg(feature = "component-model-async")]
 fn future_read(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1045,6 +1111,7 @@ fn future_read(
     address: u32,
 ) -> Result<u32> {
     store.component_async_store().future_read(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeFutureTableIndex::from_u32(ty),
@@ -1057,6 +1124,7 @@ fn future_read(
 #[cfg(feature = "component-model-async")]
 fn future_cancel_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1065,6 +1133,7 @@ fn future_cancel_write(
 ) -> Result<u32> {
     instance.future_cancel_write(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeFutureTableIndex::from_u32(ty),
         async_ != 0,
@@ -1075,6 +1144,7 @@ fn future_cancel_write(
 #[cfg(feature = "component-model-async")]
 fn future_cancel_read(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1083,6 +1153,7 @@ fn future_cancel_read(
 ) -> Result<u32> {
     instance.future_cancel_read(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeFutureTableIndex::from_u32(ty),
         async_ != 0,
@@ -1093,12 +1164,14 @@ fn future_cancel_read(
 #[cfg(feature = "component-model-async")]
 fn future_drop_writable(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
     writer: u32,
 ) -> Result<()> {
     store.component_async_store().future_drop_writable(
+        perms,
         instance,
         TypeFutureTableIndex::from_u32(ty),
         writer,
@@ -1108,27 +1181,30 @@ fn future_drop_writable(
 #[cfg(feature = "component-model-async")]
 fn future_drop_readable(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
     reader: u32,
 ) -> Result<()> {
-    instance.future_drop_readable(store, TypeFutureTableIndex::from_u32(ty), reader)
+    instance.future_drop_readable(store, perms, TypeFutureTableIndex::from_u32(ty), reader)
 }
 
 #[cfg(feature = "component-model-async")]
 fn stream_new(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
 ) -> Result<ResourcePair> {
-    instance.stream_new(store, TypeStreamTableIndex::from_u32(ty))
+    instance.stream_new(store, perms, TypeStreamTableIndex::from_u32(ty))
 }
 
 #[cfg(feature = "component-model-async")]
 fn stream_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1138,6 +1214,7 @@ fn stream_write(
     count: u32,
 ) -> Result<u32> {
     store.component_async_store().stream_write(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
@@ -1151,6 +1228,7 @@ fn stream_write(
 #[cfg(feature = "component-model-async")]
 fn stream_read(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1160,6 +1238,7 @@ fn stream_read(
     count: u32,
 ) -> Result<u32> {
     store.component_async_store().stream_read(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
@@ -1173,6 +1252,7 @@ fn stream_read(
 #[cfg(feature = "component-model-async")]
 fn stream_cancel_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1181,6 +1261,7 @@ fn stream_cancel_write(
 ) -> Result<u32> {
     instance.stream_cancel_write(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
         async_ != 0,
@@ -1191,6 +1272,7 @@ fn stream_cancel_write(
 #[cfg(feature = "component-model-async")]
 fn stream_cancel_read(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1199,6 +1281,7 @@ fn stream_cancel_read(
 ) -> Result<u32> {
     instance.stream_cancel_read(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
         async_ != 0,
@@ -1209,12 +1292,14 @@ fn stream_cancel_read(
 #[cfg(feature = "component-model-async")]
 fn stream_drop_writable(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
     writer: u32,
 ) -> Result<()> {
     store.component_async_store().stream_drop_writable(
+        perms,
         instance,
         TypeStreamTableIndex::from_u32(ty),
         writer,
@@ -1224,17 +1309,19 @@ fn stream_drop_writable(
 #[cfg(feature = "component-model-async")]
 fn stream_drop_readable(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
     reader: u32,
 ) -> Result<()> {
-    instance.stream_drop_readable(store, TypeStreamTableIndex::from_u32(ty), reader)
+    instance.stream_drop_readable(store, perms, TypeStreamTableIndex::from_u32(ty), reader)
 }
 
 #[cfg(feature = "component-model-async")]
 fn flat_stream_write(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1246,6 +1333,7 @@ fn flat_stream_write(
     count: u32,
 ) -> Result<u32> {
     store.component_async_store().flat_stream_write(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
@@ -1261,6 +1349,7 @@ fn flat_stream_write(
 #[cfg(feature = "component-model-async")]
 fn flat_stream_read(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     ty: u32,
@@ -1272,6 +1361,7 @@ fn flat_stream_read(
     count: u32,
 ) -> Result<u32> {
     store.component_async_store().flat_stream_read(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         TypeStreamTableIndex::from_u32(ty),
@@ -1287,6 +1377,7 @@ fn flat_stream_read(
 #[cfg(feature = "component-model-async")]
 fn error_context_new(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
@@ -1296,6 +1387,7 @@ fn error_context_new(
 ) -> Result<u32> {
     instance.error_context_new(
         &mut **store,
+        perms,
         TypeComponentLocalErrorContextTableIndex::from_u32(ty),
         OptionsIndex::from_u32(options),
         debug_msg_address,
@@ -1306,6 +1398,7 @@ fn error_context_new(
 #[cfg(feature = "component-model-async")]
 fn error_context_debug_message(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
@@ -1314,6 +1407,7 @@ fn error_context_debug_message(
     debug_msg_address: u32,
 ) -> Result<()> {
     store.component_async_store().error_context_debug_message(
+        perms,
         instance,
         TypeComponentLocalErrorContextTableIndex::from_u32(ty),
         OptionsIndex::from_u32(options),
@@ -1325,6 +1419,7 @@ fn error_context_debug_message(
 #[cfg(feature = "component-model-async")]
 fn error_context_drop(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     _caller_instance: u32,
     ty: u32,
@@ -1332,19 +1427,25 @@ fn error_context_drop(
 ) -> Result<()> {
     instance.error_context_drop(
         store,
+        perms,
         TypeComponentLocalErrorContextTableIndex::from_u32(ty),
         err_ctx_handle,
     )
 }
 
 #[cfg(feature = "component-model-async")]
-fn thread_index(store: &mut dyn VMStore, instance: Instance) -> Result<u32> {
-    instance.thread_index(store)
+fn thread_index(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    instance: Instance,
+) -> Result<u32> {
+    instance.thread_index(store, perms)
 }
 
 #[cfg(feature = "component-model-async")]
 fn thread_new_indirect(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller: u32,
     func_ty_id: u32,
@@ -1353,6 +1454,7 @@ fn thread_new_indirect(
     context: u32,
 ) -> Result<u32> {
     store.component_async_store().thread_new_indirect(
+        perms,
         instance,
         RuntimeComponentInstanceIndex::from_u32(caller),
         wasmtime_environ::ModuleInternedTypeIndex::from_u32(func_ty_id),
@@ -1365,12 +1467,14 @@ fn thread_new_indirect(
 #[cfg(feature = "component-model-async")]
 fn thread_resume_later(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     thread_idx: u32,
 ) -> Result<()> {
     if !instance.resume_thread(
         store,
+        perms,
         RuntimeComponentInstanceIndex::from_u32(caller_instance),
         thread_idx,
         ResumeThread::ResumeLater,
@@ -1382,10 +1486,16 @@ fn thread_resume_later(
 }
 
 #[cfg(feature = "component-model-async")]
-fn thread_suspend(store: &mut dyn VMStore, instance: Instance, caller: u32) -> Result<bool> {
+fn thread_suspend(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    instance: Instance,
+    caller: u32,
+) -> Result<bool> {
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller),
             false,
             SuspensionTarget::None,
@@ -1394,10 +1504,16 @@ fn thread_suspend(store: &mut dyn VMStore, instance: Instance, caller: u32) -> R
 }
 
 #[cfg(feature = "component-model-async")]
-fn thread_yield(store: &mut dyn VMStore, instance: Instance, caller_instance: u32) -> Result<bool> {
+fn thread_yield(
+    store: &mut dyn VMStore,
+    perms: VmDataPermissions,
+    instance: Instance,
+    caller_instance: u32,
+) -> Result<bool> {
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller_instance),
             true,
             SuspensionTarget::None,
@@ -1408,6 +1524,7 @@ fn thread_yield(store: &mut dyn VMStore, instance: Instance, caller_instance: u3
 #[cfg(feature = "component-model-async")]
 fn thread_suspend_then_resume(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller: u32,
     thread_idx: u32,
@@ -1415,6 +1532,7 @@ fn thread_suspend_then_resume(
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller),
             false,
             SuspensionTarget::Resume(thread_idx),
@@ -1425,6 +1543,7 @@ fn thread_suspend_then_resume(
 #[cfg(feature = "component-model-async")]
 fn thread_yield_then_resume(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller_instance: u32,
     thread_idx: u32,
@@ -1432,6 +1551,7 @@ fn thread_yield_then_resume(
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller_instance),
             true,
             SuspensionTarget::Resume(thread_idx),
@@ -1442,6 +1562,7 @@ fn thread_yield_then_resume(
 #[cfg(feature = "component-model-async")]
 fn thread_suspend_then_promote(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller: u32,
     thread_idx: u32,
@@ -1449,6 +1570,7 @@ fn thread_suspend_then_promote(
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller),
             false,
             SuspensionTarget::Promote(thread_idx),
@@ -1459,6 +1581,7 @@ fn thread_suspend_then_promote(
 #[cfg(feature = "component-model-async")]
 fn thread_yield_then_promote(
     store: &mut dyn VMStore,
+    perms: VmDataPermissions,
     instance: Instance,
     caller: u32,
     thread_idx: u32,
@@ -1466,6 +1589,7 @@ fn thread_yield_then_promote(
     instance
         .suspension_intrinsic(
             store,
+            perms,
             RuntimeComponentInstanceIndex::from_u32(caller),
             true,
             SuspensionTarget::Promote(thread_idx),

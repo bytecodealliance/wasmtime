@@ -7,6 +7,7 @@ use crate::runtime::store::StoreResourceLimiter;
 use crate::runtime::vm::stack_switching::VMContObj;
 use crate::runtime::vm::vmcontext::{VMFuncRef, VMTableDefinition};
 use crate::runtime::vm::{GcStore, SendSyncPtr, VMGcRef, VmPtr};
+use crate::runtime::vm::{VmDataPermissions, libcall_effects};
 use core::alloc::Layout;
 use core::cmp;
 use core::mem;
@@ -677,9 +678,11 @@ impl Table {
     /// because this table may contain non-null elements, for example.
     pub unsafe fn grow_unchecked(
         &mut self,
+        perms: VmDataPermissions,
         limiter: Option<&mut StoreResourceLimiter<'_>>,
         new_size: usize,
     ) -> Result<Option<usize>, Error> {
+        libcall_effects::deny(perms, "growing a table");
         let old_size = self.size();
         if new_size == old_size {
             return Ok(Some(old_size));

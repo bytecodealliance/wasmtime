@@ -95,6 +95,19 @@ pub use self::types_builder::*;
 
 /// Helper macro, like `foreach_transcoder`, to iterate over builtins for
 /// components unrelated to transcoding.
+///
+/// Each builtin may be preceded by a `#[cfg(...)]` attribute and then an
+/// `#[effects(reads(...), writes(...))]` attribute. The latter declares the
+/// fields of `#[checked]` `VM*` types that the builtin's libcall may read and
+/// write, as `VMFoo::field` paths, letting compiled code optimize memory
+/// accesses around calls to it; see `LibcallEffects`. Either list may be
+/// omitted, in which case the libcall may read (or write) anything.
+///
+/// A builtin may declare `writes` only if every write its libcall makes to
+/// state that compiled code can see is to a field of a `#[checked]` type.
+/// Compiled code assumes nothing else changes across the call, but debug
+/// builds only check `#[checked]` fields, so writes to anything else, such as
+/// linear memory, globals, tables or GC objects, would miscompile silently.
 #[macro_export]
 macro_rules! foreach_builtin_component_function {
     ($mac:ident) => {
@@ -111,9 +124,23 @@ macro_rules! foreach_builtin_component_function {
             // Same as `resource_transfer_borrow` but for when the destination
             // instance owns the resource, in which case it receives the
             // representation directly and no destination table is involved.
+            #[effects(writes(
+                VMStoreContext::current_thread,
+                VMStoreContext::component_context,
+                VMStoreContext::lazy_lenders_len,
+                VMResourceIndex::ty,
+                VMResourceIndex::index,
+                VMHandleTableSlot::payload,
+            ))]
             resource_transfer_borrow_to_owner(vmctx: vmctx, src_table: u32, src_idx: u32) -> u64;
 
             enter_sync_call(vmctx: vmctx, callee_async: u32, callee_instance: u32) -> bool;
+            #[effects(writes(
+                VMStoreContext::current_thread,
+                VMStoreContext::component_context,
+                VMStoreContext::lazy_lenders_len,
+                VMHandleTableSlot::payload,
+            ))]
             exit_sync_call(vmctx: vmctx) -> bool;
 
             // Returns the store's hostcall fuel.
@@ -253,4 +280,21 @@ macro_rules! foreach_builtin_component_function {
 declare_builtin_index! {
     /// An index type for component builtin functions.
     pub struct ComponentBuiltinFunctionIndex: foreach_builtin_component_function;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ComponentBuiltinFunctionIndex;
+
+    /// `effects()` looks its builtin up by index, so check that the table lines
+    /// up with the declarations on both sides of a declared builtin.
+    #[test]
+    fn effects_are_indexed_by_builtin() {
+        let declared = ComponentBuiltinFunctionIndex::exit_sync_call();
+        assert!(declared.effects().writes.is_some());
+        for i in [declared.index() - 1, declared.index() + 1] {
+            let other = ComponentBuiltinFunctionIndex::from_u32(i);
+            assert!(other.effects().is_all(), "{other:?}");
+        }
+    }
 }
