@@ -252,7 +252,11 @@ impl StoreOpaque {
             return vec![];
         }
 
-        self.all_instances().collect()
+        // A replay that was rewound keeps instances that have not been
+        // created at its current point.
+        self.all_instances()
+            .filter(|i| !self.rr_hides_instance(*i))
+            .collect()
     }
 
     fn debug_all_modules(&self) -> Vec<Module> {

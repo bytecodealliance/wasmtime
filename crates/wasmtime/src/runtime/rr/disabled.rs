@@ -92,6 +92,7 @@ impl StoreOpaque {
     }
 
     #[inline]
+    #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_breakpoint(&mut self) -> bool {
         false
     }
@@ -99,6 +100,16 @@ impl StoreOpaque {
     #[inline]
     #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_raise(&mut self) {}
+
+    #[inline]
+    #[cfg(feature = "debug")]
+    pub(crate) fn rr_stop_at_debug_event(&mut self) {}
+
+    #[inline]
+    #[cfg(feature = "debug")]
+    pub(crate) fn rr_hides_instance(&self, _instance: crate::Instance) -> bool {
+        false
+    }
 
     #[inline]
     #[cfg(feature = "debug")]

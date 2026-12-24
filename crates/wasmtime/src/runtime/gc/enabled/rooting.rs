@@ -491,6 +491,23 @@ impl RootSet {
         Ok(())
     }
 
+    /// Asserts that no root refers into the GC heap.
+    ///
+    /// Restoring a record/replay checkpoint replaces the contents of the GC
+    /// heap wholesale, so a root into the heap would dangle afterward. While
+    /// replaying there are none: replay starts without a GC heap, and the
+    /// embedder only has shared access to a replaying store (see
+    /// `Replay::store`), so it cannot create any. (`i31` references are not
+    /// into the heap.)
+    #[cfg(feature = "rr")]
+    pub(crate) fn debug_assert_no_heap_roots(&self) {
+        debug_assert!(
+            self.lifo_roots.iter().all(|r| r.gc_ref.is_i31())
+                && self.owned_rooted.iter().all(|(_, r)| r.is_i31()),
+            "a root refers into the GC heap"
+        );
+    }
+
     /// Enter a LIFO rooting scope.
     ///
     /// Returns an integer that should be passed unmodified to `exit_lifo_scope`
