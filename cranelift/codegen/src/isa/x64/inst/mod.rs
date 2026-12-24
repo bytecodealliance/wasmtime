@@ -1658,6 +1658,10 @@ impl asm::AvailableFeatures for &EmitInfo {
     fn fma(&self) -> bool {
         self.isa_flags.has_fma()
     }
+
+    fn f16c(&self) -> bool {
+        self.isa_flags.has_f16c()
+    }
     fn avx_vnni(&self) -> bool {
         self.isa_flags.has_avx_vnni()
     }

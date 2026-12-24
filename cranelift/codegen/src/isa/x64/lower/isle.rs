@@ -527,6 +527,11 @@ impl Context for IsleContext<'_, '_, MInst, X64Backend> {
         self.backend.x64_flags.has_avx() && self.backend.x64_flags.has_fma()
     }
 
+    #[inline]
+    fn use_f16c(&mut self) -> bool {
+        self.backend.x64_flags.has_avx() && self.backend.x64_flags.has_f16c()
+    }
+
     fn use_avx_vnni(&mut self) -> bool {
         self.backend.x64_flags.has_avx() && self.backend.x64_flags.has_avx_vnni()
     }

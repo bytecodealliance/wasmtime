@@ -1,0 +1,462 @@
+test compile precise-output
+set enable_llvm_abi_extensions
+target s390x
+
+function %fmin_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vrepih %v5, 31744
+;   vn %v7, %v0, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v2, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v0, 15
+;   vn %v19, %v17, %v3
+;   vx %v21, %v0, %v19
+;   vesrah %v23, %v2, 15
+;   vn %v25, %v23, %v3
+;   vx %v27, %v2, %v25
+;   vmnh %v29, %v21, %v27
+;   vesrah %v31, %v29, 15
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 32256
+;   vsel %v0, %v1, %v0, %v16
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vrepih %v5, 0x7c00
+;   vn %v7, %v0, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v2, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v0, 0xf
+;   vn %v19, %v17, %v3
+;   vx %v21, %v0, %v19
+;   vesrah %v23, %v2, 0xf
+;   vn %v25, %v23, %v3
+;   vx %v27, %v2, %v25
+;   vmnh %v29, %v21, %v27
+;   vesrah %v31, %v29, 0xf
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 0x7e00
+;   vsel %v0, %v1, %v0, %v16
+;   br %r14
+
+function %fmax_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vrepih %v5, 31744
+;   vn %v7, %v0, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v2, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v0, 15
+;   vn %v19, %v17, %v3
+;   vx %v21, %v0, %v19
+;   vesrah %v23, %v2, 15
+;   vn %v25, %v23, %v3
+;   vx %v27, %v2, %v25
+;   vmxh %v29, %v21, %v27
+;   vesrah %v31, %v29, 15
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 32256
+;   vsel %v0, %v1, %v0, %v16
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vrepih %v5, 0x7c00
+;   vn %v7, %v0, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v2, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v0, 0xf
+;   vn %v19, %v17, %v3
+;   vx %v21, %v0, %v19
+;   vesrah %v23, %v2, 0xf
+;   vn %v25, %v23, %v3
+;   vx %v27, %v2, %v25
+;   vmxh %v29, %v21, %v27
+;   vesrah %v31, %v29, 0xf
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 0x7e00
+;   vsel %v0, %v1, %v0, %v16
+;   br %r14
+
+function %fmin_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vrepih %v5, 31744
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v24, 15
+;   vn %v19, %v17, %v3
+;   vx %v21, %v24, %v19
+;   vesrah %v23, %v25, 15
+;   vn %v26, %v23, %v3
+;   vx %v27, %v25, %v26
+;   vmnh %v29, %v21, %v27
+;   vesrah %v31, %v29, 15
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 32256
+;   vsel %v24, %v1, %v0, %v16
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vrepih %v5, 0x7c00
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v24, 0xf
+;   vn %v19, %v17, %v3
+;   vx %v21, %v24, %v19
+;   vesrah %v23, %v25, 0xf
+;   vn %v26, %v23, %v3
+;   vx %v27, %v25, %v26
+;   vmnh %v29, %v21, %v27
+;   vesrah %v31, %v29, 0xf
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 0x7e00
+;   vsel %v24, %v1, %v0, %v16
+;   br %r14
+
+function %fmax_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vrepih %v5, 31744
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v24, 15
+;   vn %v19, %v17, %v3
+;   vx %v21, %v24, %v19
+;   vesrah %v23, %v25, 15
+;   vn %v26, %v23, %v3
+;   vx %v27, %v25, %v26
+;   vmxh %v29, %v21, %v27
+;   vesrah %v31, %v29, 15
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 32256
+;   vsel %v24, %v1, %v0, %v16
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vrepih %v5, 0x7c00
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v16, %v16, %v17
+;   vesrah %v17, %v24, 0xf
+;   vn %v19, %v17, %v3
+;   vx %v21, %v24, %v19
+;   vesrah %v23, %v25, 0xf
+;   vn %v26, %v23, %v3
+;   vx %v27, %v25, %v26
+;   vmxh %v29, %v21, %v27
+;   vesrah %v31, %v29, 0xf
+;   vn %v0, %v31, %v3
+;   vx %v0, %v29, %v0
+;   vrepih %v1, 0x7e00
+;   vsel %v24, %v1, %v0, %v16
+;   br %r14
+
+function %fcmp_eq_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vesrah %v5, %v0, 15
+;   vn %v7, %v0, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v2, 15
+;   vn %v18, %v2, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 31744
+;   vn %v23, %v0, %v3
+;   vchh %v25, %v23, %v21
+;   vn %v27, %v2, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v25, %v29
+;   vceqh %v0, %v16, %v19
+;   vnc %v0, %v0, %v31
+;   vlgvh %r2, %v0, 0
+;   chi %r2, 0
+;   lhi %r2, 0
+;   lochilh %r2, 1
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vesrah %v5, %v0, 0xf
+;   vn %v7, %v0, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v2, 0xf
+;   vn %v18, %v2, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 0x7c00
+;   vn %v23, %v0, %v3
+;   vchh %v25, %v23, %v21
+;   vn %v27, %v2, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v25, %v29
+;   vceqh %v0, %v16, %v19
+;   vnc %v0, %v0, %v31
+;   vlgvh %r2, %v0, 0
+;   chi %r2, 0
+;   lhi %r2, 0
+;   lochilh %r2, 1
+;   br %r14
+
+function %brif_fcmp_lt_f16(f16, f16) -> i32 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp lt v0, v1
+    brif v2, block1, block2
+block1:
+    v3 = iconst.i32 1
+    return v3
+block2:
+    v4 = iconst.i32 0
+    return v4
+}
+
+; VCode:
+; block0:
+;   vrepih %v5, 32767
+;   vesrah %v7, %v0, 15
+;   vn %v16, %v0, %v5
+;   vx %v16, %v16, %v7
+;   vsh %v16, %v16, %v7
+;   vesrah %v17, %v2, 15
+;   vn %v18, %v2, %v5
+;   vx %v19, %v18, %v17
+;   vsh %v21, %v19, %v17
+;   vrepih %v23, 31744
+;   vn %v25, %v0, %v5
+;   vchh %v27, %v25, %v23
+;   vn %v29, %v2, %v5
+;   vchh %v31, %v29, %v23
+;   vo %v0, %v27, %v31
+;   vchh %v1, %v21, %v16
+;   vnc %v0, %v1, %v0
+;   vlgvh %r2, %v0, 0
+;   chi %r2, 0
+;   jglh label2 ; jg label1
+; block1:
+;   lhi %r2, 0
+;   br %r14
+; block2:
+;   lhi %r2, 1
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v5, 0x7fff
+;   vesrah %v7, %v0, 0xf
+;   vn %v16, %v0, %v5
+;   vx %v16, %v16, %v7
+;   vsh %v16, %v16, %v7
+;   vesrah %v17, %v2, 0xf
+;   vn %v18, %v2, %v5
+;   vx %v19, %v18, %v17
+;   vsh %v21, %v19, %v17
+;   vrepih %v23, 0x7c00
+;   vn %v25, %v0, %v5
+;   vchh %v27, %v25, %v23
+;   vn %v29, %v2, %v5
+;   vchh %v31, %v29, %v23
+;   vo %v0, %v27, %v31
+;   vchh %v1, %v21, %v16
+;   vnc %v0, %v1, %v0
+;   vlgvh %r2, %v0, 0
+;   chi %r2, 0
+;   jglh 0x7c
+; block1: ; offset 0x76
+;   lhi %r2, 0
+;   br %r14
+; block2: ; offset 0x7c
+;   lhi %r2, 1
+;   br %r14
+
+function %fcmp_eq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vesrah %v5, %v24, 15
+;   vn %v7, %v24, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v25, 15
+;   vn %v18, %v25, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 31744
+;   vn %v23, %v24, %v3
+;   vchh %v26, %v23, %v21
+;   vn %v27, %v25, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v26, %v29
+;   vceqh %v0, %v16, %v19
+;   vnc %v24, %v0, %v31
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vesrah %v5, %v24, 0xf
+;   vn %v7, %v24, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v25, 0xf
+;   vn %v18, %v25, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 0x7c00
+;   vn %v23, %v24, %v3
+;   vchh %v26, %v23, %v21
+;   vn %v27, %v25, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v26, %v29
+;   vceqh %v0, %v16, %v19
+;   vnc %v24, %v0, %v31
+;   br %r14
+
+function %fcmp_uno_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp uno v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vrepih %v5, 31744
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v24, %v16, %v17
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vrepih %v5, 0x7c00
+;   vn %v7, %v24, %v3
+;   vchh %v16, %v7, %v5
+;   vn %v17, %v25, %v3
+;   vchh %v17, %v17, %v5
+;   vo %v24, %v16, %v17
+;   br %r14
+
+function %fcmp_le_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp le v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vrepih %v3, 32767
+;   vesrah %v5, %v24, 15
+;   vn %v7, %v24, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v25, 15
+;   vn %v18, %v25, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 31744
+;   vn %v23, %v24, %v3
+;   vchh %v26, %v23, %v21
+;   vn %v27, %v25, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v26, %v29
+;   vchh %v0, %v16, %v19
+;   vno %v24, %v31, %v0
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vrepih %v3, 0x7fff
+;   vesrah %v5, %v24, 0xf
+;   vn %v7, %v24, %v3
+;   vx %v16, %v7, %v5
+;   vsh %v16, %v16, %v5
+;   vesrah %v17, %v25, 0xf
+;   vn %v18, %v25, %v3
+;   vx %v18, %v18, %v17
+;   vsh %v19, %v18, %v17
+;   vrepih %v21, 0x7c00
+;   vn %v23, %v24, %v3
+;   vchh %v26, %v23, %v21
+;   vn %v27, %v25, %v3
+;   vchh %v29, %v27, %v21
+;   vo %v31, %v26, %v29
+;   vchh %v0, %v16, %v19
+;   vno %v24, %v31, %v0
+;   br %r14
+
