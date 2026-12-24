@@ -7,7 +7,8 @@ use crate::prelude::*;
 use crate::runtime::vm::open_file_for_mmap;
 use crate::runtime::vm::{CompiledModuleId, VMArrayCallFunction, VMFuncRef, VMWasmCallFunction};
 use crate::{
-    Engine, Module, code::EngineCode, code_memory::CodeMemory, type_registry::TypeCollection,
+    CodeArtifact, Engine, Module, code::EngineCode, code_memory::CodeMemory,
+    type_registry::TypeCollection,
 };
 use crate::{FuncType, ValType};
 use alloc::sync::Arc;
@@ -244,6 +245,15 @@ impl Component {
     pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Component> {
         let code = engine.load_code_bytes(bytes.as_ref(), ObjectKind::Component)?;
         Component::from_parts(engine, code, None)
+    }
+
+    /// Load an inspected artifact as a component ready to instantiate.
+    ///
+    /// This uses the engine supplied to [`CodeArtifact::deserialize`]. It
+    /// returns an error if the artifact is a core module, or if its target or
+    /// compilation settings are not compatible with the engine and native host.
+    pub fn from_artifact(artifact: CodeArtifact) -> Result<Self> {
+        artifact.into_component()
     }
 
     /// Same as [`Module::deserialize_raw`], but for components.
