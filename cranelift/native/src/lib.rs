@@ -204,6 +204,19 @@ pub fn infer_native_flags(isa_builder: &mut dyn Configurable) -> Result<(), &'st
         let _ = riscv::cpuinfo_detect(isa_builder);
     }
 
+    // 32-bit Arm on Linux: read the hardware capabilities from the auxiliary
+    // vector.
+    #[cfg(all(target_arch = "arm", target_os = "linux"))]
+    {
+        // From the Linux kernel's `arch/arm/include/uapi/asm/hwcap.h`.
+        const HWCAP_IDIVA: libc::c_ulong = 1 << 17;
+
+        let hwcap = unsafe { libc::getauxval(libc::AT_HWCAP) };
+        if hwcap & HWCAP_IDIVA != 0 {
+            isa_builder.enable("has_idiv").unwrap();
+        }
+    }
+
     // On all other architectures (e.g. wasm32) we won't infer any native flags,
     // but still need to use the `isa_builder` to avoid compiler warnings.
     let _ = isa_builder;

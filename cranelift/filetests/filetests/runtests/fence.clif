@@ -5,6 +5,7 @@ target s390x
 target x86_64
 target riscv64
 target riscv64 has_c has_zcb
+target armv7 has_idiv
 
 ; Check that the fence instruction doesn't crash. Testing anything else would
 ; require multiple threads, which requires a runtime like Wasmtime.

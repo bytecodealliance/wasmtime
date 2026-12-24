@@ -599,6 +599,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cranelift-assembler-arm32"
+version = "0.140.0-dev"
+dependencies = [
+ "capstone",
+]
+
+[[package]]
 name = "cranelift-assembler-x64"
 version = "0.140.0-dev"
 dependencies = [
@@ -649,6 +656,7 @@ dependencies = [
  "anyhow",
  "bumpalo",
  "capstone",
+ "cranelift-assembler-arm32",
  "cranelift-assembler-x64",
  "cranelift-bforest",
  "cranelift-bitset",

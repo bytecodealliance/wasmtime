@@ -1,0 +1,710 @@
+;; arm32 (AArch32 / A32) instruction definitions.
+;;
+;; The `MInst` type below is the machine-instruction enum for this backend; it
+;; is generated into Rust and re-exported as `Inst` by `inst/mod.rs`.
+
+;;;; Supporting types ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; A data-processing ALU operation.
+(type ALUOp
+  (enum
+    (Add)
+    (Sub)
+    (Rsb)
+    (Adc)
+    (Sbc)
+    (And)
+    (Orr)
+    (Eor)
+    (Bic)))
+
+;; A flag-setting compare/test operation (destination is discarded).
+(type CmpOp
+  (enum
+    (Cmp)
+    (Cmn)
+    (Tst)
+    (Teq)))
+
+;; A shift/rotate operation.
+(type ShiftOp
+  (enum
+    (Lsl)
+    (Lsr)
+    (Asr)
+    (Ror)))
+
+;; A single-operand bit-manipulation operation.
+(type BitOp
+  (enum
+    (Clz)
+    (Rev)
+    (Rev16)
+    (Rbit)
+    (Revsh)))
+
+;; A sign/zero extension operation.
+(type ExtOp
+  (enum
+    (Sxtb)
+    (Sxth)
+    (Uxtb)
+    (Uxth)
+    (Sxtb16)
+    (Uxtb16)))
+
+;; A memory-barrier / exclusive-monitor-clear instruction (all use the full
+;; system option).
+(type BarrierOp
+  (enum
+    (Dmb)
+    (Dsb)
+    (Isb)
+    (Clrex)))
+
+;; Access width for exclusive / acquire-release memory operations. `DWord`
+;; (64-bit) uses an even/odd register pair and is only valid on the paired
+;; exclusive instructions.
+(type AtomicSize
+  (enum
+    (Byte)
+    (Half)
+    (Word)
+    (DWord)))
+
+;; An ARM condition code (the "always" and "never" codes are omitted).
+(type Cond
+  (enum
+    (Eq) (Ne) (Hs) (Lo) (Mi) (Pl) (Vs) (Vc)
+    (Hi) (Ls) (Ge) (Lt) (Gt) (Le)))
+
+;; The width/signedness of a load.
+(type LoadKind
+  (enum
+    (Word)
+    (UByte)
+    (SByte)
+    (UHalf)
+    (SHalf)))
+
+;; The width of a store.
+(type StoreKind
+  (enum
+    (Word)
+    (Byte)
+    (Half)))
+
+;; A memory addressing mode.
+(type AMode
+  (enum
+    ;; `[rn, #offset]`
+    (RegOffset (rn Reg) (offset i32))
+    ;; `[rn, rm]`
+    (RegReg (rn Reg) (rm Reg))
+    ;; `[sp, #offset]`
+    (SPOffset (offset i64))
+    ;; A reference to a stack slot, resolved to an SP offset at emit time.
+    (SlotOffset (offset i64))
+    ;; A reference into the incoming-argument area, resolved at emit time.
+    (IncomingArg (offset i64))))
+
+(type BoxCallInfo (primitive BoxCallInfo))
+(type BoxCallIndInfo (primitive BoxCallIndInfo))
+(type VecMachLabel extern (enum))
+
+;;;; Instruction formats ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(type MInst
+  (enum
+    ;; A zero-length no-op.
+    (Nop0)
+    ;; A four-byte no-op.
+    (Nop4)
+
+    ;; A use of `reg` that emits no code, to keep a value alive.
+    (DummyUse (reg Reg))
+
+    ;; Load an arbitrary 32-bit constant into `rd` via `movw` + `movt`.
+    (MovImm (rd WritableReg) (imm u64))
+    ;; `mov rd, #imm` with a data-processing immediate (the plain value, which
+    ;; must be encodable in the emitted instruction set).
+    (MovRotImm (rd WritableReg) (imm u32))
+    ;; `mvn rd, #imm`, as `MovRotImm`.
+    (MvnRotImm (rd WritableReg) (imm u32))
+    ;; `movw rd, #imm16`.
+    (Movw (rd WritableReg) (imm16 u32))
+    ;; `movt rd, #imm16` (sets the top half, preserving the low half).
+    (Movt (rd WritableReg) (imm16 u32))
+    ;; `mov rd, rm`.
+    (MovReg (rd WritableReg) (rm Reg))
+    ;; `mvn rd, rm` — bitwise-NOT of a register.
+    (MvnReg (rd WritableReg) (rm Reg))
+
+    ;; `op rd, rn, rm`.
+    (AluRRR (op ALUOp) (rd WritableReg) (rn Reg) (rm Reg))
+    ;; `op rd, rn, #imm` (plain value, encodable as for `MovRotImm`).
+    (AluRRImm (op ALUOp) (rd WritableReg) (rn Reg) (imm u32))
+    ;; `op{s} rd, rn, rm` — flag-setting form (adds/subs/adcs/sbcs).
+    (AluRRRFlags (op ALUOp) (rd WritableReg) (rn Reg) (rm Reg))
+
+    ;; A shift/rotate by a constant amount (`op rd, rm, #amount`).
+    (ShiftImm (op ShiftOp) (rd WritableReg) (rm Reg) (amount u8))
+    ;; A shift/rotate by a register amount (`op rd, rm, rs`).
+    (ShiftReg (op ShiftOp) (rd WritableReg) (rm Reg) (rs Reg))
+
+    ;; `mul rd, rn, rm` — `rd = rn * rm` (low 32 bits).
+    (Mul (rd WritableReg) (rn Reg) (rm Reg))
+    ;; `mla rd, rn, rm, ra` — `rd = rn * rm + ra` (low 32 bits).
+    (Mla (rd WritableReg) (rn Reg) (rm Reg) (ra Reg))
+    ;; `mls rd, rn, rm, ra` — `rd = ra - rn * rm` (low 32 bits).
+    (Mls (rd WritableReg) (rn Reg) (rm Reg) (ra Reg))
+    ;; `umull rd_lo, rd_hi, rn, rm` — unsigned 32x32->64 multiply.
+    (Umull (rd_lo WritableReg) (rd_hi WritableReg) (rn Reg) (rm Reg))
+    ;; `smull rd_lo, rd_hi, rn, rm` — signed 32x32->64 multiply.
+    (Smull (rd_lo WritableReg) (rd_hi WritableReg) (rn Reg) (rm Reg))
+
+    ;; `sdiv rd, rn, rm` — signed divide `rd = rn / rm`.
+    (SDiv (rd WritableReg) (rn Reg) (rm Reg))
+    ;; `udiv rd, rn, rm` — unsigned divide.
+    (UDiv (rd WritableReg) (rn Reg) (rm Reg))
+
+    ;; 32-bit unsigned divide *and* remainder without the hardware divide, as
+    ;; an inline shift-subtract loop. `q` receives the quotient (and is
+    ;; allocated to the same register as the dividend `n`) and `r` the
+    ;; remainder. The divisor `d` must be non-zero (the caller emits the trap
+    ;; check). `cnt` and `tmp` are scratch registers.
+    (UDivRem32 (q WritableReg) (r WritableReg) (n Reg) (d Reg)
+               (cnt WritableReg) (tmp WritableReg))
+
+    ;; A single-operand bit operation (`clz`/`rev`/`rev16`/`rbit`).
+    (BitRR (op BitOp) (rd WritableReg) (rm Reg))
+    ;; A sign/zero extension (`sxtb`/`sxth`/`uxtb`/`uxth`).
+    (ExtRR (op ExtOp) (rd WritableReg) (rm Reg))
+
+    ;; A conditional select, emitted as `mov rd, rm; mov<cond> rd, rn`.
+    (CSel (cond Cond) (rd WritableReg) (rn Reg) (rm Reg))
+
+    ;; Materialize a boolean from the flags: `rd = cond ? 1 : 0`, emitted as
+    ;; `mov rd, #0; mov<cond> rd, #1`.
+    (CSet (cond Cond) (rd WritableReg))
+
+
+
+
+
+
+
+    ;; A permanently-undefined instruction used to encode a trap.
+    (Udf (code TrapCode))
+
+    ;; Conditionally trap on the current flags: emitted as
+    ;; `b<!cond> 1f; udf <code>; 1:`.
+    (TrapIf (cond Cond) (code TrapCode))
+
+
+    ;; Load-exclusive (`ldrex{b,h}`). Only ARMv6K/ARMv7 instructions are used:
+    ;; the ARMv8 load-acquire/store-release forms are UNDEFINED on ARMv7 cores.
+    (LoadEx (size AtomicSize) (rt WritableReg) (rn Reg))
+    ;; Store-exclusive (`strex{b,h}`); `rd` receives the success flag.
+    (StoreEx (size AtomicSize) (rd WritableReg) (rt Reg) (rn Reg))
+
+    ;; A memory barrier / clear-exclusive.
+    (Barrier (op BarrierOp))
+
+    ;; An atomic read-modify-write loop over a `size`-wide location:
+    ;;   loop: ldrex{,b,h} rd, [addr]; <op> tmp1, rd, operand;
+    ;;         strex{,b,h} tmp2, tmp1, [addr]; cmp tmp2, #0; bne loop
+    ;; The caller surrounds it with `dmb` barriers for sequential consistency.
+    ;; `rd` receives the (zero-extended) old value.
+    (AtomicRmw (op AtomicRmwOp) (size AtomicSize) (rd WritableReg) (addr Reg)
+               (operand Reg) (tmp1 WritableReg) (tmp2 WritableReg))
+    ;; An atomic compare-and-swap loop over a `size`-wide location; `rd`
+    ;; receives the (zero-extended) old value.
+    (AtomicCas (size AtomicSize) (rd WritableReg) (addr Reg) (expected Reg)
+               (new Reg) (tmp WritableReg))
+
+    ;; `cmp/cmn/tst/teq rn, rm`.
+    (CmpRR (op CmpOp) (rn Reg) (rm Reg))
+    ;; `cmp/cmn/tst/teq rn, #imm` (plain value, encodable as for `MovRotImm`).
+    (CmpRImm (op CmpOp) (rn Reg) (imm u32))
+
+    ;; A load of the given kind.
+    (Load (rt WritableReg) (mem AMode) (kind LoadKind))
+    ;; A store of the given kind.
+    (Store (rt Reg) (mem AMode) (kind StoreKind))
+    ;; Compute the address denoted by an addressing mode into `rd`
+    ;; (`add rd, base, #offset`, or `add rd, base, index`).
+    (LoadAddr (rd WritableReg) (mem AMode))
+
+    ;; `push {reglist}` (STMDB sp!). The register list is a 16-bit mask.
+    (Push (reg_list u32))
+    ;; `pop {reglist}` (LDMIA sp!).
+    (Pop (reg_list u32))
+
+    ;; Adjust the stack pointer by a signed constant (add/sub sp).
+    (AdjustSp (amount i32))
+
+    ;; A direct call (`bl`).
+    (Call (info BoxCallInfo))
+    ;; An indirect call (`blx rm`).
+    (CallInd (info BoxCallIndInfo))
+
+    ;; Load the absolute address of an external symbol into `rd` via an
+    ;; inline literal: `ldr rd, [pc]; b .+8; .word <name+offset>` where the
+    ;; `.word` carries an `Abs4` relocation resolved by the linker.
+    (LoadExtName (rd WritableReg)
+                 (name BoxExternalName)
+                 (offset i64))
+
+    ;; An unconditional branch to a label (`b`).
+    (Jump (dest MachLabel))
+
+    ;; A conditional branch: `b<cond> taken; b not_taken`.
+    (CondBr (cond Cond) (taken MachLabel) (not_taken MachLabel))
+
+    ;; A jump table: bounds-check `index` against the entry count and branch to
+    ;; `targets[index]`, else to the default (`targets[0]`).
+    (BrTable (index Reg) (tmp WritableReg) (targets VecMachLabel))
+
+    ;; Pseudo-instruction capturing incoming register arguments in vregs.
+    (Args (args BoxedSliceArgPair))
+    ;; Pseudo-instruction moving vregs into the return registers.
+    (Rets (rets BoxedSliceRetPair))
+    ;; Return from the current function (`bx lr`).
+    (Ret)
+  )
+)
+
+;;;; Constant materialization ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Materialize an integer constant into a register, choosing the shortest of
+;; `mov`/`mvn`/`movw`/`movw+movt`.
+(decl gen_constant (u64) Reg)
+(extern constructor gen_constant gen_constant)
+
+;; Materialize an integer constant of the given type into a register.
+(decl imm (Type u64) Reg)
+(rule (imm _ty n) (gen_constant n))
+
+;;;; ALU helpers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; `op rd, rn, rm`.
+(decl alu_rrr (ALUOp Reg Reg) Reg)
+(rule (alu_rrr op rn rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.AluRRR op rd rn rm))))
+    rd))
+
+;; `op rd, rn, #val` (the immediate must be encodable, see `u64_to_dp_imm`).
+(decl alu_rr_imm (ALUOp Reg u32) Reg)
+(rule (alu_rr_imm op rn val)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.AluRRImm op rd rn val))))
+    rd))
+
+;; `op{s} rd, rn, rm` — flag-setting form (adds/subs/adcs/sbcs).
+(decl alu_rrr_flags (ALUOp Reg Reg) Reg)
+(rule (alu_rrr_flags op rn rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.AluRRRFlags op rd rn rm))))
+    rd))
+
+;; Succeeds, returning the low 32 bits of the constant, if they are encodable as
+;; a data-processing immediate in the instruction set being emitted (A32 rotated
+;; 8-bit immediate or T32 modified immediate).
+(decl pure partial u64_to_dp_imm (u64) u32)
+(extern constructor u64_to_dp_imm u64_to_dp_imm)
+
+;; Add: prefer the immediate form when the RHS is an encodable constant.
+(decl add_reg (Reg Reg) Reg)
+(rule (add_reg a b) (alu_rrr (ALUOp.Add) a b))
+
+(decl add_imm (Reg u64) Reg)
+(rule 1 (add_imm a b)
+  (if-let val (u64_to_dp_imm b))
+  (alu_rr_imm (ALUOp.Add) a val))
+(rule (add_imm a b) (alu_rrr (ALUOp.Add) a (gen_constant b)))
+
+(decl sub_reg (Reg Reg) Reg)
+(rule (sub_reg a b) (alu_rrr (ALUOp.Sub) a b))
+
+(decl sub_imm (Reg u64) Reg)
+(rule 1 (sub_imm a b)
+  (if-let val (u64_to_dp_imm b))
+  (alu_rr_imm (ALUOp.Sub) a val))
+(rule (sub_imm a b) (alu_rrr (ALUOp.Sub) a (gen_constant b)))
+
+;; Reverse subtract, used for negation: `rsb rd, rn, #0`.
+(decl rsb_imm (Reg u32) Reg)
+(rule (rsb_imm a val)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.AluRRImm (ALUOp.Rsb) rd a val))))
+    rd))
+
+;; A generic ALU op that prefers the immediate form when the RHS is an
+;; encodable constant and otherwise materializes it into a register.
+(decl alu_op_imm (ALUOp Reg u64) Reg)
+(rule 1 (alu_op_imm op a b)
+  (if-let val (u64_to_dp_imm b))
+  (alu_rr_imm op a val))
+(rule (alu_op_imm op a b) (alu_rrr op a (gen_constant b)))
+
+;;;; Multiplies ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl mul (Reg Reg) Reg)
+(rule (mul a b)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Mul rd a b))))
+    rd))
+
+;; Bitwise-NOT of a register (`mvn rd, rm`).
+(decl mvn_reg (Reg) Reg)
+(rule (mvn_reg rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.MvnReg rd rm))))
+    rd))
+
+;; `mls rd, rn, rm, ra` — `rd = ra - rn * rm`.
+(decl mls (Reg Reg Reg) Reg)
+(rule (mls rn rm ra)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Mls rd rn rm ra))))
+    rd))
+
+;;;; Divides ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; True when the hardware integer-divide instructions are available.
+(decl pure use_idiv () bool)
+(extern constructor use_idiv use_idiv)
+
+;; Signed/unsigned divide with the Cranelift-mandated trap checks (divide by
+;; zero, and `INT_MIN / -1` overflow for `sdiv`) emitted before the divide.
+(decl gen_sdiv (Reg Reg) Reg)
+(extern constructor gen_sdiv gen_sdiv)
+(decl gen_udiv (Reg Reg) Reg)
+(extern constructor gen_udiv gen_udiv)
+
+;; Divide (`rem` false) or remainder (`rem` true), signed or not, with the
+;; trap checks, for cores without `sdiv`/`udiv`: an inline loop, no libcall.
+(decl gen_div32_soft (bool bool Reg Reg) Reg)
+(extern constructor gen_div32_soft gen_div32_soft)
+
+;; Unsigned/signed remainder (`x - (x / y) * y`) with the divide-by-zero check;
+;; `INT_MIN % -1` is 0 because the hardware `sdiv` wraps instead of trapping.
+(decl gen_urem (Reg Reg) Reg)
+(extern constructor gen_urem gen_urem)
+(decl gen_srem (Reg Reg) Reg)
+(extern constructor gen_srem gen_srem)
+
+;;;; Bit operations and extends ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl bit_rr (BitOp Reg) Reg)
+(rule (bit_rr op rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.BitRR op rd rm))))
+    rd))
+
+(decl ext_rr (ExtOp Reg) Reg)
+(rule (ext_rr op rm)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ExtRR op rd rm))))
+    rd))
+
+;; Widen a narrow (i8/i16) value in a register to 32 bits, sign- or
+;; zero-extending per the flag; i32 is returned unchanged.
+(decl extend_narrow (Type bool Reg) Reg)
+(extern constructor extend_narrow extend_narrow)
+
+;;;; Conditional select ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Select `if_true` when `cond` holds (given the current flags), else
+;; `if_false`. Emitted as `mov rd, if_false; mov<cond> rd, if_true`.
+(decl csel (Cond Reg Reg) Reg)
+(rule (csel cond if_true if_false)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.CSel cond rd if_true if_false))))
+    rd))
+
+;;;; Traps ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl udf (TrapCode) SideEffectNoResult)
+(rule (udf code)
+  (SideEffectNoResult.Inst (MInst.Udf code)))
+
+;; Conditionally trap on the current flags (`b<!cond> 1f; udf; 1:`).
+(decl trap_if (Cond TrapCode) SideEffectNoResult)
+(rule (trap_if cond code)
+  (SideEffectNoResult.Inst (MInst.TrapIf cond code)))
+
+;; The opposite of a condition.
+(decl cond_invert (Cond) Cond)
+(extern constructor cond_invert cond_invert)
+
+;; Emit a compare of a value against zero and return the condition that holds
+;; when the value is non-zero. An `icmp` feeding the value is fused into the
+;; compare itself.
+(decl is_nonzero_cmp (Value) Cond)
+(rule (is_nonzero_cmp v @ (value_type $I32))
+  (let ((_ Unit (emit_side_effect (cmp_imm (put_in_reg v) 0))))
+    (Cond.Ne)))
+(rule (is_nonzero_cmp v @ (value_type $I8))
+  (let ((_ Unit (emit_side_effect (SideEffectNoResult.Inst (MInst.CmpRImm (CmpOp.Tst) (put_in_reg v) 255)))))
+    (Cond.Ne)))
+(rule (is_nonzero_cmp v @ (value_type $I16))
+  (let ((_ Unit (emit_side_effect (cmp_imm (ext_rr (ExtOp.Uxth) (put_in_reg v)) 0))))
+    (Cond.Ne)))
+(rule 1 (is_nonzero_cmp (icmp _ cc a @ (value_type (fits_in_32 _)) b))
+  (emit_icmp_cmp cc a b))
+
+;;;; Stack and frame addresses ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl compute_stack_addr (StackSlot Offset32) Reg)
+(rule (compute_stack_addr stack_slot offset)
+  (let ((dst WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (abi_stackslot_addr dst stack_slot offset))))
+    dst))
+
+;; The frame and stack pointers (fixed registers, never allocated).
+(decl fp_reg () Reg)
+(extern constructor fp_reg fp_reg)
+(decl sp_reg () Reg)
+(extern constructor sp_reg sp_reg)
+
+;; Copy a fixed register. (`add rd, r, #0` rather than a `mov`, because
+;; regalloc requires the source of a move to be a virtual register.)
+(decl mov_from_preg (Reg) Reg)
+(rule (mov_from_preg r) (alu_rr_imm (ALUOp.Add) r 0))
+
+;;;; Barriers ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl dmb () SideEffectNoResult)
+(rule (dmb)
+  (SideEffectNoResult.Inst (MInst.Barrier (BarrierOp.Dmb))))
+
+;;;; Atomics (8/16/32-bit) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Map a scalar integer type to the exclusive-access width.
+(decl atomic_size (Type) AtomicSize)
+(rule (atomic_size $I8) (AtomicSize.Byte))
+(rule (atomic_size $I16) (AtomicSize.Half))
+(rule (atomic_size $I32) (AtomicSize.Word))
+
+(decl atomic_rmw_size (Type AtomicRmwOp Reg Reg) Reg)
+(rule (atomic_rmw_size ty op addr operand)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (tmp1 WritableReg (temp_writable_reg $I32))
+        (tmp2 WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicRmw op (atomic_size ty) rd addr operand tmp1 tmp2)))
+        (_3 Unit (emit_side_effect (dmb))))
+    rd))
+
+(decl atomic_cas_size (Type Reg Reg Reg) Reg)
+(rule (atomic_cas_size ty addr expected new)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (tmp WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.AtomicCas (atomic_size ty) rd addr expected new tmp)))
+        (_3 Unit (emit_side_effect (dmb))))
+    rd))
+
+;; Sequentially-consistent load/store as plain accesses between `dmb`
+;; barriers (the ARMv8 `lda`/`stl` are not available on ARMv7).
+(decl atomic_load_size (Type Reg) Reg)
+(rule (atomic_load_size ty addr)
+  (let ((v Reg (arm_load (AMode.RegOffset addr 0) (atomic_load_kind ty)))
+        (_ Unit (emit_side_effect (dmb))))
+    v))
+
+(decl atomic_load_kind (Type) LoadKind)
+(rule (atomic_load_kind $I8) (LoadKind.UByte))
+(rule (atomic_load_kind $I16) (LoadKind.UHalf))
+(rule (atomic_load_kind $I32) (LoadKind.Word))
+
+(decl atomic_store_size (Type Reg Reg) InstOutput)
+(rule (atomic_store_size ty src addr)
+  (let ((_ Unit (emit_side_effect (dmb)))
+        (_2 Unit (emit (MInst.Store src (AMode.RegOffset addr 0) (atomic_store_kind ty)))))
+    (side_effect (dmb))))
+
+(decl atomic_store_kind (Type) StoreKind)
+(rule (atomic_store_kind $I8) (StoreKind.Byte))
+(rule (atomic_store_kind $I16) (StoreKind.Half))
+(rule (atomic_store_kind $I32) (StoreKind.Word))
+
+;;;; Shifts ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Shift/rotate by a register amount without masking it: only the low byte of
+;; `rs` is used, and (except for rotates) amounts of 32 or more give 0 (or the
+;; sign fill for `asr`).
+(decl shift_reg_raw (ShiftOp Reg Reg) Reg)
+(rule (shift_reg_raw op rm rs)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ShiftReg op rd rm rs))))
+    rd))
+
+;; `rd = rm` rotated left by a register amount: `ror rm, -amount` (a register
+;; rotate uses its amount modulo 32).
+(decl rotl_reg_32 (Reg Reg) Reg)
+(rule (rotl_reg_32 rm amt)
+  (shift_reg_raw (ShiftOp.Ror) rm (rsb_imm amt 0)))
+
+;; Shift/rotate by a constant amount. Handles the Cranelift "modulo width"
+;; semantics (and the shift-by-zero special case) in Rust.
+(decl gen_shift_imm (ShiftOp Reg u64) Reg)
+(extern constructor gen_shift_imm gen_shift_imm)
+
+;; Shift/rotate by a register amount. The amount is masked to 0..31 to match
+;; Cranelift's modulo-width semantics.
+(decl shift_reg (ShiftOp Reg Value) Reg)
+(rule (shift_reg op rm amount)
+  (let ((masked Reg (alu_rr_imm (ALUOp.And) (shift_amount amount) 31))
+        (rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.ShiftReg op rd rm masked))))
+    rd))
+
+;;;; Register-pair helpers (`umull`/`smull` results) ;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl vr_lo (ValueRegs) Reg)
+(rule (vr_lo regs) (value_regs_get regs 0))
+(decl vr_hi (ValueRegs) Reg)
+(rule (vr_hi regs) (value_regs_get regs 1))
+
+;; 32x32 -> 64 multiplies, returning the (lo, hi) pair.
+(decl umull (Reg Reg) ValueRegs)
+(rule (umull a b)
+  (let ((lo WritableReg (temp_writable_reg $I32))
+        (hi WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Umull lo hi a b))))
+    (value_regs (writable_reg_to_reg lo) (writable_reg_to_reg hi))))
+
+(decl smull (Reg Reg) ValueRegs)
+(rule (smull a b)
+  (let ((lo WritableReg (temp_writable_reg $I32))
+        (hi WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Smull lo hi a b))))
+    (value_regs (writable_reg_to_reg lo) (writable_reg_to_reg hi))))
+
+;; Negation of an amount for rotates: `-n` masked by the callee's width.
+(decl pure u64_neg (u64) u64)
+(extern constructor u64_neg u64_neg)
+
+;; The (low) register of a shift amount of any integer type.
+(decl shift_amount (Value) Reg)
+(rule (shift_amount v) (vr_lo (put_in_regs v)))
+
+;; `ctz(x) = clz(rbit(x))`.
+(decl ctz_i32 (Reg) Reg)
+(rule (ctz_i32 x)
+  (bit_rr (BitOp.Clz) (bit_rr (BitOp.Rbit) x)))
+
+;; Population count of a 32-bit register (the classic SWAR sequence).
+(decl popcnt_i32 (Reg) Reg)
+(rule (popcnt_i32 x)
+  (let ((m1 Reg (alu_op_imm (ALUOp.And) (gen_shift_imm (ShiftOp.Lsr) x 1) 0x55555555))
+        (a Reg (alu_rrr (ALUOp.Sub) x m1))
+        (c33 Reg (gen_constant 0x33333333))
+        (b1 Reg (alu_rrr (ALUOp.And) a c33))
+        (b2 Reg (alu_rrr (ALUOp.And) (gen_shift_imm (ShiftOp.Lsr) a 2) c33))
+        (b Reg (alu_rrr (ALUOp.Add) b1 b2))
+        (c Reg (alu_op_imm (ALUOp.And)
+                 (alu_rrr (ALUOp.Add) b (gen_shift_imm (ShiftOp.Lsr) b 4))
+                 0x0f0f0f0f))
+        (d Reg (mul c (gen_constant 0x01010101))))
+    (gen_shift_imm (ShiftOp.Lsr) d 24)))
+
+;; `min`/`max` of (possibly narrow) values: extend per signedness, compare and
+;; select. `cond` holds when `x` should win.
+(decl minmax_32 (Type bool Cond Value Value) Reg)
+(rule (minmax_32 ty signed cond x y)
+  (let ((a Reg (extend_narrow ty signed (put_in_reg x)))
+        (b Reg (extend_narrow ty signed (put_in_reg y)))
+        (_ Unit (emit_side_effect (cmp_rr a b))))
+    (csel cond a b)))
+
+;;;; Loads and stores ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl arm_load (AMode LoadKind) Reg)
+(rule (arm_load mem kind)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.Load rd mem kind))))
+    rd))
+
+(decl arm_store (Reg AMode StoreKind) InstOutput)
+(rule (arm_store val mem kind)
+  (side_effect (SideEffectNoResult.Inst (MInst.Store val mem kind))))
+
+;; Build an addressing mode from an address value plus a constant offset.
+(decl amode (Value Offset32) AMode)
+(rule (amode base offset) (AMode.RegOffset base (offset32_to_i32 offset)))
+
+;;;; Comparisons and branches ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Emit a compare (`cmp rn, rm`) as a side effect.
+(decl cmp_rr (Reg Reg) SideEffectNoResult)
+(rule (cmp_rr rn rm)
+  (SideEffectNoResult.Inst (MInst.CmpRR (CmpOp.Cmp) rn rm)))
+
+;; Emit a compare against an encodable immediate (`cmp rn, #imm`) as a side effect.
+(decl cmp_imm (Reg u32) SideEffectNoResult)
+(rule (cmp_imm rn imm)
+  (SideEffectNoResult.Inst (MInst.CmpRImm (CmpOp.Cmp) rn imm)))
+
+;; A conditional branch.
+(decl cond_br (Cond MachLabel MachLabel) SideEffectNoResult)
+(rule (cond_br cond taken not_taken)
+  (SideEffectNoResult.Inst (MInst.CondBr cond taken not_taken)))
+
+;; An unconditional branch.
+(decl jump_impl (MachLabel) SideEffectNoResult)
+(rule (jump_impl label)
+  (SideEffectNoResult.Inst (MInst.Jump label)))
+
+;; A jump table (the first target is the default block).
+(decl lower_br_table (Reg MachLabelSlice) Unit)
+(extern constructor lower_br_table lower_br_table)
+
+;;;; Calls ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(decl gen_call_info (Sig ExternalName CallArgList CallRetList bool) BoxCallInfo)
+(extern constructor gen_call_info gen_call_info)
+
+(decl gen_call_ind_info (Sig Reg CallArgList CallRetList) BoxCallIndInfo)
+(extern constructor gen_call_ind_info gen_call_ind_info)
+
+(decl call_impl (BoxCallInfo) SideEffectNoResult)
+(rule (call_impl info)
+  (SideEffectNoResult.Inst (MInst.Call info)))
+
+
+;; Load the absolute address of an external symbol (plus a byte offset) into a
+;; fresh register. Used for far/non-colocated calls and symbol addresses.
+;; (`box_external_name` is applied implicitly by the `ExternalName ->
+;; BoxExternalName` conversion in the prelude.)
+(decl load_ext_name (ExternalName i64) Reg)
+(rule (load_ext_name name offset)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.LoadExtName rd name offset))))
+    rd))
+
+(decl call_ind_impl (BoxCallIndInfo) SideEffectNoResult)
+(rule (call_ind_impl info)
+  (SideEffectNoResult.Inst (MInst.CallInd info)))
+
+;; Map an `IntCC` to the corresponding ARM condition code.
+(decl cond_from_intcc (IntCC) Cond)
+(extern constructor cond_from_intcc cond_from_intcc)
+
+;; Emit a `cmp` of two (possibly narrow) integer values as a side effect,
+;; widening i8/i16 operands to 32 bits per the comparison's signedness, and
+;; return the ARM condition that then tests the result.
+(decl emit_icmp_cmp (IntCC Value Value) Cond)
+(extern constructor emit_icmp_cmp emit_icmp_cmp)
+
+;; Materialize a boolean 0/1 from the current flags and a condition
+;; (`mov rd, #0; mov<cond> rd, #1`).
+(decl csetv (Cond) Reg)
+(rule (csetv cond)
+  (let ((rd WritableReg (temp_writable_reg $I32))
+        (_ Unit (emit (MInst.CSet cond rd))))
+    rd))

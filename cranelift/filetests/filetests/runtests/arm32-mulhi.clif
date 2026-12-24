@@ -1,0 +1,143 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %umulhi_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = umulhi v0, v1
+    return v2
+}
+; run: %umulhi_i8(0x0, 0x0) == 0
+; run: %umulhi_i8(0x1, 0x1) == 0
+; run: %umulhi_i8(0xff, 0x1) == 0
+; run: %umulhi_i8(0x1, 0xff) == 0
+; run: %umulhi_i8(0xff, 0xff) == -2
+; run: %umulhi_i8(0x80, 0x80) == 64
+; run: %umulhi_i8(0x80, 0xff) == 127
+; run: %umulhi_i8(0xff, 0x80) == 127
+; run: %umulhi_i8(0x7f, 0x7f) == 63
+; run: %umulhi_i8(0x7f, 0x80) == 63
+; run: %umulhi_i8(0x80, 0x2) == 1
+; run: %umulhi_i8(0x2, 0x80) == 1
+; run: %umulhi_i8(0x12, 0xab) == 12
+; run: %umulhi_i8(0xab, 0x7f) == 84
+; run: %umulhi_i8(0x81, 0x7f) == 63
+
+function %smulhi_i8(i8, i8) -> i8 {
+block0(v0: i8, v1: i8):
+    v2 = smulhi v0, v1
+    return v2
+}
+; run: %smulhi_i8(0x0, 0x0) == 0
+; run: %smulhi_i8(0x1, 0x1) == 0
+; run: %smulhi_i8(0xff, 0x1) == -1
+; run: %smulhi_i8(0x1, 0xff) == -1
+; run: %smulhi_i8(0xff, 0xff) == 0
+; run: %smulhi_i8(0x80, 0x80) == 64
+; run: %smulhi_i8(0x80, 0xff) == 0
+; run: %smulhi_i8(0xff, 0x80) == 0
+; run: %smulhi_i8(0x7f, 0x7f) == 63
+; run: %smulhi_i8(0x7f, 0x80) == -64
+; run: %smulhi_i8(0x80, 0x2) == -1
+; run: %smulhi_i8(0x2, 0x80) == -1
+; run: %smulhi_i8(0x12, 0xab) == -6
+; run: %smulhi_i8(0xab, 0x7f) == -43
+; run: %smulhi_i8(0x81, 0x7f) == -64
+
+function %umulhi_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = umulhi v0, v1
+    return v2
+}
+; run: %umulhi_i16(0x0, 0x0) == 0
+; run: %umulhi_i16(0x1, 0x1) == 0
+; run: %umulhi_i16(0xffff, 0x1) == 0
+; run: %umulhi_i16(0x1, 0xffff) == 0
+; run: %umulhi_i16(0xffff, 0xffff) == -2
+; run: %umulhi_i16(0x8000, 0x8000) == 16384
+; run: %umulhi_i16(0x8000, 0xffff) == 32767
+; run: %umulhi_i16(0xffff, 0x8000) == 32767
+; run: %umulhi_i16(0x7fff, 0x7fff) == 16383
+; run: %umulhi_i16(0x7fff, 0x8000) == 16383
+; run: %umulhi_i16(0x8000, 0x2) == 1
+; run: %umulhi_i16(0x2, 0x8000) == 1
+; run: %umulhi_i16(0x12, 0xab) == 0
+; run: %umulhi_i16(0xab, 0x7f) == 0
+; run: %umulhi_i16(0x8001, 0x7fff) == 16383
+; run: %umulhi_i16(0x1234, 0xabcd) == 3127
+; run: %umulhi_i16(0x100, 0x100) == 1
+
+function %smulhi_i16(i16, i16) -> i16 {
+block0(v0: i16, v1: i16):
+    v2 = smulhi v0, v1
+    return v2
+}
+; run: %smulhi_i16(0x0, 0x0) == 0
+; run: %smulhi_i16(0x1, 0x1) == 0
+; run: %smulhi_i16(0xffff, 0x1) == -1
+; run: %smulhi_i16(0x1, 0xffff) == -1
+; run: %smulhi_i16(0xffff, 0xffff) == 0
+; run: %smulhi_i16(0x8000, 0x8000) == 16384
+; run: %smulhi_i16(0x8000, 0xffff) == 0
+; run: %smulhi_i16(0xffff, 0x8000) == 0
+; run: %smulhi_i16(0x7fff, 0x7fff) == 16383
+; run: %smulhi_i16(0x7fff, 0x8000) == -16384
+; run: %smulhi_i16(0x8000, 0x2) == -1
+; run: %smulhi_i16(0x2, 0x8000) == -1
+; run: %smulhi_i16(0x12, 0xab) == 0
+; run: %smulhi_i16(0xab, 0x7f) == 0
+; run: %smulhi_i16(0x8001, 0x7fff) == -16384
+; run: %smulhi_i16(0x1234, 0xabcd) == -1533
+; run: %smulhi_i16(0x100, 0x100) == 1
+
+function %umulhi_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = umulhi v0, v1
+    return v2
+}
+; run: %umulhi_i32(0x0, 0x0) == 0
+; run: %umulhi_i32(0x1, 0x1) == 0
+; run: %umulhi_i32(0xffffffff, 0x1) == 0
+; run: %umulhi_i32(0x1, 0xffffffff) == 0
+; run: %umulhi_i32(0xffffffff, 0xffffffff) == -2
+; run: %umulhi_i32(0x80000000, 0x80000000) == 1073741824
+; run: %umulhi_i32(0x80000000, 0xffffffff) == 2147483647
+; run: %umulhi_i32(0xffffffff, 0x80000000) == 2147483647
+; run: %umulhi_i32(0x7fffffff, 0x7fffffff) == 1073741823
+; run: %umulhi_i32(0x7fffffff, 0x80000000) == 1073741823
+; run: %umulhi_i32(0x80000000, 0x2) == 1
+; run: %umulhi_i32(0x2, 0x80000000) == 1
+; run: %umulhi_i32(0x12, 0xab) == 0
+; run: %umulhi_i32(0xab, 0x7f) == 0
+; run: %umulhi_i32(0x80000001, 0x7fffffff) == 1073741823
+; run: %umulhi_i32(0x12345678, 0xdeadbeef) == 265666030
+; run: %umulhi_i32(0xdeadbeef, 0xdeadbeef) == -1045312238
+; run: %umulhi_i32(0xffff, 0xffff) == 0
+; run: %umulhi_i32(0x10000, 0x10000) == 1
+
+function %smulhi_i32(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = smulhi v0, v1
+    return v2
+}
+; run: %smulhi_i32(0x0, 0x0) == 0
+; run: %smulhi_i32(0x1, 0x1) == 0
+; run: %smulhi_i32(0xffffffff, 0x1) == -1
+; run: %smulhi_i32(0x1, 0xffffffff) == -1
+; run: %smulhi_i32(0xffffffff, 0xffffffff) == 0
+; run: %smulhi_i32(0x80000000, 0x80000000) == 1073741824
+; run: %smulhi_i32(0x80000000, 0xffffffff) == 0
+; run: %smulhi_i32(0xffffffff, 0x80000000) == 0
+; run: %smulhi_i32(0x7fffffff, 0x7fffffff) == 1073741823
+; run: %smulhi_i32(0x7fffffff, 0x80000000) == -1073741824
+; run: %smulhi_i32(0x80000000, 0x2) == -1
+; run: %smulhi_i32(0x2, 0x80000000) == -1
+; run: %smulhi_i32(0x12, 0xab) == 0
+; run: %smulhi_i32(0xab, 0x7f) == 0
+; run: %smulhi_i32(0x80000001, 0x7fffffff) == -1073741824
+; run: %smulhi_i32(0x12345678, 0xdeadbeef) == -39753866
+; run: %smulhi_i32(0xdeadbeef, 0xdeadbeef) == 72765236
+; run: %smulhi_i32(0xffff, 0xffff) == 0
+; run: %smulhi_i32(0x10000, 0x10000) == 1
+

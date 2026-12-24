@@ -890,10 +890,13 @@ mod test {
             compiler.module.isa(),
         );
         println!("{trampoline}");
-        assert!(format!("{trampoline}").ends_with(
-            "sig0 = (f32, i8, i64x2, i8) -> f32x4, i64 fast
+        // The trampoline's own parameters are host pointers.
+        let ptr = compiler.module.isa().pointer_type();
+        assert!(
+            format!("{trampoline}").ends_with(
+                &"sig0 = (f32, i8, i64x2, i8) -> f32x4, i64 fast
 
-block0(v0: i64, v1: i64):
+block0(v0: PTR, v1: PTR):
     v2 = load.f32 notrap aligned v1
     v3 = load.i8 notrap aligned v1+16
     v4 = load.i64x2 notrap aligned little v1+32
@@ -904,6 +907,8 @@ block0(v0: i64, v1: i64):
     return
 }
 "
-        ));
+                .replace("PTR", &ptr.to_string())
+            )
+        );
     }
 }

@@ -1,0 +1,58 @@
+test run
+target armv7 has_idiv
+
+;; `sext`/`uext` in signatures. Each narrow value has garbage in the upper bits
+;; of its register, and the other side is declared with a 32-bit type to look at
+;; the whole register.
+
+function %id(i32) -> i32 {
+block0(v0: i32):
+    return v0
+}
+
+function %ret_sext8(i32) -> i8 sext {
+block0(v0: i32):
+    v1 = ireduce.i8 v0
+    return v1
+}
+
+function %call_ret_sext8(i32) -> i32 {
+    fn0 = %ret_sext8(i32) -> i32
+block0(v0: i32):
+    v1 = call fn0(v0)
+    return v1
+}
+; run: %call_ret_sext8(0x12345680) == -128
+; run: %call_ret_sext8(0x1234567f) == 127
+
+function %ret_uext8(i32) -> i8 uext {
+block0(v0: i32):
+    v1 = ireduce.i8 v0
+    return v1
+}
+
+function %call_ret_uext8(i32) -> i32 {
+    fn0 = %ret_uext8(i32) -> i32
+block0(v0: i32):
+    v1 = call fn0(v0)
+    return v1
+}
+; run: %call_ret_uext8(0x12345680) == 128
+
+function %call_arg_sext16(i32) -> i32 {
+    fn0 = %id(i16 sext) -> i32
+block0(v0: i32):
+    v1 = ireduce.i16 v0
+    v2 = call fn0(v1)
+    return v2
+}
+; run: %call_arg_sext16(0x12348001) == -32767
+
+function %call_arg_uext16(i32) -> i32 {
+    fn0 = %id(i16 uext) -> i32
+block0(v0: i32):
+    v1 = ireduce.i16 v0
+    v2 = call fn0(v1)
+    return v2
+}
+; run: %call_arg_uext16(0x12348001) == 32769

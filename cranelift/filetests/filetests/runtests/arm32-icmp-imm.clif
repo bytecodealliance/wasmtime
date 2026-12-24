@@ -1,0 +1,331 @@
+test interpret
+test run
+; Comparing with a constant uses `cmp rn, #imm` when the constant (extended
+; like the operand: sign-extended for signed conditions, zero-extended for
+; unsigned ones) is a data-processing immediate, `cmn rn, #-imm` when its
+; negation is, and a register otherwise.
+target x86_64
+target armv7 has_idiv
+
+function %ne_i32_1(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 0
+    v2 = icmp ne v0, v1
+    return v2
+}
+; run: %ne_i32_1(-1) == 1
+; run: %ne_i32_1(0) == 0
+; run: %ne_i32_1(1) == 1
+; run: %ne_i32_1(-2147483648) == 1
+
+function %sge_i32_2(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 0
+    v2 = icmp sge v0, v1
+    return v2
+}
+; run: %sge_i32_2(-1) == 0
+; run: %sge_i32_2(0) == 1
+; run: %sge_i32_2(1) == 1
+; run: %sge_i32_2(-2147483648) == 0
+
+function %eq_i32_3(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 255
+    v2 = icmp eq v0, v1
+    return v2
+}
+; run: %eq_i32_3(254) == 0
+; run: %eq_i32_3(255) == 1
+; run: %eq_i32_3(256) == 0
+; run: %eq_i32_3(-2147483648) == 0
+
+function %ugt_i32_4(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 255
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i32_4(254) == 0
+; run: %ugt_i32_4(255) == 0
+; run: %ugt_i32_4(256) == 1
+; run: %ugt_i32_4(-2147483648) == 1
+
+function %slt_i32_5(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 255
+    v2 = icmp slt v0, v1
+    return v2
+}
+; run: %slt_i32_5(254) == 1
+; run: %slt_i32_5(255) == 0
+; run: %slt_i32_5(256) == 0
+; run: %slt_i32_5(-2147483648) == 1
+
+function %sgt_i32_6(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 256
+    v2 = icmp sgt v0, v1
+    return v2
+}
+; run: %sgt_i32_6(255) == 0
+; run: %sgt_i32_6(256) == 0
+; run: %sgt_i32_6(257) == 1
+; run: %sgt_i32_6(-2147483648) == 0
+
+function %uge_i32_7(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -16777216
+    v2 = icmp uge v0, v1
+    return v2
+}
+; run: %uge_i32_7(-16777217) == 0
+; run: %uge_i32_7(-16777216) == 1
+; run: %uge_i32_7(-16777215) == 1
+; run: %uge_i32_7(-2147483648) == 0
+
+function %sle_i32_8(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -16777216
+    v2 = icmp sle v0, v1
+    return v2
+}
+; run: %sle_i32_8(-16777217) == 1
+; run: %sle_i32_8(-16777216) == 1
+; run: %sle_i32_8(-16777215) == 0
+; run: %sle_i32_8(-2147483648) == 1
+
+function %ult_i32_9(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 510
+    v2 = icmp ult v0, v1
+    return v2
+}
+; run: %ult_i32_9(509) == 1
+; run: %ult_i32_9(510) == 0
+; run: %ult_i32_9(511) == 0
+; run: %ult_i32_9(-2147483648) == 0
+
+function %ugt_i32_10(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 11206827
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i32_10(11206826) == 0
+; run: %ugt_i32_10(11206827) == 0
+; run: %ugt_i32_10(11206828) == 1
+; run: %ugt_i32_10(-2147483648) == 1
+
+function %ne_i32_11(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 305419896
+    v2 = icmp ne v0, v1
+    return v2
+}
+; run: %ne_i32_11(305419895) == 1
+; run: %ne_i32_11(305419896) == 0
+; run: %ne_i32_11(305419897) == 1
+; run: %ne_i32_11(-2147483648) == 1
+
+function %sgt_i32_12(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 2147483647
+    v2 = icmp sgt v0, v1
+    return v2
+}
+; run: %sgt_i32_12(2147483646) == 0
+; run: %sgt_i32_12(2147483647) == 0
+; run: %sgt_i32_12(-2147483648) == 0
+
+function %ugt_i32_13(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -1
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i32_13(-2) == 0
+; run: %ugt_i32_13(-1) == 0
+; run: %ugt_i32_13(0) == 0
+; run: %ugt_i32_13(-2147483648) == 0
+
+function %slt_i32_14(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -1
+    v2 = icmp slt v0, v1
+    return v2
+}
+; run: %slt_i32_14(-2) == 1
+; run: %slt_i32_14(-1) == 0
+; run: %slt_i32_14(0) == 0
+; run: %slt_i32_14(-2147483648) == 1
+
+function %eq_i32_15(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -255
+    v2 = icmp eq v0, v1
+    return v2
+}
+; run: %eq_i32_15(-256) == 0
+; run: %eq_i32_15(-255) == 1
+; run: %eq_i32_15(-254) == 0
+; run: %eq_i32_15(-2147483648) == 0
+
+function %uge_i32_16(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -256
+    v2 = icmp uge v0, v1
+    return v2
+}
+; run: %uge_i32_16(-257) == 0
+; run: %uge_i32_16(-256) == 1
+; run: %uge_i32_16(-255) == 1
+; run: %uge_i32_16(-2147483648) == 0
+
+function %ule_i32_17(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -4096
+    v2 = icmp ule v0, v1
+    return v2
+}
+; run: %ule_i32_17(-4097) == 1
+; run: %ule_i32_17(-4096) == 1
+; run: %ule_i32_17(-4095) == 0
+; run: %ule_i32_17(-2147483648) == 1
+
+function %slt_i32_18(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -2147483648
+    v2 = icmp slt v0, v1
+    return v2
+}
+; run: %slt_i32_18(2147483647) == 0
+; run: %slt_i32_18(-2147483648) == 0
+; run: %slt_i32_18(-2147483647) == 0
+
+function %ugt_i32_19(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -2147483648
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i32_19(2147483647) == 0
+; run: %ugt_i32_19(-2147483648) == 0
+; run: %ugt_i32_19(-2147483647) == 1
+
+function %sle_i32_20(i32) -> i8 {
+block0(v0: i32):
+    v1 = iconst.i32 -305419896
+    v2 = icmp sle v0, v1
+    return v2
+}
+; run: %sle_i32_20(-305419897) == 1
+; run: %sle_i32_20(-305419896) == 1
+; run: %sle_i32_20(-305419895) == 0
+; run: %sle_i32_20(-2147483648) == 1
+
+function %slt_i16_21(i16) -> i8 {
+block0(v0: i16):
+    v1 = iconst.i16 -32768
+    v2 = icmp slt v0, v1
+    return v2
+}
+; run: %slt_i16_21(32767) == 0
+; run: %slt_i16_21(-32768) == 0
+; run: %slt_i16_21(-32767) == 0
+
+function %sgt_i16_22(i16) -> i8 {
+block0(v0: i16):
+    v1 = iconst.i16 32767
+    v2 = icmp sgt v0, v1
+    return v2
+}
+; run: %sgt_i16_22(32766) == 0
+; run: %sgt_i16_22(32767) == 0
+; run: %sgt_i16_22(-32768) == 0
+
+function %ult_i16_23(i16) -> i8 {
+block0(v0: i16):
+    v1 = iconst.i16 -1
+    v2 = icmp ult v0, v1
+    return v2
+}
+; run: %ult_i16_23(-2) == 1
+; run: %ult_i16_23(-1) == 0
+; run: %ult_i16_23(0) == 1
+; run: %ult_i16_23(-32768) == 1
+
+function %ugt_i16_24(i16) -> i8 {
+block0(v0: i16):
+    v1 = iconst.i16 256
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i16_24(255) == 0
+; run: %ugt_i16_24(256) == 0
+; run: %ugt_i16_24(257) == 1
+; run: %ugt_i16_24(-32768) == 1
+
+function %sle_i16_25(i16) -> i8 {
+block0(v0: i16):
+    v1 = iconst.i16 -256
+    v2 = icmp sle v0, v1
+    return v2
+}
+; run: %sle_i16_25(-257) == 1
+; run: %sle_i16_25(-256) == 1
+; run: %sle_i16_25(-255) == 0
+; run: %sle_i16_25(-32768) == 1
+
+function %ugt_i8_26(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 -128
+    v2 = icmp ugt v0, v1
+    return v2
+}
+; run: %ugt_i8_26(127) == 0
+; run: %ugt_i8_26(-128) == 0
+; run: %ugt_i8_26(-127) == 1
+
+function %sge_i8_27(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 127
+    v2 = icmp sge v0, v1
+    return v2
+}
+; run: %sge_i8_27(126) == 0
+; run: %sge_i8_27(127) == 1
+; run: %sge_i8_27(-128) == 0
+
+function %sgt_i8_28(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 -1
+    v2 = icmp sgt v0, v1
+    return v2
+}
+; run: %sgt_i8_28(-2) == 0
+; run: %sgt_i8_28(-1) == 0
+; run: %sgt_i8_28(0) == 1
+; run: %sgt_i8_28(-128) == 0
+
+function %eq_i8_29(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 1
+    v2 = icmp eq v0, v1
+    return v2
+}
+; run: %eq_i8_29(0) == 0
+; run: %eq_i8_29(1) == 1
+; run: %eq_i8_29(2) == 0
+; run: %eq_i8_29(-128) == 0
+
+function %ne_i8_30(i8) -> i8 {
+block0(v0: i8):
+    v1 = iconst.i8 1
+    v2 = icmp ne v0, v1
+    return v2
+}
+; run: %ne_i8_30(0) == 1
+; run: %ne_i8_30(1) == 0
+; run: %ne_i8_30(2) == 1
+; run: %ne_i8_30(-128) == 1
