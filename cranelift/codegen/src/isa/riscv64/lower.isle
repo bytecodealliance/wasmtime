@@ -1862,22 +1862,47 @@
 (rule 0 (lower (fabs (ty_supported_float_full ty) x))
   (rv_fabs ty x))
 
+(rule -1 (lower (fabs (ty_supported_float_size $F16) x))
+  (gen_bitcast (rv_and (gen_bitcast x $F16 $I16) (imm $I32 0x7fff)) $I16 $F16))
+
 (rule 1 (lower (fabs (ty_supported_vec ty) x))
   (rv_vfabs_v x (unmasked) ty))
+
+(rule -2 (lower (fabs (ty_supported_vec_repr $F16X8) x))
+  (rv_vand_vx x (imm $I32 0x7fff) (unmasked) (vstate_from_type $I16X8)))
 
 ;;;; Rules for `fneg` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (rule 0 (lower (fneg (ty_supported_float_full ty) x))
   (rv_fneg ty x))
 
+(rule -1 (lower (fneg (ty_supported_float_size $F16) x))
+  (gen_bitcast (rv_xor (gen_bitcast x $F16 $I16) (imm $I32 0x8000)) $I16 $F16))
+
 (rule 1 (lower (fneg (ty_supported_vec ty) x))
   (rv_vfneg_v x (unmasked) ty))
+
+(rule -2 (lower (fneg (ty_supported_vec_repr $F16X8) x))
+  (rv_vxor_vx x (imm $I32 0x8000) (unmasked) (vstate_from_type $I16X8)))
 
 ;;;; Rules for `fcopysign` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 (rule 0 (lower (fcopysign (ty_supported_float_full ty) x y))
   (rv_fsgnj ty x y))
 
+(rule -1 (lower (fcopysign (ty_supported_float_size $F16) x y))
+  (let ((x_bits XReg (gen_bitcast x $F16 $I16))
+        (y_bits XReg (gen_bitcast y $F16 $I16))
+        (mag XReg (rv_and x_bits (imm $I32 0x7fff)))
+        (sign XReg (rv_and y_bits (imm $I32 0x8000))))
+    (gen_bitcast (rv_or mag sign) $I16 $F16)))
+
 (rule 1 (lower (fcopysign (ty_supported_vec ty) x y))
   (rv_vfsgnj_vv x y (unmasked) ty))
+
+(rule -2 (lower (fcopysign (ty_supported_vec_repr $F16X8) x y))
+  (let ((vstate VState (vstate_from_type $I16X8))
+        (mag VReg (rv_vand_vx x (imm $I32 0x7fff) (unmasked) vstate))
+        (sign VReg (rv_vand_vx y (imm $I32 0x8000) (unmasked) vstate)))
+    (rv_vor_vv mag sign (unmasked) vstate)))
 
 (rule 2 (lower (fcopysign (ty_supported_vec ty) x (splat _ y)))
   (rv_vfsgnj_vf x y (unmasked) ty))

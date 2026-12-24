@@ -584,9 +584,14 @@
 (rule -1 (lower (fneg ty @ (multi_lane _ _) x))
       (vec_misc (VecMisc2.Fneg) x (vector_size ty)))
 
+(rule 0 (lower (fneg $F16X8 x))
+      (eor_vec x (splat_const 0x8000 (VectorSize.Size16x8)) (VectorSize.Size8x16)))
+
 (rule 1 (lower (fneg $F16 x))
       (if-let true (use_fp16))
       (fpu_rr (FPUOp1.Neg) x (ScalarSize.Size16)))
+(rule 0 (lower (fneg $F16 x))
+      (eor_vec x (splat_const 0x8000 (VectorSize.Size16x4)) (VectorSize.Size8x8)))
 (rule (lower (fneg $F32 x))
       (fpu_rr (FPUOp1.Neg) x (ScalarSize.Size32)))
 (rule (lower (fneg $F64 x))
@@ -597,9 +602,14 @@
 (rule -1 (lower (fabs ty @ (multi_lane _ _) x))
       (vec_misc (VecMisc2.Fabs) x (vector_size ty)))
 
+(rule 0 (lower (fabs $F16X8 x))
+      (bic_vec x (splat_const 0x8000 (VectorSize.Size16x8)) (VectorSize.Size8x16)))
+
 (rule 1 (lower (fabs $F16 x))
       (if-let true (use_fp16))
       (fpu_rr (FPUOp1.Abs) x (ScalarSize.Size16)))
+(rule 0 (lower (fabs $F16 x))
+      (bic_vec x (splat_const 0x8000 (VectorSize.Size16x4)) (VectorSize.Size8x8)))
 (rule (lower (fabs $F32 x))
       (fpu_rr (FPUOp1.Abs) x (ScalarSize.Size32)))
 (rule (lower (fabs $F64 x))

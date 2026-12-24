@@ -1,0 +1,90 @@
+test compile precise-output
+set unwind_info=false
+target aarch64 has_fp16
+
+function %fabs_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   fabs h0, h0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fabs h0, h0
+;   ret
+
+function %fabs_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fabs v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   movi v2.8h, #128, LSL #8
+;   bic v0.16b, v0.16b, v2.16b
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   movi v2.8h, #0x80, lsl #8
+;   bic v0.16b, v0.16b, v2.16b
+;   ret
+
+function %fneg_f16(f16) -> f16 {
+block0(v0: f16):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   fneg h0, h0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fneg h0, h0
+;   ret
+
+function %fneg_f16x8(f16x8) -> f16x8 {
+block0(v0: f16x8):
+    v1 = fneg v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   movi v2.8h, #128, LSL #8
+;   eor v0.16b, v0.16b, v2.16b
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   movi v2.8h, #0x80, lsl #8
+;   eor v0.16b, v0.16b, v2.16b
+;   ret
+
+function %fcopysign_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcopysign v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   ushr v4.8h, v1.8h, #15
+;   sli v0.8h, v0.8h, v4.8h, #15
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ushr v4.8h, v1.8h, #0xf
+;   sli v0.8h, v4.8h, #0xf
+;   ret
+
