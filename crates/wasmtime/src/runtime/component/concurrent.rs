@@ -606,8 +606,9 @@ where
     ///
     /// - The instance does not have backpressure enabled.
     ///
-    /// - The instance does not have a sync call in progress (which implicitly
-    ///   enables backpressure).
+    /// - The function is lifted using the async-stackful (i.e. no callback) ABI
+    ///   _or_ the instance has no sync call (nor async-with-callback-lifted
+    ///   call blocked on a synchronous operation) in progress.
     ///
     /// Otherwise, it will return `Poll::Pending`.  If pending is returned then
     /// whenever _any_ instance becomes ready for a call the provided context's
@@ -635,9 +636,12 @@ where
             }
 
             let (_, _, _, raw_options) = func.abi_info(store);
+            // Sync- and async-with-callback-lifted exports need the instance's
+            // exclusive lock to start, but async-stackful ones don't.
+            let needs_exclusive = !raw_options.async_ || raw_options.callback.is_some();
             let instance = func.instance().runtime_instance(raw_options.instance);
             let state = store.instance_state(instance).concurrent_state();
-            if state.backpressure == 0 {
+            if state.backpressure == 0 && !(needs_exclusive && state.do_not_enter) {
                 Poll::Ready(())
             } else {
                 store

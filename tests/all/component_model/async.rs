@@ -4510,3 +4510,56 @@ fn no_guest_code_after_inline_producer_swallows_trap() -> Result<()> {
     assert_eq!(err.downcast::<Trap>()?, Trap::CannotEnterComponent);
     Ok(())
 }
+
+#[tokio::test]
+async fn poll_ready_while_sync_call_blocked() -> Result<()> {
+    let engine = super::async_engine();
+    let component = Component::new(
+        &engine,
+        r#"
+(component
+  (import "block" (func $block async))
+  (core func $block (canon lower (func $block)))
+  (core func $task.return (canon task.return))
+  (core module $m
+    (import "" "block" (func $block))
+    (import "" "task.return" (func $tr))
+    (func (export "f") (result i32) (call $block) (call $tr) (i32.const 0))
+    (func (export "cb") (param i32 i32 i32) (result i32) unreachable))
+  (core instance $i (instantiate $m (with "" (instance
+    (export "block" (func $block))
+    (export "task.return" (func $task.return))))))
+  (func (export "f") async (canon lift (core func $i "f") async (callback (core func $i "cb"))))
+)
+        "#,
+    )?;
+
+    let mut linker = Linker::<()>::new(&engine);
+    linker.root().func_wrap_concurrent("block", |_, (): ()| {
+        Box::pin(std::future::pending::<Result<()>>())
+    })?;
+    let mut store = Store::new(&engine, ());
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    let f = instance.get_typed_func::<(), ()>(&mut store, "f")?;
+
+    store
+        .run_concurrent(async |accessor| -> Result<()> {
+            // Start `f`, which blocks in the sync-lowered `block` import.
+            let _call = accessor.with(|s| f.start_call_concurrent(s, ()))?;
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+
+            // A second call to `f` can't start until the first returns, so
+            // the instance shouldn't be reported as ready.
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(
+                accessor
+                    .poll_ready_for_concurrent_call(*f.func(), &mut cx)
+                    .is_pending()
+            );
+            Ok(())
+        })
+        .await??;
+    Ok(())
+}
