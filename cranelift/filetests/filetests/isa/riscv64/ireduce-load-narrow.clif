@@ -1,0 +1,187 @@
+test compile precise-output
+set unwind_info=false
+set opt_level=none
+target riscv64
+
+function %load_i64_ireduce_i8_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lbu a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lbu a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i16_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i16 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lhu a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lhu a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i32_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i32 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lwu a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lwu a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i8_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lb a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lb a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i16_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i16 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lh a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lh a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i32_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i32 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   lw a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lw a0, 0(a0)
+;   ret
+
+function %load_i64_ireduce_i8(i64) -> i8 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   lb a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   lb a0, 0(a0)
+;   ret
+
+function %load_i128_ireduce_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i128 notrap v0
+  v2 = ireduce.i64 v1
+  return v2
+}
+
+; VCode:
+; block0:
+;   ld a0,0(a0)
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ld a0, 0(a0)
+;   ret
+
+function %load_i64_trapping_ireduce_i8_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+; block0:
+;   ld a0,0(a0)
+;   andi a0,a0,255
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ld a0, 0(a0) ; trap: heap_oob
+;   andi a0, a0, 0xff
+;   ret
+
+function %load_i64_ireduce_i8_multi_use(i64) -> i64, i8 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3, v2
+}
+
+; VCode:
+; block0:
+;   ld a1,0(a0)
+;   andi a0,a1,255
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ld a1, 0(a0)
+;   andi a0, a1, 0xff
+;   ret
+

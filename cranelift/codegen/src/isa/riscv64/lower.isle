@@ -1366,6 +1366,11 @@
 (rule 2 (lower (uextend (fits_in_64 _) (sinkable_load inst ty flags addr offset)))
   (gen_sunk_load inst (amode addr offset) (uextend_load_op ty) flags))
 
+;; Narrow a single-use `notrap` load through a single-use `ireduce` into a
+;; zero-extending load.
+(rule 3 (lower (uextend (fits_in_64 _) (sinkable_inst (ireduce ty (sinkable_load_notrap inst _ flags addr offset)))))
+  (gen_sunk_load inst (amode addr offset) (uextend_load_op ty) flags))
+
 (decl pure uextend_load_op (Type) LoadOP)
 (rule (uextend_load_op $I8) (LoadOP.Lbu))
 (rule (uextend_load_op $I16) (LoadOP.Lhu))
@@ -1381,6 +1386,11 @@
 
 ;; When the source of an `sextend` is a load, we can merge both ops
 (rule 2 (lower (sextend (fits_in_64 _) (sinkable_load inst ty flags addr offset)))
+  (gen_sunk_load inst (amode addr offset) (sextend_load_op ty) flags))
+
+;; Narrow a single-use `notrap` load through a single-use `ireduce` into a
+;; sign-extending load.
+(rule 3 (lower (sextend (fits_in_64 _) (sinkable_inst (ireduce ty (sinkable_load_notrap inst _ flags addr offset)))))
   (gen_sunk_load inst (amode addr offset) (sextend_load_op ty) flags))
 
 (decl pure sextend_load_op (Type) LoadOP)
@@ -1951,6 +1961,12 @@
 (rule
   (lower (ireduce ty x))
   (value_regs_get x 0))
+
+;; Narrow a single-use `notrap` load directly instead of loading the wider type
+;; and discarding the upper bits.
+(rule 1
+  (lower (ireduce (fits_in_64 ty) (sinkable_load_notrap inst _ flags addr offset)))
+  (gen_sunk_load inst (amode addr offset) (load_op ty) flags))
 
 ;;;;;  Rules for `fpromote`;;;;;;;;;;;;;;;;;
 (rule (lower (fpromote (ty_supported_float_min $F32)
