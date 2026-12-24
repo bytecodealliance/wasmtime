@@ -1,0 +1,122 @@
+test compile precise-output
+target riscv64
+
+function %split_i16(i64) -> i8, i8 {
+block0(v0: i64):
+    v1 = ireduce.i16 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   srli a1,a0,8
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   srli a1, a0, 8
+;   ret
+
+function %split_i32(i64) -> i16, i16 {
+block0(v0: i64):
+    v1 = ireduce.i32 v0
+    v2, v3 = isplit v1
+    return v2, v3
+}
+
+; VCode:
+; block0:
+;   srli a1,a0,16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   srli a1, a0, 0x10
+;   ret
+
+function %split_i64(i64) -> i32, i32 {
+block0(v0: i64):
+    v1, v2 = isplit v0
+    return v1, v2
+}
+
+; VCode:
+; block0:
+;   srli a1,a0,32
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   srli a1, a0, 0x20
+;   ret
+
+function %concat_i8(i64, i64) -> i16 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i8 v0
+    v3 = ireduce.i8 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   andi a0,a0,255
+;   slli a1,a1,8
+;   or a0,a0,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   andi a0, a0, 0xff
+;   slli a1, a1, 8
+;   or a0, a0, a1
+;   ret
+
+function %concat_i16(i64, i64) -> i32 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i16 v0
+    v3 = ireduce.i16 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,48
+;   srli a0,a0,48
+;   slli a1,a1,16
+;   or a0,a0,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x30
+;   srli a0, a0, 0x30
+;   slli a1, a1, 0x10
+;   or a0, a0, a1
+;   ret
+
+function %concat_i32(i64, i64) -> i64 {
+block0(v0: i64, v1: i64):
+    v2 = ireduce.i32 v0
+    v3 = ireduce.i32 v1
+    v4 = iconcat v2, v3
+    return v4
+}
+
+; VCode:
+; block0:
+;   slli a0,a0,32
+;   srli a0,a0,32
+;   slli a1,a1,32
+;   or a0,a0,a1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   slli a0, a0, 0x20
+;   srli a0, a0, 0x20
+;   slli a1, a1, 0x20
+;   or a0, a0, a1
+;   ret
