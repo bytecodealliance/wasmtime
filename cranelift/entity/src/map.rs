@@ -6,6 +6,7 @@ use crate::keys::Keys;
 use alloc::vec::Vec;
 use core::cmp::min;
 use core::fmt;
+use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 use core::ops::{Index, IndexMut};
 use core::slice;
@@ -25,7 +26,7 @@ use wasmtime_core::{alloc::PanicOnOom as _, error::OutOfMemory};
 ///
 /// The map does not track if an entry for a key has been inserted or not. Instead it behaves as if
 /// all keys have a default entry from the beginning.
-#[derive(Clone, Hash)]
+#[derive(Clone)]
 pub struct SecondaryMap<K, V>
 where
     K: EntityRef,
@@ -309,6 +310,23 @@ where
 {
 }
 
+impl<K, V> Hash for SecondaryMap<K, V>
+where
+    K: EntityRef,
+    V: Clone + PartialEq + Hash,
+{
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Equality ignores trailing default values, so they can't affect the hash either.
+        let len = self
+            .elems
+            .iter()
+            .rposition(|e| *e != self.default)
+            .map_or(0, |i| i + 1);
+        self.elems[..len].hash(state);
+        self.default.hash(state);
+    }
+}
+
 #[cfg(feature = "enable-serde")]
 impl<K, V> Serialize for SecondaryMap<K, V>
 where
@@ -399,7 +417,10 @@ impl<K: EntityRef + fmt::Debug, V: fmt::Debug + Clone> fmt::Debug for SecondaryM
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+    use std::hash::DefaultHasher;
 
     // `EntityRef` impl for testing.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -464,5 +485,31 @@ mod tests {
         assert_eq!(shared[r0], 0);
         assert_eq!(shared[r1], 5);
         assert_eq!(shared[r2], 3);
+    }
+
+    #[test]
+    fn equal_maps_have_equal_hashes() {
+        fn hash(m: &SecondaryMap<E, u32>) -> u64 {
+            let mut hasher = DefaultHasher::new();
+            m.hash(&mut hasher);
+            hasher.finish()
+        }
+
+        for default in [0, 7] {
+            let mut a = SecondaryMap::with_default(default);
+            let mut b = a.clone();
+            b[E(3)] = default;
+            assert_eq!(a, b);
+            assert_eq!(hash(&a), hash(&b));
+
+            a[E(1)] = 5;
+            b[E(1)] = 5;
+            assert_eq!(a, b);
+            assert_eq!(hash(&a), hash(&b));
+
+            b[E(3)] = 5;
+            assert_ne!(a, b);
+            assert_ne!(hash(&a), hash(&b));
+        }
     }
 }
