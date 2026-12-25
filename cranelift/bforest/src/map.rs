@@ -790,15 +790,7 @@ where
                     },
                     Bound::Excluded(k) => {
                         self.cursor.goto(k);
-                        if self
-                            .cursor
-                            .key()
-                            .is_some_and(|key| self.cursor.comp.cmp(k, key).is_eq())
-                        {
-                            self.cursor.prev()
-                        } else {
-                            Some((self.cursor.key()?, self.cursor.value()?))
-                        }
+                        self.cursor.prev()
                     }
                     Bound::Unbounded => {
                         self.cursor.goto_end();
@@ -870,7 +862,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::{vec, vec::Vec};
+    use alloc::{collections::BTreeMap, vec, vec::Vec};
     use core::mem;
 
     #[test]
@@ -1585,5 +1577,32 @@ mod tests {
         assert_eq!(iter.next(), Some((14, 14.0)));
         assert!(iter.next_back().is_none());
         assert!(iter.next().is_none());
+    }
+
+    #[test]
+    fn range_next_back_excluded_end_not_in_map() {
+        let mut f = MapForest::<u32, ()>::new();
+        let mut m = Map::<u32, ()>::new();
+        let mut expected = BTreeMap::new();
+
+        for i in (1..100).step_by(2) {
+            m.insert(i, (), &mut f, &());
+            expected.insert(i, ());
+        }
+
+        for end in 0..=101 {
+            assert_eq!(
+                m.range(..end, &f, &())
+                    .rev()
+                    .map(|(k, _)| k)
+                    .collect::<Vec<_>>(),
+                expected
+                    .range(..end)
+                    .rev()
+                    .map(|(k, _)| *k)
+                    .collect::<Vec<_>>(),
+                "..{end}",
+            );
+        }
     }
 }
