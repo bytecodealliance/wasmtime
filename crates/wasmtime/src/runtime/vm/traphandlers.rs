@@ -1615,11 +1615,6 @@ pub(crate) mod tls {
             ret
         }
 
-        /// Performs a runtime check that this state is indeed null.
-        pub fn assert_null(&self) {
-            assert!(self.state.is_null());
-        }
-
         /// Asserts that the current CallThreadState pointer, if present, is not
         /// in the `range` specified.
         ///

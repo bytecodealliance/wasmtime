@@ -1,8 +1,8 @@
+use crate::StoreContextMut;
 use crate::prelude::*;
 use crate::store::{AsStoreOpaque, Asyncness, Executor, StoreId, StoreOpaque};
 use crate::vm::mpk::{self, ProtectionMask};
 use crate::vm::{AlwaysMut, AsyncWasmCallState};
-use crate::{Engine, StoreContextMut};
 use core::mem;
 use core::ops::Range;
 use core::pin::Pin;
@@ -435,8 +435,6 @@ pub(crate) struct StoreFiber<'a> {
     fiber: Option<AlwaysMut<RawFiber<'a>>>,
     /// See `FiberResumeState`
     state: Option<AlwaysMut<FiberResumeState>>,
-    /// The Wasmtime `Engine` to which this fiber belongs.
-    engine: Engine,
     /// The id of the store with which this fiber was created.
     ///
     /// Any attempt to resume a fiber with a different store than the one with
@@ -498,21 +496,10 @@ impl<'a> StoreFiber<'a> {
 // which must be fixed.
 impl Drop for StoreFiber<'_> {
     fn drop(&mut self) {
-        if self.fiber.is_none() {
-            return;
-        }
-
         assert!(
-            self.fiber().unwrap().done(),
+            self.fiber.is_none(),
             "attempted to drop in-progress fiber without first calling `StoreFiber::dispose`"
         );
-
-        self.state.take().unwrap().into_inner().dispose();
-
-        unsafe {
-            let stack = self.take_fiber_stack().unwrap();
-            self.engine.allocator().deallocate_fiber_stack(stack);
-        }
     }
 }
 
@@ -656,11 +643,6 @@ impl FiberResumeState {
             current_suspend: store.replace_current_suspend(None),
             current_future_cx: store.replace_current_future_cx(None),
         }
-    }
-
-    fn dispose(self) {
-        self.tls.assert_null();
-        assert_eq!(self.activation_count, 0);
     }
 }
 
@@ -840,8 +822,7 @@ where
     S: AsStoreOpaque + ?Sized + 'a,
 {
     let opaque = store.as_store_opaque();
-    let engine = opaque.engine().clone();
-    let executor = Executor::new(&engine)?;
+    let executor = Executor::new(opaque.engine())?;
     let id = opaque.id();
     let stack = opaque.allocate_fiber_stack()?;
     let track_pkey_context_switch = opaque.has_pkey();
@@ -919,7 +900,6 @@ where
             }
             .into(),
         ),
-        engine,
         id,
         fiber: Some(RawFiber(fiber).into()),
     })
