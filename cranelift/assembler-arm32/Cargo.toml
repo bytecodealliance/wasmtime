@@ -1,0 +1,15 @@
+[package]
+name = "cranelift-assembler-arm32"
+description = "A Cranelift-specific 32-bit Arm (A32/T32) assembler"
+version = "0.140.0-dev"
+license = "Apache-2.0 WITH LLVM-exception"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+capstone = { workspace = true }
+
+[lints]
+workspace = true
