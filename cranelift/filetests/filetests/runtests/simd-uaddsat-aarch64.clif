@@ -5,7 +5,6 @@ set enable_multi_ret_implicit_sret
 target riscv64 has_v
 target riscv64 has_v has_c has_zcb
 
-; i32x4 vectors aren't supported in `uadd_sat` outside AArch64 at the moment
 function %uaddsat_i32x4(i32x4, i32x4) -> i32x4 {
 block0(v0: i32x4, v1: i32x4):
     v2 = uadd_sat v0, v1

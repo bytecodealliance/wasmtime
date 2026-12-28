@@ -1,0 +1,35 @@
+test compile precise-output
+target s390x
+
+function %ssub_sat_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = ssub_sat v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vsg %v3, %v24, %v25
+;   vx %v5, %v24, %v25
+;   vx %v7, %v24, %v3
+;   vn %v16, %v5, %v7
+;   vesrag %v16, %v16, 63
+;   vesrag %v17, %v3, 63
+;   vgmg %v18, 0, 0
+;   vx %v17, %v17, %v18
+;   vsel %v24, %v17, %v3, %v16
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vsg %v3, %v24, %v25
+;   vx %v5, %v24, %v25
+;   vx %v7, %v24, %v3
+;   vn %v16, %v5, %v7
+;   vesrag %v16, %v16, 0x3f
+;   vesrag %v17, %v3, 0x3f
+;   vgmg %v18, 0, 0
+;   vx %v17, %v17, %v18
+;   vsel %v24, %v17, %v3, %v16
+;   br %r14
+
