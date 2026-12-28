@@ -688,7 +688,7 @@ where
                     // if we're not actually capable of accepting any more work,
                     // then we're completely done and it's time to exit this
                     // worker.
-                    if !(may_accept && is_ready) {
+                    if !may_accept {
                         break Poll::Ready(Ok(()));
                     }
 
