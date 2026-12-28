@@ -246,6 +246,9 @@ Currently a `target` is required but is only used to indicate whether the host
 platform can run the test and currently only the architecture is filtered. The
 host platform's native target will be used to actually compile the test.
 
+Combining `test compile` and `test run` in the same file is disallowed; place
+compilation tests under `isa/` and execution tests under `runtests/`.
+
 Example:
 
 ```
