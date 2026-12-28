@@ -4823,6 +4823,7 @@
 (decl max_shift (Type) u8)
 (rule (max_shift $F64) 63)
 (rule (max_shift $F32) 31)
+(rule (max_shift $F16) 15)
 
 ;; Helper for generating `fcopysign` instruction sequences.
 (attr fcopy_sign (veri chain))
