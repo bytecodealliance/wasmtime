@@ -615,6 +615,74 @@ fn catch_ref_preserves_externref_payload(config: &mut Config) -> wasmtime::Resul
     Ok(())
 }
 
+#[wasmtime_test(
+    collectors(DeferredReferenceCounting),
+    wasm_features(exceptions, reference_types)
+)]
+#[cfg_attr(miri, ignore)]
+fn catch_roots_exception_across_drc_read_barrier(config: &mut Config) -> wasmtime::Result<()> {
+    let engine = Engine::new(config)?;
+    let mut store = Store::new(&engine, ());
+
+    let module = Module::new(
+        &engine,
+        r#"
+        (module
+          (import "" "tag" (tag $t (param externref externref)))
+          (import "" "new" (func $new (param i32) (result externref)))
+          (import "" "throw" (func $throw))
+
+          (func (export "run") (result externref externref)
+            (local $i i32)
+            (loop $l
+              (drop (call $new (i32.const 0)))
+              (local.set $i (i32.add (local.get $i) (i32.const 1)))
+              (br_if $l (i32.lt_u (local.get $i) (i32.const 1100))))
+            (block $h (result externref externref)
+              (try_table (catch $t $h) (call $throw))
+              unreachable)))
+        "#,
+    )?;
+
+    let functy = FuncType::new(&engine, [ValType::EXTERNREF, ValType::EXTERNREF], []);
+    let tagty = TagType::new(functy);
+    let exnpre = ExnRefPre::new(&mut store, ExnType::from_tag_type(&tagty)?)?;
+    let tag = Tag::new(&mut store, &tagty)?;
+
+    let new = Func::wrap(
+        &mut store,
+        |mut caller: Caller<'_, ()>, x: u32| -> Result<Option<Rooted<ExternRef>>> {
+            Ok(Some(ExternRef::new(&mut caller, x)?))
+        },
+    );
+    let throw = Func::wrap(
+        &mut store,
+        move |mut caller: Caller<'_, ()>| -> Result<()> {
+            let a = ExternRef::new(&mut caller, 1u32)?;
+            let b = ExternRef::new(&mut caller, 2u32)?;
+            let exn = ExnRef::new(&mut caller, &exnpre, &tag, &[a.into(), b.into()])?;
+            caller.as_context_mut().throw(exn)
+        },
+    );
+
+    let instance = Instance::new(&mut store, &module, &[tag.into(), new.into(), throw.into()])?;
+    let run = instance
+        .get_typed_func::<(), (Option<Rooted<ExternRef>>, Option<Rooted<ExternRef>>)>(
+            &mut store, "run",
+        )?;
+    let (_a, b) = run.call(&mut store, ())?;
+
+    let _c = ExternRef::new(&mut store, 3u32)?;
+    let b = b
+        .unwrap()
+        .data(&store)?
+        .unwrap()
+        .downcast_ref::<u32>()
+        .copied();
+    assert_eq!(b, Some(2));
+    Ok(())
+}
+
 struct SetFlagOnDrop(Arc<AtomicBool>);
 
 impl Drop for SetFlagOnDrop {

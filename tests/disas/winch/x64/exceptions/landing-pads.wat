@@ -31,7 +31,7 @@
 ;;       movq    0x10(%r11), %r11
 ;;       addq    $0x30, %r11
 ;;       cmpq    %rsp, %r11
-;;       ja      0xcc
+;;       ja      0xce
 ;;   1c: movq    %rdi, %r14
 ;;       subq    $0x20, %rsp
 ;;       movq    %rdi, 0x18(%rsp)
@@ -52,10 +52,10 @@
 ;;       ╰─╼ exception handler: default handler, context at [SP+0x28], handler=0x70
 ;;       addq    $0x10, %rsp
 ;;       movq    0x18(%rsp), %r14
-;;       jmp     0xb4
+;;       jmp     0xb6
 ;;   70: leaq    -0x20(%rbp), %rsp
 ;;       movq    0x18(%rsp), %r14
-;;       jmp     0xbe
+;;       jmp     0xc0
 ;;   7e: leaq    -0x20(%rbp), %rsp
 ;;       movq    0x18(%rsp), %r14
 ;;       movq    8(%r14), %rcx
@@ -64,19 +64,20 @@
 ;;       movq    %rax, %r11
 ;;       addq    $0x18, %r11
 ;;       cmpq    %rdx, %r11
-;;       ja      0xce
+;;       ja      0xd0
 ;;   a6: movq    %rcx, %rdx
 ;;       addq    %rax, %rdx
-;;       movl    0x10(%rdx), %eax
-;;       jmp     0xc3
-;;   b4: movl    $0, %eax
-;;       jmp     0xc3
-;;   be: movl    $0xffffffff, %eax
+;;       movl    0x10(%rdx), %ecx
+;;       movl    %ecx, %eax
+;;       jmp     0xc5
+;;   b6: movl    $0, %eax
+;;       jmp     0xc5
+;;   c0: movl    $0xffffffff, %eax
 ;;       addq    $0x20, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;   cc: ud2
 ;;   ce: ud2
+;;   d0: ud2
 ;;
 ;; wasm[0]::function[2]:
 ;;       pushq   %rbp
@@ -85,8 +86,8 @@
 ;;       movq    0x10(%r11), %r11
 ;;       addq    $0x90, %r11
 ;;       cmpq    %rsp, %r11
-;;       ja      0x1a6
-;;   ec: movq    %rdi, %r14
+;;       ja      0x1b6
+;;   fc: movq    %rdi, %r14
 ;;       subq    $0x90, %rsp
 ;;       movq    %rdi, 0x88(%rsp)
 ;;       movq    %rsi, 0x80(%rsp)
@@ -114,16 +115,16 @@
 ;;       movl    $0, %edx
 ;;       callq   *%rax
 ;;       ├─╼ exception frame offset: SP = FP - 0x90
-;;       ╰─╼ exception handler: default handler, context at [SP+0x88], handler=0x17a
+;;       ╰─╼ exception handler: default handler, context at [SP+0x88], handler=0x18a
 ;;       movq    0x88(%rsp), %r14
-;;       jmp     0x18e
-;;  17a: leaq    -0x90(%rbp), %rsp
+;;       jmp     0x19e
+;;  18a: leaq    -0x90(%rbp), %rsp
 ;;       movq    0x88(%rsp), %r14
-;;       jmp     0x198
-;;  18e: movl    $0, %eax
-;;       jmp     0x19d
-;;  198: movl    $0xffffffff, %eax
+;;       jmp     0x1a8
+;;  19e: movl    $0, %eax
+;;       jmp     0x1ad
+;;  1a8: movl    $0xffffffff, %eax
 ;;       addq    $0x90, %rsp
 ;;       popq    %rbp
 ;;       retq
-;;  1a6: ud2
+;;  1b6: ud2

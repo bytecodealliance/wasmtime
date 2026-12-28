@@ -21,25 +21,25 @@
 ;;       movk    x17, #0x20
 ;;       add     x16, x16, x17
 ;;       cmp     sp, x16
-;;       b.lo    #0x1bc
+;;       b.lo    #0x1c0
 ;;   2c: mov     x9, x0
 ;;       sub     x28, x28, #0x10
 ;;       mov     sp, x28
 ;;       stur    x0, [x28, #8]
 ;;       stur    x1, [x28]
 ;;       mov     x0, x9
-;;       bl      #0x308
+;;       bl      #0x30c
 ;;       ├─╼ exception frame offset: SP = FP - 0x20
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x8], handler=0x170
 ;;   48: ldur    x9, [x28, #8]
 ;;       ldur    x16, [x9, #0x20]
 ;;       ldur    w1, [x16]
 ;;       adds    w1, w1, #7
-;;       b.hs    #0x1c0
+;;       b.hs    #0x1c4
 ;;   5c: and     w1, w1, #0xfffffff8
 ;;       mov     w2, w1
 ;;       adds    w2, w2, #0x18
-;;       b.hs    #0x1c4
+;;       b.hs    #0x1c8
 ;;   6c: sub     x28, x28, #4
 ;;       mov     sp, x28
 ;;       stur    w0, [x28]
@@ -64,7 +64,7 @@
 ;;       stur    x0, [x28]
 ;;       mov     x0, x9
 ;;       ldur    x1, [x28]
-;;       bl      #0x2b4
+;;       bl      #0x2b8
 ;;       ├─╼ exception frame offset: SP = FP - 0x30
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x18], handler=0x170
 ;;   d0: add     x28, x28, #8
@@ -103,7 +103,7 @@
 ;;       mov     sp, x28
 ;;       mov     x0, x9
 ;;       ldur    w1, [x28, #0xc]
-;;       bl      #0x338
+;;       bl      #0x33c
 ;;       ├─╼ exception frame offset: SP = FP - 0x30
 ;;       ╰─╼ exception handler: tag=0, context at [SP+0x18], handler=0x170
 ;;  164: add     x28, x28, #0x10
@@ -118,17 +118,18 @@
 ;;       mov     x16, x0
 ;;       add     x16, x16, #0x18
 ;;       cmp     x16, x2, uxtx
-;;       b.hi    #0x1c8
+;;       b.hi    #0x1cc
 ;;  198: mov     x2, x1
 ;;       add     x2, x2, x0, uxtx
-;;       ldur    w0, [x2, #0x10]
+;;       ldur    w1, [x2, #0x10]
+;;       mov     w0, w1
 ;;       add     x28, x28, #0x10
 ;;       mov     sp, x28
 ;;       mov     sp, x28
 ;;       ldr     x28, [sp], #0x10
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
-;;  1bc: udf     #0xc11f
 ;;  1c0: udf     #0xc11f
 ;;  1c4: udf     #0xc11f
 ;;  1c8: udf     #0xc11f
+;;  1cc: udf     #0xc11f
