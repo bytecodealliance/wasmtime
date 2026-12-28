@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     str::FromStr,
 };
-use wasmtime::{ModuleFunction, Result, ToWasmtimeResult as _};
+use wasmtime::{CodeArtifact, Result, ToWasmtimeResult as _};
 use wasmtime_environ::{demangle_function_name, wasmparser};
 
 pub fn generate(
@@ -143,47 +143,20 @@ struct AnnotatedInstruction {
     operands: Option<String>,
 }
 
-enum CompilationArtifact {
-    Module(wasmtime::Module),
-    Component(wasmtime::component::Component),
-}
-
-impl CompilationArtifact {
-    fn text(&self) -> &[u8] {
-        match self {
-            CompilationArtifact::Module(module) => module.text(),
-            CompilationArtifact::Component(component) => component.text(),
-        }
-    }
-    fn address_map(&self) -> Option<Box<dyn Iterator<Item = (usize, Option<u32>)> + '_>> {
-        match self {
-            CompilationArtifact::Module(module) => module
-                .address_map()
-                .map(|i| Box::new(i) as Box<dyn Iterator<Item = _>>),
-            CompilationArtifact::Component(component) => component
-                .address_map()
-                .map(|i| Box::new(i) as Box<dyn Iterator<Item = _>>),
-        }
-    }
-    fn functions(&self) -> Box<dyn Iterator<Item = ModuleFunction> + '_> {
-        match self {
-            CompilationArtifact::Module(module) => Box::new(module.functions()),
-            CompilationArtifact::Component(component) => Box::new(component.functions()),
-        }
-    }
-}
 fn annotate_asm(
     config: &wasmtime::Config,
     target: &target_lexicon::Triple,
     wasm: &[u8],
 ) -> Result<AnnotatedAsm> {
     let engine = wasmtime::Engine::new(config)?;
-    let artifact = if wasmparser::Parser::is_component(wasm) {
-        CompilationArtifact::Component(wasmtime::component::Component::new(&engine, wasm)?)
+    let bytes = if wasmparser::Parser::is_component(wasm) {
+        engine.precompile_component(wasm)?
     } else {
-        CompilationArtifact::Module(wasmtime::Module::new(&engine, wasm)?)
+        engine.precompile_module(wasm)?
     };
 
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
     let text = artifact.text();
     let address_map: Vec<_> = artifact
         .address_map()
@@ -394,6 +367,43 @@ fn parse_clif_filename(file_name: &str) -> Option<(u32, u32)> {
 mod tests {
     use super::{ClifFiles, parse_clif_filename};
     use tempfile::tempdir;
+
+    #[cfg(any(
+        target_arch = "aarch64",
+        target_arch = "riscv64",
+        target_arch = "s390x",
+        target_arch = "x86_64"
+    ))]
+    #[test]
+    fn explores_non_native_target() {
+        use target_lexicon::{OperatingSystem, Triple};
+
+        let mut target = Triple::host();
+        target.operating_system = if target.operating_system == OperatingSystem::Linux {
+            OperatingSystem::Freebsd
+        } else {
+            OperatingSystem::Linux
+        };
+        let mut config = wasmtime::Config::new();
+        config.target(&target.to_string()).unwrap();
+        for wat in [
+            r#"(module (func $"test function" (result i32) i32.const 42))"#,
+            r#"(component (core module (func $"test function" (result i32) i32.const 42)))"#,
+        ] {
+            let wasm = wat::parse_str(wat).unwrap();
+            let asm = super::annotate_asm(&config, &target, &wasm).unwrap();
+            let [function] = asm.functions.as_slice() else {
+                panic!("expected one function");
+            };
+            assert_eq!(function.name.as_deref(), Some("test function"));
+            assert!(
+                function
+                    .instructions
+                    .iter()
+                    .any(|inst| inst.wasm_offset.is_some())
+            );
+        }
+    }
 
     #[test]
     fn parses_clif_filenames_for_modules_and_components() {

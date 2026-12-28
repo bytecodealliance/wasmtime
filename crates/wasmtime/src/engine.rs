@@ -17,7 +17,7 @@ use std::{fs::File, path::Path};
 use wasmparser::WasmFeatures;
 use wasmtime_environ::{FlagValue, ObjectKind, TripleExt, Tunables};
 
-mod serialization;
+pub(crate) mod serialization;
 
 /// An `Engine` which is a global context for compilation and management of wasm
 /// modules.
@@ -947,7 +947,7 @@ impl Engine {
     /// Returns the required alignment for a code image, if we
     /// allocate in a way that is not a system `mmap()` that naturally
     /// aligns it.
-    fn required_code_alignment(&self) -> usize {
+    pub(crate) fn required_code_alignment(&self) -> usize {
         self.custom_code_memory()
             .map(|c| c.required_alignment())
             .unwrap_or(1)
@@ -1016,13 +1016,16 @@ impl Engine {
         mmap: crate::runtime::vm::MmapVec,
         expected: ObjectKind,
     ) -> Result<Arc<crate::CodeMemory>> {
-        self.check_compatible_with_native_host()
-            .context("compilation settings are not compatible with the native host")?;
-
-        serialization::check_compatible(self, &mmap, expected)?;
+        self.check_code_compatible(&mmap, expected)?;
         let mut code = crate::CodeMemory::new(self, mmap)?;
         code.publish()?;
         Ok(try_new(code)?)
+    }
+
+    pub(crate) fn check_code_compatible(&self, bytes: &[u8], expected: ObjectKind) -> Result<()> {
+        self.check_compatible_with_native_host()
+            .context("compilation settings are not compatible with the native host")?;
+        serialization::check_compatible(self, bytes, expected)
     }
 
     /// Unload process-related trap/signal handlers and destroy this engine.

@@ -102,6 +102,71 @@ fn aot_compiles() -> Result<()> {
 
 #[test]
 #[cfg_attr(miri, ignore)]
+fn artifact_loads_module_for_execution() -> Result<()> {
+    let engine = Engine::default();
+    let bytes =
+        engine.precompile_module(b"(module (func (export \"run\") (result i32) i32.const 42))")?;
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let module = Module::from_artifact(artifact)?;
+    let mut store = Store::new(&engine, ());
+    let instance = Instance::new(&mut store, &module, &[])?;
+    let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
+    assert_eq!(run.call(&mut store, ())?, 42);
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
+#[cfg(feature = "component-model")]
+fn artifact_loads_component_for_instantiation() -> Result<()> {
+    use wasmtime::component::{Component, Linker};
+
+    let engine = Engine::default();
+    let bytes = engine.precompile_component(b"(component)")?;
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    assert!(Module::from_artifact(artifact).is_err());
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let component = Component::from_artifact(artifact)?;
+    let mut store = Store::new(&engine, ());
+    Linker::new(&engine).instantiate(&mut store, &component)?;
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+#[cfg_attr(miri, ignore)]
+fn artifact_inspects_foreign_code_but_cannot_execute_it() -> Result<()> {
+    let target = if cfg!(target_os = "windows") {
+        "x86_64-unknown-linux-gnu"
+    } else {
+        "x86_64-pc-windows-msvc"
+    };
+    let engine = Engine::new(Config::new().target(target)?)?;
+    let bytes = engine
+        .precompile_module(b"(module (func $test (export \"run\") (result i32) i32.const 42))")?;
+    // SAFETY: Wasmtime produced these bytes immediately above.
+    let artifact = unsafe { CodeArtifact::deserialize(&engine, &bytes)? };
+    let functions: Vec<_> = artifact.functions().collect();
+    assert_eq!(functions.len(), 1);
+    let function = &functions[0];
+    assert_eq!(function.name.as_deref(), Some("test"));
+    assert!(!artifact.text()[function.offset..][..function.len].is_empty());
+    let err = Module::from_artifact(artifact).unwrap_err();
+    assert!(format!("{err:#}").contains("does not match the host"));
+
+    let host = Engine::default();
+    // SAFETY: These are the same unmodified bytes produced by Wasmtime.
+    let artifact = unsafe { CodeArtifact::deserialize(&host, &bytes)? };
+    let err = Module::from_artifact(artifact).unwrap_err();
+    assert!(format!("{err:#}").contains("compiled for operating system"));
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(miri, ignore)]
 fn memory_copy_without_riscv_v() -> Result<()> {
     let mut config = Config::new();
     config

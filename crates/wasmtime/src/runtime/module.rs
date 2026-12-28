@@ -4,7 +4,7 @@ use crate::runtime::vm::open_file_for_mmap;
 use crate::runtime::vm::{CompiledModuleId, MmapVec, ModuleMemoryImages, VMWasmCallFunction};
 use crate::sync::OnceLock;
 use crate::{
-    Engine,
+    CodeArtifact, Engine,
     code::EngineCode,
     code_memory::CodeMemory,
     instantiate::CompiledModule,
@@ -18,9 +18,8 @@ use core::ptr::NonNull;
 use std::{fs::File, path::Path};
 use wasmparser::{Parser, ValidPayload, Validator};
 use wasmtime_environ::{
-    CompiledFunctionsTable, CompiledModuleInfo, EntityIndex, FuncKey, HostPtr, ModuleTypes,
-    ObjectKind, ResourcesRequired, StaticModuleIndex, TypeTrace, VMOffsets, VMSharedTypeIndex,
-    WasmChecksum,
+    CompiledFunctionsTable, CompiledModuleInfo, EntityIndex, HostPtr, ModuleTypes, ObjectKind,
+    ResourcesRequired, StaticModuleIndex, TypeTrace, VMOffsets, VMSharedTypeIndex, WasmChecksum,
 };
 mod registry;
 
@@ -422,6 +421,15 @@ impl Module {
     pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Module> {
         let code = engine.load_code_bytes(bytes.as_ref(), ObjectKind::Module)?;
         Module::from_parts(engine, code, None)
+    }
+
+    /// Load an inspected artifact as a module ready to instantiate.
+    ///
+    /// This uses the engine supplied to [`CodeArtifact::deserialize`]. It
+    /// returns an error if the artifact is a component, or if its target or
+    /// compilation settings are not compatible with the engine and native host.
+    pub fn from_artifact(artifact: CodeArtifact) -> Result<Self> {
+        artifact.into_module()
     }
 
     /// In-place deserialization of an in-memory compiled module previously
@@ -1087,20 +1095,7 @@ impl Module {
     ///
     /// Results are yielded in a ModuleFunction struct.
     pub fn functions<'a>(&'a self) -> impl ExactSizeIterator<Item = ModuleFunction> + 'a {
-        let module = self.compiled_module();
-        let module_index = self.env_module().module_index;
-        self.env_module().defined_func_indices().map(move |idx| {
-            let key = FuncKey::DefinedWasmFunction(module_index, idx);
-            let loc = module.func_loc(key);
-            let idx = module.module().func_index(idx);
-            ModuleFunction {
-                module: module_index,
-                index: idx,
-                name: module.func_name(idx).map(|n| n.to_string()),
-                offset: loc.start as usize,
-                len: loc.length as usize,
-            }
-        })
+        self.compiled_module().functions()
     }
 
     pub(crate) fn id(&self) -> CompiledModuleId {
