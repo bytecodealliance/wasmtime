@@ -3594,6 +3594,7 @@ impl Config {
     /// * `self.cranelift_flag_enable("has_sse41")`
     /// * `self.cranelift_flag_enable("has_sse42")`
     /// * `self.cranelift_flag_enable("has_fma")`
+    /// * `self.cranelift_flag_enable("has_f16c")`
     ///
     /// Note that when these features are enabled Wasmtime will perform a
     /// runtime check to determine that the host actually has the feature
@@ -5107,6 +5108,7 @@ fn detect_host_feature(feature: &str) -> Option<bool> {
             "avx" => Some(std::is_x86_feature_detected!("avx")),
             "avx2" => Some(std::is_x86_feature_detected!("avx2")),
             "fma" => Some(std::is_x86_feature_detected!("fma")),
+            "f16c" => Some(std::is_x86_feature_detected!("f16c")),
             "avxvnni" => Some(std::is_x86_feature_detected!("avxvnni")),
             "avxvnniint8" => Some(std::is_x86_feature_detected!("avxvnniint8")),
             "bmi1" => Some(std::is_x86_feature_detected!("bmi1")),

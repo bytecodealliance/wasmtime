@@ -1,0 +1,2023 @@
+test compile precise-output
+set enable_llvm_abi_extensions
+target x86_64
+
+function %fmin_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   movdqa xmm2, xmm1
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm1, xmm0
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm3
+;   movdqa xmm4, xmm2
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm1, xmm4
+;   movdqa xmm3, xmm0
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm0, xmm3
+;   movdqa xmm3, xmm2
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm2, xmm3
+;   pminsw xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pandn xmm0, xmm2
+;   pand xmm1, xmmword ptr [rip]
+;   por xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm2
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x77(%rip), %xmm3
+;   movdqa %xmm0, %xmm1
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm3, %xmm1
+;   movdqa %xmm2, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm1
+;   movdqa %xmm0, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm0
+;   movdqa %xmm2, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm2
+;   pminsw %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pandn %xmm2, %xmm0
+;   pand 0x20(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   jl 0x93
+;   jl 0x95
+;   jl 0x97
+;   jl 0x99
+;   jl 0x9b
+;   jl 0x9d
+;   jl 0x9f
+;   jl 0xa1
+;   jle 0xa3
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
+function %fmax_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   movdqa xmm2, xmm1
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm1, xmm0
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm3
+;   movdqa xmm4, xmm2
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm1, xmm4
+;   movdqa xmm3, xmm0
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm0, xmm3
+;   movdqa xmm3, xmm2
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm2, xmm3
+;   pmaxsw xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pandn xmm0, xmm2
+;   pand xmm1, xmmword ptr [rip]
+;   por xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm2
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x77(%rip), %xmm3
+;   movdqa %xmm0, %xmm1
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm3, %xmm1
+;   movdqa %xmm2, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm1
+;   movdqa %xmm0, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm0
+;   movdqa %xmm2, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm2
+;   pmaxsw %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pandn %xmm2, %xmm0
+;   pand 0x20(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   jl 0x93
+;   jl 0x95
+;   jl 0x97
+;   jl 0x99
+;   jl 0x9b
+;   jl 0x9d
+;   jl 0x9f
+;   jl 0xa1
+;   jle 0xa3
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
+function %fmin_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   movdqa xmm2, xmm1
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm1, xmm0
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm3
+;   movdqa xmm4, xmm2
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm1, xmm4
+;   movdqa xmm3, xmm0
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm0, xmm3
+;   movdqa xmm3, xmm2
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm2, xmm3
+;   pminsw xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pandn xmm0, xmm2
+;   pand xmm1, xmmword ptr [rip]
+;   por xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm2
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x77(%rip), %xmm3
+;   movdqa %xmm0, %xmm1
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm3, %xmm1
+;   movdqa %xmm2, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm1
+;   movdqa %xmm0, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm0
+;   movdqa %xmm2, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm2
+;   pminsw %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pandn %xmm2, %xmm0
+;   pand 0x20(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   jl 0x93
+;   jl 0x95
+;   jl 0x97
+;   jl 0x99
+;   jl 0x9b
+;   jl 0x9d
+;   jl 0x9f
+;   jl 0xa1
+;   jle 0xa3
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
+function %fmax_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   movdqa xmm2, xmm1
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm1, xmm0
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm3
+;   movdqa xmm4, xmm2
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm1, xmm4
+;   movdqa xmm3, xmm0
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm0, xmm3
+;   movdqa xmm3, xmm2
+;   psraw xmm3, 0xf
+;   pand xmm3, xmm5
+;   pxor xmm2, xmm3
+;   pmaxsw xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pandn xmm0, xmm2
+;   pand xmm1, xmmword ptr [rip]
+;   por xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movdqa %xmm1, %xmm2
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x77(%rip), %xmm3
+;   movdqa %xmm0, %xmm1
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm3, %xmm1
+;   movdqa %xmm2, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm1
+;   movdqa %xmm0, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm0
+;   movdqa %xmm2, %xmm3
+;   psraw $0xf, %xmm3
+;   pand %xmm5, %xmm3
+;   pxor %xmm3, %xmm2
+;   pmaxsw %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pandn %xmm2, %xmm0
+;   pand 0x20(%rip), %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   jl 0x93
+;   jl 0x95
+;   jl 0x97
+;   jl 0x99
+;   jl 0x9b
+;   jl 0x9d
+;   jl 0x9f
+;   jl 0xa1
+;   jle 0xa3
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
+function %fcmp_eq_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   pcmpgtw xmm2, xmm3
+;   movdqa xmm4, xmm1
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm2, xmm4
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm3, xmm0
+;   psubw xmm3, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpeqw xmm3, xmm0
+;   pandn xmm2, xmm3
+;   pextrw eax, xmm2, 0x0
+;   and eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x5b(%rip), %xmm3
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   pcmpgtw %xmm3, %xmm2
+;   movdqa %xmm1, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm3
+;   psubw %xmm0, %xmm3
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpeqw %xmm0, %xmm3
+;   pandn %xmm3, %xmm2
+;   pextrw $0, %xmm2, %eax
+;   andl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_lt_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp lt v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   pcmpgtw xmm2, xmm3
+;   movdqa xmm4, xmm1
+;   pand xmm4, xmm5
+;   pcmpgtw xmm4, xmm3
+;   por xmm2, xmm4
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm3, xmm0
+;   psubw xmm3, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm0, xmm3
+;   pandn xmm2, xmm0
+;   pextrw eax, xmm2, 0x0
+;   and eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x5b(%rip), %xmm3
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   pcmpgtw %xmm3, %xmm2
+;   movdqa %xmm1, %xmm4
+;   pand %xmm5, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm3
+;   psubw %xmm0, %xmm3
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm3, %xmm0
+;   pandn %xmm0, %xmm2
+;   pextrw $0, %xmm2, %eax
+;   andl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_uno_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp uno v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   pand xmm0, xmm5
+;   pcmpgtw xmm0, xmm2
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm2
+;   por xmm0, xmm1
+;   pextrw eax, xmm0, 0x0
+;   and eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x2b(%rip), %xmm2
+;   pand %xmm5, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm2, %xmm1
+;   por %xmm1, %xmm0
+;   pextrw $0, %xmm0, %eax
+;   andl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ord_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp ord v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   pand xmm0, xmm5
+;   pcmpgtw xmm0, xmm2
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm2
+;   por xmm0, xmm1
+;   uninit  xmm1
+;   pcmpeqd xmm1, xmm1
+;   pxor xmm0, xmm1
+;   pextrw eax, xmm0, 0x0
+;   and eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x2b(%rip), %xmm2
+;   pand %xmm5, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm2, %xmm1
+;   por %xmm1, %xmm0
+;   pcmpeqd %xmm1, %xmm1
+;   pxor %xmm1, %xmm0
+;   pextrw $0, %xmm0, %eax
+;   andl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %brif_fcmp_le_f16(f16, f16) -> i32 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp le v0, v1
+    brif v2, block1, block2
+block1:
+    v3 = iconst.i32 1
+    return v3
+block2:
+    v4 = iconst.i32 0
+    return v4
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm3
+;   pcmpeqd xmm3, xmm3
+;   psrlw xmm3, 0x1
+;   movdqu xmm4, xmmword ptr [rip]
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm3
+;   pcmpgtw xmm2, xmm4
+;   movdqa xmm5, xmm1
+;   pand xmm5, xmm3
+;   pcmpgtw xmm5, xmm4
+;   por xmm2, xmm5
+;   movdqa xmm4, xmm0
+;   pand xmm4, xmm3
+;   psraw xmm0, 0xf
+;   pxor xmm4, xmm0
+;   psubw xmm4, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm3
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm4, xmm0
+;   uninit  xmm0
+;   pcmpeqd xmm0, xmm0
+;   pxor xmm4, xmm0
+;   pandn xmm2, xmm4
+;   pextrw eax, xmm2, 0x0
+;   test eax, 0x1
+;   jnz     label2; j label1
+; block1:
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+; block2:
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm3, %xmm3
+;   psrlw $1, %xmm3
+;   movdqu 0x7b(%rip), %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm3, %xmm2
+;   pcmpgtw %xmm4, %xmm2
+;   movdqa %xmm1, %xmm5
+;   pand %xmm3, %xmm5
+;   pcmpgtw %xmm4, %xmm5
+;   por %xmm5, %xmm2
+;   movdqa %xmm0, %xmm4
+;   pand %xmm3, %xmm4
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm4
+;   psubw %xmm0, %xmm4
+;   movdqa %xmm1, %xmm0
+;   pand %xmm3, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm4
+;   pcmpeqd %xmm0, %xmm0
+;   pxor %xmm0, %xmm4
+;   pandn %xmm4, %xmm2
+;   pextrw $0, %xmm2, %eax
+;   testl $1, %eax
+;   jne 0x82
+; block2: ; offset 0x7b
+;   xorl %eax, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+; block3: ; offset 0x82
+;   movl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %select_fcmp_gt_f16(f16, f16, i32, i32) -> i32 {
+block0(v0: f16, v1: f16, v2: i32, v3: i32):
+    v4 = fcmp gt v0, v1
+    v5 = select v4, v2, v3
+    return v5
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm7
+;   pcmpeqd xmm7, xmm7
+;   psrlw xmm7, 0x1
+;   movdqu xmm3, xmmword ptr [rip]
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm7
+;   pcmpgtw xmm2, xmm3
+;   movdqa xmm4, xmm1
+;   pand xmm4, xmm7
+;   pcmpgtw xmm4, xmm3
+;   por xmm2, xmm4
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm7
+;   psraw xmm0, 0xf
+;   pxor xmm3, xmm0
+;   psubw xmm3, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm7
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm3, xmm0
+;   pandn xmm2, xmm3
+;   pextrw eax, xmm2, 0x0
+;   test eax, 0x1
+;   mov rax, rsi
+;   cmovnz eax, edi
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm7, %xmm7
+;   psrlw $1, %xmm7
+;   movdqu 0x6b(%rip), %xmm3
+;   movdqa %xmm0, %xmm2
+;   pand %xmm7, %xmm2
+;   pcmpgtw %xmm3, %xmm2
+;   movdqa %xmm1, %xmm4
+;   pand %xmm7, %xmm4
+;   pcmpgtw %xmm3, %xmm4
+;   por %xmm4, %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm7, %xmm3
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm3
+;   psubw %xmm0, %xmm3
+;   movdqa %xmm1, %xmm0
+;   pand %xmm7, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm3
+;   pandn %xmm3, %xmm2
+;   pextrw $0, %xmm2, %eax
+;   testl $1, %eax
+;   movq %rsi, %rax
+;   cmovnel %edi, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_eq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpeqw xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   pandn xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpeqw %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   pandn %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ne_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ne v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpeqw xmm2, xmm0
+;   uninit  xmm0
+;   pcmpeqd xmm0, xmm0
+;   pxor xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   por xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpeqw %xmm0, %xmm2
+;   pcmpeqd %xmm0, %xmm0
+;   pxor %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   por %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_lt_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp lt v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm0, xmm2
+;   movdqa xmm1, xmm4
+;   pandn xmm1, xmm0
+;   movdqa xmm0, xmm1
+;   movdqa xmm4, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   movdqa %xmm4, %xmm1
+;   pandn %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm1, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_le_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp le v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm2, xmm0
+;   uninit  xmm0
+;   pcmpeqd xmm0, xmm0
+;   pxor xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   pandn xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm2
+;   pcmpeqd %xmm0, %xmm0
+;   pxor %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   pandn %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_gt_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp gt v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   pandn xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   pandn %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ge_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ge v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm0, xmm2
+;   uninit  xmm1
+;   pcmpeqd xmm1, xmm1
+;   pxor xmm0, xmm1
+;   movdqa xmm1, xmm4
+;   pandn xmm1, xmm0
+;   movdqa xmm0, xmm1
+;   movdqa xmm4, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pcmpeqd %xmm1, %xmm1
+;   pxor %xmm1, %xmm0
+;   movdqa %xmm4, %xmm1
+;   pandn %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm1, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ord_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ord v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   pand xmm0, xmm5
+;   pcmpgtw xmm0, xmm2
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm2
+;   por xmm0, xmm1
+;   uninit  xmm1
+;   pcmpeqd xmm1, xmm1
+;   pxor xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x2b(%rip), %xmm2
+;   pand %xmm5, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm2, %xmm1
+;   por %xmm1, %xmm0
+;   pcmpeqd %xmm1, %xmm1
+;   pxor %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_uno_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp uno v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   pand xmm0, xmm5
+;   pcmpgtw xmm0, xmm2
+;   pand xmm1, xmm5
+;   pcmpgtw xmm1, xmm2
+;   por xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x1b(%rip), %xmm2
+;   pand %xmm5, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pand %xmm5, %xmm1
+;   pcmpgtw %xmm2, %xmm1
+;   por %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_one_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp one v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpeqw xmm2, xmm0
+;   uninit  xmm0
+;   pcmpeqd xmm0, xmm0
+;   pxor xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   pandn xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpeqw %xmm0, %xmm2
+;   pcmpeqd %xmm0, %xmm0
+;   pxor %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   pandn %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ueq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ueq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpeqw xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   por xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpeqw %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   por %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ult_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ult v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm0, xmm2
+;   movdqa xmm1, xmm4
+;   por xmm1, xmm0
+;   movdqa xmm0, xmm1
+;   movdqa xmm4, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   movdqa %xmm4, %xmm1
+;   por %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm1, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ule_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ule v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm2, xmm0
+;   uninit  xmm0
+;   pcmpeqd xmm0, xmm0
+;   pxor xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   por xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm2
+;   pcmpeqd %xmm0, %xmm0
+;   pxor %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   por %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_ugt_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ugt v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm2, xmm0
+;   movdqa xmm0, xmm4
+;   por xmm0, xmm2
+;   movdqa xmm4, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x6b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm0, %xmm2
+;   movdqa %xmm4, %xmm0
+;   por %xmm2, %xmm0
+;   movdqa %xmm0, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+
+function %fcmp_uge_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp uge v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   pand xmm2, xmm5
+;   psraw xmm0, 0xf
+;   pxor xmm2, xmm0
+;   psubw xmm2, xmm0
+;   movdqa xmm0, xmm1
+;   pand xmm0, xmm5
+;   psraw xmm1, 0xf
+;   pxor xmm0, xmm1
+;   psubw xmm0, xmm1
+;   pcmpgtw xmm0, xmm2
+;   uninit  xmm1
+;   pcmpeqd xmm1, xmm1
+;   pxor xmm0, xmm1
+;   movdqa xmm1, xmm4
+;   por xmm1, xmm0
+;   movdqa xmm0, xmm1
+;   movdqa xmm4, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   pand %xmm5, %xmm2
+;   psraw $0xf, %xmm0
+;   pxor %xmm0, %xmm2
+;   psubw %xmm0, %xmm2
+;   movdqa %xmm1, %xmm0
+;   pand %xmm5, %xmm0
+;   psraw $0xf, %xmm1
+;   pxor %xmm1, %xmm0
+;   psubw %xmm1, %xmm0
+;   pcmpgtw %xmm2, %xmm0
+;   pcmpeqd %xmm1, %xmm1
+;   pxor %xmm1, %xmm0
+;   movdqa %xmm4, %xmm1
+;   por %xmm0, %xmm1
+;   movdqa %xmm1, %xmm0
+;   movdqa %xmm1, %xmm4
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+

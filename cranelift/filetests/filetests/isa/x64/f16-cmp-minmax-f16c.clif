@@ -1,0 +1,356 @@
+test compile precise-output
+set enable_llvm_abi_extensions
+target x86_64 has_sse41 has_avx has_f16c
+
+function %fmin_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm3
+;   vpcmpeqd xmm5, xmm3, xmm3
+;   vpsrlw xmm7, xmm5, 0x1
+;   vmovdqu xmm2, xmmword ptr [rip]
+;   vpand xmm3, xmm0, xmm7
+;   vpcmpgtw xmm3, xmm3, xmm2
+;   vpand xmm4, xmm1, xmm7
+;   vpcmpgtw xmm2, xmm4, xmm2
+;   vpor xmm2, xmm3, xmm2
+;   vpsraw xmm3, xmm0, 0xf
+;   vpand xmm3, xmm3, xmm7
+;   vpxor xmm0, xmm0, xmm3
+;   vpsraw xmm3, xmm1, 0xf
+;   vpand xmm3, xmm3, xmm7
+;   vpxor xmm1, xmm1, xmm3
+;   vpminsw xmm0, xmm0, xmm1
+;   vpsraw xmm1, xmm0, 0xf
+;   vpand xmm1, xmm1, xmm7
+;   vpxor xmm0, xmm0, xmm1
+;   vpblendvb xmm0, xmm0, xmmword ptr [rip], xmm2
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vpcmpeqd %xmm3, %xmm3, %xmm5
+;   vpsrlw $1, %xmm5, %xmm7
+;   vmovdqu 0x5b(%rip), %xmm2
+;   vpand %xmm7, %xmm0, %xmm3
+;   vpcmpgtw %xmm2, %xmm3, %xmm3
+;   vpand %xmm7, %xmm1, %xmm4
+;   vpcmpgtw %xmm2, %xmm4, %xmm2
+;   vpor %xmm2, %xmm3, %xmm2
+;   vpsraw $0xf, %xmm0, %xmm3
+;   vpand %xmm7, %xmm3, %xmm3
+;   vpxor %xmm3, %xmm0, %xmm0
+;   vpsraw $0xf, %xmm1, %xmm3
+;   vpand %xmm7, %xmm3, %xmm3
+;   vpxor %xmm3, %xmm1, %xmm1
+;   vpminsw %xmm1, %xmm0, %xmm0
+;   vpsraw $0xf, %xmm0, %xmm1
+;   vpand %xmm7, %xmm1, %xmm1
+;   vpxor %xmm1, %xmm0, %xmm0
+;   vpblendvb %xmm2, 0x22(%rip), %xmm0, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   addb %al, (%rax)
+;   jl 0x73
+;   jl 0x75
+;   jl 0x77
+;   jl 0x79
+;   jl 0x7b
+;   jl 0x7d
+;   jl 0x7f
+;   jl 0x81
+;   jle 0x83
+;   jle 0x85
+;   jle 0x87
+;   jle 0x89
+;   jle 0x8b
+;   jle 0x8d
+;   jle 0x8f
+;   .byte 0x7e
+
+function %fcmp_eq_f16(f16, f16) -> i8 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm3, xmm0
+;   vcvtph2ps xmm5, xmm1
+;   vucomiss xmm3, xmm5
+;   setnp al
+;   setz r10b
+;   and eax, r10d
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm0, %xmm3
+;   vcvtph2ps %xmm1, %xmm5
+;   vucomiss %xmm5, %xmm3
+;   setnp %al
+;   sete %r10b
+;   andl %r10d, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %brif_fcmp_lt_f16(f16, f16) -> i32 {
+block0(v0: f16, v1: f16):
+    v2 = fcmp lt v0, v1
+    brif v2, block1, block2
+block1:
+    v3 = iconst.i32 1
+    return v3
+block2:
+    v4 = iconst.i32 0
+    return v4
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm6, xmm1
+;   vcvtph2ps xmm0, xmm0
+;   vucomiss xmm6, xmm0
+;   jnbe    label2; j label1
+; block1:
+;   uninit  rax
+;   xor eax, eax
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+; block2:
+;   mov eax, 0x1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm1, %xmm6
+;   vcvtph2ps %xmm0, %xmm0
+;   vucomiss %xmm0, %xmm6
+;   ja 0x1f
+; block2: ; offset 0x18
+;   xorl %eax, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+; block3: ; offset 0x1f
+;   movl $1, %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcmp_eq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm3, xmm0
+;   vcvtph2ps xmm5, xmm1
+;   vcmpps xmm7, xmm3, xmm5, 0x0
+;   vpsrldq xmm0, xmm0, 0x8
+;   vcvtph2ps xmm0, xmm0
+;   vpsrldq xmm1, xmm1, 0x8
+;   vcvtph2ps xmm1, xmm1
+;   vcmpps xmm0, xmm0, xmm1, 0x0
+;   vpackssdw xmm0, xmm7, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm0, %xmm3
+;   vcvtph2ps %xmm1, %xmm5
+;   vcmpeqps %xmm5, %xmm3, %xmm7
+;   vpsrldq $8, %xmm0, %xmm0
+;   vcvtph2ps %xmm0, %xmm0
+;   vpsrldq $8, %xmm1, %xmm1
+;   vcvtph2ps %xmm1, %xmm1
+;   vcmpeqps %xmm1, %xmm0, %xmm0
+;   vpackssdw %xmm0, %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcmp_gt_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp gt v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm3, xmm0
+;   vcvtph2ps xmm5, xmm1
+;   vcmpps xmm7, xmm5, xmm3, 0x1
+;   vpsrldq xmm0, xmm0, 0x8
+;   vcvtph2ps xmm0, xmm0
+;   vpsrldq xmm1, xmm1, 0x8
+;   vcvtph2ps xmm1, xmm1
+;   vcmpps xmm0, xmm1, xmm0, 0x1
+;   vpackssdw xmm0, xmm7, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm0, %xmm3
+;   vcvtph2ps %xmm1, %xmm5
+;   vcmpltps %xmm3, %xmm5, %xmm7
+;   vpsrldq $8, %xmm0, %xmm0
+;   vcvtph2ps %xmm0, %xmm0
+;   vpsrldq $8, %xmm1, %xmm1
+;   vcvtph2ps %xmm1, %xmm1
+;   vcmpltps %xmm0, %xmm1, %xmm0
+;   vpackssdw %xmm0, %xmm7, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcmp_one_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp one v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm3, xmm0
+;   vcvtph2ps xmm5, xmm1
+;   vcmpps xmm7, xmm3, xmm5, 0x4
+;   vcmpps xmm2, xmm3, xmm5, 0x7
+;   vpand xmm2, xmm7, xmm2
+;   vpsrldq xmm0, xmm0, 0x8
+;   vcvtph2ps xmm0, xmm0
+;   vpsrldq xmm1, xmm1, 0x8
+;   vcvtph2ps xmm3, xmm1
+;   vcmpps xmm1, xmm0, xmm3, 0x4
+;   vcmpps xmm0, xmm0, xmm3, 0x7
+;   vpand xmm0, xmm1, xmm0
+;   vpackssdw xmm0, xmm2, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm0, %xmm3
+;   vcvtph2ps %xmm1, %xmm5
+;   vcmpneqps %xmm5, %xmm3, %xmm7
+;   vcmpordps %xmm5, %xmm3, %xmm2
+;   vpand %xmm2, %xmm7, %xmm2
+;   vpsrldq $8, %xmm0, %xmm0
+;   vcvtph2ps %xmm0, %xmm0
+;   vpsrldq $8, %xmm1, %xmm1
+;   vcvtph2ps %xmm1, %xmm3
+;   vcmpneqps %xmm3, %xmm0, %xmm1
+;   vcmpordps %xmm3, %xmm0, %xmm0
+;   vpand %xmm0, %xmm1, %xmm0
+;   vpackssdw %xmm0, %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %fcmp_ueq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ueq v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   vcvtph2ps xmm3, xmm0
+;   vcvtph2ps xmm5, xmm1
+;   vcmpps xmm7, xmm3, xmm5, 0x0
+;   vcmpps xmm2, xmm3, xmm5, 0x3
+;   vpor xmm2, xmm7, xmm2
+;   vpsrldq xmm0, xmm0, 0x8
+;   vcvtph2ps xmm0, xmm0
+;   vpsrldq xmm1, xmm1, 0x8
+;   vcvtph2ps xmm3, xmm1
+;   vcmpps xmm1, xmm0, xmm3, 0x0
+;   vcmpps xmm0, xmm0, xmm3, 0x3
+;   vpor xmm0, xmm1, xmm0
+;   vpackssdw xmm0, xmm2, xmm0
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   vcvtph2ps %xmm0, %xmm3
+;   vcvtph2ps %xmm1, %xmm5
+;   vcmpeqps %xmm5, %xmm3, %xmm7
+;   vcmpunordps %xmm5, %xmm3, %xmm2
+;   vpor %xmm2, %xmm7, %xmm2
+;   vpsrldq $8, %xmm0, %xmm0
+;   vcvtph2ps %xmm0, %xmm0
+;   vpsrldq $8, %xmm1, %xmm1
+;   vcvtph2ps %xmm1, %xmm3
+;   vcmpeqps %xmm3, %xmm0, %xmm1
+;   vcmpunordps %xmm3, %xmm0, %xmm0
+;   vpor %xmm0, %xmm1, %xmm0
+;   vpackssdw %xmm0, %xmm2, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+

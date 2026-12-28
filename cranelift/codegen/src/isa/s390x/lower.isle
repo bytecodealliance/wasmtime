@@ -1939,6 +1939,10 @@
 ;; Minimum of two registers.
 (rule (lower (fmin ty x y))
       (fmin_reg ty x y))
+(rule 1 (lower (fmin $F16 x y))
+      (s390x_fminmax_f16x8 true x y))
+(rule 1 (lower (fmin $F16X8 x y))
+      (s390x_fminmax_f16x8 true x y))
 
 
 ;;;; Rules for `fmax` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1946,6 +1950,90 @@
 ;; Maximum of two registers.
 (rule (lower (fmax ty x y))
       (fmax_reg ty x y))
+(rule 1 (lower (fmax $F16 x y))
+      (s390x_fminmax_f16x8 false x y))
+(rule 1 (lower (fmax $F16X8 x y))
+      (s390x_fminmax_f16x8 false x y))
+
+;; Baseline integer-key helpers for `f16` / `f16x8` `fmin`, `fmax`, and `fcmp`.
+;;
+;; Lane is NaN iff `(bits & 0x7fff) > 0x7c00` (signed i16 comparison, since
+;; masked magnitudes are in `0..=0x7fff`).
+(decl s390x_f16x8_unordered (Reg Reg Reg) Reg)
+(rule (s390x_f16x8_unordered a b abs_mask)
+      (let ((exp_mask Reg (vec_imm_replicate $I16X8 0x7c00))
+            (a_nan Reg (vec_cmph $I16X8 (vec_and $I16X8 a abs_mask) exp_mask))
+            (b_nan Reg (vec_cmph $I16X8 (vec_and $I16X8 b abs_mask) exp_mask)))
+        (vec_or $I16X8 a_nan b_nan)))
+
+;; Ordered signed i16 key for `f16` comparisons where `-0.0` and `+0.0` both
+;; map to `0`: `key = (abs ^ sign_mask) - sign_mask`.
+(decl s390x_f16x8_cmp_key (Reg Reg) Reg)
+(rule (s390x_f16x8_cmp_key x abs_mask)
+      (let ((sign Reg (vec_ashr_imm $I16X8 x 15))
+            (abs Reg (vec_and $I16X8 x abs_mask)))
+        (vec_sub $I16X8 (vec_xor $I16X8 abs sign) sign)))
+
+;; Self-inverse signed i16 key for `f16` `fmin`/`fmax` where `-0.0 (-1) < +0.0 (0)`:
+;; `key(x) = x ^ ((x >>s 15) & 0x7fff)`.
+(decl s390x_f16x8_minmax_key (Reg Reg) Reg)
+(rule (s390x_f16x8_minmax_key x abs_mask)
+      (let ((sign_mag Reg (vec_and $I16X8 (vec_ashr_imm $I16X8 x 15) abs_mask)))
+        (vec_xor $I16X8 x sign_mag)))
+
+(decl s390x_sminmax_i16x8 (bool Reg Reg) Reg)
+(rule (s390x_sminmax_i16x8 true a b) (vec_smin $I16X8 a b))
+(rule (s390x_sminmax_i16x8 false a b) (vec_smax $I16X8 a b))
+
+(decl s390x_fminmax_f16x8 (bool Reg Reg) Reg)
+(rule (s390x_fminmax_f16x8 is_min a b)
+      (let ((abs_mask Reg (vec_imm_replicate $I16X8 0x7fff))
+            (uno Reg (s390x_f16x8_unordered a b abs_mask))
+            (ka Reg (s390x_f16x8_minmax_key a abs_mask))
+            (kb Reg (s390x_f16x8_minmax_key b abs_mask))
+            (ord Reg (s390x_f16x8_minmax_key (s390x_sminmax_i16x8 is_min ka kb) abs_mask))
+            (qnan Reg (vec_imm_replicate $I16X8 0x7e00)))
+        (vec_select $I16X8 qnan ord uno)))
+
+(decl s390x_fcmp_f16x8 (FloatCC Reg Reg) Reg)
+(rule (s390x_fcmp_f16x8 (FloatCC.Unordered) a b)
+      (let ((abs_mask Reg (vec_imm_replicate $I16X8 0x7fff)))
+        (s390x_f16x8_unordered a b abs_mask)))
+(rule (s390x_fcmp_f16x8 (FloatCC.Ordered) a b)
+      (let ((abs_mask Reg (vec_imm_replicate $I16X8 0x7fff)))
+        (vec_not $I16X8 (s390x_f16x8_unordered a b abs_mask))))
+(rule -1 (s390x_fcmp_f16x8 cc a b)
+      (let ((abs_mask Reg (vec_imm_replicate $I16X8 0x7fff)))
+        (s390x_fcmp_f16x8_keys cc
+                               (s390x_f16x8_cmp_key a abs_mask)
+                               (s390x_f16x8_cmp_key b abs_mask)
+                               (s390x_f16x8_unordered a b abs_mask))))
+
+(decl s390x_fcmp_f16x8_keys (FloatCC Reg Reg Reg) Reg)
+(rule (s390x_fcmp_f16x8_keys (FloatCC.Equal) ka kb uno)
+      (vec_and_not $I16X8 (vec_cmpeq $I16X8 ka kb) uno))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.NotEqual) ka kb uno)
+      (vec_or_not $I16X8 uno (vec_cmpeq $I16X8 ka kb)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.OrderedNotEqual) ka kb uno)
+      (vec_not_or $I16X8 uno (vec_cmpeq $I16X8 ka kb)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.UnorderedOrEqual) ka kb uno)
+      (vec_or $I16X8 uno (vec_cmpeq $I16X8 ka kb)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.GreaterThan) ka kb uno)
+      (vec_and_not $I16X8 (vec_cmph $I16X8 ka kb) uno))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.UnorderedOrLessThanOrEqual) ka kb uno)
+      (vec_or_not $I16X8 uno (vec_cmph $I16X8 ka kb)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.LessThan) ka kb uno)
+      (vec_and_not $I16X8 (vec_cmph $I16X8 kb ka) uno))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.UnorderedOrGreaterThanOrEqual) ka kb uno)
+      (vec_or_not $I16X8 uno (vec_cmph $I16X8 kb ka)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.GreaterThanOrEqual) ka kb uno)
+      (vec_not_or $I16X8 uno (vec_cmph $I16X8 kb ka)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.UnorderedOrLessThan) ka kb uno)
+      (vec_or $I16X8 uno (vec_cmph $I16X8 kb ka)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.LessThanOrEqual) ka kb uno)
+      (vec_not_or $I16X8 uno (vec_cmph $I16X8 ka kb)))
+(rule (s390x_fcmp_f16x8_keys (FloatCC.UnorderedOrGreaterThan) ka kb uno)
+      (vec_or $I16X8 uno (vec_cmph $I16X8 ka kb)))
 
 
 ;;;; Rules for `fcopysign` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -4137,9 +4225,16 @@
 (rule (fcmp_val float_cc x @ (value_type ty) y)
       (bool (fcmp_reg ty x y)
             (floatcc_as_cond float_cc)))
+(rule 1 (fcmp_val float_cc x @ (value_type $F16) y)
+      (let ((mask Reg (s390x_fcmp_f16x8 float_cc x y))
+            (lane Reg (vec_extract_lane $I16X8 mask 0 (zero_reg))))
+        (bool (cmp_rsimm16 (CmpOp.CmpS32) lane 0)
+              (intcc_as_cond (IntCC.NotEqual)))))
 
 ;; Vector `fcmp` produces a boolean vector.
 ;; We need to handle the various FloatCC flags separately here.
+(rule 1 (lower (fcmp $I16X8 cc x @ (value_type $F16X8) y))
+      (s390x_fcmp_f16x8 cc x y))
 
 (rule (lower (fcmp (ty_vec128 ty) (FloatCC.Equal) x y))
       (vec_fcmpeq ty x y))

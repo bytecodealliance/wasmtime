@@ -627,6 +627,7 @@ information about this check\
             "has_avx" => "avx",
             "has_avx2" => "avx2",
             "has_fma" => "fma",
+            "has_f16c" => "f16c",
             "has_avx_vnni" => "avxvnni",
             "has_avx_vnni_int8" => "avxvnniint8",
             "has_bmi1" => "bmi1",

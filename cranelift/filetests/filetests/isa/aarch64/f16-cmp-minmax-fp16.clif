@@ -1,0 +1,170 @@
+test compile precise-output
+set enable_llvm_abi_extensions
+target aarch64 has_fp16
+
+function %fmin_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fmin h0, h0, h1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmin h0, h0, h1
+;   ret
+
+function %fmax_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fmax h0, h0, h1
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmax h0, h0, h1
+;   ret
+
+function %fmin_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fmin v0.8h, v0.8h, v1.8h
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmin v0.8h, v0.8h, v1.8h
+;   ret
+
+function %fmax_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fmax v0.8h, v0.8h, v1.8h
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmax v0.8h, v0.8h, v1.8h
+;   ret
+
+function %fcmp_eq_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmeq v0.8h, v0.8h, v1.8h
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmeq v0.8h, v0.8h, v1.8h
+;   ret
+
+function %fcmp_gt_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp gt v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmgt v0.8h, v0.8h, v1.8h
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmgt v0.8h, v0.8h, v1.8h
+;   ret
+
+function %fcmp_ge_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp ge v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmge v0.8h, v0.8h, v1.8h
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmge v0.8h, v0.8h, v1.8h
+;   ret
+
+function %fcmp_eq_zero_f16x8(f16x8) -> i16x8 {
+block0(v0: f16x8):
+    v1 = vconst.f16x8 [0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0]
+    v2 = fcmp eq v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmeq v0.8h, v0.8h, #0.0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmeq v0.8h, v0.8h, #0.0
+;   ret
+
+function %fcmp_lt_zero_f16x8(f16x8) -> i16x8 {
+block0(v0: f16x8):
+    v1 = vconst.f16x8 [0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0]
+    v2 = fcmp lt v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmlt v0.8h, v0.8h, #0.0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmlt v0.8h, v0.8h, #0.0
+;   ret
+
+function %fcmp_one_f16x8(f16x8, f16x8) -> i16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fcmp one v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   fcmgt v3.8h, v1.8h, v0.8h
+;   fcmgt v5.8h, v0.8h, v1.8h
+;   orr v0.16b, v3.16b, v5.16b
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fcmgt v3.8h, v1.8h, v0.8h
+;   fcmgt v5.8h, v0.8h, v1.8h
+;   orr v0.16b, v3.16b, v5.16b
+;   ret
+

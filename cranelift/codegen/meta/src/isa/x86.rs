@@ -53,6 +53,12 @@ pub(crate) fn define() -> TargetIsa {
         "FMA: CPUID.01H:ECX.FMA[bit 12]",
         false,
     );
+    let has_f16c = settings.add_bool(
+        "has_f16c",
+        "Has support for F16C.",
+        "F16C: CPUID.01H:ECX.F16C[bit 29]",
+        false,
+    );
     let has_avx_vnni = settings.add_bool(
         "has_avx_vnni",
         "Has support for AVX-VNNI.",
@@ -246,7 +252,7 @@ pub(crate) fn define() -> TargetIsa {
     let ivy_bridge = settings.add_preset(
         "ivybridge",
         "Ivy Bridge microarchitecture.",
-        preset!(sandy_bridge),
+        preset!(sandy_bridge && has_f16c),
     );
     settings.add_preset(
         "core-avx-i",
@@ -455,7 +461,16 @@ pub(crate) fn define() -> TargetIsa {
     let x86_64_v3 = settings.add_preset(
         "x86-64-v3",
         "Generic x86-64 (V3) microarchitecture.",
-        preset!(x86_64_v2 && has_bmi1 && has_bmi2 && has_fma && has_lzcnt && has_avx && has_avx2),
+        preset!(
+            x86_64_v2
+                && has_bmi1
+                && has_bmi2
+                && has_fma
+                && has_f16c
+                && has_lzcnt
+                && has_avx
+                && has_avx2
+        ),
     );
     settings.add_preset(
         "x86-64-v4",

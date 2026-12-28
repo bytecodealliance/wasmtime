@@ -1,0 +1,198 @@
+test compile precise-output
+set enable_llvm_abi_extensions
+target x86_64 has_sse41
+
+function %fmin_f16(f16, f16) -> f16 {
+block0(v0: f16, v1: f16):
+    v2 = fmin v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm1
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm1, xmm2
+;   pminsw xmm0, xmm1
+;   movdqa xmm1, xmm0
+;   psraw xmm1, 0xf
+;   pand xmm1, xmm5
+;   pxor xmm0, xmm1
+;   movdqa xmm1, xmm0
+;   movdqa xmm0, xmm4
+;   pblendvb xmm1, xmmword ptr [rip] ;; implicit: xmm0
+;   movdqa xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm1, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm1
+;   pminsw %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   psraw $0xf, %xmm1
+;   pand %xmm5, %xmm1
+;   pxor %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   movdqa %xmm4, %xmm0
+;   pblendvb %xmm0, 0x1b(%rip), %xmm1
+;   movdqa %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, (%rsi)
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
+function %fmax_f16x8(f16x8, f16x8) -> f16x8 {
+block0(v0: f16x8, v1: f16x8):
+    v2 = fmax v0, v1
+    return v2
+}
+
+; VCode:
+;   push rbp
+;   mov rbp, rsp
+; block0:
+;   uninit  xmm5
+;   pcmpeqd xmm5, xmm5
+;   psrlw xmm5, 0x1
+;   movdqu xmm2, xmmword ptr [rip]
+;   movdqa xmm3, xmm0
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm4, xmm3
+;   movdqa xmm3, xmm1
+;   pand xmm3, xmm5
+;   pcmpgtw xmm3, xmm2
+;   movdqa xmm2, xmm4
+;   por xmm2, xmm3
+;   movdqa xmm4, xmm2
+;   movdqa xmm2, xmm0
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm0, xmm2
+;   movdqa xmm2, xmm1
+;   psraw xmm2, 0xf
+;   pand xmm2, xmm5
+;   pxor xmm1, xmm2
+;   pmaxsw xmm0, xmm1
+;   movdqa xmm1, xmm0
+;   psraw xmm1, 0xf
+;   pand xmm1, xmm5
+;   pxor xmm0, xmm1
+;   movdqa xmm1, xmm0
+;   movdqa xmm0, xmm4
+;   pblendvb xmm1, xmmword ptr [rip] ;; implicit: xmm0
+;   movdqa xmm0, xmm1
+;   mov rsp, rbp
+;   pop rbp
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   pcmpeqd %xmm5, %xmm5
+;   psrlw $1, %xmm5
+;   movdqu 0x7b(%rip), %xmm2
+;   movdqa %xmm0, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm3, %xmm4
+;   movdqa %xmm1, %xmm3
+;   pand %xmm5, %xmm3
+;   pcmpgtw %xmm2, %xmm3
+;   movdqa %xmm4, %xmm2
+;   por %xmm3, %xmm2
+;   movdqa %xmm2, %xmm4
+;   movdqa %xmm0, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm0
+;   movdqa %xmm1, %xmm2
+;   psraw $0xf, %xmm2
+;   pand %xmm5, %xmm2
+;   pxor %xmm2, %xmm1
+;   pmaxsw %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   psraw $0xf, %xmm1
+;   pand %xmm5, %xmm1
+;   pxor %xmm1, %xmm0
+;   movdqa %xmm0, %xmm1
+;   movdqa %xmm4, %xmm0
+;   pblendvb %xmm0, 0x1b(%rip), %xmm1
+;   movdqa %xmm1, %xmm0
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;   addb %al, (%rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, 0x7c(%rax, %rax)
+;   addb %bh, (%rsi)
+;   jle 0xa5
+;   jle 0xa7
+;   jle 0xa9
+;   jle 0xab
+;   jle 0xad
+;   jle 0xaf
+;   .byte 0x7e
+
