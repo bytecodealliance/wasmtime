@@ -652,6 +652,7 @@ jobs:
             cargo check -p wasmtime --no-default-features --features runtime,gc,component-model-async,pulley,debug,debug-builtins,demangle,anyhow &&
             cargo check -p cranelift-control --no-default-features &&
             cargo check -p cranelift-assembler-x64 --lib &&
+            cargo check -p cranelift-assembler-arm32 --lib &&
             cargo check -p cranelift-codegen --no-default-features --features all-arch &&
             cargo check -p cranelift-frontend --no-default-features &&
             cargo check -p pulley-interpreter --features encode,decode,disas,interp &&

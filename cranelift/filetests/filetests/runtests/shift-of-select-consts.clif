@@ -7,6 +7,7 @@ target x86_64
 target riscv64
 target pulley32
 target pulley64
+target armv7 has_idiv
 
 function %ishl_const_select_i32_9_1(i8) -> i32 {
 block0(v0: i8):

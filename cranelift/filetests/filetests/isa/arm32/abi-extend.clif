@@ -1,0 +1,132 @@
+test compile precise-output
+target arm
+
+;; `sext`/`uext` parameters and return values are extended by the side that
+;; produces them: the callee for return values, the caller for arguments.
+
+function %ret_sext8(i8) -> i8 sext {
+block0(v0: i8):
+    return v0
+}
+
+; VCode:
+; block0:
+;   sxtb r0, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   sxtb r0, r0
+;   bx lr
+
+function %ret_uext8(i8) -> i8 uext {
+block0(v0: i8):
+    return v0
+}
+
+; VCode:
+; block0:
+;   uxtb r0, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxtb r0, r0
+;   bx lr
+
+function %ret_sext16(i16) -> i16 sext {
+block0(v0: i16):
+    return v0
+}
+
+; VCode:
+; block0:
+;   sxth r0, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   sxth r0, r0
+;   bx lr
+
+function %ret_uext16(i16) -> i16 uext {
+block0(v0: i16):
+    return v0
+}
+
+; VCode:
+; block0:
+;   uxth r0, r0
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   uxth r0, r0
+;   bx lr
+
+function %args(i8, i8, i16, i16) {
+    fn0 = colocated %g(i8 sext, i8 uext, i16 sext, i16 uext)
+block0(v0: i8, v1: i8, v2: i16, v3: i16):
+    call fn0(v0, v1, v2, v3)
+    return
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+; block0:
+;   sxtb r0, r0
+;   uxtb r1, r1
+;   sxth r2, r2
+;   uxth r3, r3
+;   bl %g
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+; block1: ; offset 0x8
+;   sxtb r0, r0
+;   uxtb r1, r1
+;   sxth r2, r2
+;   uxth r3, r3
+;   bl #0x20 ; reloc_external Call %g 0
+;   pop {fp, pc}
+
+function %stack_arg(i32, i8) {
+    fn0 = colocated %g(i32, i32, i32, i32, i8 sext)
+block0(v0: i32, v1: i8):
+    call fn0(v0, v0, v0, v0, v1)
+    return
+}
+
+; VCode:
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #8
+; block0:
+;   sxtb r3, r1
+;   str r3, [sp, #0]
+;   mov r3, r0
+;   mov r1, r3
+;   mov r2, r3
+;   bl %g
+;   add sp, sp, #8
+;   pop {fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {fp, lr}
+;   mov fp, sp
+;   sub sp, sp, #8
+; block1: ; offset 0xc
+;   sxtb r3, r1
+;   str r3, [sp]
+;   mov r3, r0
+;   mov r1, r3
+;   mov r2, r3
+;   bl #0x28 ; reloc_external Call %g 0
+;   add sp, sp, #8
+;   pop {fp, pc}
+

@@ -26,7 +26,7 @@ features = [
 [target.'cfg(all(not(miri), target_arch = "aarch64", any(target_os = "linux", target_os = "android")))'.dependencies]
 libc = { workspace = true }
 
-[target.'cfg(all(not(miri), target_arch = "riscv64", target_os = "linux"))'.dependencies]
+[target.'cfg(all(not(miri), any(target_arch = "riscv64", target_arch = "arm"), target_os = "linux"))'.dependencies]
 libc = { workspace = true }
 
 # For the test that runs rewritten code.

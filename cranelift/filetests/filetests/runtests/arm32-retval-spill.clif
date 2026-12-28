@@ -1,0 +1,149 @@
+test run
+set enable_multi_ret_implicit_sret
+target armv7 has_idiv
+
+;; Many return values, live across another call so that some are moved from the
+;; return area straight to spill slots, in a frame large enough that the spill
+;; slots are out of reach of a load/store immediate offset.
+
+function %many(i32) -> i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32 {
+block0(v0: i32):
+    v101 = iconst.i32 2
+    v1 = iadd v0, v101
+    v102 = iconst.i32 5
+    v2 = iadd v0, v102
+    v103 = iconst.i32 10
+    v3 = iadd v0, v103
+    v104 = iconst.i32 17
+    v4 = iadd v0, v104
+    v105 = iconst.i32 26
+    v5 = iadd v0, v105
+    v106 = iconst.i32 37
+    v6 = iadd v0, v106
+    v107 = iconst.i32 50
+    v7 = iadd v0, v107
+    v108 = iconst.i32 65
+    v8 = iadd v0, v108
+    v109 = iconst.i32 82
+    v9 = iadd v0, v109
+    v110 = iconst.i32 101
+    v10 = iadd v0, v110
+    v111 = iconst.i32 122
+    v11 = iadd v0, v111
+    v112 = iconst.i32 145
+    v12 = iadd v0, v112
+    v113 = iconst.i32 170
+    v13 = iadd v0, v113
+    v114 = iconst.i32 197
+    v14 = iadd v0, v114
+    v115 = iconst.i32 226
+    v15 = iadd v0, v115
+    v116 = iconst.i32 257
+    v16 = iadd v0, v116
+    v117 = iconst.i32 290
+    v17 = iadd v0, v117
+    v118 = iconst.i32 325
+    v18 = iadd v0, v118
+    v119 = iconst.i32 362
+    v19 = iadd v0, v119
+    v120 = iconst.i32 401
+    v20 = iadd v0, v120
+    v121 = iconst.i32 442
+    v21 = iadd v0, v121
+    v122 = iconst.i32 485
+    v22 = iadd v0, v122
+    v123 = iconst.i32 530
+    v23 = iadd v0, v123
+    v124 = iconst.i32 577
+    v24 = iadd v0, v124
+    v125 = iconst.i32 626
+    v25 = iadd v0, v125
+    v126 = iconst.i32 677
+    v26 = iadd v0, v126
+    v127 = iconst.i32 730
+    v27 = iadd v0, v127
+    v128 = iconst.i32 785
+    v28 = iadd v0, v128
+    v129 = iconst.i32 842
+    v29 = iadd v0, v129
+    return v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29
+}
+
+function %nop() {
+block0:
+    return
+}
+
+function %sum(i32) -> i32 {
+    ss0 = explicit_slot 8192
+    fn0 = %many(i32) -> i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32
+    fn1 = %nop()
+block0(v100: i32):
+    v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29 = call fn0(v100)
+    call fn1()
+    v101 = stack_addr.i32 ss0
+    store v0, v101
+    v200 = iconst.i32 3
+    v301 = imul v0, v200
+    v401 = iadd v301, v1
+    v302 = imul v401, v200
+    v402 = iadd v302, v2
+    v303 = imul v402, v200
+    v403 = iadd v303, v3
+    v304 = imul v403, v200
+    v404 = iadd v304, v4
+    v305 = imul v404, v200
+    v405 = iadd v305, v5
+    v306 = imul v405, v200
+    v406 = iadd v306, v6
+    v307 = imul v406, v200
+    v407 = iadd v307, v7
+    v308 = imul v407, v200
+    v408 = iadd v308, v8
+    v309 = imul v408, v200
+    v409 = iadd v309, v9
+    v310 = imul v409, v200
+    v410 = iadd v310, v10
+    v311 = imul v410, v200
+    v411 = iadd v311, v11
+    v312 = imul v411, v200
+    v412 = iadd v312, v12
+    v313 = imul v412, v200
+    v413 = iadd v313, v13
+    v314 = imul v413, v200
+    v414 = iadd v314, v14
+    v315 = imul v414, v200
+    v415 = iadd v315, v15
+    v316 = imul v415, v200
+    v416 = iadd v316, v16
+    v317 = imul v416, v200
+    v417 = iadd v317, v17
+    v318 = imul v417, v200
+    v418 = iadd v318, v18
+    v319 = imul v418, v200
+    v419 = iadd v319, v19
+    v320 = imul v419, v200
+    v420 = iadd v320, v20
+    v321 = imul v420, v200
+    v421 = iadd v321, v21
+    v322 = imul v421, v200
+    v422 = iadd v322, v22
+    v323 = imul v422, v200
+    v423 = iadd v323, v23
+    v324 = imul v423, v200
+    v424 = iadd v324, v24
+    v325 = imul v424, v200
+    v425 = iadd v325, v25
+    v326 = imul v425, v200
+    v426 = iadd v326, v26
+    v327 = imul v426, v200
+    v427 = iadd v327, v27
+    v328 = imul v427, v200
+    v428 = iadd v328, v28
+    v329 = imul v428, v200
+    v429 = iadd v329, v29
+    return v429
+}
+; run: %sum(0) == -2105083564
+; run: %sum(1) == 1684813232
+; run: %sum(1000) == -369442636

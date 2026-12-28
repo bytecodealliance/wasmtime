@@ -1,0 +1,582 @@
+test run
+target armv7 has_idiv
+
+;; Sequentially-consistent atomics must use ARMv7 instructions only (ldrex/strex
+;; and dmb); the ARMv8 lda/stl/ldaex/stlex fault on e.g. Cortex-A15.
+
+function %rmw_add_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 add v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_add_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_add_i8(0xff, 0x1) == [0xff, 0x0]
+; run: %rmw_add_i8(0x80, 0x7f) == [0x80, 0xff]
+; run: %rmw_add_i8(0x7f, 0x80) == [0x7f, 0xff]
+; run: %rmw_add_i8(0x5a, 0xff) == [0x5a, 0x59]
+; run: %rmw_add_i8(0x1, 0x1) == [0x1, 0x2]
+
+function %rmw_sub_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 sub v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_sub_i8(0x0, 0x1) == [0x0, 0xff]
+; run: %rmw_sub_i8(0xff, 0x1) == [0xff, 0xfe]
+; run: %rmw_sub_i8(0x80, 0x7f) == [0x80, 0x1]
+; run: %rmw_sub_i8(0x7f, 0x80) == [0x7f, 0xff]
+; run: %rmw_sub_i8(0x5a, 0xff) == [0x5a, 0x5b]
+; run: %rmw_sub_i8(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_and_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 and v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_and_i8(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_and_i8(0xff, 0x1) == [0xff, 0x1]
+; run: %rmw_and_i8(0x80, 0x7f) == [0x80, 0x0]
+; run: %rmw_and_i8(0x7f, 0x80) == [0x7f, 0x0]
+; run: %rmw_and_i8(0x5a, 0xff) == [0x5a, 0x5a]
+; run: %rmw_and_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_or_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 or v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_or_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_or_i8(0xff, 0x1) == [0xff, 0xff]
+; run: %rmw_or_i8(0x80, 0x7f) == [0x80, 0xff]
+; run: %rmw_or_i8(0x7f, 0x80) == [0x7f, 0xff]
+; run: %rmw_or_i8(0x5a, 0xff) == [0x5a, 0xff]
+; run: %rmw_or_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_xor_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 xor v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_xor_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xor_i8(0xff, 0x1) == [0xff, 0xfe]
+; run: %rmw_xor_i8(0x80, 0x7f) == [0x80, 0xff]
+; run: %rmw_xor_i8(0x7f, 0x80) == [0x7f, 0xff]
+; run: %rmw_xor_i8(0x5a, 0xff) == [0x5a, 0xa5]
+; run: %rmw_xor_i8(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_nand_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 nand v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_nand_i8(0x0, 0x1) == [0x0, 0xff]
+; run: %rmw_nand_i8(0xff, 0x1) == [0xff, 0xfe]
+; run: %rmw_nand_i8(0x80, 0x7f) == [0x80, 0xff]
+; run: %rmw_nand_i8(0x7f, 0x80) == [0x7f, 0xff]
+; run: %rmw_nand_i8(0x5a, 0xff) == [0x5a, 0xa5]
+; run: %rmw_nand_i8(0x1, 0x1) == [0x1, 0xfe]
+
+function %rmw_xchg_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 xchg v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_xchg_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xchg_i8(0xff, 0x1) == [0xff, 0x1]
+; run: %rmw_xchg_i8(0x80, 0x7f) == [0x80, 0x7f]
+; run: %rmw_xchg_i8(0x7f, 0x80) == [0x7f, 0x80]
+; run: %rmw_xchg_i8(0x5a, 0xff) == [0x5a, 0xff]
+; run: %rmw_xchg_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umin_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 umin v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_umin_i8(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_umin_i8(0xff, 0x1) == [0xff, 0x1]
+; run: %rmw_umin_i8(0x80, 0x7f) == [0x80, 0x7f]
+; run: %rmw_umin_i8(0x7f, 0x80) == [0x7f, 0x7f]
+; run: %rmw_umin_i8(0x5a, 0xff) == [0x5a, 0x5a]
+; run: %rmw_umin_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umax_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 umax v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_umax_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_umax_i8(0xff, 0x1) == [0xff, 0xff]
+; run: %rmw_umax_i8(0x80, 0x7f) == [0x80, 0x80]
+; run: %rmw_umax_i8(0x7f, 0x80) == [0x7f, 0x80]
+; run: %rmw_umax_i8(0x5a, 0xff) == [0x5a, 0xff]
+; run: %rmw_umax_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smin_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 smin v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_smin_i8(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_smin_i8(0xff, 0x1) == [0xff, 0xff]
+; run: %rmw_smin_i8(0x80, 0x7f) == [0x80, 0x80]
+; run: %rmw_smin_i8(0x7f, 0x80) == [0x7f, 0x80]
+; run: %rmw_smin_i8(0x5a, 0xff) == [0x5a, 0xff]
+; run: %rmw_smin_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smax_i8(i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v2
+    v3 = atomic_rmw.i8 smax v2, v1
+    v4 = atomic_load.i8 v2
+    return v3, v4
+}
+; run: %rmw_smax_i8(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_smax_i8(0xff, 0x1) == [0xff, 0x1]
+; run: %rmw_smax_i8(0x80, 0x7f) == [0x80, 0x7f]
+; run: %rmw_smax_i8(0x7f, 0x80) == [0x7f, 0x7f]
+; run: %rmw_smax_i8(0x5a, 0xff) == [0x5a, 0x5a]
+; run: %rmw_smax_i8(0x1, 0x1) == [0x1, 0x1]
+
+function %cas_i8(i8, i8, i8) -> i8, i8 {
+    ss0 = explicit_slot 8
+block0(v0: i8, v1: i8, v2: i8):
+    v3 = stack_addr.i32 ss0
+    atomic_store.i8 v0, v3
+    v4 = atomic_cas.i8 v3, v1, v2
+    v5 = atomic_load.i8 v3
+    return v4, v5
+}
+; run: %cas_i8(0x0, 0x0, 0x1) == [0x0, 0x1]
+; run: %cas_i8(0x0, 0x1, 0x2) == [0x0, 0x0]
+; run: %cas_i8(0xff, 0xff, 0x0) == [0xff, 0x0]
+; run: %cas_i8(0xff, 0x0, 0x5) == [0xff, 0xff]
+; run: %cas_i8(0x80, 0x80, 0x7f) == [0x80, 0x7f]
+; run: %cas_i8(0x5a, 0x5a, 0xff) == [0x5a, 0xff]
+
+function %rmw_add_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 add v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_add_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_add_i16(0xffff, 0x1) == [0xffff, 0x0]
+; run: %rmw_add_i16(0x8000, 0x7fff) == [0x8000, 0xffff]
+; run: %rmw_add_i16(0x7fff, 0x8000) == [0x7fff, 0xffff]
+; run: %rmw_add_i16(0x5a5a, 0xffff) == [0x5a5a, 0x5a59]
+; run: %rmw_add_i16(0x1, 0x1) == [0x1, 0x2]
+
+function %rmw_sub_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 sub v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_sub_i16(0x0, 0x1) == [0x0, 0xffff]
+; run: %rmw_sub_i16(0xffff, 0x1) == [0xffff, 0xfffe]
+; run: %rmw_sub_i16(0x8000, 0x7fff) == [0x8000, 0x1]
+; run: %rmw_sub_i16(0x7fff, 0x8000) == [0x7fff, 0xffff]
+; run: %rmw_sub_i16(0x5a5a, 0xffff) == [0x5a5a, 0x5a5b]
+; run: %rmw_sub_i16(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_and_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 and v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_and_i16(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_and_i16(0xffff, 0x1) == [0xffff, 0x1]
+; run: %rmw_and_i16(0x8000, 0x7fff) == [0x8000, 0x0]
+; run: %rmw_and_i16(0x7fff, 0x8000) == [0x7fff, 0x0]
+; run: %rmw_and_i16(0x5a5a, 0xffff) == [0x5a5a, 0x5a5a]
+; run: %rmw_and_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_or_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 or v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_or_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_or_i16(0xffff, 0x1) == [0xffff, 0xffff]
+; run: %rmw_or_i16(0x8000, 0x7fff) == [0x8000, 0xffff]
+; run: %rmw_or_i16(0x7fff, 0x8000) == [0x7fff, 0xffff]
+; run: %rmw_or_i16(0x5a5a, 0xffff) == [0x5a5a, 0xffff]
+; run: %rmw_or_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_xor_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 xor v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_xor_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xor_i16(0xffff, 0x1) == [0xffff, 0xfffe]
+; run: %rmw_xor_i16(0x8000, 0x7fff) == [0x8000, 0xffff]
+; run: %rmw_xor_i16(0x7fff, 0x8000) == [0x7fff, 0xffff]
+; run: %rmw_xor_i16(0x5a5a, 0xffff) == [0x5a5a, 0xa5a5]
+; run: %rmw_xor_i16(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_nand_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 nand v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_nand_i16(0x0, 0x1) == [0x0, 0xffff]
+; run: %rmw_nand_i16(0xffff, 0x1) == [0xffff, 0xfffe]
+; run: %rmw_nand_i16(0x8000, 0x7fff) == [0x8000, 0xffff]
+; run: %rmw_nand_i16(0x7fff, 0x8000) == [0x7fff, 0xffff]
+; run: %rmw_nand_i16(0x5a5a, 0xffff) == [0x5a5a, 0xa5a5]
+; run: %rmw_nand_i16(0x1, 0x1) == [0x1, 0xfffe]
+
+function %rmw_xchg_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 xchg v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_xchg_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xchg_i16(0xffff, 0x1) == [0xffff, 0x1]
+; run: %rmw_xchg_i16(0x8000, 0x7fff) == [0x8000, 0x7fff]
+; run: %rmw_xchg_i16(0x7fff, 0x8000) == [0x7fff, 0x8000]
+; run: %rmw_xchg_i16(0x5a5a, 0xffff) == [0x5a5a, 0xffff]
+; run: %rmw_xchg_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umin_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 umin v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_umin_i16(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_umin_i16(0xffff, 0x1) == [0xffff, 0x1]
+; run: %rmw_umin_i16(0x8000, 0x7fff) == [0x8000, 0x7fff]
+; run: %rmw_umin_i16(0x7fff, 0x8000) == [0x7fff, 0x7fff]
+; run: %rmw_umin_i16(0x5a5a, 0xffff) == [0x5a5a, 0x5a5a]
+; run: %rmw_umin_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umax_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 umax v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_umax_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_umax_i16(0xffff, 0x1) == [0xffff, 0xffff]
+; run: %rmw_umax_i16(0x8000, 0x7fff) == [0x8000, 0x8000]
+; run: %rmw_umax_i16(0x7fff, 0x8000) == [0x7fff, 0x8000]
+; run: %rmw_umax_i16(0x5a5a, 0xffff) == [0x5a5a, 0xffff]
+; run: %rmw_umax_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smin_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 smin v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_smin_i16(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_smin_i16(0xffff, 0x1) == [0xffff, 0xffff]
+; run: %rmw_smin_i16(0x8000, 0x7fff) == [0x8000, 0x8000]
+; run: %rmw_smin_i16(0x7fff, 0x8000) == [0x7fff, 0x8000]
+; run: %rmw_smin_i16(0x5a5a, 0xffff) == [0x5a5a, 0xffff]
+; run: %rmw_smin_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smax_i16(i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v2
+    v3 = atomic_rmw.i16 smax v2, v1
+    v4 = atomic_load.i16 v2
+    return v3, v4
+}
+; run: %rmw_smax_i16(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_smax_i16(0xffff, 0x1) == [0xffff, 0x1]
+; run: %rmw_smax_i16(0x8000, 0x7fff) == [0x8000, 0x7fff]
+; run: %rmw_smax_i16(0x7fff, 0x8000) == [0x7fff, 0x7fff]
+; run: %rmw_smax_i16(0x5a5a, 0xffff) == [0x5a5a, 0x5a5a]
+; run: %rmw_smax_i16(0x1, 0x1) == [0x1, 0x1]
+
+function %cas_i16(i16, i16, i16) -> i16, i16 {
+    ss0 = explicit_slot 8
+block0(v0: i16, v1: i16, v2: i16):
+    v3 = stack_addr.i32 ss0
+    atomic_store.i16 v0, v3
+    v4 = atomic_cas.i16 v3, v1, v2
+    v5 = atomic_load.i16 v3
+    return v4, v5
+}
+; run: %cas_i16(0x0, 0x0, 0x1) == [0x0, 0x1]
+; run: %cas_i16(0x0, 0x1, 0x2) == [0x0, 0x0]
+; run: %cas_i16(0xffff, 0xffff, 0x0) == [0xffff, 0x0]
+; run: %cas_i16(0xffff, 0x0, 0x5) == [0xffff, 0xffff]
+; run: %cas_i16(0x8000, 0x8000, 0x7fff) == [0x8000, 0x7fff]
+; run: %cas_i16(0x5a5a, 0x5a5a, 0xffff) == [0x5a5a, 0xffff]
+
+function %rmw_add_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 add v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_add_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_add_i32(0xffffffff, 0x1) == [0xffffffff, 0x0]
+; run: %rmw_add_i32(0x80000000, 0x7fffffff) == [0x80000000, 0xffffffff]
+; run: %rmw_add_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0xffffffff]
+; run: %rmw_add_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0x5a5a5a59]
+; run: %rmw_add_i32(0x1, 0x1) == [0x1, 0x2]
+
+function %rmw_sub_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 sub v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_sub_i32(0x0, 0x1) == [0x0, 0xffffffff]
+; run: %rmw_sub_i32(0xffffffff, 0x1) == [0xffffffff, 0xfffffffe]
+; run: %rmw_sub_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x1]
+; run: %rmw_sub_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0xffffffff]
+; run: %rmw_sub_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0x5a5a5a5b]
+; run: %rmw_sub_i32(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_and_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 and v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_and_i32(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_and_i32(0xffffffff, 0x1) == [0xffffffff, 0x1]
+; run: %rmw_and_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x0]
+; run: %rmw_and_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x0]
+; run: %rmw_and_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0x5a5a5a5a]
+; run: %rmw_and_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_or_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 or v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_or_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_or_i32(0xffffffff, 0x1) == [0xffffffff, 0xffffffff]
+; run: %rmw_or_i32(0x80000000, 0x7fffffff) == [0x80000000, 0xffffffff]
+; run: %rmw_or_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0xffffffff]
+; run: %rmw_or_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
+; run: %rmw_or_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_xor_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 xor v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_xor_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xor_i32(0xffffffff, 0x1) == [0xffffffff, 0xfffffffe]
+; run: %rmw_xor_i32(0x80000000, 0x7fffffff) == [0x80000000, 0xffffffff]
+; run: %rmw_xor_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0xffffffff]
+; run: %rmw_xor_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xa5a5a5a5]
+; run: %rmw_xor_i32(0x1, 0x1) == [0x1, 0x0]
+
+function %rmw_nand_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 nand v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_nand_i32(0x0, 0x1) == [0x0, 0xffffffff]
+; run: %rmw_nand_i32(0xffffffff, 0x1) == [0xffffffff, 0xfffffffe]
+; run: %rmw_nand_i32(0x80000000, 0x7fffffff) == [0x80000000, 0xffffffff]
+; run: %rmw_nand_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0xffffffff]
+; run: %rmw_nand_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xa5a5a5a5]
+; run: %rmw_nand_i32(0x1, 0x1) == [0x1, 0xfffffffe]
+
+function %rmw_xchg_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 xchg v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_xchg_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_xchg_i32(0xffffffff, 0x1) == [0xffffffff, 0x1]
+; run: %rmw_xchg_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x7fffffff]
+; run: %rmw_xchg_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x80000000]
+; run: %rmw_xchg_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
+; run: %rmw_xchg_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umin_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 umin v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_umin_i32(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_umin_i32(0xffffffff, 0x1) == [0xffffffff, 0x1]
+; run: %rmw_umin_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x7fffffff]
+; run: %rmw_umin_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x7fffffff]
+; run: %rmw_umin_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0x5a5a5a5a]
+; run: %rmw_umin_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_umax_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 umax v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_umax_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_umax_i32(0xffffffff, 0x1) == [0xffffffff, 0xffffffff]
+; run: %rmw_umax_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x80000000]
+; run: %rmw_umax_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x80000000]
+; run: %rmw_umax_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
+; run: %rmw_umax_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smin_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 smin v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_smin_i32(0x0, 0x1) == [0x0, 0x0]
+; run: %rmw_smin_i32(0xffffffff, 0x1) == [0xffffffff, 0xffffffff]
+; run: %rmw_smin_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x80000000]
+; run: %rmw_smin_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x80000000]
+; run: %rmw_smin_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
+; run: %rmw_smin_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %rmw_smax_i32(i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32):
+    v2 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v2
+    v3 = atomic_rmw.i32 smax v2, v1
+    v4 = atomic_load.i32 v2
+    return v3, v4
+}
+; run: %rmw_smax_i32(0x0, 0x1) == [0x0, 0x1]
+; run: %rmw_smax_i32(0xffffffff, 0x1) == [0xffffffff, 0x1]
+; run: %rmw_smax_i32(0x80000000, 0x7fffffff) == [0x80000000, 0x7fffffff]
+; run: %rmw_smax_i32(0x7fffffff, 0x80000000) == [0x7fffffff, 0x7fffffff]
+; run: %rmw_smax_i32(0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0x5a5a5a5a]
+; run: %rmw_smax_i32(0x1, 0x1) == [0x1, 0x1]
+
+function %cas_i32(i32, i32, i32) -> i32, i32 {
+    ss0 = explicit_slot 8
+block0(v0: i32, v1: i32, v2: i32):
+    v3 = stack_addr.i32 ss0
+    atomic_store.i32 v0, v3
+    v4 = atomic_cas.i32 v3, v1, v2
+    v5 = atomic_load.i32 v3
+    return v4, v5
+}
+; run: %cas_i32(0x0, 0x0, 0x1) == [0x0, 0x1]
+; run: %cas_i32(0x0, 0x1, 0x2) == [0x0, 0x0]
+; run: %cas_i32(0xffffffff, 0xffffffff, 0x0) == [0xffffffff, 0x0]
+; run: %cas_i32(0xffffffff, 0x0, 0x5) == [0xffffffff, 0xffffffff]
+; run: %cas_i32(0x80000000, 0x80000000, 0x7fffffff) == [0x80000000, 0x7fffffff]
+; run: %cas_i32(0x5a5a5a5a, 0x5a5a5a5a, 0xffffffff) == [0x5a5a5a5a, 0xffffffff]
+

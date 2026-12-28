@@ -52,9 +52,15 @@ fn main() {
         })
         .collect::<Vec<_>>();
 
+    // Wasmtime cannot run on the arm32 backend yet, so arm32 hosts still need
+    // the Pulley fallback.
+    let host_backend_usable = host_isa.is_some_and(|isa| isa != meta::isa::Isa::Arm32);
+
     // If so requested, pulley isn't already enabled, and the host backend for
     // this host architecture doesn't exist, then enable pulley.
-    if pulley_fallback && !isas.contains(&meta::isa::Isa::Pulley64) && (host_isa.is_none() || miri)
+    if pulley_fallback
+        && !isas.contains(&meta::isa::Isa::Pulley64)
+        && (!host_backend_usable || miri)
     {
         println!("cargo:rustc-cfg=feature=\"pulley\"");
         isas.push(meta::isa::Isa::Pulley32);

@@ -331,6 +331,7 @@ pulley-macros = { path = 'pulley/macros', version = "=53.0.0-dev" }
 
 # Cranelift crates in this workspace
 cranelift-assembler-x64 = { path = "cranelift/assembler-x64", version = "0.140.0-dev" }
+cranelift-assembler-arm32 = { path = "cranelift/assembler-arm32", version = "0.140.0-dev" }
 cranelift-codegen = { path = "cranelift/codegen", version = "0.140.0-dev", default-features = false, features = ["unwind"] }
 cranelift-frontend = { path = "cranelift/frontend", version = "0.140.0-dev" }
 cranelift-entity = { path = "cranelift/entity", version = "0.140.0-dev" }
@@ -408,7 +409,7 @@ clap = { version = "4.6.8", default-features = false, features = ["std", "derive
 clap_complete = "4.6.8"
 hashbrown = { version = "0.17", default-features = false }
 foldhash = { version = "0.2.0", default-features = false }
-capstone = { version = "0.14.0", default-features = false, features = ['full', 'arch_x86', 'arch_riscv', 'arch_arm64', 'arch_sysz'] }
+capstone = { version = "0.14.0", default-features = false, features = ['full', 'arch_x86', 'arch_riscv', 'arch_arm', 'arch_arm64', 'arch_sysz'] }
 smallvec = { version = "1.15.1", features = ["union"] }
 tracing = { version = "0.1.41", default-features = false }
 bitflags = "2.9.4"

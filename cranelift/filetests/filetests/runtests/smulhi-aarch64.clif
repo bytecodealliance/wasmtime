@@ -4,6 +4,7 @@ target aarch64
 target riscv64
 target riscv64 has_c has_zcb
 target s390x
+target armv7 has_idiv
 ; x86_64 backend only supports `i16`, `i32`, and `i64` types.
 
 function %smulhi_i8(i8, i8) -> i8 {

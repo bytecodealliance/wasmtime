@@ -190,6 +190,8 @@ const MATRIX = [
     "gcc": "arm-linux-gnueabihf-gcc",
     "qemu": "qemu-arm -L /usr/arm-linux-gnueabihf -E LD_LIBRARY_PATH=/usr/arm-linux-gnueabihf/lib",
     "qemu_target": "arm-linux-user",
+    "filter": "linux-armv7",
+    "isa": "arm32",
   },
 ];
 

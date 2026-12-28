@@ -8,7 +8,8 @@ use crate::memory::JITMemoryKind;
 
 /// Size reserved per veneer. This is exactly the size of the largest veneer:
 /// 16 bytes on AArch64 (`ldr` + `br` + 8-byte target address). The x86_64
-/// veneer is 14 bytes (`jmp qword ptr [rip]` + 8-byte target address).
+/// veneer is 14 bytes (`jmp qword ptr [rip]` + 8-byte target address). The
+/// 32-bit Arm veneers are 8 bytes.
 ///
 /// Veneers are placed directly after the compiled code, followed by the GOT
 /// entries: `[code][veneers][GOT entries]`.
@@ -54,9 +55,10 @@ impl CompiledBlob {
         let mut got_count = 0;
         for reloc in &relocs {
             match reloc.kind {
-                Reloc::Arm64Call | Reloc::X86CallPCRel4 | Reloc::X86CallPLTRel4 => {
-                    veneer_count += 1
-                }
+                Reloc::Arm64Call
+                | Reloc::Arm32Call
+                | Reloc::X86CallPCRel4
+                | Reloc::X86CallPLTRel4 => veneer_count += 1,
                 Reloc::X86GOTPCRel4 => got_count += 1,
                 _ => {}
             }
@@ -434,6 +436,42 @@ impl CompiledBlob {
                     unsafe {
                         modify_inst32(at, |i| i | ((pcrel & 0xfff) << 20));
                     }
+                }
+
+                Reloc::Arm32Call => {
+                    // A32 `bl`: a signed 24-bit word offset relative to the
+                    // instruction's address plus 8. The instruction is
+                    // emitted with a zero offset.
+                    let what = relocation_target_addr(name, addend);
+                    let iptr = at.cast::<u32>();
+                    let a32_offset = |to: usize| -> Option<u32> {
+                        let diff =
+                            (to.cast_signed() - at.expose_provenance().cast_signed() - 8) >> 2;
+                        if diff >> 23 == -1 || diff >> 23 == 0 {
+                            Some((diff as u32) & 0x00ff_ffff)
+                        } else {
+                            None
+                        }
+                    };
+                    let imm24 = match a32_offset(what) {
+                        Some(imm24) => imm24,
+                        None => {
+                            // Out of range: branch to a veneer at the end of
+                            // the function that loads the target into `pc`.
+                            let veneer_idx = next_veneer_idx;
+                            next_veneer_idx += 1;
+                            assert!(veneer_idx < self.veneer_count);
+                            let veneer =
+                                unsafe { self.ptr.byte_add(self.size + veneer_idx * VENEER_SIZE) };
+                            unsafe {
+                                // ldr pc, [pc, #-4]
+                                write_unaligned(veneer.cast::<u32>(), 0xe51f_f004);
+                                write_unaligned(veneer.byte_add(4).cast::<u32>(), what as u32);
+                            }
+                            a32_offset(veneer.expose_provenance()).expect("veneer out of range")
+                        }
+                    };
+                    unsafe { modify_inst32(iptr, |inst| inst | imm24) };
                 }
 
                 Reloc::PulleyPcRel => {

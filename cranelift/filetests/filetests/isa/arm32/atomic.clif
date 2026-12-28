@@ -1,0 +1,344 @@
+test compile precise-output
+target arm
+
+function %rmw_add(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = atomic_rmw.i32 add v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_rmw.Add r0, [r7], r1
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrex r0, [r7]
+;   add r3, r0, r1
+;   strex r2, r3, [r7]
+;   cmp r2, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+function %rmw_umax(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = atomic_rmw.i32 umax v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_rmw.Umax r0, [r7], r1
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrex r0, [r7]
+;   mov r3, r1
+;   cmp r0, r1
+;   movhi r3, r0
+;   strex r2, r3, [r7]
+;   cmp r2, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+function %cas(i32, i32, i32) -> i32 {
+block0(v0: i32, v1: i32, v2: i32):
+    v3 = atomic_cas.i32 v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_cas r0, [r7], r1, r2
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrex r0, [r7]
+;   cmp r0, r1
+;   bne #0x2c
+;   strex r3, r2, [r7]
+;   cmp r3, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+function %aload(i32) -> i32 {
+block0(v0: i32):
+    v1 = atomic_load.i32 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   ldr r0, [r0, #0]
+;   dmb sy
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr r0, [r0]
+;   dmb sy
+;   bx lr
+
+function %astore(i32, i32) {
+block0(v0: i32, v1: i32):
+    atomic_store.i32 v1, v0
+    return
+}
+
+; VCode:
+; block0:
+;   dmb sy
+;   str r1, [r0, #0]
+;   dmb sy
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   dmb sy
+;   str r1, [r0]
+;   dmb sy
+;   bx lr
+
+;; Sub-word: a simple op needs no extension (the store truncates).
+function %rmw_add_i8(i32, i8) -> i8 {
+block0(v0: i32, v1: i8):
+    v2 = atomic_rmw.i8 add v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_rmw.Addb r0, [r7], r1
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrexb r0, [r7]
+;   add r3, r0, r1
+;   strexb r2, r3, [r7]
+;   cmp r2, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+;; Sub-word signed min: both inputs are sign-extended before the compare.
+function %rmw_smax_i8(i32, i8) -> i8 {
+block0(v0: i32, v1: i8):
+    v2 = atomic_rmw.i8 smax v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_rmw.Smaxb r0, [r7], r1
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrexb r0, [r7]
+;   sxtb r3, r0
+;   sxtb r2, r1
+;   cmp r3, r2
+;   mov r3, r1
+;   movgt r3, r0
+;   strexb r2, r3, [r7]
+;   cmp r2, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+;; Sub-word unsigned min: both inputs are zero-extended before the compare.
+function %rmw_umin_i16(i32, i16) -> i16 {
+block0(v0: i32, v1: i16):
+    v2 = atomic_rmw.i16 umin v0, v1
+    return v2
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_rmw.Uminh r0, [r7], r1
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrexh r0, [r7]
+;   uxth r3, r0
+;   uxth r2, r1
+;   cmp r3, r2
+;   mov r3, r1
+;   movlo r3, r0
+;   strexh r2, r3, [r7]
+;   cmp r2, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+;; Sub-word compare-and-swap: `expected` is zero-extended for the compare.
+function %cas_i16(i32, i16, i16) -> i16 {
+block0(v0: i32, v1: i16, v2: i16):
+    v3 = atomic_cas.i16 v0, v1, v2
+    return v3
+}
+
+; VCode:
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block0:
+;   mov r7, r0
+;   dmb sy
+;   atomic_cash r0, [r7], r1, r2
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   push {r7, fp, lr}
+;   add fp, sp, #4
+;   sub sp, sp, #4
+; block1: ; offset 0xc
+;   mov r7, r0
+;   dmb sy
+;   ldrexh r0, [r7]
+;   uxth r3, r1
+;   cmp r0, r3
+;   bne #0x30
+;   strexh r3, r2, [r7]
+;   cmp r3, #0
+;   bne #0x14
+;   dmb sy
+;   add sp, sp, #4
+;   pop {r7, fp, pc}
+
+function %aload_i8(i32) -> i8 {
+block0(v0: i32):
+    v1 = atomic_load.i8 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   ldrb r0, [r0, #0]
+;   dmb sy
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldrb r0, [r0]
+;   dmb sy
+;   bx lr
+
+function %astore_i16(i32, i16) {
+block0(v0: i32, v1: i16):
+    atomic_store.i16 v1, v0
+    return
+}
+
+; VCode:
+; block0:
+;   dmb sy
+;   strh r1, [r0, #0]
+;   dmb sy
+;   bx lr
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   dmb sy
+;   strh r1, [r0]
+;   dmb sy
+;   bx lr
+
+;; 64-bit: paired exclusive loop with a carry chain. All registers are pinned
+;; to a fixed even/odd layout (r0/r1 old, r2/r3 new, r4 addr, r5/r6 operand,
+;; r7 result) because A32 `ldrexd`/`strexd` require consecutive pairs.

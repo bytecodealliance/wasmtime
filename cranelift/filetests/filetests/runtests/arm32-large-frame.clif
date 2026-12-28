@@ -1,0 +1,177 @@
+test run
+target armv7 has_idiv
+
+;; Frames larger than 4 KiB: stack offsets that the load/store instructions
+;; cannot encode, and frame sizes that are not a single rotated immediate.
+
+;; Word accesses around the 4095/4096 boundary and far beyond it.
+function %far_i32(i32) -> i32 {
+    ss0 = explicit_slot 8200
+block0(v0: i32):
+    v9001 = iconst.i32 1
+    v1 = iadd v0, v9001
+    v9002 = iconst.i32 2
+    v2 = iadd v0, v9002
+    v9003 = iconst.i32 3
+    v3 = iadd v0, v9003
+    v9004 = iconst.i32 4
+    v4 = iadd v0, v9004
+    v20001 = stack_addr.i32 ss0+0
+    store v0, v20001
+    v20002 = stack_addr.i32 ss0
+    store v1, v20002+4092
+    v20003 = stack_addr.i32 ss0+4096
+    store v2, v20003
+    v20004 = stack_addr.i32 ss0
+    store v3, v20004+4100
+    v20005 = stack_addr.i32 ss0+8196
+    store v4, v20005
+    v20006 = stack_addr.i32 ss0
+    v5 = load.i32 v20006+8196
+    v20007 = stack_addr.i32 ss0+4100
+    v6 = load.i32 v20007
+    v20008 = stack_addr.i32 ss0
+    v7 = load.i32 v20008+4096
+    v20009 = stack_addr.i32 ss0+4092
+    v8 = load.i32 v20009
+    v20010 = stack_addr.i32 ss0
+    v9 = load.i32 v20010+0
+    v9005 = iconst.i32 16
+    v10 = ishl v5, v9005
+    v9006 = iconst.i32 12
+    v11 = ishl v6, v9006
+    v9007 = iconst.i32 8
+    v12 = ishl v7, v9007
+    v9008 = iconst.i32 4
+    v13 = ishl v8, v9008
+    v14 = bxor v10, v11
+    v15 = bxor v12, v13
+    v16 = bxor v14, v15
+    v17 = bxor v16, v9
+    return v17
+}
+; run: %far_i32(0x0) == 274960
+; run: %far_i32(0x1) == 344865
+; run: %far_i32(0x12345) == 810405925
+; run: %far_i32(0xdeadbeef) == -53182225
+
+;; Sub-word and doubleword accesses (their immediate ranges are smaller than
+;; the word one) at far offsets, with unaligned byte offsets.
+function %far_with_spills(i32) -> i32 {
+    ss0 = explicit_slot 70000
+block0(v0: i32):
+    v9011 = iconst.i32 1
+    v100 = iadd v0, v9011
+    v9012 = iconst.i32 8
+    v101 = iadd v0, v9012
+    v9013 = iconst.i32 15
+    v102 = iadd v0, v9013
+    v9014 = iconst.i32 22
+    v103 = iadd v0, v9014
+    v9015 = iconst.i32 29
+    v104 = iadd v0, v9015
+    v9016 = iconst.i32 36
+    v105 = iadd v0, v9016
+    v9017 = iconst.i32 43
+    v106 = iadd v0, v9017
+    v9018 = iconst.i32 50
+    v107 = iadd v0, v9018
+    v9019 = iconst.i32 57
+    v108 = iadd v0, v9019
+    v9020 = iconst.i32 64
+    v109 = iadd v0, v9020
+    v9021 = iconst.i32 71
+    v110 = iadd v0, v9021
+    v9022 = iconst.i32 78
+    v111 = iadd v0, v9022
+    v9023 = iconst.i32 85
+    v112 = iadd v0, v9023
+    v9024 = iconst.i32 92
+    v113 = iadd v0, v9024
+    v9025 = iconst.i32 99
+    v114 = iadd v0, v9025
+    v9026 = iconst.i32 106
+    v115 = iadd v0, v9026
+    v9027 = iconst.i32 113
+    v116 = iadd v0, v9027
+    v9028 = iconst.i32 120
+    v117 = iadd v0, v9028
+    v9029 = iconst.i32 127
+    v118 = iadd v0, v9029
+    v9030 = iconst.i32 134
+    v119 = iadd v0, v9030
+    v200 = imul v100, v0
+    v201 = imul v101, v0
+    v202 = imul v102, v0
+    v203 = imul v103, v0
+    v204 = imul v104, v0
+    v205 = imul v105, v0
+    v206 = imul v106, v0
+    v207 = imul v107, v0
+    v208 = imul v108, v0
+    v209 = imul v109, v0
+    v210 = imul v110, v0
+    v211 = imul v111, v0
+    v212 = imul v112, v0
+    v213 = imul v113, v0
+    v214 = imul v114, v0
+    v215 = imul v115, v0
+    v216 = imul v116, v0
+    v217 = imul v117, v0
+    v218 = imul v118, v0
+    v219 = imul v119, v0
+    v20019 = stack_addr.i32 ss0+69996
+    store v0, v20019
+    v20020 = stack_addr.i32 ss0
+    v300 = load.i32 v20020+69996
+    v20021 = stack_addr.i32 ss0+4100
+    store v300, v20021
+    v20022 = stack_addr.i32 ss0
+    v301 = load.i32 v20022+4100
+    v400 = iadd v301, v200
+    v500 = bxor v400, v100
+    v401 = iadd v500, v201
+    v501 = bxor v401, v101
+    v402 = iadd v501, v202
+    v502 = bxor v402, v102
+    v403 = iadd v502, v203
+    v503 = bxor v403, v103
+    v404 = iadd v503, v204
+    v504 = bxor v404, v104
+    v405 = iadd v504, v205
+    v505 = bxor v405, v105
+    v406 = iadd v505, v206
+    v506 = bxor v406, v106
+    v407 = iadd v506, v207
+    v507 = bxor v407, v107
+    v408 = iadd v507, v208
+    v508 = bxor v408, v108
+    v409 = iadd v508, v209
+    v509 = bxor v409, v109
+    v410 = iadd v509, v210
+    v510 = bxor v410, v110
+    v411 = iadd v510, v211
+    v511 = bxor v411, v111
+    v412 = iadd v511, v212
+    v512 = bxor v412, v112
+    v413 = iadd v512, v213
+    v513 = bxor v413, v113
+    v414 = iadd v513, v214
+    v514 = bxor v414, v114
+    v415 = iadd v514, v215
+    v515 = bxor v415, v115
+    v416 = iadd v515, v216
+    v516 = bxor v416, v116
+    v417 = iadd v516, v217
+    v517 = bxor v417, v117
+    v418 = iadd v517, v218
+    v518 = bxor v418, v118
+    v419 = iadd v518, v219
+    v519 = bxor v419, v119
+    return v519
+}
+; run: %far_with_spills(0x0) == 176
+; run: %far_with_spills(0x1) == 1117
+; run: %far_with_spills(0xfffffffe) == -2566
+; run: %far_with_spills(0x3039) == -1230333163
+; run: %far_with_spills(0xdeadbeef) == -1197767025

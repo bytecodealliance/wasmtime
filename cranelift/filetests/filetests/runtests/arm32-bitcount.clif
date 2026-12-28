@@ -1,0 +1,119 @@
+test interpret
+test run
+target x86_64
+target armv7 has_idiv
+
+function %clz_i8(i8) -> i8 {
+block0(v0: i8):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i8(0x0) == 8
+; run: %clz_i8(0x1) == 7
+; run: %clz_i8(0xff) == 0
+; run: %clz_i8(0x7f) == 1
+; run: %clz_i8(0x80) == 0
+; run: %clz_i8(0x12) == 3
+; run: %clz_i8(0xab) == 0
+
+function %ctz_i8(i8) -> i8 {
+block0(v0: i8):
+    v1 = ctz v0
+    return v1
+}
+; run: %ctz_i8(0x0) == 8
+; run: %ctz_i8(0x1) == 0
+; run: %ctz_i8(0xff) == 0
+; run: %ctz_i8(0x7f) == 0
+; run: %ctz_i8(0x80) == 7
+; run: %ctz_i8(0x12) == 1
+; run: %ctz_i8(0xab) == 0
+
+function %popcnt_i8(i8) -> i8 {
+block0(v0: i8):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i8(0x0) == 0
+; run: %popcnt_i8(0x1) == 1
+; run: %popcnt_i8(0xff) == 8
+; run: %popcnt_i8(0x7f) == 7
+; run: %popcnt_i8(0x80) == 1
+; run: %popcnt_i8(0x12) == 2
+; run: %popcnt_i8(0xab) == 5
+
+function %clz_i16(i16) -> i16 {
+block0(v0: i16):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i16(0x0) == 16
+; run: %clz_i16(0x1) == 15
+; run: %clz_i16(0xffff) == 0
+; run: %clz_i16(0x7fff) == 1
+; run: %clz_i16(0x8000) == 0
+; run: %clz_i16(0x1234) == 3
+; run: %clz_i16(0xabcd) == 0
+
+function %ctz_i16(i16) -> i16 {
+block0(v0: i16):
+    v1 = ctz v0
+    return v1
+}
+; run: %ctz_i16(0x0) == 16
+; run: %ctz_i16(0x1) == 0
+; run: %ctz_i16(0xffff) == 0
+; run: %ctz_i16(0x7fff) == 0
+; run: %ctz_i16(0x8000) == 15
+; run: %ctz_i16(0x1234) == 2
+; run: %ctz_i16(0xabcd) == 0
+
+function %popcnt_i16(i16) -> i16 {
+block0(v0: i16):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i16(0x0) == 0
+; run: %popcnt_i16(0x1) == 1
+; run: %popcnt_i16(0xffff) == 16
+; run: %popcnt_i16(0x7fff) == 15
+; run: %popcnt_i16(0x8000) == 1
+; run: %popcnt_i16(0x1234) == 5
+; run: %popcnt_i16(0xabcd) == 10
+
+function %clz_i32(i32) -> i32 {
+block0(v0: i32):
+    v1 = clz v0
+    return v1
+}
+; run: %clz_i32(0x0) == 32
+; run: %clz_i32(0x1) == 31
+; run: %clz_i32(0xffffffff) == 0
+; run: %clz_i32(0x7fffffff) == 1
+; run: %clz_i32(0x80000000) == 0
+; run: %clz_i32(0x12345678) == 3
+
+function %ctz_i32(i32) -> i32 {
+block0(v0: i32):
+    v1 = ctz v0
+    return v1
+}
+; run: %ctz_i32(0x0) == 32
+; run: %ctz_i32(0x1) == 0
+; run: %ctz_i32(0xffffffff) == 0
+; run: %ctz_i32(0x7fffffff) == 0
+; run: %ctz_i32(0x80000000) == 31
+; run: %ctz_i32(0x12345678) == 3
+
+function %popcnt_i32(i32) -> i32 {
+block0(v0: i32):
+    v1 = popcnt v0
+    return v1
+}
+; run: %popcnt_i32(0x0) == 0
+; run: %popcnt_i32(0x1) == 1
+; run: %popcnt_i32(0xffffffff) == 32
+; run: %popcnt_i32(0x7fffffff) == 31
+; run: %popcnt_i32(0x80000000) == 1
+; run: %popcnt_i32(0x12345678) == 13
+
