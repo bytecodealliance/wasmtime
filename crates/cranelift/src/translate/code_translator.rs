@@ -1964,7 +1964,7 @@ pub fn translate_operator(
         }
         Operator::I8x16AvgrU | Operator::I16x8AvgrU => {
             let (a, b) = pop2_with_bitcast(environ, type_of(op), builder);
-            environ.stacks.push1(builder.ins().avg_round(a, b))
+            environ.stacks.push1(builder.ins().uavg_round(a, b))
         }
         Operator::I8x16Neg | Operator::I16x8Neg | Operator::I32x4Neg | Operator::I64x2Neg => {
             let a = pop1_with_bitcast(environ, type_of(op), builder);

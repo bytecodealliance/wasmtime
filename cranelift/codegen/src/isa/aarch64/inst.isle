@@ -1937,7 +1937,16 @@
     (Umax)
     ;; Signed maximum
     (Smax)
-    ;; Unsigned rounding halving add
+    ;; Absolute difference.
+    (Sabd)
+    (Uabd)
+    ;; Halving add and subtract.
+    (Shadd)
+    (Uhadd)
+    (Shsub)
+    (Uhsub)
+    ;; Rounding halving add.
+    (Srhadd)
     (Urhadd)
     ;; Floating-point add
     (Fadd)

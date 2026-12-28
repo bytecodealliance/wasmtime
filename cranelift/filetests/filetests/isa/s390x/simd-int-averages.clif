@@ -1,0 +1,668 @@
+test compile precise-output
+set opt_level=none
+set unwind_info=false
+target s390x
+
+function %sabs_diff_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = sabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxb %v3, %v24, %v25
+;   vmnb %v5, %v24, %v25
+;   vsb %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxb %v3, %v24, %v25
+;   vmnb %v5, %v24, %v25
+;   vsb %v24, %v3, %v5
+;   br %r14
+
+function %sabs_diff_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = sabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxh %v3, %v24, %v25
+;   vmnh %v5, %v24, %v25
+;   vsh %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxh %v3, %v24, %v25
+;   vmnh %v5, %v24, %v25
+;   vsh %v24, %v3, %v5
+;   br %r14
+
+function %sabs_diff_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = sabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxf %v3, %v24, %v25
+;   vmnf %v5, %v24, %v25
+;   vsf %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxf %v3, %v24, %v25
+;   vmnf %v5, %v24, %v25
+;   vsf %v24, %v3, %v5
+;   br %r14
+
+function %sabs_diff_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = sabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxg %v3, %v24, %v25
+;   vmng %v5, %v24, %v25
+;   vsg %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxg %v3, %v24, %v25
+;   vmng %v5, %v24, %v25
+;   vsg %v24, %v3, %v5
+;   br %r14
+
+function %uabs_diff_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = uabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxlb %v3, %v24, %v25
+;   vmnlb %v5, %v24, %v25
+;   vsb %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxlb %v3, %v24, %v25
+;   vmnlb %v5, %v24, %v25
+;   vsb %v24, %v3, %v5
+;   br %r14
+
+function %uabs_diff_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = uabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxlh %v3, %v24, %v25
+;   vmnlh %v5, %v24, %v25
+;   vsh %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxlh %v3, %v24, %v25
+;   vmnlh %v5, %v24, %v25
+;   vsh %v24, %v3, %v5
+;   br %r14
+
+function %uabs_diff_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = uabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxlf %v3, %v24, %v25
+;   vmnlf %v5, %v24, %v25
+;   vsf %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxlf %v3, %v24, %v25
+;   vmnlf %v5, %v24, %v25
+;   vsf %v24, %v3, %v5
+;   br %r14
+
+function %uabs_diff_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = uabs_diff v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vmxlg %v3, %v24, %v25
+;   vmnlg %v5, %v24, %v25
+;   vsg %v24, %v3, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vmxlg %v3, %v24, %v25
+;   vmnlg %v5, %v24, %v25
+;   vsg %v24, %v3, %v5
+;   br %r14
+
+function %savg_floor_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = savg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vab %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vab %v24, %v7, %v5
+;   br %r14
+
+function %savg_floor_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = savg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vah %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vah %v24, %v7, %v5
+;   br %r14
+
+function %savg_floor_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = savg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vaf %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vaf %v24, %v7, %v5
+;   br %r14
+
+function %savg_floor_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = savg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vag %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vag %v24, %v7, %v5
+;   br %r14
+
+function %uavg_floor_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = uavg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlb %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vab %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlb %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vab %v24, %v7, %v5
+;   br %r14
+
+function %uavg_floor_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = uavg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlh %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vah %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlh %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vah %v24, %v7, %v5
+;   br %r14
+
+function %uavg_floor_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = uavg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlf %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vaf %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlf %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vaf %v24, %v7, %v5
+;   br %r14
+
+function %uavg_floor_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = uavg_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlg %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vag %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlg %v5, %v3, 1
+;   vn %v7, %v24, %v25
+;   vag %v24, %v7, %v5
+;   br %r14
+
+function %savg_diff_floor_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = savg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsb %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsb %v24, %v5, %v7
+;   br %r14
+
+function %savg_diff_floor_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = savg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsh %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsh %v24, %v5, %v7
+;   br %r14
+
+function %savg_diff_floor_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = savg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsf %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsf %v24, %v5, %v7
+;   br %r14
+
+function %savg_diff_floor_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = savg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsg %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsg %v24, %v5, %v7
+;   br %r14
+
+function %uavg_diff_floor_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = uavg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlb %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsb %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlb %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsb %v24, %v5, %v7
+;   br %r14
+
+function %uavg_diff_floor_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = uavg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlh %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsh %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlh %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsh %v24, %v5, %v7
+;   br %r14
+
+function %uavg_diff_floor_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = uavg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlf %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsf %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlf %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsf %v24, %v5, %v7
+;   br %r14
+
+function %uavg_diff_floor_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = uavg_diff_floor v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrlg %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsg %v24, %v5, %v7
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrlg %v5, %v3, 1
+;   vnc %v7, %v25, %v24
+;   vsg %v24, %v5, %v7
+;   br %r14
+
+function %savg_round_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = savg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsb %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrab %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsb %v24, %v7, %v5
+;   br %r14
+
+function %savg_round_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = savg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsh %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrah %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsh %v24, %v7, %v5
+;   br %r14
+
+function %savg_round_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = savg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsf %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesraf %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsf %v24, %v7, %v5
+;   br %r14
+
+function %savg_round_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = savg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsg %v24, %v7, %v5
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vx %v3, %v24, %v25
+;   vesrag %v5, %v3, 1
+;   vo %v7, %v24, %v25
+;   vsg %v24, %v7, %v5
+;   br %r14
+
+function %uavg_round_i8x16(i8x16, i8x16) -> i8x16 {
+block0(v0: i8x16, v1: i8x16):
+    v2 = uavg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vavglb %v24, %v24, %v25
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vavglb %v24, %v24, %v25
+;   br %r14
+
+function %uavg_round_i16x8(i16x8, i16x8) -> i16x8 {
+block0(v0: i16x8, v1: i16x8):
+    v2 = uavg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vavglh %v24, %v24, %v25
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vavglh %v24, %v24, %v25
+;   br %r14
+
+function %uavg_round_i32x4(i32x4, i32x4) -> i32x4 {
+block0(v0: i32x4, v1: i32x4):
+    v2 = uavg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vavglf %v24, %v24, %v25
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vavglf %v24, %v24, %v25
+;   br %r14
+
+function %uavg_round_i64x2(i64x2, i64x2) -> i64x2 {
+block0(v0: i64x2, v1: i64x2):
+    v2 = uavg_round v0, v1
+    return v2
+}
+
+; VCode:
+; block0:
+;   vavglg %v24, %v24, %v25
+;   br %r14
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   vavglg %v24, %v24, %v25
+;   br %r14
