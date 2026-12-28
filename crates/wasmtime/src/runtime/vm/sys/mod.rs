@@ -11,10 +11,11 @@
     reason = "platforms too fiddly to worry about this"
 )]
 
+#[cfg(has_virtual_memory)]
 use crate::runtime::vm::SendSyncPtr;
-use core::ptr::{self, NonNull};
 
 /// What happens to a mapping after it is decommitted?
+#[cfg(has_virtual_memory)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DecommitBehavior {
     /// The mapping is zeroed.
@@ -25,7 +26,10 @@ pub enum DecommitBehavior {
     RestoreOriginalMapping,
 }
 
+#[cfg(has_virtual_memory)]
 fn empty_mmap() -> SendSyncPtr<[u8]> {
+    use core::ptr::{self, NonNull};
+
     // Callers of this API assume that `.as_ptr()` below returns something
     // page-aligned and non-null. This is because the pointer returned from
     // that location is casted to other types which reside at a higher

@@ -393,6 +393,7 @@ jobs:
               -p wasmtime --no-default-features --features runtime,rr
               -p wasmtime --no-default-features --features cranelift,rr
               -p wasmtime --no-default-features --features runtime,cache
+              -p wasmtime --no-default-features --features runtime,std,cranelift,component-model --target wasm32-wasip1
               -p wasmtime --no-default-features --features runtime,pooling-allocator,custom-virtual-memory --target wasm32-wasip1
               -p wasmtime --features incremental-cache
               -p wasmtime --features profile-pulley
