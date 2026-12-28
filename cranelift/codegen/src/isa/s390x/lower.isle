@@ -1039,6 +1039,19 @@
 (rule (lower (ireduce _ x @ (value_type (vr128_ty _ty))))
       (vec_extract_lane $I64X2 x 1 (zero_reg)))
 
+;; Narrow a single-use big-endian `notrap` load directly instead of loading the
+;; wider type and discarding the upper bits.
+(rule 2 (lower (ireduce (fits_in_16 ty) (sinkable_load_notrap load_ty load)))
+      (if-let bias (narrow_load_bias load_ty ty))
+      (zext32_mem ty (sink_load_bias load bias)))
+
+(rule 3 (lower (ireduce $I32 (sinkable_load_notrap load_ty load)))
+      (if-let bias (narrow_load_bias load_ty $I32))
+      (load32 (sink_load_bias load bias)))
+
+(rule 4 (lower (ireduce $I64 (sinkable_load_notrap $I128 load)))
+      (load64 (sink_load_bias load 8)))
+
 
 ;;;; Rules for `uextend` ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 

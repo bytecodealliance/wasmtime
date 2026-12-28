@@ -379,6 +379,11 @@
 (decl little_or_native_endian (MemFlagsData) MemFlags)
 (extern extractor little_or_native_endian little_or_native_endian)
 
+;; Determine if resolved `MemFlagsData` has `notrap` set.
+(spec (mem_flags_notrap x) (provide (= result x)))
+(decl mem_flags_notrap (MemFlagsData) MemFlagsData)
+(extern extractor mem_flags_notrap mem_flags_notrap)
+
 ;;;; Helpers for Working with Flags ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Swap args of an IntCC flag.

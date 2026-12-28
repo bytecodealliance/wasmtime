@@ -1,0 +1,277 @@
+test compile precise-output
+set unwind_info=false
+set opt_level=none
+target x86_64
+
+function %load_i64_ireduce_i8_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i16_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i16 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzwq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzwq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i32_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i32 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movl (%rdi), %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movl (%rdi), %eax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i8_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movsbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movsbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i16_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i16 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movswq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movswq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i32_sextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i32 v1
+  v3 = sextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movslq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movslq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i8(i64) -> i8 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movzbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movzbq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i128_ireduce_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i128 notrap v0
+  v2 = ireduce.i64 v1
+  return v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq (%rdi), %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_trapping_ireduce_i8_uextend_i64(i64) -> i64 {
+block0(v0: i64):
+  v1 = load.i64 v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movq (%rdi), %rsi
+;   movzbq %sil, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq (%rdi), %rsi ; trap: heap_oob
+;   movzbq %sil, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+
+function %load_i64_ireduce_i8_multi_use(i64) -> i64, i8 {
+block0(v0: i64):
+  v1 = load.i64 notrap v0
+  v2 = ireduce.i8 v1
+  v3 = uextend.i64 v2
+  return v3, v2
+}
+
+; VCode:
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block0:
+;   movq (%rdi), %rdx
+;   movzbq %dl, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   pushq %rbp
+;   movq %rsp, %rbp
+; block1: ; offset 0x4
+;   movq (%rdi), %rdx
+;   movzbq %dl, %rax
+;   movq %rbp, %rsp
+;   popq %rbp
+;   retq
+

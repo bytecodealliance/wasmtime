@@ -2528,6 +2528,12 @@
               (load _ (little_or_native_endian flags) addr offset)
               (sinkable_inst (and (result_type ty) inst))))
 
+(decl sinkable_load_notrap (Inst Type MemFlagsData Value Offset32) Value)
+(extractor (sinkable_load_notrap inst ty flags addr offset)
+           (and
+              (load _ (little_or_native_endian (mem_flags_notrap flags)) addr offset)
+              (sinkable_inst (and (result_type ty) inst))))
+
 ;; Returns a canonical type for a LoadOP. We only return I64 or F64.
 (decl load_op_reg_type (LoadOP) Type)
 (rule 1 (load_op_reg_type (LoadOP.Fld)) $F64)

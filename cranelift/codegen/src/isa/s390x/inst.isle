@@ -2070,6 +2070,11 @@
 (extractor (sinkable_load inst)
            (sinkable_inst (and inst (load _ (mem_flags_data (bigendian)) _addr _offset))))
 
+;; Sinkable big-endian `notrap` load instruction.
+(decl sinkable_load_notrap (Type Inst) Value)
+(extractor (sinkable_load_notrap ty inst)
+           (sinkable_inst (and inst (load ty (mem_flags_data (and (bigendian) (mem_flags_notrap _))) _addr _offset))))
+
 ;; Sinkable big-endian load instruction (32/64-bit types only).
 (decl sinkable_load_32_64 (Inst) Value)
 (extractor (sinkable_load_32_64 inst)
@@ -2111,6 +2116,26 @@
 (rule (sink_load inst @ (load _ (mem_flags_data flags) addr offset))
       (let ((_ Unit (sink_inst inst)))
         (lower_address flags addr offset)))
+
+;; Sink a load instruction with a small byte bias, returning its address as `MemArg`.
+;; This is a side-effectful operation, see `sink_inst`.
+(decl sink_load_bias (Inst u8) MemArg)
+(rule (sink_load_bias inst @ (load _ (mem_flags_data flags) addr offset) bias)
+      (let ((_ Unit (sink_inst inst)))
+        (lower_address_bias flags addr offset bias)))
+
+;; Byte offset of the low `small_ty` bytes within a big-endian `load_ty`.
+(decl pure partial narrow_load_bias (Type Type) u8)
+(rule (narrow_load_bias $I16 $I8) 1)
+(rule (narrow_load_bias $I32 $I8) 3)
+(rule (narrow_load_bias $I32 $I16) 2)
+(rule (narrow_load_bias $I64 $I8) 7)
+(rule (narrow_load_bias $I64 $I16) 6)
+(rule (narrow_load_bias $I64 $I32) 4)
+(rule (narrow_load_bias $I128 $I8) 15)
+(rule (narrow_load_bias $I128 $I16) 14)
+(rule (narrow_load_bias $I128 $I32) 12)
+(rule (narrow_load_bias $I128 $I64) 8)
 
 ;; Sink a sload16 instruction, returning its address as `MemArg`.
 ;; This is a side-effectful operation, see `sink_inst`.
@@ -3330,6 +3355,9 @@
       (imm (ty_ext32 ty) val))
 (rule 1 (put_in_reg_zext32 (and (value_type (fits_in_16 ty)) (sinkable_load load)))
       (zext32_mem ty (sink_load load)))
+(rule 1 (put_in_reg_zext32 (sinkable_inst (ireduce (fits_in_16 ty) (sinkable_load_notrap load_ty load))))
+      (if-let bias (narrow_load_bias load_ty ty))
+      (zext32_mem ty (sink_load_bias load bias)))
 (rule 0 (put_in_reg_zext32 val @ (value_type (fits_in_16 ty)))
       (zext32_reg ty val))
 (rule 2 (put_in_reg_zext32 val @ (value_type (ty_32_or_64 _ty)))
@@ -3341,6 +3369,9 @@
       (imm (ty_ext32 ty) val))
 (rule 1 (put_in_reg_sext32 (and (value_type (fits_in_16 ty)) (sinkable_load load)))
       (sext32_mem ty (sink_load load)))
+(rule 1 (put_in_reg_sext32 (sinkable_inst (ireduce (fits_in_16 ty) (sinkable_load_notrap load_ty load))))
+      (if-let bias (narrow_load_bias load_ty ty))
+      (sext32_mem ty (sink_load_bias load bias)))
 (rule 0 (put_in_reg_sext32 val @ (value_type (fits_in_16 ty)))
       (sext32_reg ty val))
 (rule 2 (put_in_reg_sext32 val @ (value_type (ty_32_or_64 _ty)))
@@ -3352,6 +3383,9 @@
       (imm (ty_ext64 ty) val))
 (rule 1 (put_in_reg_zext64 (and (value_type (gpr32_ty ty)) (sinkable_load load)))
       (zext64_mem ty (sink_load load)))
+(rule 1 (put_in_reg_zext64 (sinkable_inst (ireduce (gpr32_ty ty) (sinkable_load_notrap load_ty load))))
+      (if-let bias (narrow_load_bias load_ty ty))
+      (zext64_mem ty (sink_load_bias load bias)))
 (rule 0 (put_in_reg_zext64 val @ (value_type (gpr32_ty ty)))
       (zext64_reg ty val))
 (rule 2 (put_in_reg_zext64 val @ (value_type (gpr64_ty ty)))
@@ -3363,6 +3397,9 @@
       (imm (ty_ext64 ty) val))
 (rule 1 (put_in_reg_sext64 (and (value_type (gpr32_ty ty)) (sinkable_load load)))
       (sext64_mem ty (sink_load load)))
+(rule 1 (put_in_reg_sext64 (sinkable_inst (ireduce (gpr32_ty ty) (sinkable_load_notrap load_ty load))))
+      (if-let bias (narrow_load_bias load_ty ty))
+      (sext64_mem ty (sink_load_bias load bias)))
 (rule 0 (put_in_reg_sext64 val @ (value_type (gpr32_ty ty)))
       (sext64_reg ty val))
 (rule 2 (put_in_reg_sext64 val @ (value_type (gpr64_ty ty)))
