@@ -22,16 +22,16 @@
 ;;       b       #0x4ac
 ;;   18: stp     x29, x30, [sp, #-0x10]!
 ;;       mov     x29, sp
-;;       stp     x27, x28, [sp, #-0x10]!
-;;       stp     x25, x26, [sp, #-0x10]!
-;;       stp     x23, x24, [sp, #-0x10]!
-;;       stp     x21, x22, [sp, #-0x10]!
-;;       stp     x19, x20, [sp, #-0x10]!
-;;       stp     d14, d15, [sp, #-0x10]!
-;;       stp     d12, d13, [sp, #-0x10]!
-;;       stp     d10, d11, [sp, #-0x10]!
-;;       stp     d8, d9, [sp, #-0x10]!
-;;       sub     sp, sp, #0x20
+;;       sub     sp, sp, #0xb0
+;;       stp     x27, x28, [sp, #0xa0]
+;;       stp     x25, x26, [sp, #0x90]
+;;       stp     x23, x24, [sp, #0x80]
+;;       stp     x21, x22, [sp, #0x70]
+;;       stp     x19, x20, [sp, #0x60]
+;;       stp     d14, d15, [sp, #0x50]
+;;       stp     d12, d13, [sp, #0x40]
+;;       stp     d10, d11, [sp, #0x30]
+;;       stp     d8, d9, [sp, #0x20]
 ;;       stur    x2, [sp]
 ;;       mov     x0, x2
 ;;       stur    x2, [sp, #0x10]
@@ -125,16 +125,16 @@
 ;;       nop
 ;;       ├─╼ debug frame state (after previous inst): func key DefinedWasmFunction(StaticModuleIndex(0), DefinedFuncIndex(0)), wasm PC 0x4b, slot at FP-0xb0, locals , stack 
 ;;       ╰─╼ breakpoint patch: wasm PC 0x4b, patch bytes [17, 1, 0, 148]
-;;       add     sp, sp, #0x20
-;;       ldp     d8, d9, [sp], #0x10
-;;       ldp     d10, d11, [sp], #0x10
-;;       ldp     d12, d13, [sp], #0x10
-;;       ldp     d14, d15, [sp], #0x10
-;;       ldp     x19, x20, [sp], #0x10
-;;       ldp     x21, x22, [sp], #0x10
-;;       ldp     x23, x24, [sp], #0x10
-;;       ldp     x25, x26, [sp], #0x10
-;;       ldp     x27, x28, [sp], #0x10
+;;       ldp     d8, d9, [sp, #0x20]
+;;       ldp     d10, d11, [sp, #0x30]
+;;       ldp     d12, d13, [sp, #0x40]
+;;       ldp     d14, d15, [sp, #0x50]
+;;       ldp     x19, x20, [sp, #0x60]
+;;       ldp     x21, x22, [sp, #0x70]
+;;       ldp     x23, x24, [sp, #0x80]
+;;       ldp     x25, x26, [sp, #0x90]
+;;       ldp     x27, x28, [sp, #0xa0]
+;;       add     sp, sp, #0xb0
 ;;       ldp     x29, x30, [sp], #0x10
 ;;       ret
 ;;  190: mov     x19, x2

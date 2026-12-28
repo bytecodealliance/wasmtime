@@ -40,9 +40,9 @@ block0:
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   str x21, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   sub sp, sp, #16
+;   sub sp, sp, #48
+;   str x21, [sp, #32]
+;   stp x19, x20, [sp, #16]
 ; block0:
 ;   movz w21, #0
 ;   movz w19, #1
@@ -64,9 +64,9 @@ block0:
 ;   ; UserStackMap { by_type: [(types::I32, CompoundBitSet {0})], sp_to_sized_stack_slots: None }
 ;   mov x0, x20
 ;   bl 0
-;   add sp, sp, #16
-;   ldp x19, x20, [sp], #16
-;   ldr x21, [sp], #16
+;   ldp x19, x20, [sp, #16]
+;   ldr x21, [sp, #32]
+;   add sp, sp, #48
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -74,9 +74,9 @@ block0:
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   str x21, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   sub sp, sp, #0x10
+;   sub sp, sp, #0x30
+;   stur x21, [sp, #0x20]
+;   stp x19, x20, [sp, #0x10]
 ; block1: ; offset 0x14
 ;   mov w21, #0
 ;   mov w19, #1
@@ -95,9 +95,9 @@ block0:
 ;   bl #0x4c ; reloc_external Call u0:0 0
 ;   mov x0, x20
 ;   bl #0x54 ; reloc_external Call u0:0 0
-;   add sp, sp, #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldr x21, [sp], #0x10
+;   ldp x19, x20, [sp, #0x10]
+;   ldur x21, [sp, #0x20]
+;   add sp, sp, #0x30
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 
@@ -130,9 +130,9 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   stp x21, x23, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   sub sp, sp, #128
+;   sub sp, sp, #160
+;   stp x21, x23, [sp, #144]
+;   stp x19, x20, [sp, #128]
 ; block0:
 ;   strb w0, [sp]
 ;   mov x23, x0
@@ -154,9 +154,9 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ;   mov x3, x19
 ;   ldr q0, [sp, #96]
 ;   ldr q1, [sp, #112]
-;   add sp, sp, #128
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x23, [sp], #16
+;   ldp x19, x20, [sp, #128]
+;   ldp x21, x23, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -164,9 +164,9 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   stp x21, x23, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   sub sp, sp, #0x80
+;   sub sp, sp, #0xa0
+;   stp x21, x23, [sp, #0x90]
+;   stp x19, x20, [sp, #0x80]
 ; block1: ; offset 0x14
 ;   sturb w0, [sp]
 ;   mov x23, x0
@@ -187,9 +187,9 @@ block0(v0: i8, v1: i16, v2: i32, v3: i64, v4: f32, v5: f64):
 ;   mov x3, x19
 ;   ldur q0, [sp, #0x60]
 ;   ldur q1, [sp, #0x70]
-;   add sp, sp, #0x80
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x23, [sp], #0x10
+;   ldp x19, x20, [sp, #0x80]
+;   ldp x21, x23, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 

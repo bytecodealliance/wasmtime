@@ -70,41 +70,44 @@ block2:
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   stp x27, x28, [sp, #-16]!
-;   stp x25, x26, [sp, #-16]!
-;   stp x23, x24, [sp, #-16]!
-;   stp x21, x22, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   stp d14, d15, [sp, #-16]!
-;   stp d12, d13, [sp, #-16]!
-;   stp d10, d11, [sp, #-16]!
-;   stp d8, d9, [sp, #-16]!
+;   sub sp, sp, #144
+;   stp x27, x28, [sp, #128]
+;   stp x25, x26, [sp, #112]
+;   stp x23, x24, [sp, #96]
+;   stp x21, x22, [sp, #80]
+;   stp x19, x20, [sp, #64]
+;   stp d14, d15, [sp, #48]
+;   stp d12, d13, [sp, #32]
+;   stp d10, d11, [sp, #16]
+;   stp d8, d9, [sp]
 ; block0:
 ;   bl 0; b MachLabel(1); catch [default: MachLabel(2)]
 ; block1:
 ;   movz w0, #0
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #16]
+;   ldp d12, d13, [sp, #32]
+;   ldp d14, d15, [sp, #48]
+;   ldp x19, x20, [sp, #64]
+;   ldp x21, x22, [sp, #80]
+;   ldp x23, x24, [sp, #96]
+;   ldp x25, x26, [sp, #112]
+;   ldp x27, x28, [sp, #128]
+;   add sp, sp, #144
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ; block2:
 ;   movz w0, #1
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #16]
+;   ldp d12, d13, [sp, #32]
+;   ldp d14, d15, [sp, #48]
+;   ldp x19, x20, [sp, #64]
+;   ldp x21, x22, [sp, #80]
+;   ldp x23, x24, [sp, #96]
+;   ldp x25, x26, [sp, #112]
+;   ldp x27, x28, [sp, #128]
+;   add sp, sp, #144
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -112,40 +115,44 @@ block2:
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   stp x27, x28, [sp, #-0x10]!
-;   stp x25, x26, [sp, #-0x10]!
-;   stp x23, x24, [sp, #-0x10]!
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   stp d14, d15, [sp, #-0x10]!
-;   stp d12, d13, [sp, #-0x10]!
-;   stp d10, d11, [sp, #-0x10]!
-;   stp d8, d9, [sp, #-0x10]!
-; block1: ; offset 0x2c
-;   bl #0x2c ; reloc_external Call %try_callee 0
-; block2: ; offset 0x30
+;   sub sp, sp, #0x90
+;   stp x27, x28, [sp, #0x80]
+;   stp x25, x26, [sp, #0x70]
+;   stp x23, x24, [sp, #0x60]
+;   stp x21, x22, [sp, #0x50]
+;   stp x19, x20, [sp, #0x40]
+;   stp d14, d15, [sp, #0x30]
+;   stp d12, d13, [sp, #0x20]
+;   stp d10, d11, [sp, #0x10]
+;   stp d8, d9, [sp]
+; block1: ; offset 0x30
+;   bl #0x30 ; reloc_external Call %try_callee 0
+; block2: ; offset 0x34
 ;   mov w0, #0
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #0x10]
+;   ldp d12, d13, [sp, #0x20]
+;   ldp d14, d15, [sp, #0x30]
+;   ldp x19, x20, [sp, #0x40]
+;   ldp x21, x22, [sp, #0x50]
+;   ldp x23, x24, [sp, #0x60]
+;   ldp x25, x26, [sp, #0x70]
+;   ldp x27, x28, [sp, #0x80]
+;   add sp, sp, #0x90
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
-; block3: ; offset 0x60
+; block3: ; offset 0x68
 ;   mov w0, #1
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp]
+;   ldp d10, d11, [sp, #0x10]
+;   ldp d12, d13, [sp, #0x20]
+;   ldp d14, d15, [sp, #0x30]
+;   ldp x19, x20, [sp, #0x40]
+;   ldp x21, x22, [sp, #0x50]
+;   ldp x23, x24, [sp, #0x60]
+;   ldp x25, x26, [sp, #0x70]
+;   ldp x27, x28, [sp, #0x80]
+;   add sp, sp, #0x90
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
+

@@ -29,16 +29,16 @@ function %f0() -> i64 {
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   stp x27, x28, [sp, #-16]!
-;   stp x25, x26, [sp, #-16]!
-;   stp x23, x24, [sp, #-16]!
-;   stp x21, x22, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   stp d14, d15, [sp, #-16]!
-;   stp d12, d13, [sp, #-16]!
-;   stp d10, d11, [sp, #-16]!
-;   stp d8, d9, [sp, #-16]!
-;   sub sp, sp, #16
+;   sub sp, sp, #160
+;   stp x27, x28, [sp, #144]
+;   stp x25, x26, [sp, #128]
+;   stp x23, x24, [sp, #112]
+;   stp x21, x22, [sp, #96]
+;   stp x19, x20, [sp, #80]
+;   stp d14, d15, [sp, #64]
+;   stp d12, d13, [sp, #48]
+;   stp d10, d11, [sp, #32]
+;   stp d8, d9, [sp, #16]
 ; block0:
 ;   label_address x4, MachLabel(4)
 ;   str x4, [sp]
@@ -48,44 +48,44 @@ function %f0() -> i64 {
 ;   blr x5; b MachLabel(2); catch [context stack0, tag0: MachLabel(4), default: MachLabel(3)]
 ; block2:
 ;   ldr x0, [sp]
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ; block3:
 ;   ldr x0, [sp]
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ; block4:
 ;   mov x0, x1
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -93,16 +93,16 @@ function %f0() -> i64 {
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   stp x27, x28, [sp, #-0x10]!
-;   stp x25, x26, [sp, #-0x10]!
-;   stp x23, x24, [sp, #-0x10]!
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   stp d14, d15, [sp, #-0x10]!
-;   stp d12, d13, [sp, #-0x10]!
-;   stp d10, d11, [sp, #-0x10]!
-;   stp d8, d9, [sp, #-0x10]!
-;   sub sp, sp, #0x10
+;   sub sp, sp, #0xa0
+;   stp x27, x28, [sp, #0x90]
+;   stp x25, x26, [sp, #0x80]
+;   stp x23, x24, [sp, #0x70]
+;   stp x21, x22, [sp, #0x60]
+;   stp x19, x20, [sp, #0x50]
+;   stp d14, d15, [sp, #0x40]
+;   stp d12, d13, [sp, #0x30]
+;   stp d10, d11, [sp, #0x20]
+;   stp d8, d9, [sp, #0x10]
 ; block1: ; offset 0x30
 ;   adr x4, #0xb4
 ;   stur x4, [sp]
@@ -114,44 +114,44 @@ function %f0() -> i64 {
 ;   blr x5
 ; block3: ; offset 0x4c
 ;   ldur x0, [sp]
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 ; block4: ; offset 0x80
 ;   ldur x0, [sp]
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 ; block5: ; offset 0xb4
 ;   mov x0, x1
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 
@@ -183,16 +183,16 @@ function %f0() -> i64 {
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   stp x27, x28, [sp, #-16]!
-;   stp x25, x26, [sp, #-16]!
-;   stp x23, x24, [sp, #-16]!
-;   stp x21, x22, [sp, #-16]!
-;   stp x19, x20, [sp, #-16]!
-;   stp d14, d15, [sp, #-16]!
-;   stp d12, d13, [sp, #-16]!
-;   stp d10, d11, [sp, #-16]!
-;   stp d8, d9, [sp, #-16]!
-;   sub sp, sp, #16
+;   sub sp, sp, #160
+;   stp x27, x28, [sp, #144]
+;   stp x25, x26, [sp, #128]
+;   stp x23, x24, [sp, #112]
+;   stp x21, x22, [sp, #96]
+;   stp x19, x20, [sp, #80]
+;   stp d14, d15, [sp, #64]
+;   stp d12, d13, [sp, #48]
+;   stp d10, d11, [sp, #32]
+;   stp d8, d9, [sp, #16]
 ; block0:
 ;   label_address x4, MachLabel(3)
 ;   str x4, [sp]
@@ -202,44 +202,44 @@ function %f0() -> i64 {
 ;   blr x5; b MachLabel(2); catch [context stack0, tag0: MachLabel(4), default: MachLabel(3)]
 ; block2:
 ;   ldr x0, [sp]
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ; block3:
 ;   ldr x0, [sp]
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ; block4:
 ;   mov x0, x1
-;   add sp, sp, #16
-;   ldp d8, d9, [sp], #16
-;   ldp d10, d11, [sp], #16
-;   ldp d12, d13, [sp], #16
-;   ldp d14, d15, [sp], #16
-;   ldp x19, x20, [sp], #16
-;   ldp x21, x22, [sp], #16
-;   ldp x23, x24, [sp], #16
-;   ldp x25, x26, [sp], #16
-;   ldp x27, x28, [sp], #16
+;   ldp d8, d9, [sp, #16]
+;   ldp d10, d11, [sp, #32]
+;   ldp d12, d13, [sp, #48]
+;   ldp d14, d15, [sp, #64]
+;   ldp x19, x20, [sp, #80]
+;   ldp x21, x22, [sp, #96]
+;   ldp x23, x24, [sp, #112]
+;   ldp x25, x26, [sp, #128]
+;   ldp x27, x28, [sp, #144]
+;   add sp, sp, #160
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -247,16 +247,16 @@ function %f0() -> i64 {
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   stp x27, x28, [sp, #-0x10]!
-;   stp x25, x26, [sp, #-0x10]!
-;   stp x23, x24, [sp, #-0x10]!
-;   stp x21, x22, [sp, #-0x10]!
-;   stp x19, x20, [sp, #-0x10]!
-;   stp d14, d15, [sp, #-0x10]!
-;   stp d12, d13, [sp, #-0x10]!
-;   stp d10, d11, [sp, #-0x10]!
-;   stp d8, d9, [sp, #-0x10]!
-;   sub sp, sp, #0x10
+;   sub sp, sp, #0xa0
+;   stp x27, x28, [sp, #0x90]
+;   stp x25, x26, [sp, #0x80]
+;   stp x23, x24, [sp, #0x70]
+;   stp x21, x22, [sp, #0x60]
+;   stp x19, x20, [sp, #0x50]
+;   stp d14, d15, [sp, #0x40]
+;   stp d12, d13, [sp, #0x30]
+;   stp d10, d11, [sp, #0x20]
+;   stp d8, d9, [sp, #0x10]
 ; block1: ; offset 0x30
 ;   adr x4, #0x80
 ;   stur x4, [sp]
@@ -268,44 +268,44 @@ function %f0() -> i64 {
 ;   blr x5
 ; block3: ; offset 0x4c
 ;   ldur x0, [sp]
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 ; block4: ; offset 0x80
 ;   ldur x0, [sp]
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 ; block5: ; offset 0xb4
 ;   mov x0, x1
-;   add sp, sp, #0x10
-;   ldp d8, d9, [sp], #0x10
-;   ldp d10, d11, [sp], #0x10
-;   ldp d12, d13, [sp], #0x10
-;   ldp d14, d15, [sp], #0x10
-;   ldp x19, x20, [sp], #0x10
-;   ldp x21, x22, [sp], #0x10
-;   ldp x23, x24, [sp], #0x10
-;   ldp x25, x26, [sp], #0x10
-;   ldp x27, x28, [sp], #0x10
+;   ldp d8, d9, [sp, #0x10]
+;   ldp d10, d11, [sp, #0x20]
+;   ldp d12, d13, [sp, #0x30]
+;   ldp d14, d15, [sp, #0x40]
+;   ldp x19, x20, [sp, #0x50]
+;   ldp x21, x22, [sp, #0x60]
+;   ldp x23, x24, [sp, #0x70]
+;   ldp x25, x26, [sp, #0x80]
+;   ldp x27, x28, [sp, #0x90]
+;   add sp, sp, #0xa0
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
 

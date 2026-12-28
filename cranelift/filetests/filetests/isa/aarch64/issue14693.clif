@@ -19,9 +19,10 @@ block0(v0: i64, v1: i64, v2: i32):
 ; VCode:
 ;   stp fp, lr, [sp, #-16]!
 ;   mov fp, sp
-;   str x28, [sp, #-16]!
-;   stp x26, x27, [sp, #-16]!
-;   stp x24, x25, [sp, #-16]!
+;   sub sp, sp, #48
+;   str x28, [sp, #32]
+;   stp x26, x27, [sp, #16]
+;   stp x24, x25, [sp]
 ; block0:
 ;   mov x25, x0
 ;   mov x26, x1
@@ -29,9 +30,10 @@ block0(v0: i64, v1: i64, v2: i32):
 ;   atomic_cas_loop_32 addr=x25, expect=x26, replacement=x28, oldval=x27, scratch=x24
 ;   subs wzr, w27, w26
 ;   cset x0, eq
-;   ldp x24, x25, [sp], #16
-;   ldp x26, x27, [sp], #16
-;   ldr x28, [sp], #16
+;   ldp x24, x25, [sp]
+;   ldp x26, x27, [sp, #16]
+;   ldr x28, [sp, #32]
+;   add sp, sp, #48
 ;   ldp fp, lr, [sp], #16
 ;   ret
 ;
@@ -39,22 +41,25 @@ block0(v0: i64, v1: i64, v2: i32):
 ; block0: ; offset 0x0
 ;   stp x29, x30, [sp, #-0x10]!
 ;   mov x29, sp
-;   str x28, [sp, #-0x10]!
-;   stp x26, x27, [sp, #-0x10]!
-;   stp x24, x25, [sp, #-0x10]!
-; block1: ; offset 0x14
+;   sub sp, sp, #0x30
+;   stur x28, [sp, #0x20]
+;   stp x26, x27, [sp, #0x10]
+;   stp x24, x25, [sp]
+; block1: ; offset 0x18
 ;   mov x25, x0
 ;   mov x26, x1
 ;   mov x28, x2
 ;   ldaxr w27, [x25] ; trap: heap_oob
 ;   cmp w27, w26
-;   b.ne #0x34
+;   b.ne #0x38
 ;   stlxr w24, w28, [x25] ; trap: heap_oob
-;   cbnz x24, #0x20
+;   cbnz x24, #0x24
 ;   cmp w27, w26
 ;   cset x0, eq
-;   ldp x24, x25, [sp], #0x10
-;   ldp x26, x27, [sp], #0x10
-;   ldr x28, [sp], #0x10
+;   ldp x24, x25, [sp]
+;   ldp x26, x27, [sp, #0x10]
+;   ldur x28, [sp, #0x20]
+;   add sp, sp, #0x30
 ;   ldp x29, x30, [sp], #0x10
 ;   ret
+
