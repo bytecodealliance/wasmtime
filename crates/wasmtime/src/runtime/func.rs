@@ -1807,6 +1807,16 @@ impl EntryStoreContext {
         }
     }
 
+    /// A copy of this saved state, for record/replay checkpoints, which must
+    /// also never be dropped, as it would then be swapped into the store.
+    #[cfg(feature = "rr")]
+    pub(crate) fn rr_clone(&self) -> mem::ManuallyDrop<Self> {
+        mem::ManuallyDrop::new(Self {
+            stack_chain: self.stack_chain,
+            ..*self
+        })
+    }
+
     /// Exchanges this state with the corresponding state in the store's
     /// `VMStoreContext`.
     ///

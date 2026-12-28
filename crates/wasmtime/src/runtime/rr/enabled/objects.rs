@@ -57,6 +57,28 @@ define_ids! {
     RecordedCall;
 }
 
+macro_rules! define_positions {
+    ($($(#[$attr:meta])* $name:ident;)*) => {
+        $(
+            $(#[$attr])*
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            pub(super) struct $name(u32);
+            wasmtime_environ::entity_impl!($name);
+        )*
+    };
+}
+
+define_positions! {
+    /// The position of a memory in the order in which memories were created
+    /// (see `Entities::order`): a dense index, which is the same in every
+    /// replay of a trace.
+    MemoryPosition;
+    /// Like [`MemoryPosition`], for tables.
+    TablePosition;
+    /// Like [`MemoryPosition`], for globals.
+    GlobalPosition;
+}
+
 codec::byte_enum! {
     /// The kind of an object ID.
     pub(super) enum IdKind("kind of object ID") {
@@ -279,6 +301,11 @@ impl<I: Copy + Eq + Hash, T: Copy, K: Eq + Hash> Entities<I, T, K> {
     /// The ID of the `i`th object to have been created.
     pub fn id_at(&self, i: usize) -> EntityId<I> {
         self.order[i]
+    }
+
+    /// The registered objects, in the order in which they were created.
+    pub fn values(&self) -> impl Iterator<Item = T> + '_ {
+        self.order.iter().map(|id| self[*id])
     }
 
     pub fn find(&self, key: &K) -> Option<EntityId<I>> {

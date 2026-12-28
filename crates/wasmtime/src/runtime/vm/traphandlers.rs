@@ -667,31 +667,37 @@ where
 /// poisoned, if compiled code failed an internal assertion.
 #[cfg(feature = "rr")]
 pub(crate) fn pending_unwind_failure() -> Option<Result<crate::runtime::rr::Failure>> {
+    tls::with(|state| {
+        // The unwind is taken out of the cell only to inspect it, and put
+        // straight back so that the unwind then proceeds as usual.
+        let state = state?;
+        let unwind = state.unwind.take()?;
+        let failure = unwind_failure(&unwind);
+        state.unwind.set(Some(unwind));
+        failure
+    })
+}
+
+/// The failure that a trace records for `unwind`; see
+/// [`pending_unwind_failure`].
+#[cfg(feature = "rr")]
+fn unwind_failure(unwind: &UnwindReason) -> Option<Result<crate::runtime::rr::Failure>> {
     use crate::runtime::rr::Failure;
     use wasmtime_environ::CompiledTrap;
 
-    tls::with(|state| {
-        let state = state?;
-        // The unwind is taken out of the cell only to inspect it, and put
-        // straight back so that the unwind then proceeds as usual.
-        let unwind = state.unwind.take();
-        let failure = match &unwind {
-            None => None,
-            Some(UnwindReason::Trap(Ok(trap))) => Some(match &trap.reason {
-                TrapReason::User(error) => Failure::new(error),
-                TrapReason::Jit {
-                    trap: CompiledTrap::Normal(trap),
-                    ..
-                } => Ok(Failure::Trap(*trap)),
-                TrapReason::Jit { trap, .. } => Err(format_err!("{trap:?} in compiled code")),
-            }),
-            Some(UnwindReason::Trap(Err(oom))) => Some(Failure::error(oom)),
-            #[cfg(all(feature = "std", panic = "unwind"))]
-            Some(UnwindReason::Panic(_)) => None,
-        };
-        state.unwind.set(unwind);
-        failure
-    })
+    match unwind {
+        UnwindReason::Trap(Ok(trap)) => Some(match &trap.reason {
+            TrapReason::User(error) => Failure::new(error),
+            TrapReason::Jit {
+                trap: CompiledTrap::Normal(trap),
+                ..
+            } => Ok(Failure::Trap(*trap)),
+            TrapReason::Jit { trap, .. } => Err(format_err!("{trap:?} in compiled code")),
+        }),
+        UnwindReason::Trap(Err(oom)) => Some(Failure::error(oom)),
+        #[cfg(all(feature = "std", panic = "unwind"))]
+        UnwindReason::Panic(_) => None,
+    }
 }
 
 /// The unwind that the running activation is about to perform, taken out of
@@ -713,6 +719,17 @@ impl PendingUnwind {
     /// raises.
     pub(crate) fn restore(self) {
         record_host_unwind(self.0);
+    }
+
+    /// An unwind that raises `error`, as a host call's failure does.
+    pub(crate) fn from_error(error: Error) -> Self {
+        Self(UnwindReason::from(error))
+    }
+
+    /// The failure that a trace records for this unwind; see
+    /// [`pending_unwind_failure`].
+    pub(crate) fn failure(&self) -> Option<Result<crate::runtime::rr::Failure>> {
+        unwind_failure(&self.0)
     }
 
     /// The error that this unwind raises, unless it is a trap in compiled
@@ -1048,7 +1065,8 @@ impl CallThreadState {
         // registered: constructing some events (e.g. `DebugEvent::Exception`)
         // requires allocation (rooting the exception), and we don't want to
         // introduce that cost or failure mode (OOM) in the common case where
-        // no debugger is attached.
+        // no debugger is attached. (A replaying store, also, must not have
+        // roots into its GC heap, which restoring a checkpoint replaces.)
         #[cfg(feature = "debug")]
         if store.has_debug_handler()
             && let Some(UnwindReason::Trap(Ok(trap))) = &unwind

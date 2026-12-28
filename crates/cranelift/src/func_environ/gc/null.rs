@@ -153,6 +153,12 @@ impl NullCompiler {
                 i64::from(VMSharedTypeIndex::reserved_value().as_bits()),
             ),
         };
+        func_env.watch_gc_heap_write(
+            builder,
+            ptr_to_object,
+            0,
+            wasmtime_environ::VM_GC_HEADER_SIZE,
+        );
         let kind_flags = func_env.gc_memflags(&mut builder.func, GcAccess::HeaderKind);
         builder.ins().store(
             kind_flags,
@@ -225,6 +231,7 @@ impl GcCompiler for NullCompiler {
         let len_addr = builder
             .ins()
             .iadd_imm_s(ptr_to_object, i64::from(len_offset));
+        func_env.watch_gc_heap_write(builder, len_addr, 0, 4);
         let flags = func_env.gc_memflags(&mut builder.func, GcAccess::ArrayLength);
         builder.ins().store(flags, len, len_addr, 0);
 

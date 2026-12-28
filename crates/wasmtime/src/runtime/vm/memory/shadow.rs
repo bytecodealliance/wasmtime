@@ -17,7 +17,8 @@ use wasmtime_environ::MemoryTunables;
 pub const WATCH_DEBUG: u8 = 1 << 0;
 
 /// A shadow bit set for each byte of a page that record/replay has not seen
-/// written since its last checkpoint.
+/// written since its last checkpoint, in a linear memory or, during replay, in
+/// the GC heap.
 ///
 /// This marks *clean* pages, rather than dirty ones, so that the common case
 /// costs nothing extra: compiled code calls the watchpoint builtin only when a
@@ -28,6 +29,10 @@ pub const WATCH_DEBUG: u8 = 1 << 0;
 /// clean again, then see a zero shadow (unless a debugger also watches the
 /// bytes) and stay in compiled code. Bulk writes such as `memory.fill` always
 /// call their builtin, and so `rr_replay_memory_write`, which checks this bit.
+///
+/// Compiled code checks the GC heap's shadow in the same way before its writes
+/// to the heap, calling `rr_replay_gc_heap_write`, and the host before its own
+/// (see `GcHeap::rr_parts`).
 pub const WATCH_CLEAN: u8 = 1 << 1;
 
 /// The shadow of a linear memory: one byte per byte of the memory.

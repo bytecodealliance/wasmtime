@@ -102,6 +102,12 @@ impl StoreOpaque {
 
     #[inline]
     #[cfg(feature = "debug")]
+    pub(crate) fn rr_hides_instance(&self, _instance: crate::Instance) -> bool {
+        false
+    }
+
+    #[inline]
+    #[cfg(feature = "debug")]
     pub(crate) fn rr_stop_at_watchpoint(&mut self, _hit: crate::WatchpointHit) -> bool {
         false
     }

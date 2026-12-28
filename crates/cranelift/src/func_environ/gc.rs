@@ -23,6 +23,7 @@ use wasmtime_environ::{
     ModuleInternedTypeIndex, PtrSize, TagIndex, TypeIndex, VMGcKind, WasmHeapTopType, WasmHeapType,
     WasmRefType, WasmResult, WasmStorageType, WasmValType, wasm_unsupported,
 };
+use wasmtime_environ::{MemoryTunables, RrConfig};
 
 /// A trait for different collectors to emit any GC barriers they might require.
 pub trait GcCompiler {
@@ -554,6 +555,11 @@ pub fn write_field_at_addr(
     let flags = func_env
         .gc_memflags(&mut builder.func, access)
         .with_endianness(ir::Endianness::Little);
+
+    // Every kind of field is written below, perhaps through a barrier, which
+    // does not move the object.
+    let size = wasmtime_environ::byte_size_of_wasm_ty_in_gc_heap(&field_ty);
+    func_env.watch_gc_heap_write(builder, field_addr, 0, size);
 
     match field_ty {
         WasmStorageType::I8 => {
@@ -1752,6 +1758,11 @@ impl FuncEnvironment<'_> {
         &mut self,
         builder: &mut FunctionBuilder,
     ) -> WasmResult<ir::Value> {
+        Ok(self.gc_heap_base(builder))
+    }
+
+    /// Get the GC heap's base, as `get_gc_heap_base` does.
+    fn gc_heap_base(&mut self, builder: &mut FunctionBuilder) -> ir::Value {
         // This function accesses the GC heap, so make sure it is allocated at
         // this module's instantiation.
         self.needs_gc_heap = true;
@@ -1773,11 +1784,136 @@ impl FuncEnvironment<'_> {
         }
 
         let store_context_ptr = self.get_vmstore_context_ptr(builder);
-        Ok(self.alias_regions.vmstore_context_gc_heap_base(
+        self.alias_regions.vmstore_context_gc_heap_base(
             &mut builder.cursor(),
             flags,
             store_context_ptr,
-        ))
+        )
+    }
+
+    /// Whether compiled code reports its writes to the GC heap: during replay,
+    /// for record/replay checkpoints' tracking of the heap's contents, which
+    /// uses the heap's shadow (see `ShadowMemory` and `WATCH_CLEAN`).
+    fn tracks_gc_heap_writes(&self) -> bool {
+        self.tunables.rr == Some(RrConfig::Replaying)
+            && MemoryTunables::new(self.tunables, MemoryKind::GcHeap).watchpoints()
+    }
+
+    /// The index in the GC heap of `addr`, a native address in it, as an
+    /// `i64`, and the native address of its shadow.
+    fn gc_heap_shadow_addr(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        addr: ir::Value,
+    ) -> (ir::Value, ir::Value) {
+        let base = self.gc_heap_base(builder);
+        let index = builder.ins().isub(addr, base);
+        let store_context = self.get_vmstore_context_ptr(builder);
+        let definition = self
+            .alias_regions
+            .vm_store_context()
+            .gc_heap_shadow()
+            .load(&mut builder.cursor(), store_context);
+        let shadow_base = self
+            .alias_regions
+            .vm_memory_definition()
+            .base()
+            .load(&mut builder.cursor(), definition);
+        let shadow_addr = builder.ins().iadd(shadow_base, index);
+        let index = match self.pointer_type() {
+            ir::types::I64 => index,
+            _ => builder.ins().uextend(ir::types::I64, index),
+        };
+        (index, shadow_addr)
+    }
+
+    /// Calls the `rr_replay_gc_heap_write` builtin to report a write of `len`
+    /// (an `i64`) bytes at `index` (an `i64`) in the GC heap.
+    fn call_rr_replay_gc_heap_write(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        index: ir::Value,
+        len: ir::Value,
+    ) {
+        let vmctx = self.vmctx_val(&mut builder.cursor());
+        let write = self.builtin_functions.rr_replay_gc_heap_write(builder.func);
+        self.call_builtin(builder, write, &[vmctx, index, len]);
+    }
+
+    /// Before a write of `size` bytes at `addr` plus `offset`, a native
+    /// address in the GC heap, reports the write to record/replay checkpoints' tracking of the
+    /// heap's contents, if it tracks them (see `tracks_gc_heap_writes`), and
+    /// any of the bytes are in a page that has not been written since the last
+    /// checkpoint. As for a linear memory's watchpoints (see `watch_store`),
+    /// this checks the bytes' shadow, and calls a builtin only if any is set.
+    ///
+    /// The builtin neither collects garbage nor moves the heap, so `addr` is
+    /// still valid for the write afterwards.
+    pub(crate) fn watch_gc_heap_write(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        addr: ir::Value,
+        offset: u32,
+        size: u32,
+    ) {
+        if !self.tracks_gc_heap_writes() {
+            return;
+        }
+        let addr = match offset {
+            0 => addr,
+            _ => builder.ins().iadd_imm_s(addr, i64::from(offset)),
+        };
+        let (index, shadow_addr) = self.gc_heap_shadow_addr(builder, addr);
+        let region = self.alias_regions.shadow_memory_region(builder.func);
+        let flags = ir::MemFlagsData::trusted()
+            .with_aligned(false)
+            .with_alias_region(Some(region));
+        let watched = match size {
+            1 => builder.ins().load(ir::types::I8, flags, shadow_addr, 0),
+            2 => builder.ins().load(ir::types::I16, flags, shadow_addr, 0),
+            4 => builder.ins().load(ir::types::I32, flags, shadow_addr, 0),
+            8 => builder.ins().load(ir::types::I64, flags, shadow_addr, 0),
+            16 => {
+                let low = builder.ins().load(ir::types::I64, flags, shadow_addr, 0);
+                let high = builder.ins().load(ir::types::I64, flags, shadow_addr, 8);
+                builder.ins().bor(low, high)
+            }
+            _ => {
+                let len = builder.ins().iconst(ir::types::I64, i64::from(size));
+                return self.call_rr_replay_gc_heap_write(builder, index, len);
+            }
+        };
+        let hit = builder.create_block();
+        let done = builder.create_block();
+        builder.ins().brif(watched, hit, &[], done, &[]);
+        builder.switch_to_block(hit);
+        builder.seal_block(hit);
+        builder.set_cold_block(hit);
+        let len = builder.ins().iconst(ir::types::I64, i64::from(size));
+        self.call_rr_replay_gc_heap_write(builder, index, len);
+        builder.ins().jump(done, &[]);
+        builder.switch_to_block(done);
+        builder.seal_block(done);
+    }
+
+    /// Like `watch_gc_heap_write`, for a bulk write of `len` bytes (a
+    /// pointer-sized value) at `addr`, for which the builtin, which checks the
+    /// shadow itself, is always called.
+    pub(crate) fn watch_gc_heap_range(
+        &mut self,
+        builder: &mut FunctionBuilder,
+        addr: ir::Value,
+        len: ir::Value,
+    ) {
+        if !self.tracks_gc_heap_writes() {
+            return;
+        }
+        let (index, _) = self.gc_heap_shadow_addr(builder, addr);
+        let len = match self.pointer_type() {
+            ir::types::I64 => len,
+            _ => builder.ins().uextend(ir::types::I64, len),
+        };
+        self.call_rr_replay_gc_heap_write(builder, index, len);
     }
 
     /// Get the GC heap's bound.

@@ -28,7 +28,7 @@ use crate::runtime::vm::{
 };
 use core::mem::MaybeUninit;
 use wasmtime_environ::{FuncKey, RrYield};
-use wasmtime_fiber::{RawFiber, RawFiberEntry, RawFiberState};
+use wasmtime_fiber::{RawFiber, RawFiberEntry, RawFiberSnapshot, RawFiberState};
 
 /// The generated code that activations run.
 pub(super) struct Trampolines {
@@ -109,9 +109,11 @@ pub(super) fn request_stop(store: &mut StoreOpaque) -> bool {
 
 /// The argument and result storage of a host call, on the stack of an
 /// activation that is parked at it.
+#[derive(Clone, Copy)]
 struct HostValues(SendSyncPtr<[MaybeUninit<ValRaw>]>);
 
 /// The host call that an activation is parked at.
+#[derive(Clone, Copy)]
 struct Parked {
     func: FuncId,
     values: HostValues,
@@ -119,12 +121,16 @@ struct Parked {
     call: Option<RecordedCall>,
 }
 
+/// Identifies an activation across checkpoints.
+pub(super) type Serial = u64;
+
 /// A guest activation and everything its suspended fiber refers to, which has a
 /// stable address until [`Activation::dispose`].
 ///
 /// This owns all access to the values that the activation's generated code
 /// passes through the array calling convention's storage.
 pub(super) struct Activation {
+    pub serial: Serial,
     fiber: RawFiber,
     /// An owned allocation (from `Box::into_raw`). The fiber's generated code
     /// writes to it while running, so it is only accessed through raw
@@ -168,6 +174,7 @@ impl Activation {
     pub fn new(
         store: &mut StoreOpaque,
         trampolines: &Trampolines,
+        serial: Serial,
         func: FuncId,
         call: RecordedCall,
         args: &[Val],
@@ -232,6 +239,7 @@ impl Activation {
         };
         let context = SendEntryStoreContext(core::mem::ManuallyDrop::new(context));
         Ok(Activation {
+            serial,
             fiber,
             control,
             context,
@@ -341,6 +349,48 @@ impl Activation {
         // SAFETY: the entry function returned, so its array-to-Wasm trampoline
         // wrote its results, which are this store's values, to the storage.
         unsafe { store.rr_values_from_raw(self.func, self.values.as_ptr(), true) }
+    }
+
+    /// Captures the state of this suspended activation.
+    pub fn snapshot(&self) -> Result<ActivationImage> {
+        let mut values = TryVec::with_capacity(self.values.len())?;
+        for value in &self.values {
+            values.push(*value)?;
+        }
+        Ok(ActivationImage {
+            serial: self.serial,
+            fiber: self.fiber.snapshot()?,
+            // SAFETY: the activation is not running, and the control block is
+            // plain data.
+            control: unsafe { core::ptr::read(self.control.as_ptr()) },
+            context: SendEntryStoreContext(self.context.0.rr_clone()),
+            mpk: self.mpk,
+            parked: self.parked,
+            returned: self.returned,
+            raising: self.raising.as_ref().map(RaisingImage::new).transpose()?,
+            values,
+        })
+    }
+
+    /// Restores this activation's state, whether or not it has finished since.
+    ///
+    /// # Safety
+    ///
+    /// Everything that the stack refers to must still be at the same address.
+    pub unsafe fn restore(&mut self, image: &ActivationImage) -> Result<()> {
+        // SAFETY: inherited from this function's contract. The control block
+        // and value storage have not moved.
+        unsafe {
+            self.fiber.restore(&image.fiber)?;
+            core::ptr::copy_nonoverlapping(&image.control, self.control.as_ptr(), 1);
+        }
+        self.context = SendEntryStoreContext(image.context.0.rr_clone());
+        self.mpk = image.mpk;
+        self.parked = image.parked;
+        self.returned = image.returned;
+        self.raising = image.raising.as_ref().map(RaisingImage::unwind);
+        self.values.copy_from_slice(&image.values);
+        Ok(())
     }
 
     /// The state with which this suspended activation exited Wasm.
@@ -538,6 +588,41 @@ fn assert_store_does_not_refer_to(store: &StoreOpaque, fiber: &RawFiber) {
             registers.iter().all(|r| !range.contains(r)),
             "the store refers to a suspended replay activation"
         );
+    }
+}
+
+/// The state of a suspended activation at a checkpoint.
+pub(super) struct ActivationImage {
+    pub serial: Serial,
+    fiber: RawFiberSnapshot,
+    control: VMReplayControl,
+    context: SendEntryStoreContext,
+    mpk: Option<ProtectionMask>,
+    parked: Option<Parked>,
+    returned: bool,
+    raising: Option<RaisingImage>,
+    values: TryVec<ValRaw>,
+}
+
+/// The error that a stopped activation is about to raise, as an image keeps it:
+/// as a trace does, which is all that replay compares. An exception itself is
+/// pending in the store, which the checkpoint keeps.
+struct RaisingImage(Failure);
+
+impl RaisingImage {
+    fn new(unwind: &PendingUnwind) -> Result<Self> {
+        match unwind.failure() {
+            Some(failure) => Ok(Self(failure?)),
+            None => crate::bail_bug!("replay activation stopped while unwinding a panic"),
+        }
+    }
+
+    fn unwind(&self) -> PendingUnwind {
+        PendingUnwind::from_error(match &self.0 {
+            Failure::Trap(trap) => Error::from(*trap),
+            Failure::Exception => Error::from(crate::ThrownException),
+            Failure::Error(message) => format_err!("{message}"),
+        })
     }
 }
 

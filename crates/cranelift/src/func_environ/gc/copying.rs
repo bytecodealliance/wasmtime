@@ -168,6 +168,11 @@ impl CopyingCompiler {
             let heap_offset = uextend_i32_to_pointer_type(builder, pointer_type, gc_ref);
             let obj_ptr = builder.ins().iadd(base, heap_offset);
 
+            // The header and object size are written below.
+            let header_size = wasmtime_environ::VM_GC_HEADER_SIZE;
+            func_env.watch_gc_heap_write(builder, obj_ptr, 0, header_size);
+            func_env.watch_gc_heap_write(builder, obj_ptr, header_size, 4);
+
             // Write `VMGcHeader::kind` with inline trace info bits included.
             let kind_flags = func_env.gc_memflags(&mut builder.func, GcAccess::HeaderKind);
             let kind_val = builder
@@ -252,6 +257,7 @@ impl GcCompiler for CopyingCompiler {
             reserved_bits,
         )?;
         let len_addr = builder.ins().iadd_imm_s(object_addr, i64::from(len_offset));
+        func_env.watch_gc_heap_write(builder, len_addr, 0, 4);
         let flags = func_env.gc_memflags(&mut builder.func, GcAccess::ArrayLength);
         builder.ins().store(flags, len, len_addr, 0);
 

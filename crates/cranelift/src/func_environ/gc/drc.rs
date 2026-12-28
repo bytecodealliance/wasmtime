@@ -61,6 +61,7 @@ impl DrcCompiler {
                 access_size: u8::try_from(ir::types::I64.bytes()).unwrap(),
             },
         );
+        func_env.watch_gc_heap_write(builder, pointer, 0, 8);
         let flags = func_env.gc_memflags(&mut builder.func, GcAccess::DrcRefCount);
         builder.ins().store(flags, new_ref_count, pointer, 0);
     }
@@ -236,6 +237,7 @@ impl DrcCompiler {
                 access_size: u8::try_from(ir::types::I32.bytes()).unwrap(),
             },
         );
+        func_env.watch_gc_heap_write(builder, ptr, 0, 4);
         let flags = func_env.gc_memflags(
             &mut builder.func,
             GcAccess::DrcNextOverApproximatedStackRoot,
@@ -276,6 +278,7 @@ impl DrcCompiler {
                 access_size: u8::try_from(ir::types::I32.bytes()).unwrap(),
             },
         );
+        func_env.watch_gc_heap_write(builder, ptr, 0, 4);
         let flags = func_env.gc_memflags(&mut builder.func, GcAccess::HeaderKind);
         builder.ins().store(flags, new_reserved, ptr, 0);
     }
@@ -329,6 +332,7 @@ impl GcCompiler for DrcCompiler {
             uextend_i32_to_pointer_type(builder, func_env.pointer_type(), array_ref);
         let object_addr = builder.ins().iadd(base, extended_array_ref);
         let len_addr = builder.ins().iadd_imm_s(object_addr, i64::from(len_offset));
+        func_env.watch_gc_heap_write(builder, len_addr, 0, 4);
         let flags = func_env.gc_memflags(&mut builder.func, GcAccess::ArrayLength);
         builder.ins().store(flags, len, len_addr, 0);
         Ok(array_ref)

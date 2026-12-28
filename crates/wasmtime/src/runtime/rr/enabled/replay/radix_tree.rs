@@ -31,8 +31,6 @@
 //!   all trees derived from a common ancestor. This is what makes
 //!   [`RadixTree::differences`] cheap.
 
-#![allow(dead_code, reason = "replay's checkpoints do not use all of these yet")]
-
 use crate::prelude::*;
 use alloc::sync::Arc;
 use core::marker::PhantomData;

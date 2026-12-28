@@ -18,8 +18,9 @@ mod radix_tree;
 mod stop;
 mod track;
 
-use activation::{Activation, Trampolines, Yield};
+use activation::{Activation, Serial, Trampolines, Yield};
 pub use checkpoint::Checkpoint;
+pub(crate) use image::{History, Image};
 use objects::{GlobalId, MemoryId, RecordedModule};
 #[cfg(feature = "debug")]
 use stop::RaiseEvent;
@@ -51,7 +52,13 @@ pub struct Replay {
     /// What guest code did when it last ran, until the trace's next record is
     /// checked against it.
     observed: Option<Observed>,
+    /// The instances, including those that have not been created at the
+    /// current point of a replay that was rewound.
     instances: TryVec<Instance>,
+    /// How many objects have been created at the current point.
+    defined: Defined,
+    next_serial: Serial,
+    checkpoints: checkpoint::Checkpoints,
     /// The startup function of a newly created instance, which must run before
     /// anything else.
     pending_startup: Option<FuncId>,
@@ -111,13 +118,24 @@ pub enum ReplayStop {
     /// [`record_output`](crate::rr::record_output)): these `bytes`, on this
     /// `channel`. The output cannot affect the replay; it is up to the
     /// embedder what to do with it, such as printing a program's standard
-    /// output again.
+    /// output again. Replay reaches it again if it is rewound to before it
+    /// (see [`Replay::restore`]).
     Output {
         /// The channel that the output was recorded on.
         channel: u32,
         /// The bytes of the output.
         bytes: Vec<u8>,
     },
+}
+
+/// How many of the objects in the store have been created at a point in the
+/// replay. A replay that is rewound keeps the rest.
+#[derive(Clone, Copy, Default)]
+struct Defined {
+    memories: usize,
+    tables: usize,
+    globals: usize,
+    instances: usize,
 }
 
 enum Observed {
@@ -172,6 +190,7 @@ impl Replay {
                 stop: None,
                 interrupt: None,
                 histories: Histories::default(),
+                created_instances: 0,
             }),
             failure: None,
         })?);
@@ -190,6 +209,9 @@ impl Replay {
             paused: None,
             observed: None,
             instances: TryVec::new(),
+            defined: Defined::default(),
+            next_serial: 0,
+            checkpoints: Default::default(),
             pending_startup: None,
             stop: None,
             yield_now: false,
@@ -334,7 +356,7 @@ impl Replay {
     /// The instances that have been created so far, in order. Components replay
     /// as the core instances that they instantiate.
     pub fn instances(&self) -> &[Instance] {
-        &self.instances
+        &self.instances[..self.defined.instances]
     }
 
     /// The store being replayed into, for inspection.
@@ -436,6 +458,13 @@ impl Replay {
             self.failed = false;
             return Ok(());
         }
+        self.step_record()?;
+        self.failed = false;
+        Ok(())
+    }
+
+    /// Replays the record at the current offset.
+    fn step_record(&mut self) -> Result<()> {
         // Guest code that this record resumes reads its own records, such as
         // those of its growth, after this one.
         let trace = self.replaying().trace.clone();
@@ -446,7 +475,6 @@ impl Replay {
         if tag == Tag::End {
             reader.end()?;
         }
-        self.failed = false;
         Ok(())
     }
 
@@ -474,18 +502,9 @@ impl Replay {
             Tag::EnterHost => self.enter_host(body),
             Tag::LeaveHost => self.leave_host(body),
             Tag::LeaveWasm => self.leave_wasm(body),
-            Tag::Host => self.init().host(body),
             Tag::Module => self.module(body),
-            Tag::Global => self.init().global(body),
-            Tag::Memory => self.init().memory(body),
-            Tag::Table => self.init().table(body),
-            Tag::Instance => {
-                // Allocating the instance may collect garbage.
-                self.publish_parked(None)?;
-                let (instance, startup) = self.init().instance(body)?;
-                self.instances.push(instance)?;
-                self.pending_startup = startup;
-                Ok(())
+            Tag::Host | Tag::Global | Tag::Memory | Tag::Table | Tag::Instance => {
+                self.create(tag, body)
             }
             Tag::MemoryWrite => self.memory_write(body),
             Tag::MemoryResize => self.memory_resize(body),
@@ -504,6 +523,61 @@ impl Replay {
                 Ok(())
             }
         }
+    }
+
+    /// Replays a record that creates an object.
+    fn create(&mut self, tag: Tag, body: &mut Reader<'_>) -> Result<()> {
+        // If replay was rewound to before the object's creation, the object
+        // already exists.
+        if self.recreate(tag, body)? {
+            return Ok(());
+        }
+        // Otherwise, this is the first time that replay reaches this point,
+        // so every object created before it exists, and none after.
+        let objects = self.store.as_context().0.rr_objects();
+        ensure!(
+            self.defined.memories == objects.memories.len()
+                && self.defined.tables == objects.tables.len()
+                && self.defined.globals == objects.globals.len()
+                && self.defined.instances == self.instances.len(),
+            "invalid object ID in trace"
+        );
+        let mut startup = None;
+        match tag {
+            Tag::Host => self.init().host(body)?,
+            Tag::Global => self.init().global(body)?,
+            Tag::Memory => self.init().memory(body)?,
+            Tag::Table => self.init().table(body)?,
+            Tag::Instance => {
+                // Allocating the instance may collect garbage.
+                self.publish_parked(None)?;
+                let (instance, needs_startup) = self.init().instance(body)?;
+                self.instances.push(instance)?;
+                startup = needs_startup;
+            }
+            _ => unreachable!(),
+        }
+        self.pending_startup = startup;
+        self.note_defined();
+        self.save_initial_states(startup)
+    }
+
+    /// Notes the objects that were just created.
+    fn note_defined(&mut self) {
+        let objects = self.store.as_context().0.rr_objects();
+        self.defined = Defined {
+            memories: objects.memories.len(),
+            tables: objects.tables.len(),
+            globals: objects.globals.len(),
+            instances: self.instances.len(),
+        };
+        self.publish_defined();
+    }
+
+    /// Publishes to the store how many instances have been created at this
+    /// point, for debugging to hide the rest.
+    fn publish_defined(&mut self) {
+        self.replaying().created_instances = self.defined.instances;
     }
 
     /// Replays a module's first instantiation, which the instance's record
@@ -572,7 +646,9 @@ impl Replay {
         let args = body.values(&info.params, objects)?;
         body.end()?;
         self.activations.reserve(1)?;
-        let activation = Activation::new(store, &self.trampolines, func, call, &args)?;
+        let serial = self.next_serial;
+        self.next_serial += 1;
+        let activation = Activation::new(store, &self.trampolines, serial, func, call, &args)?;
         self.activations.push(activation)?;
         self.drop_pending_exception();
         self.resume(self.activations.len() - 1, None)
@@ -671,8 +747,7 @@ impl Replay {
         );
         // Keep these in the order in which they started.
         let activation = self.activations.drain(index..=index).next().unwrap();
-        activation.dispose(self.store.as_context_mut().0);
-        Ok(())
+        self.retire(activation)
     }
 
     /// The memory that a trace refers to.
@@ -845,6 +920,9 @@ impl AsContext for Replay {
 impl Drop for Replay {
     fn drop(&mut self) {
         while let Some(activation) = self.activations.pop() {
+            activation.dispose(self.store.as_context_mut().0);
+        }
+        for activation in self.checkpoints.take_retired() {
             activation.dispose(self.store.as_context_mut().0);
         }
     }
