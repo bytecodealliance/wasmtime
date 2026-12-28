@@ -823,6 +823,94 @@ impl<I: VCodeInst> VCode<I> {
             ra_edits_per_block.push((end_edit_idx - start_edit_idx) as u32);
         }
 
+        // A split loop backedge can become a conditional branch if its
+        // other successor falls through. Defer a competing side exit to
+        // the end of the hot section when only empty jumps separate the
+        // latch exit from their common join. Do this after allocation so
+        // block order cannot change live ranges or register assignments.
+        let hot = final_order.len() - cold_blocks.len();
+        let empty_jump = |b: BlockIndex| {
+            self.block_ranges.get(b.index()).len() == 1
+                && ra_edits_per_block[b.index()] == 0
+                && self.block_succs(b).len() == 1
+        };
+        'latches: for i in 1..hot.saturating_sub(2) {
+            let latch = final_order[i - 1];
+            let edge = final_order[i];
+            if self.block_order.lowered_order()[edge.index()]
+                .orig_block()
+                .is_some()
+                || !empty_jump(edge)
+                || self.block_succs(edge)[0].index() >= latch.index()
+            {
+                continue;
+            }
+            let [a, b] = self.block_succs(latch) else {
+                continue;
+            };
+            let exit = if *a == edge {
+                *b
+            } else if *b == edge {
+                *a
+            } else {
+                continue;
+            };
+            let side = final_order[i + 1];
+            let [join] = self.block_succs(side) else {
+                continue;
+            };
+            if self.block_ranges.get(side.index()).len() != 2
+                || self.block_preds(side).len() != 1
+                || self.block_order.is_indirect_branch_target(side)
+                || !empty_jump(exit)
+                || self.block_succs(exit) != [*join]
+            {
+                continue;
+            }
+            let mut tail = final_order[i + 2..hot].iter().copied();
+            let mut found = false;
+            for next in &mut tail {
+                if next == *join {
+                    if found {
+                        // If several consecutive guards bypass the body and
+                        // converge just before the latch, put the continuation
+                        // next to the first guard. Keep all exits intact.
+                        let header = self.block_succs(edge)[0];
+                        let h = header.index();
+                        if final_order.get(h) != Some(&header) {
+                            break;
+                        }
+                        if h + 8 >= i {
+                            break;
+                        }
+                        let step = final_order[i - 2];
+                        if !self.block_succs(step).contains(&latch)
+                            || !(0..3).all(|n| {
+                                let g = h + 2 * n;
+                                let guard = final_order[g];
+                                let skip = final_order[g + 1];
+                                self.block_succs(guard).len() == 2
+                                    && self.block_succs(guard).contains(&skip)
+                                    && self.block_succs(guard).contains(&final_order[g + 2])
+                                    && empty_jump(skip)
+                                    && self.block_succs(skip) == [step]
+                            })
+                        {
+                            break;
+                        }
+                        final_order[i + 1..hot].rotate_left(1);
+                        final_order[h + 2..hot].rotate_left(i - 2 - (h + 2));
+                        break 'latches;
+                    }
+                    break;
+                }
+                if !empty_jump(next) || self.block_succs(next) != [*join] {
+                    break;
+                }
+                found |= next == exit;
+            }
+        }
+
         let is_forward_edge_cfi_enabled = self.abi.is_forward_edge_cfi_enabled();
         let mut bb_padding = match flags.bb_padding_log2_minus_one() {
             0 => Vec::new(),

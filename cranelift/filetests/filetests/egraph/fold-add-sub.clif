@@ -58,3 +58,45 @@ block0(v0: i64, v1: i64):
 
 
 
+;; Compute the previous byte from the end pointer, even when
+;; the intermediate offset calculation wraps.
+function %cancel_base(i32, i32) -> i32 {
+block0(v0: i32, v1: i32):
+    v2 = iconst.i32 258
+    v3 = iadd v1, v2
+    v4 = isub v0, v3
+    v5 = iconst.i32 257
+    v6 = iadd v1, v5
+    v7 = iadd v4, v6
+    return v7
+}
+
+; function %cancel_base(i32, i32) -> i32 fast {
+; block0(v0: i32, v1: i32):
+;     v8 = iconst.i32 -1
+;     v9 = iadd v0, v8  ; v8 = -1
+;     return v9
+; }
+
+function %different_bases(i64, i64, i64) -> i64 {
+block0(v0: i64, v1: i64, v2: i64):
+    v3 = iconst.i64 258
+    v4 = iadd v1, v3
+    v5 = isub v0, v4
+    v6 = iconst.i64 257
+    v7 = iadd v2, v6
+    v8 = iadd v5, v7
+    return v8
+}
+
+; function %different_bases(i64, i64, i64) -> i64 fast {
+; block0(v0: i64, v1: i64, v2: i64):
+;     v3 = iconst.i64 258
+;     v4 = iadd v1, v3  ; v3 = 258
+;     v5 = isub v0, v4
+;     v6 = iconst.i64 257
+;     v7 = iadd v2, v6  ; v6 = 257
+;     v8 = iadd v5, v7
+;     return v8
+; }
+
