@@ -103,6 +103,15 @@ impl StackSlotKey {
 }
 
 impl StackSlotData {
+    /// Number of low address bits to clear for a slot in an ABI-aligned frame.
+    pub(crate) fn align_down_shift(&self, frame_align: u32) -> u8 {
+        if u32::from(self.align_shift) > frame_align.trailing_zeros() {
+            self.align_shift
+        } else {
+            0
+        }
+    }
+
     /// Create a stack slot with the specified byte size and alignment.
     pub fn new(kind: StackSlotKind, size: StackSize, align_shift: u8) -> Self {
         Self {

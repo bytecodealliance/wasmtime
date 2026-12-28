@@ -739,6 +739,7 @@ impl<I: VCodeInst> VCode<I> {
     /// is consumed by the emission process.
     pub fn emit(
         mut self,
+        slots: &ir::StackSlots,
         regalloc: &regalloc2::Output,
         want_disasm: bool,
         flags: &settings::Flags,
@@ -1220,7 +1221,7 @@ impl<I: VCodeInst> VCode<I> {
             self.compute_value_labels_ranges(regalloc, &inst_offsets[..], func_body_len);
 
         // Store metadata about frame layout in the MachBuffer.
-        buffer.set_frame_layout(self.abi.frame_slot_metadata());
+        buffer.set_frame_layout(self.abi.frame_slot_metadata(slots));
 
         let (offsets, refs) = buffer.finish(ctrl_plane);
         let constants = rodata

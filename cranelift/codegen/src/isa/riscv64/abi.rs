@@ -66,6 +66,8 @@ impl RiscvFlags {
 }
 
 impl ABIMachineSpec for Riscv64MachineDeps {
+    const CAN_REALIGN_STACK_SLOTS: bool = true;
+
     type I = Inst;
     type F = RiscvFlags;
 
