@@ -103,27 +103,33 @@ fn aot_compiles() -> Result<()> {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn memory_copy_without_riscv_v() -> Result<()> {
-    let mut config = Config::new();
-    config
-        .strategy(Strategy::Cranelift)
-        .target("riscv64")?
-        .wasm_simd(false)
-        .wasm_relaxed_simd(false);
-    unsafe {
-        config.cranelift_flag_set("has_v", "false");
-    }
-    let engine = Engine::new(&config)?;
+    // Inline copies must only use supported vector types, if any.
+    for zve32x in [false, true] {
+        let mut config = Config::new();
+        config
+            .strategy(Strategy::Cranelift)
+            .target("riscv64")?
+            .wasm_simd(false)
+            .wasm_relaxed_simd(false);
+        unsafe {
+            config.cranelift_flag_set("has_v", "false");
+            if zve32x {
+                config.cranelift_flag_enable("has_zve32x");
+                config.cranelift_flag_enable("has_zvl128b");
+            }
+        }
+        let engine = Engine::new(&config)?;
 
-    // Inline copies must not require vector instructions when SIMD is unavailable.
-    engine.precompile_module(
-        br#"
-            (module
-                (memory 1)
-                (func (export "copy") (param i32 i32)
-                    (memory.copy (local.get 0) (local.get 1) (i32.const 16)))
-            )
-        "#,
-    )?;
+        engine.precompile_module(
+            br#"
+                (module
+                    (memory 1)
+                    (func (export "copy") (param i32 i32)
+                        (memory.copy (local.get 0) (local.get 1) (i32.const 16)))
+                )
+            "#,
+        )?;
+    }
 
     Ok(())
 }
@@ -176,6 +182,25 @@ fn simd_without_riscv_v() -> Result<()> {
     // With vector support the default configuration compiles SIMD.
     let engine = Engine::new(&new_config(true)?)?;
     engine.precompile_module(wat)?;
+
+    // Only Zve64d supports every `v128` lane type.
+    for (zve, supported) in [("has_zve32x", false), ("has_zve64d", true)] {
+        let mut config = new_config(false)?;
+        unsafe {
+            config.cranelift_flag_enable(zve);
+            config.cranelift_flag_enable("has_zvl128b");
+        }
+        match Engine::new(&config) {
+            Ok(engine) => {
+                assert!(supported);
+                engine.precompile_module(wat)?;
+            }
+            Err(err) => assert!(
+                !supported && format!("{err:?}").contains("wasm_simd feature is not supported"),
+                "bad error: {err:?}"
+            ),
+        }
+    }
 
     Ok(())
 }

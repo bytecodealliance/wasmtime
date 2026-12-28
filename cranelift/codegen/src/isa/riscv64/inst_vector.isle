@@ -372,6 +372,9 @@
 (decl pure min_vec_reg_size () u64)
 (extern constructor min_vec_reg_size min_vec_reg_size)
 
+(decl pure supports_zve64x () bool)
+(extern constructor supports_zve64x supports_zve64x)
+
 ;; An extractor that matches any type that is known to fit in a single vector
 ;; register.
 (decl ty_vec_fits_in_register (Type) Type)
@@ -1607,14 +1610,22 @@
 ;; the other existing `vconst` rules.
 (decl gen_vec_mask (u64) VReg)
 
+;; The type used to move a mask between vector and X registers. Zve32* has no
+;; 64-bit elements, but masks have at most 31 lanes.
+(decl pure vec_mask_type () Type)
+(rule 1 (vec_mask_type)
+  (if-let false (supports_zve64x))
+  $I32X2)
+(rule 0 (vec_mask_type) $I64X2)
+
 ;; When the immediate fits in a 5-bit immediate, we can use `vmv.v.i` directly.
 (rule 1 (gen_vec_mask (imm5_from_u64 imm))
-  (rv_vmv_vi imm (vstate_from_type $I64X2)))
+  (rv_vmv_vi imm (vstate_from_type (vec_mask_type))))
 
 ;; Materialize the mask into an X register, and move it into the bottom of
 ;; the vector register.
 (rule 0 (gen_vec_mask mask)
-  (rv_vmv_sx (imm $I64 mask) (vstate_from_type $I64X2)))
+  (rv_vmv_sx (imm $I64 mask) (vstate_from_type (vec_mask_type))))
 
 
 ;; Loads a `VCodeConstant` value into a vector register. For some special `VCodeConstant`s

@@ -1223,10 +1223,11 @@ impl Config {
     /// On x86_64 platforms the base CPU feature requirement for SIMD
     /// is SSE2 for the Cranelift compiler and AVX for the Winch compiler.
     ///
-    /// On riscv64 the Cranelift compiler requires the `has_v` (or
-    /// `has_zvl128b`) setting for SIMD, which is not detected when
-    /// [`Config::target`] is used. Without it creating an [`Engine`] fails
-    /// unless this option and [`Config::wasm_relaxed_simd`] are disabled.
+    /// On riscv64 the Cranelift compiler requires the `has_v` setting (or
+    /// `has_zve64d` together with `has_zvl128b`) for SIMD, which is not
+    /// detected when [`Config::target`] is used. Without it creating an
+    /// [`Engine`] fails unless this option and [`Config::wasm_relaxed_simd`]
+    /// are disabled.
     ///
     /// This is `true` by default.
     ///
@@ -1256,9 +1257,9 @@ impl Config {
     /// deterministic behavior across all platforms, as classified by the
     /// specification, at the cost of performance.
     ///
-    /// On riscv64 the Cranelift compiler requires the `has_v` (or
-    /// `has_zvl128b`) setting for relaxed SIMD. Without it creating an
-    /// [`Engine`] fails unless this option is disabled.
+    /// On riscv64 the Cranelift compiler requires the `has_v` setting (or
+    /// `has_zve64d` together with `has_zvl128b`) for relaxed SIMD. Without it
+    /// creating an [`Engine`] fails unless this option is disabled.
     ///
     /// This is `true` by default.
     ///

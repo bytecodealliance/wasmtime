@@ -200,6 +200,10 @@ impl generated_code::Context for RV64IsleContext<'_, '_, MInst, Riscv64Backend> 
         self.min_vec_reg_size
     }
 
+    fn supports_zve64x(&mut self) -> bool {
+        self.backend.isa_flags.supports_zve64x()
+    }
+
     #[inline]
     fn ty_vec_fits_in_register(&mut self, ty: Type) -> Option<Type> {
         if ty.is_vector() && (ty.bits() as u64) <= self.min_vec_reg_size() {
@@ -210,7 +214,6 @@ impl generated_code::Context for RV64IsleContext<'_, '_, MInst, Riscv64Backend> 
     }
 
     fn ty_supported(&mut self, ty: Type) -> Option<Type> {
-        let lane_type = ty.lane_type();
         let supported = match ty {
             // Scalar integers are always supported
             ty if ty.is_int() => true,
@@ -223,9 +226,7 @@ impl generated_code::Context for RV64IsleContext<'_, '_, MInst, Riscv64Backend> 
             // F128 is currently stored in a pair of integer registers
             F128 => true,
 
-            ty if self.ty_vec_fits_in_register(ty).is_some() => {
-                self.backend.supports_vector_element_type(lane_type)
-            }
+            ty if ty.is_vector() => self.backend.isa_flags.supports_vector_type(ty),
 
             // Otherwise do not match
             _ => false,
@@ -259,6 +260,12 @@ impl generated_code::Context for RV64IsleContext<'_, '_, MInst, Riscv64Backend> 
         } else {
             None
         }
+    }
+
+    fn ty_supported_vec_mulhi(&mut self, ty: Type) -> Option<Type> {
+        // Zve64 excludes the high-half multiply instructions for 64-bit elements.
+        self.ty_supported_vec(ty)
+            .filter(|ty| ty.lane_bits() < 64 || self.backend.isa_flags.has_v())
     }
 
     fn ty_reg_pair(&mut self, ty: Type) -> Option<Type> {

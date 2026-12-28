@@ -37,19 +37,6 @@ pub struct Riscv64Backend {
 }
 
 impl Riscv64Backend {
-    fn supports_vector_element_type(&self, ty: Type) -> bool {
-        use ir::types::*;
-
-        match ty {
-            I8 | I16 | I32 | I64 => true,
-            // FP16 vector operations require Zvfh.
-            F16 => self.isa_flags.has_f() && self.isa_flags.has_zvfh(),
-            F32 => self.isa_flags.has_f(),
-            F64 => self.isa_flags.has_d(),
-            _ => false,
-        }
-    }
-
     /// Create a new riscv64 backend with the given (shared) flags.
     pub fn new_with_flags(
         triple: Triple,
@@ -232,9 +219,7 @@ impl TargetIsa for Riscv64Backend {
     }
 
     fn supports_vector_load_store(&self, ty: Type) -> bool {
-        ty.is_vector()
-            && u64::from(ty.bits()) <= self.isa_flags.min_vec_reg_size()
-            && self.supports_vector_element_type(ty.lane_type())
+        self.isa_flags.supports_vector_type(ty)
     }
 
     fn has_round(&self) -> bool {
@@ -327,4 +312,81 @@ fn isa_constructor(
 
     let backend = Riscv64Backend::new_with_flags(triple, shared_flags, isa_flags);
     Ok(backend.wrapped())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cursor::{Cursor, FuncCursor};
+    use crate::ir::{AbiParam, InstBuilder, Opcode, types::*};
+    use crate::settings::Configurable;
+
+    #[test]
+    fn zve_capabilities() {
+        let cases = [
+            (Opcode::Iadd, I32X4),
+            (Opcode::Iadd, I64X2),
+            (Opcode::Fadd, F32X4),
+            (Opcode::Fadd, F64X2),
+            (Opcode::Smulhi, I64X2),
+            (Opcode::Umulhi, I64X2),
+        ];
+        for (feature, min_vlen, expected) in [
+            ("has_zve32x", 32, [true, false, false, false, false, false]),
+            ("has_zve32f", 32, [true, false, true, false, false, false]),
+            ("has_zve64x", 64, [true, true, false, false, false, false]),
+            ("has_zve64f", 64, [true, true, true, false, false, false]),
+            ("has_zve64d", 64, [true, true, true, true, false, false]),
+            ("has_v", 128, [true; 6]),
+        ] {
+            let mut flags = shared_settings::builder();
+            flags.enable("enable_multi_ret_implicit_sret").unwrap();
+            let shared_flags = Flags::new(flags);
+            let mut isa_flags = riscv_settings::builder();
+            isa_flags.enable(feature).unwrap();
+            assert_eq!(
+                riscv_settings::Flags::new(&shared_flags, &isa_flags).min_vec_reg_size(),
+                min_vlen
+            );
+            let mut builder = crate::isa::lookup("riscv64".parse().unwrap()).unwrap();
+            builder.enable(feature).unwrap();
+            builder.enable("has_zvl128b").unwrap();
+            let isa = builder.finish(shared_flags).unwrap();
+
+            for ((opcode, ty), supported) in cases.into_iter().zip(expected) {
+                let mut func = Function::new();
+                func.signature.params = vec![AbiParam::new(ty), AbiParam::new(ty)];
+                func.signature.returns.push(AbiParam::new(ty));
+                let block = func.dfg.make_block();
+                let x = func.dfg.append_block_param(block, ty);
+                let y = func.dfg.append_block_param(block, ty);
+                let mut pos = FuncCursor::new(&mut func);
+                pos.insert_block(block);
+                let result = match opcode {
+                    Opcode::Iadd => pos.ins().iadd(x, y),
+                    Opcode::Fadd => pos.ins().fadd(x, y),
+                    Opcode::Smulhi => pos.ins().smulhi(x, y),
+                    Opcode::Umulhi => pos.ins().umulhi(x, y),
+                    _ => unreachable!(),
+                };
+                pos.ins().return_(&[result]);
+                let mut ctx = crate::Context::for_function(func);
+                let result = ctx.compile(&*isa, &mut ControlPlane::default());
+                if supported {
+                    assert!(result.is_ok(), "{feature}: {opcode}.{ty}: {result:?}");
+                } else {
+                    assert!(
+                        matches!(
+                            result,
+                            Err(crate::CompileError {
+                                inner: CodegenError::Unsupported(_),
+                                ..
+                            })
+                        ),
+                        "{feature}: {opcode}.{ty}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
 }
