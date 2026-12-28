@@ -770,6 +770,7 @@ impl Compiler {
             && [
                 BuiltinFunctionIndex::breakpoint(),
                 BuiltinFunctionIndex::rr_raise_event(),
+                BuiltinFunctionIndex::rr_debug_event(),
                 BuiltinFunctionIndex::memory_watch_store(),
                 BuiltinFunctionIndex::memory_watch_range(),
                 BuiltinFunctionIndex::new_epoch(),

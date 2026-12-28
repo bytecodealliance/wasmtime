@@ -23,6 +23,8 @@ pub(crate) use growth::PendingGrowth;
 use objects::{FuncId, MemoryId, Objects, RecordedCall};
 use output::OutputReceiver;
 pub use output::{OutputSink, record_output};
+#[cfg(feature = "debug")]
+pub use replay::Position;
 pub use replay::{Checkpoint, Replay, ReplayStop};
 pub(crate) use replay::{History, Image};
 
@@ -205,6 +207,9 @@ struct Replaying {
     /// the replay. After it was rewound, the store may hold more, which
     /// debugging hides (see `StoreOpaque::rr_hides_instance`).
     created_instances: usize,
+    /// Counts debug events, if reverse execution is enabled.
+    #[cfg(feature = "debug")]
+    counter: Option<replay::EventCounter>,
 }
 
 impl Replaying {
