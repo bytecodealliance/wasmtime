@@ -193,6 +193,7 @@ where
             "enable_incremental_compilation_cache_checks",
             "enable_compact_unwind_abi",
             "regalloc_checker",
+            "safepoint_checker",
             "enable_llvm_abi_extensions",
         ];
         for flag_name in bool_settings {

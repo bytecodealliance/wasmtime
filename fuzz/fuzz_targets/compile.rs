@@ -10,11 +10,12 @@ use wasmtime::{Config, Engine, Module, Result};
 
 fn create_engine() -> Engine {
     let mut config = Config::default();
-    // Safety: the Cranelift option `regalloc_checker` does not alter
-    // the generated code at all; it only does extra checking after
-    // compilation.
+    // Safety: the Cranelift options `regalloc_checker` and
+    // `safepoint_checker` do not alter the generated code at all; they only
+    // do extra checking during compilation.
     unsafe {
         config.cranelift_flag_enable("regalloc_checker");
+        config.cranelift_flag_enable("safepoint_checker");
     }
     Engine::new(&config).expect("Could not construct Engine")
 }

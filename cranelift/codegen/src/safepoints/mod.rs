@@ -9,6 +9,8 @@ use alloc::vec::Vec;
 use core::ops::{Index, IndexMut};
 use smallvec::SmallVec;
 
+pub(crate) mod checker;
+
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum SlotSize {
