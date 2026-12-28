@@ -5,7 +5,7 @@ RUN apk add libgcc
 
 # Use something glibc-based for the actual compile because the Rust toolchain
 # we're using is glibc-based in CI.
-FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 RUN apt-get update -y && apt-get install -y cmake musl-tools git ninja-build
 COPY --from=libgcc_s_src /usr/lib/libgcc_s.so.1 /usr/lib/x86_64-linux-musl
 RUN git config --global --add safe.directory '*'
