@@ -22,11 +22,11 @@ namespace detail {
     static void store(Store::Context cx, wasmtime_val_raw_t *p,                \
                       const native &t) {                                       \
       (void)cx;                                                                \
-      p->field = t;                                                            \
+      store_le(&p->field, t);                                                  \
     }                                                                          \
     static native load(Store::Context cx, wasmtime_val_raw_t *p) {             \
       (void)cx;                                                                \
-      return p->field;                                                         \
+      return load_le<native>(&p->field);                                       \
     }                                                                          \
   };
 
@@ -48,19 +48,17 @@ template <> struct WasmType<std::optional<Func>> {
   /// @private
   static void store(Store::Context cx, wasmtime_val_raw_t *p,
                     const std::optional<Func> func) {
-    if (func) {
-      p->funcref = wasmtime_func_to_raw(cx.capi(), &func->capi());
-    } else {
-      p->funcref = 0;
-    }
+    void *raw = func ? wasmtime_func_to_raw(cx.capi(), &func->capi()) : nullptr;
+    store_le(&p->funcref, raw);
   }
   /// @private
   static std::optional<Func> load(Store::Context cx, wasmtime_val_raw_t *p) {
-    if (p->funcref == 0) {
+    void *raw = load_le<void *>(&p->funcref);
+    if (raw == nullptr) {
       return std::nullopt;
     }
     wasmtime_func_t ret;
-    wasmtime_func_from_raw(cx.capi(), p->funcref, &ret);
+    wasmtime_func_from_raw(cx.capi(), raw, &ret);
     return ret;
   }
 };

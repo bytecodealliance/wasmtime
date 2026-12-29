@@ -1,7 +1,45 @@
 #ifndef WASMTIME_HELPERS_HH
 #define WASMTIME_HELPERS_HH
 
+#include <cstdint>
+#include <cstring>
 #include <memory>
+
+namespace wasmtime {
+namespace detail {
+
+template <typename T> inline T bswap_if_be(T val) {
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) &&                \
+    __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  static_assert(sizeof(T) == 4 || sizeof(T) == 8);
+  if constexpr (sizeof(T) == 4) {
+    uint32_t bits;
+    std::memcpy(&bits, &val, sizeof(bits));
+    bits = __builtin_bswap32(bits);
+    std::memcpy(&val, &bits, sizeof(bits));
+  } else {
+    uint64_t bits;
+    std::memcpy(&bits, &val, sizeof(bits));
+    bits = __builtin_bswap64(bits);
+    std::memcpy(&val, &bits, sizeof(bits));
+  }
+#endif
+  return val;
+}
+
+template <typename T> inline void store_le(void *dst, const T &val) {
+  T le = bswap_if_be(val);
+  std::memcpy(dst, &le, sizeof(T));
+}
+
+template <typename T> inline T load_le(const void *src) {
+  T val;
+  std::memcpy(&val, src, sizeof(T));
+  return bswap_if_be(val);
+}
+
+} // namespace detail
+} // namespace wasmtime
 
 #define WASMTIME_OWN_WRAPPER(name, capi_type)                                  \
 public:                                                                        \

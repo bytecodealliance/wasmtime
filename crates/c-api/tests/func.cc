@@ -1,6 +1,8 @@
 #include <wasmtime/func.hh>
 
+#include <cstdint>
 #include <gtest/gtest.h>
+#include <initializer_list>
 #include <wasmtime.hh>
 
 using namespace wasmtime;
@@ -259,4 +261,29 @@ TEST(TypedFunc, WrapRuntime) {
                  .call(store, {1, 2})
                  .unwrap();
   EXPECT_EQ(ret, 3);
+}
+
+TEST(TypedFunc, RawLittleEndian) {
+  Engine engine;
+  Store store(engine);
+  auto check = [&](auto val, std::initializer_list<uint8_t> expected) {
+    wasmtime_val_raw_t raw{};
+    WasmType<decltype(val)>::store(store, &raw, val);
+    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&raw);
+    ASSERT_EQ(expected.size(), sizeof(val));
+    size_t i = 0;
+    for (uint8_t b : expected) {
+      EXPECT_EQ(bytes[i++], b);
+    }
+    EXPECT_EQ(WasmType<decltype(val)>::load(store, &raw), val);
+  };
+
+  check(uint32_t{0x12345678}, {0x78, 0x56, 0x34, 0x12});
+  check(int32_t{-0x12345678}, {0x88, 0xa9, 0xcb, 0xed});
+  check(uint64_t{0x0102030405060708},
+        {0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01});
+  check(int64_t{-0x0102030405060708},
+        {0xf8, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe});
+  check(1.5f, {0x00, 0x00, 0xc0, 0x3f});
+  check(1.5, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x3f});
 }
