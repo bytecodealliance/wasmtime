@@ -29,6 +29,17 @@ impl<'a> CodeBuilder<'a> {
 
         #[cfg(feature = "cache")]
         {
+            enum CachedCode {
+                Unpublished(CodeMemory),
+                Published(Arc<CodeMemory>),
+            }
+
+            struct NotHashed<T>(T);
+
+            impl<T> std::hash::Hash for NotHashed<T> {
+                fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
+            }
+
             let state = (
                 crate::compile::HashedEngineCompileEnv(self.engine),
                 &wasm,
@@ -45,7 +56,13 @@ impl<'a> CodeBuilder<'a> {
                 wasmtime_cache::ModuleCacheEntry::new("wasmtime", self.engine.cache())
                     .get_data_raw(
                         &state,
-                        // Cache miss, compute the actual artifacts
+                        // Cache miss, compute the actual artifacts.
+                        //
+                        // Leave `CodeMemory` unpublished until after the cache
+                        // entry has been serialized and written to disk:
+                        // `publish()` registers the JIT image with any attached
+                        // debugger, which may immediately patch software
+                        // breakpoints into `.text`.
                         |(
                             engine,
                             wasm,
@@ -62,12 +79,15 @@ impl<'a> CodeBuilder<'a> {
                                 **unsafe_intrinsics_import,
                                 state.0,
                             )?;
-                            let code = publish_mmap(engine.0, mmap.0)?;
-                            Ok((code, info))
+                            let code = CodeMemory::new(engine.0, mmap.0)?;
+                            Ok((CachedCode::Unpublished(code), info))
                         },
                         // Implementation of how to serialize artifacts
-                        |(_engine, _wasm, _, _, _, _), (code, _info_and_types)| {
-                            Some(code.mmap().to_vec())
+                        |(_engine, _wasm, _, _, _, _), (code, _info_and_types)| match code {
+                            CachedCode::Unpublished(code) => Some(code.mmap().to_vec()),
+                            CachedCode::Published(_) => {
+                                unreachable!("serialize is only called on cache miss")
+                            }
                         },
                         // Cache hit, deserialize the provided artifacts
                         |(engine, wasm, _, _, _, _), serialized_bytes| {
@@ -77,16 +97,17 @@ impl<'a> CodeBuilder<'a> {
                                 wasmtime_environ::ObjectKind::Module
                             };
                             let code = engine.0.load_code_bytes(&serialized_bytes, kind).ok()?;
-                            Some((code, None))
+                            Some((CachedCode::Published(code), None))
                         },
                     )?;
+            let code = match code {
+                CachedCode::Unpublished(mut code) => {
+                    code.publish()?;
+                    try_new(code)?
+                }
+                CachedCode::Published(code) => code,
+            };
             return Ok((code, info_and_types));
-
-            struct NotHashed<T>(T);
-
-            impl<T> std::hash::Hash for NotHashed<T> {
-                fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {}
-            }
         }
 
         #[cfg(not(feature = "cache"))]
@@ -98,8 +119,9 @@ impl<'a> CodeBuilder<'a> {
                 unsafe_intrinsics_import,
                 state,
             )?;
-            let code = publish_mmap(self.engine, mmap.0)?;
-            return Ok((code, info_and_types));
+            let mut code = CodeMemory::new(self.engine, mmap.0)?;
+            code.publish()?;
+            return Ok((try_new(code)?, info_and_types));
         }
     }
 
@@ -160,12 +182,6 @@ impl<'a> CodeBuilder<'a> {
                 .unwrap_or(1),
         }
     }
-}
-
-fn publish_mmap(engine: &Engine, mmap: MmapVec) -> Result<Arc<CodeMemory>> {
-    let mut code = CodeMemory::new(engine, mmap)?;
-    code.publish()?;
-    Ok(Arc::new(code))
 }
 
 pub(crate) struct MmapVecWrapper(pub MmapVec);

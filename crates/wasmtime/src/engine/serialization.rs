@@ -541,6 +541,8 @@ impl Metadata<'_> {
 mod test {
     use super::*;
     use crate::{Cache, Config, Module, OptLevel};
+    #[cfg(not(default_target_pulley))]
+    use std::sync::Arc;
     use std::{
         collections::hash_map::DefaultHasher,
         hash::{Hash, Hasher},
@@ -910,6 +912,187 @@ mod test {
         Component::new(&engine, "(component (core module (func)))")?;
         assert_eq!(cache_config.cache_hits(), 1);
         assert_eq!(cache_config.cache_misses(), 1);
+
+        Ok(())
+    }
+
+    #[cfg(not(default_target_pulley))]
+    fn count_cached_module_files(cache_dir: &std::path::Path) -> usize {
+        let modules_dir = cache_dir.join("modules");
+        let Ok(compiler_dirs) = std::fs::read_dir(modules_dir) else {
+            return 0;
+        };
+        let mut count = 0;
+        for compiler_dir in compiler_dirs.flatten() {
+            let Ok(entries) = std::fs::read_dir(compiler_dir.path()) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file() && path.extension().is_none() {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[cfg(not(default_target_pulley))]
+    struct RecordingCustomCodeMemory {
+        cache: Cache,
+        cache_dir: std::path::PathBuf,
+        observed_at_publish: std::sync::Mutex<Vec<(usize, usize, usize)>>,
+    }
+
+    #[cfg(not(default_target_pulley))]
+    impl crate::CustomCodeMemory for RecordingCustomCodeMemory {
+        fn required_alignment(&self) -> usize {
+            4096
+        }
+
+        fn publish_executable(&self, _ptr: *const u8, _len: usize) -> Result<()> {
+            self.observed_at_publish.lock().unwrap().push((
+                self.cache.cache_hits(),
+                self.cache.cache_misses(),
+                count_cached_module_files(&self.cache_dir),
+            ));
+            Ok(())
+        }
+
+        fn unpublish_executable(&self, _ptr: *const u8, _len: usize) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    #[cfg(not(default_target_pulley))]
+    fn cache_entry_written_before_publish_module() -> Result<()> {
+        let td = TempDir::new()?;
+        let cache_dir = td.path().join("cache");
+        let mut cache_config = crate::CacheConfig::new();
+        cache_config.with_directory(&cache_dir);
+        let cache = Cache::new(cache_config)?;
+
+        let recorder = Arc::new(RecordingCustomCodeMemory {
+            cache: cache.clone(),
+            cache_dir,
+            observed_at_publish: std::sync::Mutex::new(Vec::new()),
+        });
+
+        let mut cfg = Config::new();
+        cfg.cache(Some(cache.clone()))
+            .with_custom_code_memory(Some(recorder.clone()));
+        let engine = Engine::new(&cfg)?;
+
+        let wat = "(module (func (export \"add\") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add))";
+        let _m1 = Module::new(&engine, wat)?;
+        let _m2 = Module::new(&engine, wat)?;
+
+        let observed = recorder.observed_at_publish.lock().unwrap().clone();
+        assert_eq!(
+            observed,
+            vec![(0, 1, 1), (0, 1, 1)],
+            "cache miss must write the cache entry before publish_executable runs"
+        );
+        assert_eq!(cache.cache_hits(), 1);
+        assert_eq!(cache.cache_misses(), 1);
+
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(all(not(default_target_pulley), feature = "component-model"))]
+    fn cache_entry_written_before_publish_component() -> Result<()> {
+        use crate::component::Component;
+
+        let td = TempDir::new()?;
+        let cache_dir = td.path().join("cache");
+        let mut cache_config = crate::CacheConfig::new();
+        cache_config.with_directory(&cache_dir);
+        let cache = Cache::new(cache_config)?;
+
+        let recorder = Arc::new(RecordingCustomCodeMemory {
+            cache: cache.clone(),
+            cache_dir,
+            observed_at_publish: std::sync::Mutex::new(Vec::new()),
+        });
+
+        let mut cfg = Config::new();
+        cfg.cache(Some(cache.clone()))
+            .with_custom_code_memory(Some(recorder.clone()));
+        let engine = Engine::new(&cfg)?;
+
+        let wat = "(component (core module (func)))";
+        let _c1 = Component::new(&engine, wat)?;
+        let _c2 = Component::new(&engine, wat)?;
+
+        let observed = recorder.observed_at_publish.lock().unwrap().clone();
+        assert_eq!(
+            observed,
+            vec![(0, 1, 1), (0, 1, 1)],
+            "component cache miss must write the cache entry before publish_executable runs"
+        );
+        assert_eq!(cache.cache_hits(), 1);
+        assert_eq!(cache.cache_misses(), 1);
+
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(not(default_target_pulley))]
+    fn cache_hit_publish_error_falls_back_to_recompile() -> Result<()> {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        struct FailOnceCustomCodeMemory {
+            fail_next: AtomicBool,
+            publish_calls: AtomicUsize,
+        }
+
+        impl crate::CustomCodeMemory for FailOnceCustomCodeMemory {
+            fn required_alignment(&self) -> usize {
+                4096
+            }
+
+            fn publish_executable(&self, _ptr: *const u8, _len: usize) -> Result<()> {
+                self.publish_calls.fetch_add(1, Ordering::SeqCst);
+                if self.fail_next.swap(false, Ordering::SeqCst) {
+                    bail!("simulated publish failure");
+                }
+                Ok(())
+            }
+
+            fn unpublish_executable(&self, _ptr: *const u8, _len: usize) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        let td = TempDir::new()?;
+        let mut cache_config = crate::CacheConfig::new();
+        cache_config.with_directory(td.path().join("cache"));
+        let cache = Cache::new(cache_config)?;
+        let mem = Arc::new(FailOnceCustomCodeMemory {
+            fail_next: AtomicBool::new(false),
+            publish_calls: AtomicUsize::new(0),
+        });
+
+        let mut cfg = Config::new();
+        cfg.cache(Some(cache.clone()))
+            .with_custom_code_memory(Some(mem.clone()));
+        let engine = Engine::new(&cfg)?;
+
+        let wat = "(module (func))";
+        let _m1 = Module::new(&engine, wat)?;
+        assert_eq!(cache.cache_hits(), 0);
+        assert_eq!(cache.cache_misses(), 1);
+        assert_eq!(mem.publish_calls.load(Ordering::SeqCst), 1);
+
+        // Fail publish on the warm cache hit; Wasmtime should fall back to
+        // recompiling and succeed on the recompiled publish.
+        mem.fail_next.store(true, Ordering::SeqCst);
+        let _m2 = Module::new(&engine, wat)?;
+        assert_eq!(cache.cache_hits(), 0);
+        assert_eq!(cache.cache_misses(), 2);
+        assert_eq!(mem.publish_calls.load(Ordering::SeqCst), 3);
 
         Ok(())
     }
