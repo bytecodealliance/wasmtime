@@ -1,135 +1,229 @@
-//! A NaN-canonicalizing rewriting pass. Patch floating point arithmetic
-//! instructions that may return a NaN result with a sequence of operations
-//! that will replace nondeterministic NaN's with a single canonical NaN value.
+//! Canonicalize the results of floating-point arithmetic. We can defer a
+//! canonicalization through arithmetic that propagates NaNs lane by lane:
+//! either the input is not a NaN (and canonicalization is the identity), or
+//! the result is itself a NaN and will be canonicalized in turn. This does
+//! not apply to arbitrary float inputs, whose sign and payload may matter.
 
 use crate::cursor::{Cursor, FuncCursor};
+use crate::entity::{EntitySet, SecondaryMap};
 use crate::ir::condcodes::FloatCC;
 use crate::ir::immediates::{Ieee16, Ieee32, Ieee64, Ieee128};
-use crate::ir::types::{self};
-use crate::ir::{Function, Inst, InstBuilder, InstructionData, Opcode, Value};
+use crate::ir::{Function, Inst, InstBuilder, Opcode, Value, types};
 use crate::opts::MemFlagsData;
 use crate::timing;
+
+// Only allow operations that both propagate NaNs and have their own
+// canonicalization. In particular, never defer through a sign operation.
+fn propagates_nan(op: Opcode) -> bool {
+    matches!(
+        op,
+        Opcode::Fadd | Opcode::Fsub | Opcode::Fmul | Opcode::Fdiv | Opcode::Sqrt | Opcode::Fma
+    )
+}
+
+fn needs_canonicalization(op: Opcode) -> bool {
+    propagates_nan(op)
+        || matches!(
+            op,
+            Opcode::Ceil
+                | Opcode::Floor
+                | Opcode::Nearest
+                | Opcode::Trunc
+                | Opcode::Fdemote
+                | Opcode::Fpromote
+                | Opcode::FvpromoteLow
+                | Opcode::Fvdemote
+                | Opcode::Fmax
+                | Opcode::Fmin
+        )
+}
+
+/// Where to canonicalize an arithmetic result, given all its uses.
+#[derive(Clone, Copy, Default)]
+enum Placement {
+    /// All uses propagate NaNs, or the value is dead.
+    #[default]
+    Deferred,
+    /// Canonicalize operand zero at these uses, keeping arithmetic edges raw.
+    Before(Inst, Option<Inst>),
+    /// Canonicalize once at the definition, as in the unoptimized pass.
+    AtDef,
+}
+
+fn placements(func: &Function) -> SecondaryMap<Value, Placement> {
+    let dfg = &func.dfg;
+    let insts = || {
+        func.layout
+            .blocks()
+            .flat_map(|b| func.layout.block_insts(b))
+    };
+
+    // A loop-carried accumulator can stay raw if every use of the block
+    // parameter propagates NaNs. Count forwarding to another block as an
+    // observation here, so we never depend on reasoning around a cycle.
+    let mut observed = EntitySet::new();
+    for inst in insts() {
+        if !propagates_nan(dfg.insts[inst].opcode()) {
+            for arg in dfg.inst_values(inst) {
+                observed.insert(dfg.resolve_aliases(arg));
+            }
+        }
+    }
+
+    let mut plan = SecondaryMap::new();
+    for inst in insts() {
+        let data = &dfg.insts[inst];
+        match data.opcode() {
+            op if propagates_nan(op) => (),
+            Opcode::Jump | Opcode::Brif => {
+                // The only non-block operand is the integer brif condition.
+                for dest in data.branch_destination(&dfg.jump_tables, &dfg.exception_tables) {
+                    let params = dfg.block_params(dest.block(&dfg.value_lists));
+                    for (arg, param) in dest.args(&dfg.value_lists).zip(params) {
+                        if observed.contains(*param) {
+                            let v = arg.as_value().expect("ordinary branch argument");
+                            plan[dfg.resolve_aliases(v)] = Placement::AtDef;
+                        }
+                    }
+                }
+            }
+            Opcode::Store | Opcode::Bitcast => {
+                // A watched store in replay can have both a bitcast and a
+                // store. Bound duplication even if there are more observers.
+                let v = dfg.resolve_aliases(dfg.inst_args(inst)[0]);
+                plan[v] = match plan[v] {
+                    Placement::Deferred => Placement::Before(inst, None),
+                    Placement::Before(first, None) => Placement::Before(first, Some(inst)),
+                    _ => Placement::AtDef,
+                };
+            }
+            _ => {
+                for arg in dfg.inst_values(inst) {
+                    plan[dfg.resolve_aliases(arg)] = Placement::AtDef;
+                }
+            }
+        }
+    }
+    plan
+}
 
 /// Perform the NaN canonicalization pass.
 pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
     let _tt = timing::canonicalize_nans();
+    // Skip use analysis unless two arithmetic results might overlap.
+    // Missing an opportunity here just keeps the original placement.
+    let mut insts = func
+        .layout
+        .blocks()
+        .flat_map(|b| func.layout.block_insts(b));
+    let is_arith = |inst| needs_canonicalization(func.dfg.insts[inst].opcode());
+    let Some(first) = insts.find(|&inst| is_arith(inst)) else {
+        return;
+    };
+    let mut pending = Some(func.dfg.first_result(first));
+    let mut plan = None;
+    let mut multiple = false;
+    for inst in insts {
+        if is_arith(inst) {
+            multiple = true;
+            if pending.is_some() {
+                plan = Some(placements(func));
+                break;
+            }
+            pending = Some(func.dfg.first_result(inst));
+        } else if let Some(v) = pending {
+            if func.dfg.inst_args(inst).contains(&v) {
+                pending = None;
+            }
+        }
+    }
+
     let mut pos = FuncCursor::new(func);
-    while let Some(_block) = pos.next_block() {
+    pos.goto_inst(first);
+    pos.prev_inst();
+    loop {
         while let Some(inst) = pos.next_inst() {
-            if is_fp_arith(&mut pos, inst) {
-                add_nan_canon_seq(&mut pos, inst, has_vector_support);
+            let dfg = &pos.func.dfg;
+            if !needs_canonicalization(dfg.insts[inst].opcode()) {
+                continue;
             }
+            let val = dfg.first_result(inst);
+            let ty = dfg.value_type(val);
+            let placement = match ty {
+                types::F32 | types::F64 | types::F32X4 | types::F64X2 => {
+                    plan.as_ref().map_or(Placement::AtDef, |p| p[val])
+                }
+                _ => Placement::AtDef,
+            };
+            match placement {
+                Placement::Deferred => (),
+                Placement::Before(first, second) => {
+                    for user in [Some(first), second].into_iter().flatten() {
+                        pos.goto_inst(user);
+                        let clean = canonicalize(&mut pos, val, None, has_vector_support);
+                        pos.func.dfg.inst_args_mut(user)[0] = clean;
+                    }
+                    pos.goto_inst(inst);
+                }
+                Placement::AtDef => {
+                    let raw = pos.func.dfg.replace_result(val, ty);
+                    pos.next_inst().expect("block missing terminator!");
+                    canonicalize(&mut pos, raw, Some(val), has_vector_support);
+                    pos.prev_inst();
+                }
+            }
+            if !multiple {
+                return;
+            }
+        }
+        if pos.next_block().is_none() {
+            break;
         }
     }
 }
 
-/// Returns true/false based on whether the instruction is a floating-point
-/// arithmetic operation. This ignores operations like `fneg`, `fabs`, or
-/// `fcopysign` that only operate on the sign bit of a floating point value.
-fn is_fp_arith(pos: &mut FuncCursor, inst: Inst) -> bool {
-    match pos.func.dfg.insts[inst] {
-        InstructionData::Unary { opcode, .. } => {
-            opcode == Opcode::Ceil
-                || opcode == Opcode::Floor
-                || opcode == Opcode::Nearest
-                || opcode == Opcode::Sqrt
-                || opcode == Opcode::Trunc
-                || opcode == Opcode::Fdemote
-                || opcode == Opcode::Fpromote
-                || opcode == Opcode::FvpromoteLow
-                || opcode == Opcode::Fvdemote
-        }
-        InstructionData::Binary { opcode, .. } => {
-            opcode == Opcode::Fadd
-                || opcode == Opcode::Fdiv
-                || opcode == Opcode::Fmax
-                || opcode == Opcode::Fmin
-                || opcode == Opcode::Fmul
-                || opcode == Opcode::Fsub
-        }
-        InstructionData::Ternary { opcode, .. } => opcode == Opcode::Fma,
-        _ => false,
-    }
-}
-
-/// Append a sequence of canonicalizing instructions after the given instruction.
-fn add_nan_canon_seq(pos: &mut FuncCursor, inst: Inst, has_vector_support: bool) {
-    // Select the instruction result, result type. Replace the instruction
-    // result and step forward before inserting the canonicalization sequence.
-    let val = pos.func.dfg.first_result(inst);
-    let val_type = pos.func.dfg.value_type(val);
-    let new_res = pos.func.dfg.replace_result(val, val_type);
-    let _next_inst = pos.next_inst().expect("block missing terminator!");
-
-    // Insert a comparison instruction, to check if `inst_res` is NaN (comparing
-    // against NaN is always unordered). Select the canonical NaN value if `val`
-    // is NaN, assign the result to `inst`.
-    let comparison = FloatCC::Unordered;
-
-    let vectorized_scalar_select = |pos: &mut FuncCursor, canon_nan: Value, ty: types::Type| {
-        let canon_nan = pos.ins().scalar_to_vector(ty, canon_nan);
-        let new_res = pos.ins().scalar_to_vector(ty, new_res);
-        let is_nan = pos.ins().fcmp(comparison, new_res, new_res);
-        let is_nan = pos.ins().bitcast(ty, MemFlagsData::new(), is_nan);
-        let simd_result = pos.ins().bitselect(is_nan, canon_nan, new_res);
-        pos.ins().with_result(val).extractlane(simd_result, 0);
-    };
-    let scalar_select = |pos: &mut FuncCursor, canon_nan: Value| {
-        let is_nan = pos.ins().fcmp(comparison, new_res, new_res);
-        pos.ins()
-            .with_result(val)
-            .select(is_nan, canon_nan, new_res);
-    };
-
-    let vector_select = |pos: &mut FuncCursor, canon_nan: Value| {
-        let is_nan = pos.ins().fcmp(comparison, new_res, new_res);
-        let is_nan = pos.ins().bitcast(val_type, MemFlagsData::new(), is_nan);
-        pos.ins()
-            .with_result(val)
-            .bitselect(is_nan, canon_nan, new_res);
-    };
-
-    match val_type {
-        types::F16 => {
-            let canon_nan = pos.ins().f16const(Ieee16::NAN);
-            scalar_select(pos, canon_nan);
-        }
-        types::F32 => {
-            let canon_nan = pos.ins().f32const(Ieee32::NAN);
-            if has_vector_support {
-                vectorized_scalar_select(pos, canon_nan, types::F32X4);
-            } else {
-                scalar_select(pos, canon_nan);
-            }
-        }
-        types::F64 => {
-            let canon_nan = pos.ins().f64const(Ieee64::NAN);
-            if has_vector_support {
-                vectorized_scalar_select(pos, canon_nan, types::F64X2);
-            } else {
-                scalar_select(pos, canon_nan);
-            }
-        }
-        types::F32X4 => {
-            let canon_nan = pos.ins().f32const(Ieee32::NAN);
-            let canon_nan = pos.ins().splat(types::F32X4, canon_nan);
-            vector_select(pos, canon_nan);
-        }
-        types::F64X2 => {
-            let canon_nan = pos.ins().f64const(Ieee64::NAN);
-            let canon_nan = pos.ins().splat(types::F64X2, canon_nan);
-            vector_select(pos, canon_nan);
-        }
+/// Insert a canonical copy before the cursor, optionally reusing an SSA name.
+fn canonicalize(
+    pos: &mut FuncCursor,
+    raw: Value,
+    reuse: Option<Value>,
+    has_vector_support: bool,
+) -> Value {
+    let ty = pos.func.dfg.value_type(raw);
+    let nan = match ty {
+        types::F16 => pos.ins().f16const(Ieee16::NAN),
+        types::F32 | types::F32X4 => pos.ins().f32const(Ieee32::NAN),
+        types::F64 | types::F64X2 => pos.ins().f64const(Ieee64::NAN),
         types::F128 => {
-            let nan_const = pos.func.dfg.constants.insert(Ieee128::NAN.into());
-            let canon_nan = pos.ins().f128const(nan_const);
-            scalar_select(pos, canon_nan);
+            let bits = pos.func.dfg.constants.insert(Ieee128::NAN.into());
+            pos.ins().f128const(bits)
+        }
+        _ => panic!("Could not canonicalize NaN: Unexpected result type found."),
+    };
+    let (vector_ty, nan, raw) = match ty {
+        types::F32X4 | types::F64X2 => (ty, pos.ins().splat(ty, nan), raw),
+        types::F32 | types::F64 if has_vector_support => {
+            let vector_ty = if ty == types::F32 {
+                types::F32X4
+            } else {
+                types::F64X2
+            };
+            let nan = pos.ins().scalar_to_vector(vector_ty, nan);
+            let raw = pos.ins().scalar_to_vector(vector_ty, raw);
+            (vector_ty, nan, raw)
         }
         _ => {
-            // Panic if the type given was not an IEEE floating point type.
-            panic!("Could not canonicalize NaN: Unexpected result type found.");
+            let is_nan = pos.ins().fcmp(FloatCC::Unordered, raw, raw);
+            return pos.ins().with_results([reuse]).select(is_nan, nan, raw);
         }
-    }
+    };
 
-    pos.prev_inst(); // Step backwards so the pass does not skip instructions.
+    let cmp = pos.ins().fcmp(FloatCC::Unordered, raw, raw);
+    let mask = pos.ins().bitcast(vector_ty, MemFlagsData::new(), cmp);
+    if ty.is_vector() {
+        pos.ins().with_results([reuse]).bitselect(mask, nan, raw)
+    } else {
+        let result = pos.ins().bitselect(mask, nan, raw);
+        pos.ins().with_results([reuse]).extractlane(result, 0)
+    }
 }
