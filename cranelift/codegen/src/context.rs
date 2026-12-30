@@ -331,7 +331,8 @@ impl Context {
             },
             _ => true,
         };
-        do_nan_canonicalization(&mut self.func, has_vector_support);
+        let prefer_eq = matches!(isa.triple().architecture, Architecture::Aarch64 { .. });
+        do_nan_canonicalization(&mut self.func, has_vector_support, prefer_eq);
         self.verify_if(isa)
     }
 

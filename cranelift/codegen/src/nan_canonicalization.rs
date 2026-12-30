@@ -108,7 +108,7 @@ fn placements(func: &Function) -> SecondaryMap<Value, Placement> {
 }
 
 /// Perform the NaN canonicalization pass.
-pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
+pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool, prefer_eq: bool) {
     let _tt = timing::canonicalize_nans();
     // Skip use analysis unless two arithmetic results might overlap.
     // Missing an opportunity here just keeps the original placement.
@@ -149,6 +149,9 @@ pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
             }
             let val = dfg.first_result(inst);
             let ty = dfg.value_type(val);
+            // Keep the existing scalar lowering for multiple independent
+            // results. Changing the mask can increase register pressure there.
+            let use_eq = prefer_eq && (ty.is_vector() || !multiple || plan.is_some());
             let placement = match ty {
                 types::F32 | types::F64 | types::F32X4 | types::F64X2 => {
                     plan.as_ref().map_or(Placement::AtDef, |p| p[val])
@@ -160,7 +163,7 @@ pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
                 Placement::Before(first, second) => {
                     for user in [Some(first), second].into_iter().flatten() {
                         pos.goto_inst(user);
-                        let clean = canonicalize(&mut pos, val, None, has_vector_support);
+                        let clean = canonicalize(&mut pos, val, None, has_vector_support, use_eq);
                         pos.func.dfg.inst_args_mut(user)[0] = clean;
                     }
                     pos.goto_inst(inst);
@@ -168,7 +171,7 @@ pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
                 Placement::AtDef => {
                     let raw = pos.func.dfg.replace_result(val, ty);
                     pos.next_inst().expect("block missing terminator!");
-                    canonicalize(&mut pos, raw, Some(val), has_vector_support);
+                    canonicalize(&mut pos, raw, Some(val), has_vector_support, use_eq);
                     pos.prev_inst();
                 }
             }
@@ -188,6 +191,7 @@ fn canonicalize(
     raw: Value,
     reuse: Option<Value>,
     has_vector_support: bool,
+    use_eq: bool,
 ) -> Value {
     let ty = pos.func.dfg.value_type(raw);
     let nan = match ty {
@@ -218,12 +222,19 @@ fn canonicalize(
         }
     };
 
-    let cmp = pos.ins().fcmp(FloatCC::Unordered, raw, raw);
+    // AArch64 has a vector equality instruction but no vector unordered
+    // compare. Invert the mask by swapping the operands of bitselect.
+    let (cc, yes, no) = if use_eq {
+        (FloatCC::Equal, raw, nan)
+    } else {
+        (FloatCC::Unordered, nan, raw)
+    };
+    let cmp = pos.ins().fcmp(cc, raw, raw);
     let mask = pos.ins().bitcast(vector_ty, MemFlagsData::new(), cmp);
     if ty.is_vector() {
-        pos.ins().with_results([reuse]).bitselect(mask, nan, raw)
+        pos.ins().with_results([reuse]).bitselect(mask, yes, no)
     } else {
-        let result = pos.ins().bitselect(mask, nan, raw);
+        let result = pos.ins().bitselect(mask, yes, no);
         pos.ins().with_results([reuse]).extractlane(result, 0)
     }
 }
