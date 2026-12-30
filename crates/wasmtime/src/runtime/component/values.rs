@@ -1068,8 +1068,8 @@ fn load_map(cx: &mut LiftContext<'_>, ty: TypeMapIndex, ptr: usize, len: usize) 
         bail!("map pointer is not aligned")
     }
 
-    // Load each tuple (key, value) into a Vec
-    let mut map = Vec::with_capacity(len);
+    // Load each tuple (key, value) into a TryVec
+    let mut map = TryVec::with_capacity(len)?;
     for index in 0..len {
         let tuple_ptr = ptr + (index * tuple_size);
         let key = Val::load(cx, key_ty, &cx.memory()[tuple_ptr..][..key_size])?;
@@ -1078,10 +1078,10 @@ fn load_map(cx: &mut LiftContext<'_>, ty: TypeMapIndex, ptr: usize, len: usize) 
             value_ty,
             &cx.memory()[tuple_ptr + value_offset..][..value_size],
         )?;
-        map.push((key, value));
+        map.push((key, value))?;
     }
 
-    Ok(Val::Map(map))
+    Ok(Val::Map(map.into()))
 }
 
 fn load_variant(

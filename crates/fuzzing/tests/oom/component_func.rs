@@ -229,3 +229,45 @@ fn component_func_typed() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn component_func_call_lift_map() -> Result<()> {
+    let mut config = Config::new();
+    config.concurrency_support(false);
+    let engine = Engine::new(&config)?;
+    let component = Component::new(
+        &engine,
+        r#"
+            (component
+                (core module $m
+                    (memory (export "memory") 1)
+                    (data (i32.const 0) "\01\00\00\00\02\00\00\00\03\00\00\00\04\00\00\00")
+                    (data (i32.const 16) "\00\00\00\00\02\00\00\00")
+                    (func (export "get-map") (result i32) (i32.const 16))
+                )
+                (core instance $i (instantiate $m))
+                (func (export "get-map") (result (map u32 u32))
+                    (canon lift (core func $i "get-map") (memory (core memory $i "memory")))
+                )
+            )
+        "#,
+    )?;
+    let linker = Linker::<()>::new(&engine);
+    let instance_pre = linker.instantiate_pre(&component)?;
+
+    OomTest::new().allow_alloc_after_oom(true).test(|| {
+        let mut store = Store::try_new(&engine, ())?;
+        let instance = instance_pre.instantiate(&mut store)?;
+        let func = instance.get_func(&mut store, "get-map").unwrap();
+        let mut results = [Val::Bool(false)];
+        func.call(&mut store, &[], &mut results)?;
+        match &results[0] {
+            Val::Map(entries) => assert_eq!(
+                entries.as_slice(),
+                &[(Val::U32(1), Val::U32(2)), (Val::U32(3), Val::U32(4))],
+            ),
+            other => panic!("expected Val::Map, got {other:?}"),
+        }
+        Ok(())
+    })
+}
