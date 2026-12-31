@@ -1,0 +1,78 @@
+test optimize
+set enable_nan_canonicalization=true
+set opt_level=none
+target x86_64
+target aarch64
+
+; Only the sum needs canonicalizing.
+function %chain(f32, f32) -> f32 {
+block0(v0: f32, v1: f32):
+    v2 = fmul v0, v1
+    v3 = fadd v2, v0
+    return v3
+}
+; check: v2 = fmul v0, v1
+; nextln: fadd v2, v0
+; check: bitselect
+; check: return v3
+
+; Keep the backedge raw. The two exit uses model a watched store in replay.
+function %accumulate(i64, i32, f32, f32) -> i32 {
+block0(v0: i64, v1: i32, v2: f32, v3: f32):
+    v4 = f32const 0.0
+    jump block1(v1, v4)
+
+block1(v5: i32, v6: f32):
+    v7 = fmul v2, v3
+    v8 = fadd v6, v7
+    v9 = iconst.i32 -1
+    v10 = iadd v5, v9
+    brif v10, block1(v10, v8), block2
+
+block2:
+    store v8, v0
+    v11 = bitcast.i32 v8
+    return v11
+}
+; check: v7 = fmul.f32 v2, v3
+; nextln: v8 = fadd v6, v7
+; nextln: v9 = iconst.i32 -1
+; check: brif v10, block1(v10, v8), block2
+; check: block2
+; check: extractlane
+; nextln: store
+; check: extractlane
+; nextln: v11 = bitcast.i32
+
+; Both edges carry the sum, but only the first parameter propagates NaNs.
+function %observed_param(i8, f64, f64) -> f64 {
+block0(v0: i8, v1: f64, v2: f64):
+    v3 = fmul v1, v2
+    v4 = fadd v3, v1
+    brif v0, block1(v4), block2(v4)
+
+block1(v5: f64):
+    v6 = sqrt v5
+    return v6
+
+block2(v7: f64):
+    return v7
+}
+; check: v3 = fmul v1, v2
+; check: v4 = extractlane
+; nextln: brif v0, block1, block2
+
+; Do not duplicate the check for three observers of the same value.
+function %fanout(i64, f32, f32) -> i32 {
+block0(v0: i64, v1: f32, v2: f32):
+    v3 = fmul v1, v2
+    v4 = fadd v3, v1
+    store v4, v0
+    store v4, v0+4
+    v5 = bitcast.i32 v4
+    return v5
+}
+; check: v4 = extractlane
+; nextln: store v4, v0
+; nextln: store v4, v0+4
+; nextln: v5 = bitcast.i32 v4
