@@ -1,0 +1,138 @@
+test compile precise-output
+target aarch64
+
+function %arg_and_ret(i64, i64x1) -> i64x1 {
+block0(v0: i64, v1: i64x1):
+    return v1
+}
+
+; VCode:
+; block0:
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ret
+
+function %bitcast_from_i64(i64) -> i64x1 {
+block0(v0: i64):
+    v1 = bitcast.i64x1 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   fmov d0, x0
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   fmov d0, x0
+;   ret
+
+function %bitcast_to_i64(i64x1) -> i64 {
+block0(v0: i64x1):
+    v1 = bitcast.i64 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   mov x0, v0.d[0]
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   mov x0, v0.d[0]
+;   ret
+
+function %load(i64) -> i64x1 {
+block0(v0: i64):
+    v1 = load.i64x1 v0
+    return v1
+}
+
+; VCode:
+; block0:
+;   ldr d0, [x0]
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   ldr d0, [x0] ; trap: heap_oob
+;   ret
+
+function %store(i64, i64x1) {
+block0(v0: i64, v1: i64x1):
+    store v1, v0
+    return
+}
+
+; VCode:
+; block0:
+;   str d0, [x0]
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   str d0, [x0] ; trap: heap_oob
+;   ret
+
+function %call(i64) -> i64 {
+    fn0 = %g(i64x1) -> i64x1
+
+block0(v0: i64):
+    v1 = bitcast.i64x1 v0
+    v2 = call fn0(v1)
+    v3 = bitcast.i64 v2
+    return v3
+}
+
+; VCode:
+;   stp fp, lr, [sp, #-16]!
+;   mov fp, sp
+; block0:
+;   fmov d0, x0
+;   load_ext_name_far x5, TestCase(%g)+0
+;   blr x5
+;   mov x0, v0.d[0]
+;   ldp fp, lr, [sp], #16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   stp x29, x30, [sp, #-0x10]!
+;   mov x29, sp
+; block1: ; offset 0x8
+;   fmov d0, x0
+;   ldr x5, #0x14
+;   b #0x1c
+;   udf #0 ; reloc_external Abs8 %g 0
+;   udf #0
+;   blr x5
+;   mov x0, v0.d[0]
+;   ldp x29, x30, [sp], #0x10
+;   ret
+
+function %stack_arg(i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1) -> i64x1 {
+block0(v0: i64x1, v1: i64x1, v2: i64x1, v3: i64x1, v4: i64x1, v5: i64x1, v6: i64x1, v7: i64x1, v8: i64x1):
+    return v8
+}
+
+; VCode:
+;   stp fp, lr, [sp, #-16]!
+;   mov fp, sp
+; block0:
+;   ldr d0, [sp, #16]
+;   ldp fp, lr, [sp], #16
+;   ret
+;
+; Disassembled:
+; block0: ; offset 0x0
+;   stp x29, x30, [sp, #-0x10]!
+;   mov x29, sp
+; block1: ; offset 0x8
+;   ldur d0, [sp, #0x10]
+;   ldp x29, x30, [sp], #0x10
+;   ret
+

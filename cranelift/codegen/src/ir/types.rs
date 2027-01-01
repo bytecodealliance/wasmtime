@@ -36,7 +36,7 @@ include!(concat!(env!("OUT_DIR"), "/types.rs"));
 impl Type {
     /// Get the lane type of this SIMD vector type.
     ///
-    /// A lane type is the same as a SIMD vector type with one lane, so it returns itself.
+    /// A lane type is treated as a SIMD vector type with one lane, so it returns itself.
     pub fn lane_type(self) -> Self {
         if self.0 < constants::VECTOR_BASE {
             self
@@ -124,7 +124,7 @@ impl Type {
     /// Get a type with the same number of lanes as `self`, but using `lane` as the lane type.
     fn replace_lanes(self, lane: Self) -> Self {
         debug_assert!(lane.is_lane() && !self.is_special());
-        Self((lane.0 & 0x0f) | (self.0 & 0xf0))
+        Self((lane.0 & 0x0f) | (self.0 & !0x0f))
     }
 
     /// Get a type with the same number of lanes as this type, but with the lanes replaced by
@@ -133,7 +133,7 @@ impl Type {
     /// Lane types are treated as vectors with one lane, so they are converted to the multi-bit
     /// boolean types.
     pub fn as_truthy_pedantic(self) -> Self {
-        // Replace the low 4 bits with the boolean version, preserve the high 4 bits.
+        // Replace the low 4 bits with the boolean version, preserve the other bits.
         self.replace_lanes(match self.lane_type() {
             I8 => I8,
             I16 | F16 => I16,
@@ -171,6 +171,10 @@ impl Type {
     /// Get a type with the same number of lanes as this type, but with lanes that are half the
     /// number of bits.
     pub fn half_width(self) -> Option<Self> {
+        if self.is_one_lane_vector() {
+            return None;
+        }
+
         Some(self.replace_lanes(match self.lane_type() {
             I16 => I8,
             I32 => I16,
@@ -186,6 +190,10 @@ impl Type {
     /// Get a type with the same number of lanes as this type, but with lanes that are twice the
     /// number of bits.
     pub fn double_width(self) -> Option<Self> {
+        if self.is_one_lane_vector() {
+            return None;
+        }
+
         Some(self.replace_lanes(match self.lane_type() {
             I8 => I16,
             I16 => I32,
@@ -217,14 +225,22 @@ impl Type {
 
     /// Is this a SIMD vector type?
     ///
-    /// A vector type has 2 or more lanes.
+    /// A vector type has 2 or more lanes, except for `i64x1` and `f64x1`.
     pub fn is_vector(self) -> bool {
         self.0 >= constants::VECTOR_BASE && !self.is_dynamic_vector()
     }
 
     /// Is this a SIMD vector type with a runtime number of lanes?
     pub fn is_dynamic_vector(self) -> bool {
-        self.0 >= constants::DYNAMIC_VECTOR_BASE
+        self.0 >= constants::DYNAMIC_VECTOR_BASE && !self.is_one_lane_vector()
+    }
+
+    /// Is this a one-lane SIMD vector type?
+    ///
+    /// `i64x1` and `f64x1` are separate from `i64` and `f64` because ABIs can pass them
+    /// differently.
+    pub fn is_one_lane_vector(self) -> bool {
+        self.0 >= constants::ONE_LANE_VECTOR_BASE
     }
 
     /// Is this a scalar integer type?
@@ -248,9 +264,9 @@ impl Type {
     /// All SIMD types have a lane count that is a power of two and no larger than 256, so this
     /// will be a number in the range 0-8.
     ///
-    /// A scalar type is the same as a SIMD vector type with one lane, so it returns 0.
+    /// A scalar type is treated as a SIMD vector type with one lane, so it returns 0.
     pub fn log2_lane_count(self) -> u32 {
-        if self.is_dynamic_vector() {
+        if self.is_dynamic_vector() || self.is_one_lane_vector() {
             0
         } else {
             (self.0.saturating_sub(constants::LANE_BASE) >> 4) as u32
@@ -271,7 +287,7 @@ impl Type {
 
     /// Get the number of lanes in this SIMD vector type.
     ///
-    /// A scalar type is the same as a SIMD vector type with one lane, so it returns 1.
+    /// A scalar type is treated as a SIMD vector type with one lane, so it returns 1.
     pub fn lane_count(self) -> u32 {
         if self.is_dynamic_vector() {
             0
@@ -323,6 +339,16 @@ impl Type {
         if self.is_dynamic_vector() {
             return None;
         }
+        if n == 1 && self.lane_count() == 1 {
+            return match self.lane_type() {
+                I64 => Some(I64X1),
+                F64 => Some(F64X1),
+                _ => None,
+            };
+        }
+        if self.is_one_lane_vector() {
+            return self.lane_type().by(n);
+        }
         if self.lane_bits() == 0 || !n.is_power_of_two() {
             return None;
         }
@@ -340,7 +366,7 @@ impl Type {
     /// Convert a fixed vector type to a dynamic one.
     pub fn vector_to_dynamic(self) -> Option<Self> {
         assert!(self.is_vector());
-        if self.bits() > 256 {
+        if self.bits() > 256 || self.is_one_lane_vector() {
             return None;
         }
         let new_ty = self.0 + constants::VECTOR_BASE;
@@ -359,6 +385,10 @@ impl Type {
     ///
     /// If this is a scalar type of `n` bits, it produces a SIMD vector type of `(n/2)x2`.
     pub fn split_lanes(self) -> Option<Self> {
+        if self.is_one_lane_vector() {
+            return self.lane_type().split_lanes();
+        }
+
         match self.half_width() {
             Some(half_width) => half_width.by(2),
             None => None,
@@ -496,6 +526,24 @@ mod tests {
     }
 
     #[test]
+    fn one_lane_vectors() {
+        assert!(I64X1.is_vector());
+        assert_eq!(I64X1.lane_type(), I64);
+        assert_eq!(I64X1.lane_count(), 1);
+
+        assert_eq!(I64.by(1), Some(I64X1));
+        assert_eq!(F64.by(1), Some(F64X1));
+        assert_eq!(I32.by(1), None);
+        assert_eq!(I64X1.by(1), Some(I64X1));
+        assert_eq!(I64X1.by(2), Some(I64X2));
+        assert_eq!(F64X1.as_int(), I64X1);
+        assert_eq!(I64X1.split_lanes(), Some(I32X2));
+        assert_eq!(I64X1.half_width(), None);
+        assert_eq!(I64X1.double_width(), None);
+        assert_eq!(I64X1.vector_to_dynamic(), None);
+    }
+
+    #[test]
     fn typevar_functions() {
         assert_eq!(INVALID.half_width(), None);
         assert_eq!(INVALID.half_width(), None);
@@ -591,6 +639,7 @@ mod tests {
     fn format_vectors() {
         assert_eq!(I8.by(64).unwrap().to_string(), "i8x64");
         assert_eq!(F64.by(2).unwrap().to_string(), "f64x2");
+        assert_eq!(I64X1.to_string(), "i64x1");
         assert_eq!(I8.by(3), None);
         assert_eq!(I8.by(512), None);
         assert_eq!(INVALID.by(4), None);

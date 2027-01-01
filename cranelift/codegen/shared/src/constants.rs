@@ -9,11 +9,13 @@
 // 0x7e-0x7f: Reference types
 // 0x80-0xff: Vector types
 // 0x100-0x17f: Dynamic Vector types
+// 0x180-0x18f: One-lane vector types
 //
 // Vector types are encoded with the lane type in the low 4 bits and log2(lanes)
 // in the next highest 4 bits, giving a range of 2-256 lanes.
 
 // Dynamic vector types are encoded similarly.
+// One-lane vector types only encode the lane type, in the low 4 bits.
 
 /// Start of the lane types.
 pub const LANE_BASE: u16 = 0x70;
@@ -26,3 +28,6 @@ pub const VECTOR_BASE: u16 = 0x80;
 
 /// Start of the dynamic vector types.
 pub const DYNAMIC_VECTOR_BASE: u16 = 0x100;
+
+/// Start of the one-lane vector types.
+pub const ONE_LANE_VECTOR_BASE: u16 = 0x180;

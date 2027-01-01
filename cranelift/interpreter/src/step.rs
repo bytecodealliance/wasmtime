@@ -1505,10 +1505,10 @@ pub(crate) fn extractlanes(
 }
 
 /// Convert a Rust array of [Value] back into a `Value::vector`.
-/// Supplying a single-element array will simply return its contained value.
+/// Supplying a single-element array will simply return its contained value, unless `vector_type` is
+/// a one-lane vector.
 fn vectorizelanes(x: &[DataValue], vector_type: types::Type) -> ValueResult<DataValue> {
-    // If the array is only one element, return it as a scalar.
-    if x.len() == 1 {
+    if x.len() == 1 && !vector_type.is_one_lane_vector() {
         Ok(x[0].clone())
     } else {
         vectorizelanes_all(x, vector_type)

@@ -555,7 +555,11 @@ macro_rules! isle_common_prelude_methods {
 
         #[inline]
         fn ty_scalar(&mut self, ty: Type) -> Option<Type> {
-            if ty.lane_count() == 1 { Some(ty) } else { None }
+            if !ty.is_vector() && !ty.is_dynamic_vector() {
+                Some(ty)
+            } else {
+                None
+            }
         }
 
         #[inline]

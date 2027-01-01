@@ -386,22 +386,46 @@ pub(crate) struct TypeSet {
     pub dynamic_lanes: NumSet,
     pub ints: NumSet,
     pub floats: NumSet,
+    pub one_lane_vectors: bool,
 }
 
 impl TypeSet {
-    fn new(lanes: NumSet, dynamic_lanes: NumSet, ints: NumSet, floats: NumSet) -> Self {
+    fn new(
+        lanes: NumSet,
+        dynamic_lanes: NumSet,
+        ints: NumSet,
+        floats: NumSet,
+        one_lane_vectors: bool,
+    ) -> Self {
         Self {
             lanes,
             dynamic_lanes,
             ints,
             floats,
+            one_lane_vectors,
         }
+    }
+
+    /// Return the one-lane vector types represented by this typeset.
+    fn one_lane_vector_types(&self) -> Vec<ValueType> {
+        if !self.one_lane_vectors {
+            return Vec::new();
+        }
+
+        ValueType::all_one_lane_vectors()
+            .filter(|vec| match vec.lane_type() {
+                LaneType::Int(int) => self.ints.contains(&(int as RangeBound)),
+                LaneType::Float(float) => self.floats.contains(&(float as RangeBound)),
+            })
+            .map(ValueType::from)
+            .collect()
     }
 
     /// Return the number of concrete types represented by this typeset.
     pub fn size(&self) -> usize {
         self.lanes.len() * (self.ints.len() + self.floats.len())
             + self.dynamic_lanes.len() * (self.ints.len() + self.floats.len())
+            + self.one_lane_vector_types().len()
     }
 
     /// Return the image of self across the derived function func.
@@ -423,6 +447,7 @@ impl TypeSet {
     fn lane_of(&self) -> TypeSet {
         let mut copy = self.clone();
         copy.lanes = num_set![1];
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -448,6 +473,7 @@ impl TypeSet {
         let mut copy = self.clone();
         copy.ints = NumSet::from_iter(self.ints.iter().filter(|&&x| x > 8).map(|&x| x / 2));
         copy.floats = NumSet::from_iter(self.floats.iter().filter(|&&x| x > 16).map(|&x| x / 2));
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -461,6 +487,7 @@ impl TypeSet {
                 .filter(|&&x| x < MAX_FLOAT_BITS)
                 .map(|&x| x * 2),
         );
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -468,6 +495,7 @@ impl TypeSet {
     fn half_vector(&self) -> TypeSet {
         let mut copy = self.clone();
         copy.lanes = NumSet::from_iter(self.lanes.iter().filter(|&&x| x > 1).map(|&x| x / 2));
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -480,6 +508,7 @@ impl TypeSet {
                 .filter(|&&x| x < MAX_LANES)
                 .map(|&x| x * 2),
         );
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -492,6 +521,7 @@ impl TypeSet {
                 .copied(),
         );
         copy.dynamic_lanes = NumSet::new();
+        copy.one_lane_vectors = false;
         copy
     }
 
@@ -513,6 +543,7 @@ impl TypeSet {
                 ret.push(LaneType::float_from_bits(bits).to_dynamic(num_lanes));
             }
         }
+        ret.extend(self.one_lane_vector_types());
         ret
     }
 
@@ -553,6 +584,9 @@ impl fmt::Debug for TypeSet {
                 Vec::from_iter(self.floats.iter().map(|x| x.to_string())).join(", ")
             ));
         }
+        if self.one_lane_vectors {
+            subsets.push("one_lane_vectors".to_string());
+        }
 
         write!(fmt, "{})", subsets.join(", "))?;
         Ok(())
@@ -565,6 +599,7 @@ pub(crate) struct TypeSetBuilder {
     includes_scalars: bool,
     simd_lanes: Interval,
     dynamic_simd_lanes: Interval,
+    one_lane_vectors: bool,
 }
 
 impl TypeSetBuilder {
@@ -575,6 +610,7 @@ impl TypeSetBuilder {
             includes_scalars: true,
             simd_lanes: Interval::None,
             dynamic_simd_lanes: Interval::None,
+            one_lane_vectors: false,
         }
     }
 
@@ -602,6 +638,10 @@ impl TypeSetBuilder {
         self.dynamic_simd_lanes = interval.into();
         self
     }
+    pub fn one_lane_vectors(mut self, one_lane_vectors: bool) -> Self {
+        self.one_lane_vectors = one_lane_vectors;
+        self
+    }
 
     pub fn build(self) -> TypeSet {
         let min_lanes = if self.includes_scalars { 1 } else { 2 };
@@ -611,6 +651,7 @@ impl TypeSetBuilder {
             range_to_set(self.dynamic_simd_lanes.to_range(2..MAX_LANES, None)),
             range_to_set(self.ints.to_range(8..MAX_BITS, None)),
             range_to_set(self.floats.to_range(16..MAX_FLOAT_BITS, None)),
+            self.one_lane_vectors,
         )
     }
 }

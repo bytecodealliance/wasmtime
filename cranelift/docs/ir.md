@@ -192,6 +192,10 @@ A SIMD vector type represents a vector of values from one of the scalar types
 (integer, and floating point). Each scalar value in a SIMD type is called a
 *lane*. The number of lanes must be a power of two in the range 2-256.
 
+The one-lane vector types `i64x1` and `f64x1` are separate from `i64` and `f64`
+because ABIs can pass them differently. Only `load`, `store`, and `bitcast`
+accept them.
+
 i%Bx%N
     A SIMD vector of integers. The lane type `iB` is one of the integer
     types `i8` ... `i64`.

@@ -27,6 +27,13 @@ impl ValueType {
         LaneTypeIterator::new()
     }
 
+    /// Iterate through all of the one-lane vector types.
+    pub fn all_one_lane_vectors() -> impl Iterator<Item = VectorType> {
+        Self::all_lane_types()
+            .filter(|ty| ty.lane_bits() == 64)
+            .map(|ty| VectorType::new(ty, 1))
+    }
+
     /// Return a string containing the documentation comment for this type.
     pub fn doc(&self) -> String {
         match *self {
@@ -294,6 +301,10 @@ impl VectorType {
 
     /// Return a string containing the documentation comment for this vector type.
     pub fn doc(&self) -> String {
+        if self.lanes == 1 {
+            return format!("A SIMD vector with one `{}` lane.", self.base);
+        }
+
         format!(
             "A SIMD vector with {} lanes containing a `{}` each.",
             self.lane_count(),
@@ -320,7 +331,12 @@ impl VectorType {
     ///
     /// Vector types are encoded with the lane type in the low 4 bits and
     /// log2(lanes) in the high 4 bits, giving a range of 2-256 lanes.
+    /// One-lane vectors have their own range.
     pub fn number(&self) -> u16 {
+        if self.lanes == 1 {
+            return constants::ONE_LANE_VECTOR_BASE | (self.base.number() & 0x0f);
+        }
+
         let lanes_log_2: u32 = 63 - self.lane_count().leading_zeros();
         let base_num = u32::from(self.base.number());
         let num = (lanes_log_2 << 4) + base_num;

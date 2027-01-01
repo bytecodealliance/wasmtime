@@ -810,6 +810,7 @@ pub(crate) fn define(
             .floats(Interval::All)
             .simd_lanes(Interval::All)
             .dynamic_simd_lanes(Interval::All)
+            .one_lane_vectors(true)
             .build(),
     );
 

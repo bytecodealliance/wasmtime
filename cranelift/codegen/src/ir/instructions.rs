@@ -837,6 +837,8 @@ pub struct ValueTypeSet {
     pub floats: BitSet8,
     /// Allowed dynamic vectors minimum lane sizes
     pub dynamic_lanes: BitSet16,
+    /// Whether `i64x1` and `f64x1` are allowed
+    pub one_lane_vectors: bool,
 }
 
 impl ValueTypeSet {
@@ -859,6 +861,8 @@ impl ValueTypeSet {
         if typ.is_dynamic_vector() {
             let l2l = u8::try_from(typ.log2_min_lane_count()).unwrap();
             self.dynamic_lanes.contains(l2l) && self.is_base_type(typ.lane_type())
+        } else if typ.is_one_lane_vector() {
+            self.one_lane_vectors && self.is_base_type(typ.lane_type())
         } else {
             let l2l = u8::try_from(typ.log2_lane_count()).unwrap();
             self.lanes.contains(l2l) && self.is_base_type(typ.lane_type())
@@ -876,6 +880,9 @@ impl ValueTypeSet {
         } else {
             types::I8
         };
+        if self.lanes.contains(0) {
+            return t;
+        }
         t.by(1 << self.lanes.min().unwrap()).unwrap()
     }
 }
@@ -1282,10 +1289,12 @@ mod tests {
             ints: BitSet8::from_range(4, 7),
             floats: BitSet8::from_range(0, 0),
             dynamic_lanes: BitSet16::from_range(0, 4),
+            one_lane_vectors: false,
         };
         assert!(!vts.contains(I8));
         assert!(vts.contains(I32));
         assert!(vts.contains(I64));
+        assert!(!vts.contains(I64X1));
         assert!(vts.contains(I32X4));
         assert!(vts.contains(I32X4XN));
         assert!(!vts.contains(F16));
@@ -1298,6 +1307,7 @@ mod tests {
             ints: BitSet8::from_range(0, 0),
             floats: BitSet8::from_range(5, 7),
             dynamic_lanes: BitSet16::from_range(0, 8),
+            one_lane_vectors: false,
         };
         assert_eq!(vts.example().to_string(), "f32");
 
@@ -1306,6 +1316,7 @@ mod tests {
             ints: BitSet8::from_range(0, 0),
             floats: BitSet8::from_range(5, 7),
             dynamic_lanes: BitSet16::from_range(0, 8),
+            one_lane_vectors: false,
         };
         assert_eq!(vts.example().to_string(), "f32x2");
 
@@ -1314,6 +1325,7 @@ mod tests {
             ints: BitSet8::from_range(3, 7),
             floats: BitSet8::from_range(0, 0),
             dynamic_lanes: BitSet16::from_range(0, 8),
+            one_lane_vectors: false,
         };
         assert_eq!(vts.example().to_string(), "i32x4");
 
@@ -1323,6 +1335,7 @@ mod tests {
             ints: BitSet8::from_range(3, 7),
             floats: BitSet8::from_range(0, 0),
             dynamic_lanes: BitSet16::from_range(0, 8),
+            one_lane_vectors: false,
         };
         assert!(vts.contains(I32));
         assert!(vts.contains(I32X4));

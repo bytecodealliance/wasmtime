@@ -1,0 +1,51 @@
+test interpret
+test run
+target aarch64
+target x86_64
+target x86_64 has_avx
+
+function %bitcast_from_i64(i64) -> i64x1 {
+block0(v0: i64):
+    v1 = bitcast.i64x1 v0
+    return v1
+}
+; run: %bitcast_from_i64(0x00c0ffee_0000beef) == [0x00c0ffee_0000beef]
+
+function %bitcast_to_i64(i64x1) -> i64 {
+block0(v0: i64x1):
+    v1 = bitcast.i64 v0
+    return v1
+}
+; run: %bitcast_to_i64([0x00c0ffee_0000beef]) == 0x00c0ffee_0000beef
+
+function %bitcast_to_f64(f64x1) -> f64 {
+block0(v0: f64x1):
+    v1 = bitcast.f64 v0
+    return v1
+}
+; run: %bitcast_to_f64([0x1.5]) == 0x1.5
+
+function %store_load(i64x1) -> i64x1 {
+    ss0 = explicit_slot 8
+
+block0(v0: i64x1):
+    v1 = stack_addr.i64 ss0
+    store v0, v1
+    v2 = load.i64x1 v1
+    return v2
+}
+; run: %store_load([0x00c0ffee_0000beef]) == [0x00c0ffee_0000beef]
+
+function %stack_arg(i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1) -> i64x1 {
+block0(v0: i64x1, v1: i64x1, v2: i64x1, v3: i64x1, v4: i64x1, v5: i64x1, v6: i64x1, v7: i64x1, v8: i64x1):
+    return v8
+}
+
+function %call_stack_arg(i64x1, i64x1) -> i64x1 {
+    fn0 = %stack_arg(i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1, i64x1) -> i64x1
+
+block0(v0: i64x1, v1: i64x1):
+    v2 = call fn0(v0, v0, v0, v0, v0, v0, v0, v0, v1)
+    return v2
+}
+; run: %call_stack_arg([1], [0x00c0ffee_0000beef]) == [0x00c0ffee_0000beef]

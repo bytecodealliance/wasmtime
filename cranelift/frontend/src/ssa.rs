@@ -15,7 +15,7 @@ use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::entity::{EntityList, EntityRef, EntitySet, ListPool, SecondaryMap};
 use cranelift_codegen::ir::immediates::{Ieee16, Ieee32, Ieee64, Ieee128};
 use cranelift_codegen::ir::types::{F16, F32, F64, F128, I64, I128};
-use cranelift_codegen::ir::{Block, Function, Inst, InstBuilder, Type, Value};
+use cranelift_codegen::ir::{Block, Function, Inst, InstBuilder, MemFlagsData, Type, Value};
 use cranelift_codegen::packed_option::PackedOption;
 
 /// Structure containing the data relevant the construction of SSA for a given function.
@@ -283,6 +283,10 @@ fn emit_zero(ty: Type, mut cur: FuncCursor) -> Value {
         F128 => {
             let zero = cur.func.dfg.constants.insert(Ieee128::with_bits(0).into());
             cur.ins().f128const(zero)
+        }
+        ty if ty.is_one_lane_vector() => {
+            let zero = cur.ins().iconst(I64, 0);
+            cur.ins().bitcast(ty, MemFlagsData::new(), zero)
         }
         ty if ty.is_vector() => match ty.lane_type() {
             scalar_ty if scalar_ty.is_int() => {

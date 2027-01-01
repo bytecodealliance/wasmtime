@@ -844,6 +844,9 @@ fn typeset_to_string(ts: &TypeSet) -> String {
     if !ts.floats.is_empty() {
         result += &format!(", floats={}", iterable_to_string(&ts.floats));
     }
+    if ts.one_lane_vectors {
+        result += ", one_lane_vectors";
+    }
     result += ")";
     result
 }
@@ -869,6 +872,7 @@ pub(crate) fn gen_typesets_table(type_sets: &UniqueTable<TypeSet>, fmt: &mut For
                 gen_bitset(&ts.dynamic_lanes, "dynamic_lanes", 16, fmt);
                 gen_bitset(&ts.ints, "ints", 8, fmt);
                 gen_bitset(&ts.floats, "floats", 8, fmt);
+                fmtln!(fmt, "one_lane_vectors: {},", ts.one_lane_vectors);
             });
             fmt.line(",");
         }

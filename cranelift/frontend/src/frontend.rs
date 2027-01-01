@@ -1835,6 +1835,7 @@ block0:
         sig.returns.push(AbiParam::new(I8X16));
         sig.returns.push(AbiParam::new(I8X16));
         sig.returns.push(AbiParam::new(F32X4));
+        sig.returns.push(AbiParam::new(I64X1));
 
         let mut fn_ctx = FunctionBuilderContext::new();
         let mut func = Function::with_name_signature(UserFuncName::testcase("sample"), sig);
@@ -1845,12 +1846,14 @@ block0:
             let a = builder.declare_var(I8X16);
             let b = builder.declare_var(I8X16);
             let c = builder.declare_var(F32X4);
+            let d = builder.declare_var(I64X1);
             builder.switch_to_block(block0);
 
             let a = builder.use_var(a);
             let b = builder.use_var(b);
             let c = builder.use_var(c);
-            builder.ins().return_(&[a, b, c]);
+            let d = builder.use_var(d);
+            builder.ins().return_(&[a, b, c, d]);
 
             builder.seal_all_blocks();
             builder.finalize();
@@ -1858,18 +1861,21 @@ block0:
 
         check(
             &func,
-            "function %sample() -> i8x16, i8x16, f32x4 system_v {
+            "function %sample() -> i8x16, i8x16, f32x4, i64x1 system_v {
     const0 = 0x00000000000000000000000000000000
 
 block0:
-    v5 = f32const 0.0
-    v6 = splat.f32x4 v5  ; v5 = 0.0
-    v2 -> v6
+    v8 = iconst.i64 0
+    v9 = bitcast.i64x1 v8  ; v8 = 0
+    v3 -> v9
+    v6 = f32const 0.0
+    v7 = splat.f32x4 v6  ; v6 = 0.0
+    v2 -> v7
+    v5 = vconst.i8x16 const0
+    v1 -> v5
     v4 = vconst.i8x16 const0
-    v1 -> v4
-    v3 = vconst.i8x16 const0
-    v0 -> v3
-    return v0, v1, v2  ; v0 = const0, v1 = const0
+    v0 -> v4
+    return v0, v1, v2, v3  ; v0 = const0, v1 = const0
 }
 ",
         );

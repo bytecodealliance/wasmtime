@@ -58,6 +58,11 @@ fn emit_types(fmt: &mut Formatter) {
         emit_vectors(*vec_size, fmt);
         emit_dynamic_vectors(*vec_size, fmt);
     }
+
+    // Emit one-lane vector definitions.
+    for vec in cdsl_types::ValueType::all_one_lane_vectors() {
+        emit_type(&cdsl_types::ValueType::from(vec), fmt);
+    }
 }
 
 /// Generate the types file.
