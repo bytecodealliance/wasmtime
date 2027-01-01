@@ -74,18 +74,18 @@ macro_rules! integer_primitives {
                 // indicating that the memory is valid, and next safety checks
                 // are required to access it.
                 let offset = ptr.offset();
-                let host_ptr = mem.validate_size_align::<Self>(offset, 1)?;
-
-                // If the accessed memory is shared, we need to load the bytes
-                // with the correct memory consistency. We could check if the
-                // memory is shared each time, but we expect little performance
-                // difference between an additional branch and a relaxed memory
-                // access and thus always do the relaxed access here.
-                let host_ptr: &$ty_atomic = unsafe {
-                    let host_ptr: &UnsafeCell<Self> = &host_ptr[0];
-                    &*((host_ptr as *const UnsafeCell<Self>).cast::<$ty_atomic>())
+                let val = match mem.validate_size_align::<Self>(offset, 1)? {
+                    crate::GuestSlice::Unshared(host_ptr) => host_ptr[0],
+                    crate::GuestSlice::Shared(host_ptr) => {
+                        // If the accessed memory is shared, we need to load the
+                        // bytes with the correct memory consistency.
+                        let host_ptr: &$ty_atomic = unsafe {
+                            let host_ptr: &UnsafeCell<Self> = &host_ptr[0];
+                            &*((host_ptr as *const UnsafeCell<Self>).cast::<$ty_atomic>())
+                        };
+                        host_ptr.load(Ordering::Relaxed)
+                    }
                 };
-                let val = host_ptr.load(Ordering::Relaxed);
 
                 // And as a final operation convert from the little-endian wasm
                 // value to a native-endian value for the host.

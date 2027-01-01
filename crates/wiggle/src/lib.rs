@@ -49,6 +49,11 @@ pub enum GuestMemory<'a> {
 unsafe impl Send for GuestMemory<'_> {}
 unsafe impl Sync for GuestMemory<'_> {}
 
+pub(crate) enum GuestSlice<'a, T> {
+    Unshared(&'a [T]),
+    Shared(&'a [UnsafeCell<T>]),
+}
+
 impl<'a> GuestMemory<'a> {
     /// Read a value from the provided pointer.
     ///
@@ -170,24 +175,25 @@ impl<'a> GuestMemory<'a> {
     where
         T: GuestTypeTransparent + Copy,
     {
-        let guest = self.validate_size_align::<T>(ptr.pointer.0, ptr.pointer.1)?;
-        let mut host = Vec::with_capacity(guest.len());
+        match self.validate_size_align::<T>(ptr.pointer.0, ptr.pointer.1)? {
+            GuestSlice::Unshared(guest) => Ok(guest.to_vec()),
+            GuestSlice::Shared(guest) => {
+                let mut host = Vec::with_capacity(guest.len());
 
-        // SAFETY: The `guest_slice` variable is already a valid pointer into
-        // the guest's memory, and it may or may not be a pointer into shared
-        // memory. We can't naively use `.to_vec(..)` which could introduce data
-        // races but all that needs to happen is to copy data into our local
-        // `vec` as all the data is `Copy` and transparent anyway. For this
-        // purpose the `ptr::copy` function should be sufficient for copying
-        // over all the data.
-        //
-        // TODO: audit that this use of `std::ptr::copy` is safe with shared
-        // memory (https://github.com/bytecodealliance/wasmtime/issues/4203)
-        unsafe {
-            std::ptr::copy(guest.as_ptr().cast(), host.as_mut_ptr(), guest.len());
-            host.set_len(guest.len());
+                // SAFETY: The `guest` slice is already a valid pointer into
+                // shared guest memory. We can't naively use `.to_vec(..)`
+                // which could introduce data races, so copy via `ptr::copy`
+                // since all data is `Copy` and transparent.
+                //
+                // TODO: audit that this use of `std::ptr::copy` is safe with
+                // shared memory (https://github.com/bytecodealliance/wasmtime/issues/4203)
+                unsafe {
+                    std::ptr::copy(guest.as_ptr().cast(), host.as_mut_ptr(), guest.len());
+                    host.set_len(guest.len());
+                }
+                Ok(host)
+            }
         }
-        Ok(host)
     }
 
     /// Copies the data pointed to by `slice` into this guest region.
@@ -245,24 +251,33 @@ impl<'a> GuestMemory<'a> {
     /// `mem` for units of `T`, assuming everything is in-bounds and properly
     /// aligned. Additionally the byte-based `Region` is returned, used for borrows
     /// later on.
-    fn validate_size_align<T>(&self, offset: u32, len: u32) -> Result<&[UnsafeCell<T>], GuestError>
+    pub(crate) fn validate_size_align<T>(
+        &self,
+        offset: u32,
+        len: u32,
+    ) -> Result<GuestSlice<'_, T>, GuestError>
     where
         T: GuestTypeTransparent,
     {
         let range = self.validate_range::<T>(offset, len)?;
-        let cells = match self {
-            GuestMemory::Unshared(s) => {
-                let s: &[u8] = s;
-                unsafe { &*(s as *const [u8] as *const [UnsafeCell<u8>]) }
-            }
-            GuestMemory::Shared(s) => s,
+        match self {
+            GuestMemory::Unshared(s) => Ok(GuestSlice::Unshared(Self::align_slice(
+                &s[range.clone()],
+                range,
+            )?)),
+            GuestMemory::Shared(s) => Ok(GuestSlice::Shared(Self::align_cells(
+                &s[range.clone()],
+                range,
+            )?)),
             #[cfg(feature = "wasmtime")]
             GuestMemory::Ranges(memory) => {
                 let s = memory.data();
-                unsafe { &*(s as *const [u8] as *const [UnsafeCell<u8>]) }
+                Ok(GuestSlice::Unshared(Self::align_slice(
+                    &s[range.clone()],
+                    range,
+                )?))
             }
-        };
-        Self::align_cells(&cells[range.clone()], range)
+        }
     }
 
     /// Like `validate_size_align`, for writing: with
@@ -277,30 +292,48 @@ impl<'a> GuestMemory<'a> {
         T: GuestTypeTransparent,
     {
         match self {
+            GuestMemory::Unshared(s) => {
+                let range = Self::validate_range_len::<T>(s.len(), offset, len)?;
+                let s: &mut [u8] = &mut s[range.clone()];
+                // SAFETY: derive the `UnsafeCell` pointer from `&mut [u8]` rather
+                // than `&[u8]` so stacked/tree borrows retain write permission.
+                let cells = unsafe { &*(s as *mut [u8] as *const [UnsafeCell<u8>]) };
+                Self::align_cells(cells, range)
+            }
+            GuestMemory::Shared(s) => {
+                let range = Self::validate_range_len::<T>(s.len(), offset, len)?;
+                Self::align_cells(&s[range.clone()], range)
+            }
             #[cfg(feature = "wasmtime")]
             GuestMemory::Ranges(memory) => {
-                let range = {
-                    let len = len
-                        .checked_mul(T::guest_size())
-                        .ok_or(GuestError::PtrOverflow)?;
-                    let region = Region { start: offset, len };
-                    let start = usize::try_from(offset)?;
-                    let end = start
-                        .checked_add(usize::try_from(len)?)
-                        .ok_or(GuestError::PtrOverflow)?;
-                    if end > memory.len() {
-                        return Err(GuestError::PtrOutOfBounds(region));
-                    }
-                    start..end
-                };
+                let range = Self::validate_range_len::<T>(memory.len(), offset, len)?;
                 let s: &mut [u8] = memory
                     .data_range_mut(range.clone())
                     .expect("range was validated");
-                let cells = unsafe { &*(s as *const [u8] as *const [UnsafeCell<u8>]) };
+                // SAFETY: derive the `UnsafeCell` pointer from `&mut [u8]` rather
+                // than `&[u8]` so stacked/tree borrows retain write permission.
+                let cells = unsafe { &*(s as *mut [u8] as *const [UnsafeCell<u8>]) };
                 Self::align_cells(cells, range)
             }
-            _ => self.validate_size_align(offset, len),
         }
+    }
+
+    /// Reinterprets `memory`, which holds `range` of unshared guest memory, as
+    /// `T`s, failing if it is misaligned.
+    fn align_slice<T>(memory: &[u8], range: Range<usize>) -> Result<&[T], GuestError>
+    where
+        T: GuestTypeTransparent,
+    {
+        assert!(mem::align_of::<T>() <= T::guest_align());
+        let (start, mid, end) = unsafe { memory.align_to() };
+        if start.len() > 0 || end.len() > 0 {
+            let region = Region {
+                start: range.start as u32,
+                len: range.len() as u32,
+            };
+            return Err(GuestError::PtrNotAligned(region, T::guest_align() as u32));
+        }
+        Ok(mid)
     }
 
     /// Reinterprets `memory`, which holds `range` of guest memory, as `T`s,
@@ -329,7 +362,11 @@ impl<'a> GuestMemory<'a> {
         Ok(mid)
     }
 
-    fn validate_range<T>(&self, offset: u32, len: u32) -> Result<Range<usize>, GuestError>
+    fn validate_range_len<T>(
+        mem_len: usize,
+        offset: u32,
+        len: u32,
+    ) -> Result<Range<usize>, GuestError>
     where
         T: GuestTypeTransparent,
     {
@@ -342,19 +379,25 @@ impl<'a> GuestMemory<'a> {
         };
         let offset = usize::try_from(offset)?;
         let byte_len = usize::try_from(byte_len)?;
-
-        let range = offset..offset + byte_len;
-        let oob = match self {
-            GuestMemory::Unshared(b) => b.get(range.clone()).is_none(),
-            GuestMemory::Shared(b) => b.get(range.clone()).is_none(),
-            #[cfg(feature = "wasmtime")]
-            GuestMemory::Ranges(memory) => range.end > memory.len(),
-        };
-        if oob {
+        let end = offset.checked_add(byte_len).ok_or(GuestError::PtrOverflow)?;
+        if end > mem_len {
             Err(GuestError::PtrOutOfBounds(region))
         } else {
-            Ok(range)
+            Ok(offset..end)
         }
+    }
+
+    fn validate_range<T>(&self, offset: u32, len: u32) -> Result<Range<usize>, GuestError>
+    where
+        T: GuestTypeTransparent,
+    {
+        let mem_len = match self {
+            GuestMemory::Unshared(b) => b.len(),
+            GuestMemory::Shared(b) => b.len(),
+            #[cfg(feature = "wasmtime")]
+            GuestMemory::Ranges(memory) => memory.len(),
+        };
+        Self::validate_range_len::<T>(mem_len, offset, len)
     }
 
     /// Returns whether this is a shared memory or not.
@@ -655,5 +698,33 @@ pub fn run_in_dummy_executor<F: std::future::Future>(future: F) -> Result<F::Out
         unsafe fn drop(ptr: *const ()) {
             assert_eq!(ptr as usize, 5);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unshared_write_and_copy() {
+        let mut bytes = [0u8; 4];
+        let mut memory = GuestMemory::Unshared(&mut bytes[..]);
+        memory.write(GuestPtr::<u8>::new(0), 1u8).unwrap();
+        memory
+            .copy_from_slice(&[2u8, 3u8], GuestPtr::<u8>::new(1).as_array(2))
+            .unwrap();
+        drop(memory);
+        assert_eq!(&bytes[..3], &[1, 2, 3]);
+    }
+
+    #[test]
+    fn unshared_read_and_to_vec() {
+        let mut bytes = [1u8, 2, 3, 4];
+        let memory = GuestMemory::Unshared(&mut bytes[..]);
+        assert_eq!(memory.read(GuestPtr::<u8>::new(0)).unwrap(), 1);
+        assert_eq!(
+            memory.to_vec(GuestPtr::<u8>::new(1).as_array(2)).unwrap(),
+            vec![2, 3]
+        );
     }
 }
