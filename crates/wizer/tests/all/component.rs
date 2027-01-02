@@ -840,3 +840,42 @@ async fn component_interfaces() -> Result<()> {
 
     Ok(())
 }
+
+#[tokio::test]
+async fn imported_tag() -> Result<()> {
+    wizen_and_run_wat(
+        42,
+        r#"(component
+            (core module $a
+                (tag $t (export "t") (param i32))
+                (func (export "throw_t") (param i32)
+                    local.get 0
+                    throw $t
+                )
+            )
+            (core module $b
+                (import "a" "t" (tag $t (param i32)))
+                (import "a" "throw_t" (func $throw_t (param i32)))
+                (memory (export "memory") 1)
+                (func (export "init")
+                    i32.const 0
+                    i32.const 42
+                    i32.store
+                )
+                (func (export "run") (param i32) (result i32)
+                    (block $caught (result i32)
+                        (try_table (catch $t $caught)
+                            (call $throw_t (i32.load (i32.const 0)))
+                        )
+                        i32.const 0
+                    )
+                )
+            )
+            (core instance $a (instantiate $a))
+            (core instance $b (instantiate $b (with "a" (instance $a))))
+            (func (export "wizer-initialize") (canon lift (core func $b "init")))
+            (func (export "run") (param "arg" s32) (result s32) (canon lift (core func $b "run")))
+        )"#,
+    )
+    .await
+}

@@ -119,18 +119,13 @@ impl<'a> ModuleContext<'a> {
             wasmparser::TypeRef::Global(ty) => {
                 self.push_imported_global(ty);
             }
-            wasmparser::TypeRef::Func(ty_idx) => {
+            wasmparser::TypeRef::Func(ty_idx) | wasmparser::TypeRef::FuncExact(ty_idx) => {
                 self.push_function(ty_idx);
             }
             wasmparser::TypeRef::Table(ty) => {
                 self.push_table(ty);
             }
-            wasmparser::TypeRef::Tag(_) => {
-                unreachable!("exceptions are unsupported; checked in validation")
-            }
-            wasmparser::TypeRef::FuncExact(_) => {
-                unreachable!("custom-descriptors are unsupported; checked in validation")
-            }
+            wasmparser::TypeRef::Tag(_) => {}
         }
     }
 
